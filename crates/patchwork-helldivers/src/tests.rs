@@ -159,7 +159,7 @@ fn warns_about_mods_without_patches_and_with_variants() {
             .iter()
             .any(|w| w.starts_with("Empty has no patch files"))
     );
-    let variants = "Variants has more than one version of the same patches, in “Blue” and “Red”, which usually means you're meant to pick one. It doesn't say how to pick, so all of them are deployed, and “Red” wins where they overlap.";
+    let variants = "In Variants, the folders “Blue” and “Red” change the same game files, so they're probably versions to choose between, but the mod has no manifest.json to choose with. All of them are deployed, and “Red” wins where they clash; the mod's page may say which to use.";
     assert!(warnings.iter().any(|w| w == variants), "{warnings:?}");
     // It's an issue with the mod too, so it's shown with the profile.
     let issues = t.issues().unwrap();
@@ -359,4 +359,34 @@ fn disabling_a_mod_closes_the_gap() {
     );
     assert!(plan.removed().contains(&format!("data/{A}.patch_1")));
     assert!(!t.exists(&format!("data/{A}.patch_1")));
+}
+
+/// As the Xenos Incursion mods have it: an option with its name twice, and
+/// two options patching the same archive, which isn't a variant to pick.
+#[test]
+fn a_manifest_with_a_key_twice_is_still_read() {
+    let manifest = r#"{
+        "Version": 1,
+        "Name": "Orks",
+        "Options": [
+            { "Name": "War Strider", "Include": ["units/warstrider"] },
+            { "Name": "Mortar", "Name": "Mortar", "Include": ["units/mortar"] },
+            { "Name": "Vox Engine", "Include": ["units/voxengine"] }
+        ]
+    }"#;
+    let t = game().mod_files(
+        "Orks",
+        [("manifest.json".to_owned(), manifest.as_bytes().to_vec())]
+            .into_iter()
+            .chain(patch("units/warstrider/", A, 0))
+            .chain(patch("units/voxengine/", A, 0)),
+    );
+    let plan = t.deploy().unwrap();
+    assert!(plan.warnings().is_empty(), "{:?}", plan.warnings());
+    assert!(t.issues().unwrap().is_empty());
+    // In the manifest's order.
+    assert_eq!(
+        t.read(&format!("data/{A}.patch_1")).unwrap(),
+        format!("units/voxengine/{A}.patch_0")
+    );
 }

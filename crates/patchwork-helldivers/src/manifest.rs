@@ -110,7 +110,11 @@ impl Read {
         };
         let bytes = fs::read(&file.src).map_err(|e| error(format!("{}: {e}", file.rel)))?;
         let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
+        // Through a `Value`, which keeps the last of a key that's there
+        // twice, as the community's mod manager does; some manifests have
+        // an option's "Name" twice.
         let raw: Raw = serde_json::from_slice(bytes)
+            .and_then(serde_json::from_value)
             .map_err(|e| error(format!("its manifest.json can't be read: {e}")))?;
         let one_of = raw.version.is_none()
             && raw
@@ -240,7 +244,7 @@ impl Read {
 
 /// The mod's manifest: the one nearest its top, at the top or in a folder
 /// at the top.
-fn find(files: &[ModFile]) -> Option<&ModFile> {
+pub(crate) fn find(files: &[ModFile]) -> Option<&ModFile> {
     files
         .iter()
         .filter(|f| f.rel.file_name().eq_ignore_ascii_case(MANIFEST))

@@ -233,13 +233,16 @@ impl Deployer for HelldiversDeployer {
 }
 
 /// Mods with the same patches in more than one folder, which are usually
-/// variants to pick between, that nothing (like a manifest) has picked
-/// from: they're all deployed.
+/// variants to pick between, and no manifest to pick with: they're all
+/// deployed. A mod with a manifest is left to it, since its options can
+/// patch the same archive without being variants, and one that can't be
+/// read has a warning of its own.
 pub struct Variants;
 
 impl Check for Variants {
     fn check(&self, _: &CheckContext<'_>, mods: &[InstalledMod]) -> Vec<Problem> {
         mods.iter()
+            .filter(|m| manifest::find(&m.files).is_none())
             .filter_map(|m| {
                 let mut by_archive: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
                 for (folder, archive, _) in patches(m).into_keys() {
@@ -275,7 +278,7 @@ impl Check for Variants {
                 };
                 Some(
                     Problem::warning(format!(
-                        "{} has more than one version of the same patches, in {list}, which usually means you're meant to pick one. It doesn't say how to pick, so all of them are deployed, and {} wins where they overlap.",
+                        "In {}, the folders {list} change the same game files, so they're probably versions to choose between, but the mod has no manifest.json to choose with. All of them are deployed, and {} wins where they clash; the mod's page may say which to use.",
                         m.name,
                         quoted(last)
                     ))
