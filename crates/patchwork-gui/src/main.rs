@@ -41,7 +41,7 @@ use patchwork_core::matching::{self, ModText};
 use patchwork_core::options::Answer;
 use patchwork_core::order::{self, SortKey};
 use patchwork_core::paths::Paths;
-use patchwork_core::profile::{Folder, ProfileMod, ProfileRef};
+use patchwork_core::profile::{Folder, Profile, ProfileMod, ProfileRef};
 use patchwork_core::search::{Category, HiddenMods, ModSummary, SearchPage, SearchQuery, SortBy};
 use patchwork_core::set::{FolderSource, OtherFolder};
 use patchwork_core::settings::{Origin, SettingState};
@@ -234,6 +234,10 @@ struct ProfileInfo {
     game: String,
     name: String,
     mods: usize,
+    /// How many of its mods follow the latest version and have a newer one
+    /// out, as far as the versions fetched so far go: what the Update
+    /// button would count (see `markUpdates` in `deploy.js`).
+    updates: usize,
     /// `"sync"` if it's kept in step with the user's other computers or
     /// shared with friends, `"follow"` if this one only follows it.
     sync: Option<&'static str>,
@@ -467,6 +471,7 @@ fn overview(app: State<'_, App>) -> CmdResult<Overview> {
         .map_err(msg)?
         .into_iter()
         .map(|(r, p)| ProfileInfo {
+            updates: known_updates(pw, &r, &p),
             id: r.to_string(),
             label: p.label(),
             mods: p.mods.len(),
@@ -660,6 +665,22 @@ fn set_mod_edits(
         .set_mod_edits(&profile_ref(&id)?, &name, changes)
         .map_err(msg)?;
     profile_detail(&app.pw, id)
+}
+
+/// How many of `loaded`'s mods follow the latest version and have a newer
+/// one out, going by the versions already fetched, so it costs no requests.
+/// What can't be read counts as no updates, since it's only a hint.
+fn known_updates(pw: &Patchwork, r: &ProfileRef, loaded: &Profile) -> usize {
+    let Ok(lookup) = pw.lookup(loaded) else {
+        return 0;
+    };
+    let lock = pw.load_lock(r).ok().flatten();
+    loaded
+        .mods
+        .iter()
+        .filter(|m| m.version.is_none() && pw.lists_versions(&m.source).unwrap_or(false))
+        .filter(|m| pw.known_update(&lookup, m, lock.as_ref()).is_some())
+        .count()
 }
 
 #[tauri::command]

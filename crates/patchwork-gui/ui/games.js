@@ -26,6 +26,15 @@ export async function showGames() {
   await applyTheme(null);
   renderGames();
   showScreen("games");
+  // Updates may have been found or made since the overview was fetched,
+  // so the cards' update counts are brought up to date behind the scenes.
+  invoke("overview")
+    .then((overview) => {
+      if (document.body.dataset.screen !== "games") return;
+      state.overview = overview;
+      renderGames();
+    })
+    .catch(() => {});
 }
 
 const gameSearch = $("#game-search");
@@ -77,7 +86,8 @@ async function findGames(games, query) {
 }
 
 function gameCard(g) {
-  const count = profilesOf(g.id).length;
+  const profiles = profilesOf(g.id);
+  const count = profiles.length;
   const card = h(
     "li",
     {},
@@ -88,7 +98,12 @@ function gameCard(g) {
       { class: "game-card", "data-game": g.id, onclick: () => go(() => openGame(g.id)) },
       gameArt(g),
       h("span", { class: "game-name" }, g.name),
-      h("span", { class: "muted" }, `${count} profile${count === 1 ? "" : "s"}`),
+      h(
+        "span",
+        { class: "game-meta" },
+        h("span", { class: "muted" }, `${count} profile${count === 1 ? "" : "s"}`),
+        updatesBadge(profiles),
+      ),
       g.missing ? h("span", { class: "badge", title: `Not found at ${g.install}` }, "Folder missing") : null,
       g.origin === "user"
         ? h("span", { class: "badge" }, "Added by you")
@@ -99,6 +114,22 @@ function gameCard(g) {
   );
   onContext(card, () => gameMenu(g));
   return card;
+}
+
+/**
+ * "N updates" across a game's profiles, counted as each profile's Update
+ * button counts them, from the versions already fetched; nothing when
+ * there are none. The tooltip says which profiles they're in.
+ */
+function updatesBadge(profiles) {
+  const having = profiles.filter((p) => p.updates > 0);
+  const total = having.reduce((n, p) => n + p.updates, 0);
+  if (!total) return null;
+  const title =
+    having.length === 1 && profiles.length === 1
+      ? `${total} mod${total === 1 ? " has" : "s have"} a newer version`
+      : having.map((p) => `${p.name}: ${p.updates}`).join("\n");
+  return h("span", { class: "game-updates", title }, `${total} update${total === 1 ? "" : "s"}`);
 }
 
 /** What right-clicking a game on the picker offers. */

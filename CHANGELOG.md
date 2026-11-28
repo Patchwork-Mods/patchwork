@@ -18,6 +18,7 @@ dialog shows, so the heading has to match the version being released.
 - Now supports dependencies being links to other mod managers
 - Changing a game's folder (or how mods are linked) while mods are deployed offers to undeploy them and deploy them again in the new place
 - Deploy warnings stay in the status bar until you've opened them
+- Game cards show how many mod updates are waiting in that game's profiles
 - Downloads from the browser can be reopened from the status bar
 
 ### Games

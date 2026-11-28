@@ -546,6 +546,27 @@ button.link {
   font-size: 12px;
 }
 
+/* The profile count, with any updates waiting pushed to the other end. */
+.game-meta {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 20px;
+}
+
+.game-updates {
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+  padding: 1px 7px;
+  border-radius: 999px;
+  color: var(--pw-accent);
+  background: color-mix(in srgb, var(--pw-accent) 15%, transparent);
+}
+
 .badge {
   font-size: 11px;
   padding: 1px 6px;
