@@ -1,11 +1,14 @@
 //! FOMOD installers as an extension's hooks: a transform that installs
 //! what the picks say, and options to pick them in.
 
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::fs;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
-use patchwork_core::deploy::InstalledMod;
+use patchwork_core::deploy::{InstalledMod, ModFile};
 use patchwork_core::options::{
     Answer, Form, Group, GroupKind, Item, ModContext, ModOptions, ModPeek, ModTransform, Page,
     Transformed,
@@ -23,7 +26,37 @@ pub const FOMOD_EXTENSION: &str = "fomod";
 const CONFIG: &str = "fomod/ModuleConfig.xml";
 
 /// Both the transform and the options, registered as `fomod.installer`.
-pub struct FomodInstaller;
+#[derive(Default)]
+pub struct FomodInstaller {
+    /// What the transform made of each mod's installer, by where its
+    /// `ModuleConfig.xml` is in the store (whose files never change). A
+    /// profile is shown often, and reading and working out a big mod's
+    /// installer each time is slow.
+    done: Mutex<HashMap<PathBuf, Arc<Done>>>,
+}
+
+/// An installer worked out by the transform, and what for: it's only used
+/// again for the same mod, files, picks and folder, and if the files its
+/// conditions asked about (in other mods or the game) are still where they
+/// were.
+struct Done {
+    name: String,
+    /// A hash of the mod's files' paths, in order.
+    files: u64,
+    picks: Option<Vec<Selection>>,
+    folder: Option<RelPath>,
+    asked: Vec<(String, FileState)>,
+    out: Transformed,
+}
+
+/// A hash of `files`' paths, in order.
+fn files_hash(files: &[ModFile]) -> u64 {
+    let mut hash = DefaultHasher::new();
+    for f in files {
+        f.rel.as_str().hash(&mut hash);
+    }
+    hash.finish()
+}
 
 /// What the extension keeps for a mod.
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -51,19 +84,40 @@ impl ModTransform for FomodInstaller {
 
     fn transform(&self, ctx: &ModContext<'_>, m: &InstalledMod) -> Result<Transformed> {
         let config = config(ctx)?;
-        let Some(installer) = read(m)? else {
+        let Some((xml, base)) = find(&m.files) else {
             return Ok(as_packed(m));
         };
         let saved: Option<Saved> = ctx.saved().then(|| ctx.state()).transpose()?;
-        let resolved = resolve(
-            ctx,
-            &config,
-            &installer,
-            m,
-            saved.as_ref().map(|s| &s.picks[..]),
-        );
+        let picks = saved.map(|s| s.picks);
+        let files = files_hash(&m.files);
+        let present = OnceCell::new();
+        let state = |f: &str| {
+            present
+                .get_or_init(|| Present::new(ctx, config.folder.as_ref()))
+                .state(f)
+        };
+        let done = || self.done.lock().unwrap_or_else(|e| e.into_inner());
+        let known = done().get(&xml.src).cloned();
+        if let Some(known) = known
+            && known.name == m.name
+            && known.files == files
+            && known.picks == picks
+            && known.folder == config.folder
+            && known.asked.iter().all(|(f, was)| state(f) == *was)
+        {
+            return Ok(known.out.clone());
+        }
+        let installer = parse(xml, base)?;
+        let asked = RefCell::new(Vec::new());
+        let asking = |f: &str| {
+            let found = state(f);
+            asked.borrow_mut().push((f.to_owned(), found));
+            found
+        };
+        let rels: Vec<RelPath> = m.files.iter().map(|f| f.rel.clone()).collect();
+        let resolved = installer.resolve(&rels, picks.as_deref().unwrap_or_default(), &asking);
         let mut warnings = Vec::new();
-        if saved.is_none() {
+        if picks.is_none() {
             warnings.push(format!(
                 "`{}` has an installer whose options haven't been picked, so it gets the ones it recommends; pick them with its Installer button, or `patchwork options {}`",
                 m.name, m.name
@@ -75,7 +129,7 @@ impl ModTransform for FomodInstaller {
                 .iter()
                 .map(|w| format!("`{}`: {w}", m.name)),
         );
-        let files = resolved
+        let resolved_files = resolved
             .files
             .into_iter()
             .filter_map(|(dst, from)| {
@@ -86,7 +140,22 @@ impl ModTransform for FomodInstaller {
                 Some((dst, from))
             })
             .collect();
-        Ok(Transformed { files, warnings })
+        let out = Transformed {
+            files: resolved_files,
+            warnings,
+        };
+        done().insert(
+            xml.src.clone(),
+            Arc::new(Done {
+                name: m.name.clone(),
+                files,
+                picks,
+                folder: config.folder,
+                asked: asked.into_inner(),
+                out: out.clone(),
+            }),
+        );
+        Ok(out)
     }
 }
 
@@ -192,13 +261,16 @@ fn config(ctx: &ModContext<'_>) -> Result<Config> {
 
 /// `m`'s installer, if it has one.
 fn read(m: &InstalledMod) -> Result<Option<Installer>> {
-    let Some((config, base)) = find(&m.files) else {
-        return Ok(None);
-    };
-    fs::read(&config.src)
+    find(&m.files)
+        .map(|(xml, base)| parse(xml, base))
+        .transpose()
+}
+
+/// The installer in `xml`, whose paths are relative to `base`.
+fn parse(xml: &ModFile, base: String) -> Result<Installer> {
+    fs::read(&xml.src)
         .map_err(|e| e.to_string())
         .and_then(|bytes| Installer::parse(&bytes, base))
-        .map(Some)
         .map_err(|why| error(format!("its installer couldn't be read: {why}")))
 }
 

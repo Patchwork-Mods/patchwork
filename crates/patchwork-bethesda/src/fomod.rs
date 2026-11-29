@@ -13,6 +13,7 @@
 //! whose `folder` is the one in the game's that installers' destinations
 //! are relative to, and that the files their conditions ask about are in.
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 
 use patchwork_core::deploy::ModFile;
 use patchwork_core::options::{ItemState, Pick};
@@ -236,9 +237,14 @@ impl Installer {
         saved: &[Selection],
         state: &dyn Fn(&str) -> FileState,
     ) -> Resolved {
-        let by_lower: HashMap<String, &RelPath> = files
+        // lowercased once, since every folder installed looks through them
+        let lowered: Vec<(String, &RelPath)> = files
             .iter()
             .map(|f| (f.as_str().to_lowercase(), f))
+            .collect();
+        let by_lower: HashMap<&str, &RelPath> = lowered
+            .iter()
+            .map(|(lower, f)| (lower.as_str(), *f))
             .collect();
         let mut out = Resolved::default();
         let mut flags: HashMap<String, String> = HashMap::new();
@@ -349,11 +355,11 @@ impl Installer {
         installs.sort_by_key(|i| i.priority);
         let mut at: HashMap<String, usize> = HashMap::new();
         for install in installs {
-            for (dst, src) in self.expand(install, files, &by_lower, &mut out.warnings) {
-                match at.get(&dst.as_str().to_lowercase()) {
-                    Some(&i) => out.files[i] = (dst, src),
-                    None => {
-                        at.insert(dst.as_str().to_lowercase(), out.files.len());
+            for (dst, src) in self.expand(install, &lowered, &by_lower, &mut out.warnings) {
+                match at.entry(dst.as_str().to_lowercase()) {
+                    Entry::Occupied(i) => out.files[*i.get()] = (dst, src),
+                    Entry::Vacant(e) => {
+                        e.insert(out.files.len());
                         out.files.push((dst, src));
                     }
                 }
@@ -363,17 +369,17 @@ impl Installer {
     }
 
     /// The file in the mod at `path`, relative to the installer.
-    fn file(&self, by_lower: &HashMap<String, &RelPath>, path: &str) -> Option<RelPath> {
+    fn file(&self, by_lower: &HashMap<&str, &RelPath>, path: &str) -> Option<RelPath> {
         let key = format!("{}{}", self.base, clean(path).to_lowercase());
-        by_lower.get(&key).map(|f| (*f).clone())
+        by_lower.get(key.as_str()).map(|f| (*f).clone())
     }
 
     /// The files `install` puts where.
     fn expand(
         &self,
         install: &Install,
-        files: &[RelPath],
-        by_lower: &HashMap<String, &RelPath>,
+        lowered: &[(String, &RelPath)],
+        by_lower: &HashMap<&str, &RelPath>,
         warnings: &mut Vec<String>,
     ) -> Vec<(RelPath, RelPath)> {
         let source = clean(&install.source);
@@ -386,12 +392,11 @@ impl Installer {
             } else {
                 format!("{prefix}/")
             };
-            for f in files {
-                let lower = f.as_str().to_lowercase();
+            for (lower, f) in lowered {
                 if let Some(rest) = lower.strip_prefix(&prefix) {
                     // `rest` as it's cased in the mod
                     let rest = &f.as_str()[f.as_str().len() - rest.len()..];
-                    found.push((join(&destination, rest), f.clone()));
+                    found.push((join(&destination, rest), (*f).clone()));
                 }
             }
         } else if let Some(f) = self.file(by_lower, &source) {

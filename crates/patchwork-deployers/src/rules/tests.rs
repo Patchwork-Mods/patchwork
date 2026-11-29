@@ -944,3 +944,56 @@ fn nexus_old_melonloader_archives() {
         ],
     );
 }
+
+#[test]
+fn plans_again_when_a_ruleset_or_a_mods_files_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = patchwork_core::paths::Paths::rooted(dir.path());
+    let rulesets = paths.user_registry().join("rulesets");
+    std::fs::create_dir_all(&rulesets).unwrap();
+    let write = |to: &str| {
+        let rule = format!("[[rules]]\nto = \"{to}/{{path}}\"\n");
+        std::fs::write(rulesets.join("cache-test.toml"), rule).unwrap();
+    };
+    let config: toml::Table = toml::from_str("rulesets = [\"cache-test\"]").unwrap();
+    let m = |files: &[&str]| InstalledMod {
+        name: "Cached".to_owned(),
+        source: "local".to_owned(),
+        id: "cached".to_owned(),
+        version: None,
+        hash: patchwork_core::hash::ContentHash::of(b"cached"),
+        files: files
+            .iter()
+            .map(|f| patchwork_core::deploy::ModFile {
+                rel: RelPath::new(f).unwrap(),
+                src: f.into(),
+            })
+            .collect(),
+        kind: None,
+        ext: Default::default(),
+    };
+    let plan = |files: &[&str]| {
+        let registry = patchwork_core::registry::Registry::load(&paths).unwrap();
+        let game = &registry.game("skyrim-se").unwrap().value;
+        let ctx = DeployContext {
+            game,
+            config: &config,
+            registry: &registry,
+        };
+        let planned = RulesDeployer.plan(&ctx, &[m(files)]).unwrap();
+        let mut dsts: Vec<_> = planned
+            .placements
+            .iter()
+            .map(|p| p.dst.path.to_string())
+            .collect();
+        dsts.sort();
+        dsts
+    };
+
+    write("one");
+    assert_eq!(plan(&["a.txt"]), ["one/a.txt"]);
+    assert_eq!(plan(&["a.txt", "b.txt"]), ["one/a.txt", "one/b.txt"]);
+    // the ruleset changed on disk, and the registry was loaded again
+    write("two");
+    assert_eq!(plan(&["a.txt", "b.txt"]), ["two/a.txt", "two/b.txt"]);
+}

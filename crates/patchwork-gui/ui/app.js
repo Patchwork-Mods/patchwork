@@ -38,7 +38,15 @@ import "./undo.js";
 // default.css uses to show focus rings only to people moving by keyboard.
 // Shortcuts (with Ctrl, Alt or Meta held) don't count as moving by keyboard.
 const root = document.documentElement;
-addEventListener("pointerdown", () => root.setAttribute("data-pointer", ""), true);
+// Only set when it isn't already, since changing <html>'s attributes can
+// restyle the whole page.
+addEventListener(
+  "pointerdown",
+  () => {
+    if (!root.hasAttribute("data-pointer")) root.setAttribute("data-pointer", "");
+  },
+  true,
+);
 addEventListener(
   "keydown",
   (e) => {
@@ -106,3 +114,4 @@ const shown = refresh()
 shown.then(showMissed).catch(() => {});
 // Games installed or moved since last time; quiet unless it finds any.
 shown.then(() => detectGames({ quiet: true })).catch(() => {});
+import "./zzbench.js";

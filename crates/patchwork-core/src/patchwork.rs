@@ -364,6 +364,7 @@ impl Builder {
             categories: Mutex::default(),
             fetching_versions: Mutex::default(),
             local_origins: Mutex::default(),
+            deploy_states: Mutex::default(),
             changed: broadcast::channel(CHANGES_BUFFERED).0,
             removing: Mutex::default(),
             _lock: lock,
@@ -432,6 +433,9 @@ pub struct Patchwork {
     fetching_versions: Mutex<HashMap<(String, String, String), FetchLock>>,
     /// See [`local::OriginsCache`].
     local_origins: Mutex<local::OriginsCache>,
+    /// The deploy states read so far, by file; see
+    /// [`Patchwork::deploy_state`].
+    deploy_states: Mutex<HashMap<PathBuf, (fsutil::FileStamp, Arc<DeployState>)>>,
     /// Told about every change to a profile or its lockfile; see
     /// [`Patchwork::watch_profiles`].
     changed: broadcast::Sender<ProfileChange>,
@@ -3035,7 +3039,24 @@ impl Patchwork {
 
     pub fn deploy_state(&self, target: &DeployTarget) -> Result<DeployState> {
         let path = self.deploy_state_file(target);
-        if let Some(state) = fsutil::read_json(&path)? {
+        // A game with many files deployed has a big state, and showing a
+        // profile reads it several times, so it's only parsed again once
+        // the file's been replaced (it's always written whole; see
+        // `fsutil::atomic_write`).
+        let states = || self.deploy_states.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(stamp) = fsutil::FileStamp::of(&path) {
+            if let Some((seen, state)) = states().get(&path)
+                && *seen == stamp
+            {
+                return Ok(DeployState::clone(state));
+            }
+            if let Some(state) = fsutil::read_json::<DeployState>(&path)? {
+                // stamped before reading, so a write meanwhile reads again
+                states().insert(path, (stamp, Arc::new(state.clone())));
+                return Ok(state);
+            }
+        } else if let Some(state) = fsutil::read_json(&path)? {
+            // there, but it can't be looked at: reading it says why
             return Ok(state);
         }
         let roots = self.target_roots(target)?;

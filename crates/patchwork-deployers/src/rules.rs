@@ -1,10 +1,14 @@
-use std::collections::BTreeSet;
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use globset::{Glob, GlobBuilder, GlobMatcher, GlobSet, GlobSetBuilder};
 use patchwork_core::config::ConfigDef;
 use patchwork_core::deploy::{
     DeployContext, Deployer, DesiredState, Dest, InstalledMod, Placement,
 };
+use patchwork_core::hash::ContentHash;
 use patchwork_core::relpath::RelPath;
 use patchwork_core::settings::{Choice, SettingKind, SettingSpec};
 use patchwork_core::{Error, Result};
@@ -183,7 +187,56 @@ struct Setup {
     rules: Vec<CompiledRule>,
     root: Option<CompiledRoot>,
     unmatched: Unmatched,
+    /// Tells this setup from others: a hash of the config and of every
+    /// ruleset it took rules from.
+    fingerprint: u64,
 }
+
+/// What one mod's share of a plan depends on, besides the [`Setup`]: what
+/// rules can match it by, and its files.
+#[derive(PartialEq, Eq, Hash)]
+struct PlanKey {
+    setup: u64,
+    hash: ContentHash,
+    name: String,
+    id: String,
+    source: String,
+    kind: Option<String>,
+    /// A hash of its files' paths, in order: a transform (like a FOMOD
+    /// installer) can change them without changing the mod's hash.
+    files: u64,
+}
+
+impl PlanKey {
+    fn of(setup: &Setup, m: &InstalledMod) -> Self {
+        let mut files = DefaultHasher::new();
+        for f in &m.files {
+            f.rel.as_str().hash(&mut files);
+        }
+        PlanKey {
+            setup: setup.fingerprint,
+            hash: m.hash,
+            name: m.name.clone(),
+            id: m.id.clone(),
+            source: m.source.clone(),
+            kind: m.kind.clone(),
+            files: files.finish(),
+        }
+    }
+}
+
+/// Each mod's share of the plans made so far. Showing a profile plans it
+/// several times over (its load order, its conflicts, ...), and matching
+/// a big mod's thousands of files against the rules is most of that, so
+/// it's only done again for a mod or rules that changed. Planning doesn't
+/// look at anything outside the setup and the mod (see [`Deployer::plan`]),
+/// so this never goes stale.
+static PLANNED: LazyLock<Mutex<HashMap<PlanKey, Arc<DesiredState>>>> =
+    LazyLock::new(Mutex::default);
+
+/// Past this many, [`PLANNED`] is emptied rather than growing for ever as
+/// mods are updated and rules edited.
+const MAX_PLANNED: usize = 4096;
 
 enum Outcome {
     Place(Dest),
@@ -196,8 +249,23 @@ impl RulesDeployer {
         let config: Config = toml::Value::Table(ctx.config.clone())
             .try_into()
             .map_err(|e| self.error(format!("bad config for {}: {e}", ctx.game.id)))?;
-        let lookup = |id: &str| ctx.registry.data("rulesets", id).map(|e| &e.value);
-        self.setup(config, &lookup)
+        // The rulesets looked up are part of the fingerprint, since the
+        // registry can be reloaded with them changed.
+        let looked_up = RefCell::new(Vec::new());
+        let lookup = |id: &str| {
+            let table = ctx.registry.data("rulesets", id).map(|e| &e.value);
+            looked_up.borrow_mut().push((id.to_owned(), table));
+            table
+        };
+        let mut setup = self.setup(config, &lookup)?;
+        let mut fingerprint = DefaultHasher::new();
+        ctx.config.to_string().hash(&mut fingerprint);
+        for (id, table) in looked_up.into_inner() {
+            id.hash(&mut fingerprint);
+            table.map(toml::Table::to_string).hash(&mut fingerprint);
+        }
+        setup.fingerprint = fingerprint.finish();
+        Ok(setup)
     }
 
     fn setup<'a>(
@@ -215,6 +283,7 @@ impl RulesDeployer {
             rules,
             root,
             unmatched: config.unmatched,
+            fingerprint: 0,
         })
     }
 
@@ -629,9 +698,27 @@ impl Deployer for RulesDeployer {
 
     fn plan(&self, ctx: &DeployContext<'_>, mods: &[InstalledMod]) -> Result<DesiredState> {
         let setup = self.load(ctx)?;
+        let planned = || PLANNED.lock().unwrap_or_else(|e| e.into_inner());
         let mut desired = DesiredState::default();
         for m in mods {
-            self.plan_mod(&setup, m, &mut desired)?;
+            let key = PlanKey::of(&setup, m);
+            let known = planned().get(&key).cloned();
+            let part = match known {
+                Some(part) => part,
+                None => {
+                    let mut part = DesiredState::default();
+                    self.plan_mod(&setup, m, &mut part)?;
+                    let part = Arc::new(part);
+                    let mut planned = planned();
+                    if planned.len() >= MAX_PLANNED {
+                        planned.clear();
+                    }
+                    planned.insert(key, part.clone());
+                    part
+                }
+            };
+            desired.placements.extend(part.placements.iter().cloned());
+            desired.warnings.extend(part.warnings.iter().cloned());
         }
         Ok(desired)
     }

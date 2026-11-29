@@ -139,3 +139,36 @@ fn fomod_picks_say_what_is_deployed() {
     assert!(plan.places("Data/Look.esp"));
     assert!(t.read("Data/Look.esp").unwrap().contains("Dark.esm"));
 }
+
+/// Installs `Extra.ini` only while another mod has `Needed.esp`.
+const CONDITIONAL: &str = r#"<config>
+    <moduleName>Conditional</moduleName>
+    <conditionalFileInstalls>
+        <patterns>
+            <pattern>
+                <dependencies operator="And">
+                    <fileDependency file="Needed.esp" state="Active" />
+                </dependencies>
+                <files><file source="extra.ini" destination="Extra.ini" /></files>
+            </pattern>
+        </patterns>
+    </conditionalFileInstalls>
+</config>"#;
+
+#[test]
+fn fomod_conditions_are_checked_again_when_other_mods_change() {
+    let t = skyrim()
+        .mod_files("Needed", [("Needed.esp", plugin(0, &[]))])
+        .mod_files(
+            "Conditional",
+            [
+                ("fomod/ModuleConfig.xml", CONDITIONAL.as_bytes().to_vec()),
+                ("extra.ini", Vec::new()),
+            ],
+        );
+    assert!(t.plan().unwrap().places("Data/Extra.ini"));
+    t.set_enabled("Needed", false).unwrap();
+    assert!(!t.plan().unwrap().places("Data/Extra.ini"));
+    t.set_enabled("Needed", true).unwrap();
+    assert!(t.plan().unwrap().places("Data/Extra.ini"));
+}

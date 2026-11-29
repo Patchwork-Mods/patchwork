@@ -1,5 +1,7 @@
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use crate::deploy::ModFile;
 use crate::error::IoContext;
@@ -16,14 +18,27 @@ use crate::{Error, Result};
 ///
 /// Entries are immutable once written, so any number of profiles can share
 /// them.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Store {
     root: PathBuf,
+    /// The files in each tree listed so far, by its path. Since entries
+    /// never change, each is only walked once while patchwork's open, which
+    /// saves walking thousands of files every time a profile's shown.
+    listed: Arc<Mutex<HashMap<PathBuf, Arc<[ModFile]>>>>,
+}
+
+impl std::fmt::Debug for Store {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Store").field("root", &self.root).finish()
+    }
 }
 
 impl Store {
     pub fn new(root: PathBuf) -> Self {
-        Self { root }
+        Self {
+            root,
+            listed: Default::default(),
+        }
     }
 
     fn blob(&self, hash: &ContentHash) -> PathBuf {
@@ -132,10 +147,24 @@ impl Store {
                 tree
             }
         };
-        Ok(list_tree(&tree)?
+        Ok(self.listing(&tree)?.to_vec())
+    }
+
+    /// `tree`'s files, walked the first time it's asked for. A tree that's
+    /// gone (say, deleted by hand) is walked again, which fails.
+    fn listing(&self, tree: &Path) -> Result<Arc<[ModFile]>> {
+        let listed = || self.listed.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(files) = listed().get(tree)
+            && tree.is_dir()
+        {
+            return Ok(files.clone());
+        }
+        let files: Arc<[ModFile]> = list_tree(tree)?
             .into_iter()
             .map(|(rel, src)| ModFile { rel, src })
-            .collect())
+            .collect();
+        listed().insert(tree.to_owned(), files.clone());
+        Ok(files)
     }
 
     /// A fresh scratch directory next to `dest`, so moving what's built in

@@ -69,6 +69,36 @@ pub fn read_json<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
     }
 }
 
+/// What tells one version of a file from another without reading it: its
+/// size, modification time and, on Unix, which file it is, so a file
+/// replaced by [`atomic_write`] never looks the same as before, even within
+/// the filesystem's clock tick.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileStamp {
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+    #[cfg(unix)]
+    id: (u64, u64),
+}
+
+impl FileStamp {
+    /// `None` if there's no file at `path` (or it can't be looked at).
+    pub fn of(path: &Path) -> Option<Self> {
+        let meta = fs::metadata(path).ok()?;
+        #[cfg(unix)]
+        let id = {
+            use std::os::unix::fs::MetadataExt;
+            (meta.dev(), meta.ino())
+        };
+        Some(FileStamp {
+            len: meta.len(),
+            modified: meta.modified().ok(),
+            #[cfg(unix)]
+            id,
+        })
+    }
+}
+
 pub fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
     let bytes = serde_json::to_vec_pretty(value).map_err(|e| Error::parse(path, e))?;
     atomic_write(path, &bytes)
@@ -89,5 +119,23 @@ impl StateLock {
             Err(fs::TryLockError::WouldBlock) => Err(Error::Busy(path.to_owned())),
             Err(fs::TryLockError::Error(e)) => Err(e).at(path),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_written_again_never_stamps_the_same() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.json");
+        assert_eq!(FileStamp::of(&path), None);
+        atomic_write(&path, b"one").unwrap();
+        let first = FileStamp::of(&path).unwrap();
+        assert_eq!(FileStamp::of(&path), Some(first.clone()));
+        // same size, and likely within the same clock tick
+        atomic_write(&path, b"two").unwrap();
+        assert_ne!(FileStamp::of(&path), Some(first));
     }
 }

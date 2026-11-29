@@ -432,8 +432,10 @@ fn profile_ref(id: &str) -> CmdResult<ProfileRef> {
     id.parse().map_err(msg)
 }
 
+/// Async, like the other commands that opening a game or going back to the
+/// games calls, so that working them out doesn't hold up the window.
 #[tauri::command]
-fn overview(app: State<'_, App>) -> CmdResult<Overview> {
+async fn overview(app: State<'_, App>) -> CmdResult<Overview> {
     let pw = &app.pw;
     // Picks up definitions dropped into the registry folders by hand.
     pw.reload_registry().map_err(msg)?;
@@ -570,6 +572,16 @@ fn ready(window: tauri::WebviewWindow) {
 const READY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 
 #[tauri::command]
+fn bench_enabled() -> bool {
+    std::env::var_os("PATCHWORK_BENCH").is_some()
+}
+
+#[tauri::command]
+fn bench_log(line: String) {
+    eprintln!("{line}");
+}
+
+#[tauri::command]
 fn native_color_picker() -> bool {
     #[cfg(all(unix, not(target_os = "macos")))]
     {
@@ -687,7 +699,7 @@ fn known_updates(pw: &Patchwork, r: &ProfileRef, loaded: &Profile) -> usize {
 }
 
 #[tauri::command]
-fn profile(app: State<'_, App>, id: String) -> CmdResult<ProfileDetail> {
+async fn profile(app: State<'_, App>, id: String) -> CmdResult<ProfileDetail> {
     profile_detail(&app.pw, id)
 }
 
@@ -950,7 +962,7 @@ fn create_profile(app: State<'_, App>, game: String, name: String) -> CmdResult<
 }
 
 #[tauri::command]
-fn use_profile(app: State<'_, App>, id: String) -> CmdResult<()> {
+async fn use_profile(app: State<'_, App>, id: String) -> CmdResult<()> {
     app.pw.use_profile(&profile_ref(&id)?).map_err(msg)
 }
 
@@ -1767,7 +1779,7 @@ async fn conflicts(app: State<'_, App>, id: String) -> CmdResult<Vec<UiModConfli
 /// Starts fetching whatever's out of date about the profile's mods' versions
 /// and summaries in the background; see details.rs.
 #[tauri::command]
-fn refresh_details(handle: AppHandle, id: String) -> CmdResult<()> {
+async fn refresh_details(handle: AppHandle, id: String) -> CmdResult<()> {
     details::refresh(&handle, &profile_ref(&id)?)
 }
 
@@ -2529,10 +2541,20 @@ fn load_themes(app: &App) -> (themes::Catalog, themes::ThemePrefs, Vec<String>) 
 
 /// The themes to use with `game` open. `pick`, when given, is used as the
 /// theme picked for `game` instead of what `gui.toml` says, for a preview:
-/// a value of `[theme.games]`, or `""` for none.
+/// a value of `[theme.games]`, or `""` for none. Async so that it doesn't
+/// hold up the window, since opening a game asks for it every time (see
+/// theme.js).
 #[tauri::command]
-fn theme(app: State<'_, App>, game: Option<String>, pick: Option<String>) -> Theme {
-    let (catalog, mut prefs, mut problems) = load_themes(&app);
+async fn theme(
+    app: State<'_, App>,
+    game: Option<String>,
+    pick: Option<String>,
+) -> CmdResult<Theme> {
+    Ok(theme_for(&app, game, pick))
+}
+
+fn theme_for(app: &App, game: Option<String>, pick: Option<String>) -> Theme {
+    let (catalog, mut prefs, mut problems) = load_themes(app);
     if let (Some(game), Some(pick)) = (&game, pick) {
         if pick.is_empty() {
             prefs.games.remove(game);
@@ -2759,6 +2781,33 @@ fn main() {
                 daemon: daemon::Daemon::new(paused),
                 undo: Default::default(),
             });
+            if std::env::var_os("PATCHWORK_BENCH").is_some() {
+                // TEMPORARY main-thread probe
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    let wall = || {
+                        std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .unwrap()
+                            .as_secs_f64()
+                            * 1000.0
+                    };
+                    loop {
+                        let sent = std::time::Instant::now();
+                        let at = wall();
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        let _ = handle.run_on_main_thread(move || {
+                            let _ = tx.send(());
+                        });
+                        let _ = rx.recv();
+                        let late = sent.elapsed().as_secs_f64() * 1000.0;
+                        if late > 20.0 {
+                            eprintln!("MAIN stall at={at:.0} for={late:.0}");
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(4));
+                    }
+                });
+            }
             sync::start_if_synced(app.handle());
             let state = app.state::<App>();
             let paths = state.pw.paths();
@@ -2796,6 +2845,8 @@ fn main() {
             undo::undo_change,
             undo::forget_changes,
             ready,
+            bench_enabled,
+            bench_log,
             native_color_picker,
             overview,
             profile,

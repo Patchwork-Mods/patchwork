@@ -39,6 +39,11 @@ const layer = (name, css) => (css ? `@layer ${name} {\n${css}\n}` : "");
  *  being used, and the cache is cleared when themes or their settings change. */
 const cache = new Map();
 
+/** How long after a screen is shown from the cache to check its theme
+ *  again, so the check doesn't compete with loading the screen itself. */
+const RECHECK_MS = 1500;
+let recheck = null;
+
 /** Applies the themes for `game` (or none, for All games). Paints at once
  *  from the cache when it can, returning without waiting on main.rs. */
 export async function applyTheme(game) {
@@ -48,7 +53,10 @@ export async function applyTheme(game) {
   if (cached) {
     current = cached;
     paint(cached);
-    fetchTheme(key).catch(() => {});
+    clearTimeout(recheck);
+    recheck = setTimeout(() => {
+      if (document.body.dataset.game === key) fetchTheme(key).catch(() => {});
+    }, RECHECK_MS);
     return;
   }
   await fetchTheme(key);

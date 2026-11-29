@@ -46,8 +46,8 @@ impl Extension for Fomod {
     }
 
     fn register(&self, ext: &mut Registrar<'_>) {
-        ext.mod_transform("installer", FomodInstaller)
-            .mod_options("installer", FomodInstaller);
+        ext.mod_transform("installer", FomodInstaller::default())
+            .mod_options("installer", FomodInstaller::default());
     }
 }
 
