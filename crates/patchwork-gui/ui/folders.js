@@ -115,7 +115,7 @@ export async function saveTop(after, _before, moved) {
     .map((t) => (isShown.has(t) ? shown[next++] : t))
     .flatMap((t) => (t.startsWith(TOKEN) ? p.mods.filter((m) => token(m) === t).map((m) => m.name) : [t]));
   const name = moved.startsWith(TOKEN) ? p.folders.find((f) => TOKEN + f.id === moved)?.name : moved;
-  await saveOrder(p.id, p.mods.map((m) => m.name), order, name);
+  await saveOrder(p.id, order, name);
 }
 
 /**

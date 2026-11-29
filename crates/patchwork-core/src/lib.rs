@@ -67,11 +67,11 @@ use std::time::Duration;
 
 pub use error::{Error, Result};
 pub use patchwork::{
-    Builder, Captured, Change, ConfigFileInfo, ConfigSet, ConfigView, DataMove, DeployStatus,
-    Detected, GameInstall, HISTORY_LIMIT, HistoryEntry, ImportOptions, Imported, KnownSummary,
-    KnownVersions, ListInfo, Lookup, ModOptionsInfo, ModOptionsView, Movable, MoveProgress,
-    Patchwork, ProfileChange, SaveTo, SharedSetting, SyncApplied, ToolRan, latest_version,
-    newer_version,
+    Builder, Captured, Change, Checkpoint, ConfigFileInfo, ConfigSet, ConfigView, DataMove,
+    DeployStatus, Detected, Edit, GameInstall, HISTORY_LIMIT, HistoryEntry, ImportOptions,
+    Imported, KnownSummary, KnownVersions, ListInfo, Lookup, ModOptionsInfo, ModOptionsView,
+    Movable, MoveProgress, Patchwork, ProfileChange, SaveTo, SharedSetting, SyncApplied, ToolRan,
+    latest_version, newer_version,
 };
 
 /// The HTTP client every request shares, so connections to a host are kept

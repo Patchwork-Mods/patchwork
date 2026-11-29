@@ -3814,6 +3814,7 @@ fn visit<'a>(
 mod actions;
 mod capture;
 mod changed_folders;
+mod checkpoint;
 mod checks;
 mod config;
 mod extensions;
@@ -3831,6 +3832,7 @@ mod sync;
 mod synced_sets;
 
 pub use capture::{Captured, ToolRan};
+pub use checkpoint::{Checkpoint, Edit};
 pub use config::{ConfigFileInfo, ConfigSet, ConfigView, SaveTo, SharedSetting};
 pub use history::{Change, HISTORY_LIMIT, HistoryEntry};
 pub use lists::ListInfo;

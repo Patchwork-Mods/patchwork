@@ -15,6 +15,7 @@ mod theme_files;
 mod theme_options;
 mod theme_watch;
 mod themes;
+mod undo;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Display;
@@ -96,6 +97,8 @@ struct App {
     work: selfupdate::Work,
     sync: sync::Sync,
     daemon: daemon::Daemon,
+    /// What the main window's changes did, to undo them; see undo.rs.
+    undo: undo::Undo,
 }
 
 /// Forwards core progress to the window as `patchwork://event`.
@@ -2754,6 +2757,7 @@ fn main() {
                 details: details::Details::default(),
                 sync: Default::default(),
                 daemon: daemon::Daemon::new(paused),
+                undo: Default::default(),
             });
             sync::start_if_synced(app.handle());
             let state = app.state::<App>();
@@ -2787,6 +2791,10 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             blockers::apply_fix,
             blockers::preview_undeploy,
+            undo::begin_change,
+            undo::end_change,
+            undo::undo_change,
+            undo::forget_changes,
             ready,
             native_color_picker,
             overview,

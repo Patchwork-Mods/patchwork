@@ -17,13 +17,31 @@ class BlockedError extends Error {
   }
 }
 
-/** Runs a command in main.rs. Errors with blockers come as BlockedErrors. */
-export async function invoke(command, args) {
-  try {
-    return await window.__TAURI__.core.invoke(command, args);
-  } catch (e) {
-    throw e?.blocker ? new BlockedError(e) : e;
-  }
+/**
+ * What undo.js does, which it puts here: `tracked(command, args, work)`
+ * runs `work` as a change to undo if `command` is one, and
+ * `offerUndo(isError)` shows or hides the status bar's Undo button with
+ * each status.
+ */
+export const undoHooks = {
+  tracked: (_command, _args, work) => work(),
+  offerUndo: () => {
+    $("#undo").hidden = true;
+  },
+};
+
+/**
+ * Runs a command in main.rs, as a change to undo if it's one (see
+ * undo.js). Errors with blockers come as BlockedErrors.
+ */
+export function invoke(command, args) {
+  return undoHooks.tracked(command, args, async () => {
+    try {
+      return await window.__TAURI__.core.invoke(command, args);
+    } catch (e) {
+      throw e?.blocker ? new BlockedError(e) : e;
+    }
+  });
 }
 export const { listen } = window.__TAURI__.event;
 
@@ -58,7 +76,7 @@ export function status(text, isError = false) {
   el.classList.toggle("error", isError);
   // An undo only makes sense next to the message it's about. Warnings
   // stay until they've been looked at, since they're easy to miss.
-  $("#undo").hidden = true;
+  undoHooks.offerUndo(isError);
   if (warningsSeen) $("#status-warnings").hidden = true;
 }
 
@@ -113,7 +131,12 @@ export const errorText = (e) => (e instanceof Error ? e.message : String(e));
  * deploying again after a game's folder moved). That's done before this
  * resolves, or, given an `after` list, put there for the caller to do.
  */
-export async function invokeResolving(command, args, { after } = {}) {
+export function invokeResolving(command, args, options) {
+  // one change, with the fixes it took
+  return undoHooks.tracked(command, args, () => resolving(command, args, options));
+}
+
+async function resolving(command, args, { after } = {}) {
   const tried = new Set();
   const key = (fix) => JSON.stringify(fix);
   const followUps = [];

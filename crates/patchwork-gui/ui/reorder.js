@@ -3,7 +3,7 @@
 // keys on one. The ones around the one being moved slide out of its way, and
 // it's saved once it's let go.
 
-import { $, h } from "./dom.js";
+import { h } from "./dom.js";
 import { run, state, status } from "./state.js";
 import { openProfile, showProfile } from "./profile.js";
 
@@ -274,17 +274,16 @@ async function finish(save, list, before, name) {
 async function saveMods(after, _before, name) {
   const p = state.profile;
   const shown = new Set(after);
-  const old = p.mods.map((m) => m.name);
   let next = 0;
-  const order = old.map((n) => (shown.has(n) ? after[next++] : n));
-  await saveOrder(p.id, old, order, name);
+  const order = p.mods.map((m) => (shown.has(m.name) ? after[next++] : m.name));
+  await saveOrder(p.id, order, name);
 }
 
 /**
- * Saves profile `id`'s mods in the order of the names in `order`, from
- * `old`, offering to undo it; `name` is what moved, for the status bar.
+ * Saves profile `id`'s mods in the order of the names in `order`; `name`
+ * is what moved, for the status bar.
  */
-export async function saveOrder(id, old, order, name) {
+export async function saveOrder(id, order, name) {
   let profile;
   try {
     await run("reorder_mods", { id, names: order });
@@ -299,12 +298,4 @@ export async function saveOrder(id, old, order, name) {
   profile.mods = profile.mods.map((n) => Object.assign(mods.get(n.key) ?? n, n));
   showProfile(profile, { keepMods: true });
   status(`Moved ${name}`);
-  const undo = $("#undo");
-  undo.hidden = false;
-  undo.onclick = async () => {
-    undo.hidden = true;
-    await run("reorder_mods", { id, names: old });
-    status(`Put ${name} back`);
-    if (state.profile?.id === id) await openProfile(id);
-  };
 }

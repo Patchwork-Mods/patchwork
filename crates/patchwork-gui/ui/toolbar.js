@@ -169,8 +169,8 @@ document.addEventListener("keydown", (e) => {
 });
 
 // Sorting. It rearranges the mods once rather than keeping them sorted, so
-// they can be moved around by hand afterwards. Since that throws away the
-// old order, the status bar offers to put it back.
+// they can be moved around by hand afterwards. Like any change, it can be
+// undone (see undo.js).
 
 const sortMenu = $("#sort-menu");
 
@@ -187,14 +187,6 @@ async function sortMods(keys, label) {
       return;
     }
     status(`Sorted by ${label}`);
-    const undo = $("#undo");
-    undo.hidden = false;
-    undo.onclick = async () => {
-      undo.hidden = true;
-      await run("reorder_mods", { id, names: before });
-      status("Put the mods back in their old order");
-      if (state.profile?.id === id) await openProfile(id);
-    };
   } finally {
     sortMenu.removeAttribute("aria-busy");
   }

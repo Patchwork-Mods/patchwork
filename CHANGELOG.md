@@ -20,6 +20,7 @@ dialog shows, so the heading has to match the version being released.
 - Deploy warnings stay in the status bar until you've opened them
 - Game cards show how many mod updates are waiting in that game's profiles
 - Downloads from the browser can be reopened from the status bar
+- Ctrl+Z and Ctrl+Shift+Z undo and redo changes to the mod list: removing or adding mods, folders, moving, sorting, turning mods on or off and more
 
 ### Games
 - Added Beat Saber and BeatMods support

@@ -6306,3 +6306,72 @@ async fn what_the_game_provides_is_left_out() {
 }
 
 mod relocate;
+
+#[test]
+fn checkpoints_undo_and_redo_any_change() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pw = Patchwork::builder(Paths::rooted(tmp.path()))
+        .deployer(NoDeployer)
+        .open()
+        .unwrap();
+    pw.add_game(new_game("my-game", "none")).unwrap();
+    let profile = pw.create_profile("my-game", "default").unwrap();
+    let mut loaded = pw.load_profile(&profile).unwrap();
+    for name in ["a", "b"] {
+        loaded.mods.push(ProfileMod {
+            name: name.to_owned(),
+            source: "local".to_owned(),
+            id: name.to_owned(),
+            version: None,
+            enabled: true,
+            priority: 0,
+            game_versions: None,
+            ext: Default::default(),
+            replaces: Vec::new(),
+            seen: None,
+            ignores: Vec::new(),
+            edits: Default::default(),
+            folder: None,
+        });
+    }
+    pw.save_profile(&profile, &loaded).unwrap();
+    pw.add_folder(&profile, "Libs", &["b".to_owned()]).unwrap();
+    let folders = || -> Vec<String> {
+        let loaded = pw.load_profile(&profile).unwrap();
+        loaded.folders.iter().map(|f| f.name.clone()).collect()
+    };
+
+    // nothing changed, nothing to undo
+    let before = pw.checkpoint().unwrap();
+    assert!(pw.edit_since(&before).unwrap().is_none());
+
+    pw.remove_folder(&profile, "Libs").unwrap();
+    let edit = pw.edit_since(&before).unwrap().unwrap();
+    assert_eq!(
+        edit.profiles().into_iter().collect::<Vec<_>>(),
+        std::slice::from_ref(&profile)
+    );
+    assert!(folders().is_empty());
+    pw.undo_edit(&edit).unwrap();
+    assert_eq!(folders(), ["Libs"]);
+    let loaded = pw.load_profile(&profile).unwrap();
+    assert!(loaded.find("b").unwrap().folder.is_some());
+    pw.redo_edit(&edit).unwrap();
+    assert!(folders().is_empty());
+
+    // a change made since in between isn't written over
+    pw.undo_edit(&edit).unwrap();
+    pw.rename_folder(&profile, "Libs", "Libraries").unwrap();
+    let err = pw.redo_edit(&edit).unwrap_err();
+    assert!(err.to_string().contains("changed since"), "{err}");
+    assert_eq!(folders(), ["Libraries"]);
+
+    // a profile a change made goes again when it's undone
+    let before = pw.checkpoint().unwrap();
+    let other = pw.create_profile("my-game", "other").unwrap();
+    let edit = pw.edit_since(&before).unwrap().unwrap();
+    pw.undo_edit(&edit).unwrap();
+    assert!(pw.load_profile(&other).is_err());
+    pw.redo_edit(&edit).unwrap();
+    assert!(pw.load_profile(&other).is_ok());
+}

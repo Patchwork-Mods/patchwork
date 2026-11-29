@@ -145,20 +145,17 @@ const shown = () =>
     enabled: li.querySelector("input[role=switch]").checked,
   }));
 
-/** The order as it was last saved. */
-const saved = () => (state.list?.items ?? []).map((i) => ({ name: i.name, enabled: i.enabled }));
-
 /** Saves the items dragged around in one of the tiers. */
 async function saveOrder(_after, _before, name) {
-  await save(shown(), `Moved ${name}`, saved());
+  await save(shown(), `Moved ${name}`);
 }
 
 async function toggle(name, enabled) {
-  await save(shown(), `${enabled ? "Turned on" : "Turned off"} ${name}`, saved()).catch(() => {});
+  await save(shown(), `${enabled ? "Turned on" : "Turned off"} ${name}`).catch(() => {});
 }
 
-/** Saves `entries` as the open list's order, offering to undo it back to `old`. */
-async function save(entries, message, old) {
+/** Saves `entries` as the open list's order. */
+async function save(entries, message) {
   const { id } = state.profile;
   const list = state.list.id;
   try {
@@ -170,17 +167,9 @@ async function save(entries, message, old) {
     throw new Error("not saved");
   }
   status(message);
-  const undo = $("#undo");
-  undo.hidden = false;
-  undo.onclick = async () => {
-    undo.hidden = true;
-    await run("set_list", { id, list, entries: old });
-    status(`Undid: ${message}`);
-    if (state.profile?.id === id) showProfile(await run("profile", { id }), { keepMods: true });
-  };
 }
 
-/** Runs `action` and saves what it changes, offering to undo it. */
+/** Runs `action` and saves what it changes. */
 async function runAction(action, button) {
   const { id } = state.profile;
   button.disabled = true;
@@ -205,18 +194,6 @@ async function runAction(action, button) {
     refreshList();
   }
   status(message + warned);
-  if (!changed.length) return;
-  const undo = $("#undo");
-  undo.hidden = false;
-  undo.onclick = async () => {
-    undo.hidden = true;
-    for (const l of changed) await run("set_list", { id, list: l.id, entries: l.before });
-    status(`Undid: ${action.title}`);
-    if (state.profile?.id === id) {
-      showProfile(await run("profile", { id }), { keepMods: true });
-      refreshList();
-    }
-  };
 }
 
 $("#list-lock").addEventListener("click", async (e) => {
