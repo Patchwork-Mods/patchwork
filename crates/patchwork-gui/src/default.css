@@ -3499,6 +3499,23 @@ textarea {
   flex: 1;
 }
 
+/* While files are dragged over the window with a game open, which adds
+   them as mods when dropped; see addfile.js. */
+:root[data-dropping]::after {
+  content: "Drop to add as mods";
+  position: fixed;
+  inset: var(--pw-gap);
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--pw-accent);
+  border-radius: var(--pw-radius);
+  background: color-mix(in srgb, var(--pw-bg) 80%, transparent);
+  color: var(--pw-text);
+  font-size: 1.3em;
+  pointer-events: none;
+}
+
 /* What the Mods tab's search box found on a source, under the mods; see
    sourcesearch.js. */
 #mods-more {

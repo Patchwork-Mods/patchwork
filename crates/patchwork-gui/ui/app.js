@@ -28,6 +28,7 @@ import "./sync.js";
 import "./setup.js";
 import "./capture.js";
 import "./addlink.js";
+import "./addfile.js";
 import "./sourcesearch.js";
 import "./wheel.js";
 import "./editmod.js";

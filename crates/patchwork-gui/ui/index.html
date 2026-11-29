@@ -204,6 +204,8 @@
 					<div class="row">
 						<input id="mod-search" class="link-url" name="link" type="search" placeholder="Search mods or paste a link" aria-label="Search this profile's mods, or add one from a link" title="Searches mods or adds a mod from a link" autocomplete="off" spellcheck="false">
 						<button type="submit" class="link-submit" hidden>Add</button>
+						<!-- Adds mods from files on this computer; see addfile.js. -->
+						<button type="button" class="link-pick-file" title="Add mods from files on this computer (or drop them on the window)">From file…</button>
 					</div>
 					<!-- What Enter does: adds the mod for a link, or searches a source
 					     for more mods (#mods-more); see sourcesearch.js. -->
@@ -343,6 +345,8 @@
 						<input id="browse-search" class="link-url" name="link" type="search" placeholder="Search mods or paste a link" aria-label="Search for mods, or add one from a link" title="Searches every source ticked below, or adds a mod from a link" autocomplete="off" spellcheck="false">
 						<!-- Only shown while the box holds a link. -->
 						<button type="submit" class="link-submit" hidden>Add</button>
+						<!-- Adds mods from files on this computer; see addfile.js. -->
+						<button type="button" class="link-pick-file" title="Add mods from files on this computer (or drop them on the window)">From file…</button>
 					</div>
 					<!-- Says where a link in the box adds the mod from. -->
 					<small class="link-hint muted" hidden></small>
