@@ -874,8 +874,27 @@ pub fn check_files(state: &DeployState, check: Check) -> Result<Vec<(Dest, Drift
 }
 
 /// Whether the file at `path` is there but isn't what was deployed to it.
+///
+/// A link to the file it was deployed from is taken to be unchanged and one
+/// of another size to be changed, as with [`Check::Quick`], so only a copy
+/// of the same size is read: games like FTL deploy files of a gigabyte,
+/// which would otherwise be hashed every time a profile is shown.
 pub(crate) fn changed_since_deployed(path: &Path, entry: &DeployedFile) -> bool {
-    path.is_file() && ContentHash::of_file(path).ok() != Some(entry.hash)
+    let Ok(meta) = path.metadata() else {
+        return false;
+    };
+    if !meta.is_file() {
+        return false;
+    }
+    if let Ok(src) = entry.src.metadata() {
+        if same_file(&meta, &src) {
+            return false;
+        }
+        if meta.len() != src.len() {
+            return true;
+        }
+    }
+    ContentHash::of_file(path).ok() != Some(entry.hash)
 }
 
 fn backup_path(backups: &Path, dst: &Dest) -> PathBuf {
