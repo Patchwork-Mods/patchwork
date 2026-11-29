@@ -3230,24 +3230,107 @@ textarea {
 }
 
 /* Settings → Folders, patchwork's own folders; see locations.js. */
+/* A tree: what's in Data (.app-folder-inside) is indented under it. Each
+   row is a name with a few words about it, a bar of its size against the
+   biggest's (--pw-folder-size, 0 to 1), its size, and buttons. The path is
+   its tooltip, and its right-click menu copies it. */
 .app-folders {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 64px auto auto;
+  column-gap: var(--pw-gap);
 }
 
-.app-folder .grow,
+.app-folder {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: center;
+  min-height: 34px;
+  padding: 2px 6px;
+  border-radius: var(--pw-radius);
+}
+
+.app-folder:hover {
+  background: var(--pw-hover);
+}
+
+.app-folder-name {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-folder-about {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-folder-inside .app-folder-name {
+  padding-left: 20px;
+  position: relative;
+}
+
+/* the tree's line: ├ for each, └ for the last */
+.app-folder-inside .app-folder-name::before {
+  content: "";
+  position: absolute;
+  left: 6px;
+  top: -12px;
+  bottom: -12px;
+  border-left: 1px solid var(--pw-border);
+}
+
+.app-folder-inside .app-folder-name::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  top: 50%;
+  width: 8px;
+  border-top: 1px solid var(--pw-border);
+}
+
+.app-folder-inside:not(:has(+ .app-folder-inside)) .app-folder-name::before {
+  bottom: 50%;
+}
+
+.app-folder-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--pw-progress-track);
+  overflow: hidden;
+}
+
+.app-folder-bar::before {
+  content: "";
+  display: block;
+  height: 100%;
+  width: calc(var(--pw-folder-size, 0) * 100%);
+  min-width: 2px;
+  background: var(--pw-progress);
+  border-radius: inherit;
+}
+
+.app-folder-size {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.app-folder-actions {
+  display: flex;
+  justify-content: end;
+  gap: 4px;
+}
+
 #profile-settings-instance .grow {
   flex: 1;
   min-width: 0;
-}
-
-.app-folder-path {
-  overflow-wrap: anywhere;
-  user-select: text;
 }
 
 #data-move-dialog {
@@ -3799,8 +3882,24 @@ dialog.settings .other-tab {
   gap: 2px;
 }
 
+/* "Saved ✓", flashed by autosave.js after each save. */
 .settings-saved {
   margin-right: auto;
+  opacity: 0;
+}
+
+.settings-saved.flash {
+  animation: pw-saved-flash 1.6s ease-out;
+}
+
+@keyframes pw-saved-flash {
+  0%, 60% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+:root[data-motion="reduced"] .settings-saved.flash {
+  animation: none;
+  opacity: 1;
 }
 
 /* Offering background sync once something's shared or linked. */
@@ -4013,6 +4112,7 @@ dialog.settings .other-tab {
   border: 1px solid var(--pw-border);
   border-radius: var(--pw-radius);
   cursor: pointer;
+  position: relative;
 }
 
 .theme-choice:hover {
@@ -4108,13 +4208,83 @@ dialog.settings .other-tab {
   font-weight: 400;
 }
 
-.computers-about {
+.computers-intro {
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+
+.computers-intro p {
   margin: 0;
-  padding-left: 20px;
+}
+
+/* "Learn more": a button whose panel shows on hover, on focus, or while
+   it's clicked open (aria-expanded); see dom.js. */
+.learn-more {
+  position: relative;
+}
+
+.learn-more-panel {
+  display: none;
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 4px);
+  right: 0;
+  width: min(340px, 70vw);
+  margin: 0;
+  padding: 8px 8px 8px 24px;
+  font-size: 12px;
+  color: var(--pw-text);
+  background: var(--pw-surface);
+  border: 1px solid var(--pw-border);
+  border-radius: var(--pw-radius);
+  box-shadow: var(--pw-shadow-lg);
+}
+
+.learn-more:hover .learn-more-panel,
+.learn-more:not(.learn-more-dismissed) > button:focus-visible + .learn-more-panel,
+.learn-more > button[aria-expanded="true"] + .learn-more-panel {
+  display: block;
 }
 
 .computers-about li+li {
   margin-top: 4px;
+}
+
+/* My computers' two halves of linking, side by side when there's room. */
+.computers-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--pw-gap);
+}
+
+.computers-step {
+  padding: 10px var(--pw-gap);
+  border: 1px solid var(--pw-border);
+  border-radius: var(--pw-radius);
+  align-content: start;
+}
+
+.computers-step h3 {
+  margin: 0;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.computers-step > button {
+  align-self: start;
+}
+
+.step-number {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  font-size: 11px;
+  color: var(--pw-accent-text);
+  background: var(--pw-accent);
 }
 
 /* Download progress (see progress.js). A mod's row or card gets .downloading
@@ -4193,4 +4363,72 @@ dialog.settings .other-tab {
   background: var(--pw-progress);
   opacity: 0.5;
   animation: none;
+}
+
+/* Choices shown as cards, each a radio with an icon, a name and a line
+   about it, like Share's modes. */
+.option-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 8px;
+}
+
+.option-card {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto auto;
+  column-gap: 8px;
+  align-items: center;
+  padding: 10px;
+  border: 1px solid var(--pw-border);
+  border-radius: var(--pw-radius);
+  cursor: pointer;
+}
+
+.option-card input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.option-card svg {
+  grid-row: 1 / 3;
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  color: var(--pw-muted);
+}
+
+.option-card:hover {
+  background: var(--pw-hover);
+}
+
+.option-card:has(input:checked) {
+  border-color: var(--pw-accent);
+  box-shadow: inset 0 0 0 1px var(--pw-accent);
+}
+
+.option-card:has(input:checked) svg {
+  color: var(--pw-accent);
+}
+
+.option-card:has(input:focus-visible) {
+  outline: 2px solid var(--pw-focus);
+  outline-offset: 2px;
+}
+
+.option-card:has(input:disabled) {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* "Download from the browser": the two ways to get each file. */
+.downloads-steps {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 13px;
 }

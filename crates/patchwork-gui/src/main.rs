@@ -2867,6 +2867,7 @@ fn main() {
             locations::open_game_folder,
             locations::open_profile_folder,
             locations::plan_data_move,
+            locations::clean_store,
             locations::move_data,
             locations::restart_app,
             detect_games,

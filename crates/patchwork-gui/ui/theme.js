@@ -673,7 +673,7 @@ export async function renderGameTheme(game) {
   const showNone = gameTheme || automatic.accent || set === "none";
   gameThemeSelect.replaceChildren(
     h("option", { value: "" }, `Automatic: ${automaticShows}`),
-    showNone ? h("option", { value: "none" }, `${usual} (your usual theme), without the game's ${gameTheme ? "theme" : "color"}`) : null,
+    showNone ? h("option", { value: "none" }, `Your theme (${usual})`) : null,
     own.length ? h("optgroup", { label: "This game's themes" }, ...own.map(option)) : null,
     h(
       "optgroup",

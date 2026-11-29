@@ -31,6 +31,14 @@ pub(crate) enum DataCommand {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Remove mods' files that nothing uses any more: mods taken out of
+    /// every profile, and old versions of updated ones. Going back to an
+    /// older deploy downloads what it needs again; local mods are kept.
+    Clean {
+        /// Only say how much it would remove.
+        #[arg(long)]
+        dry_run: bool,
+    },
 }
 
 /// Runs `command`, or with none says where everything is. Opens patchwork
@@ -44,6 +52,22 @@ pub(crate) fn run(paths: Paths, command: Option<DataCommand>) -> Result<()> {
         Some(DataCommand::Move { to, mods, dry_run }) => {
             let what = if mods { Movable::Store } else { Movable::Data };
             move_data(paths, what, to, dry_run)
+        }
+        Some(DataCommand::Clean { dry_run }) => {
+            let _paused = patchwork_daemon::pause(&paths)?;
+            let pw = open(paths, crate::Printer)?;
+            let found = if dry_run {
+                pw.unused_store()?
+            } else {
+                pw.clean_store()?
+            };
+            let mb = found.bytes as f64 / 1e6;
+            match (dry_run, found.mods) {
+                (_, 0) if found.bytes == 0 => println!("nothing to remove"),
+                (true, n) => println!("would remove {n} mods' files ({mb:.1} MB)"),
+                (false, n) => println!("removed {n} mods' files ({mb:.1} MB)"),
+            }
+            Ok(())
         }
     }
 }

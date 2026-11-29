@@ -259,3 +259,34 @@ export function tagIcon() {
   svg.append(path, hole);
   return svg;
 }
+
+// "Learn more" buttons: `<span class="learn-more"><button aria-expanded>`
+// then a `.learn-more-panel`. Hovering or focusing the button shows the
+// panel (see default.css); clicking it, or Enter or Space, keeps it open
+// until it's clicked again, Escape is pressed or something else is clicked.
+document.addEventListener("click", (e) => {
+  const button = e.target.closest?.(".learn-more > button");
+  for (const other of document.querySelectorAll('.learn-more > button[aria-expanded="true"]')) {
+    if (other !== button && !other.parentElement.contains(e.target)) other.setAttribute("aria-expanded", "false");
+  }
+  if (button) button.setAttribute("aria-expanded", String(button.getAttribute("aria-expanded") !== "true"));
+});
+
+document.addEventListener(
+  "keydown",
+  (e) => {
+    if (e.key !== "Escape") return;
+    const button = e.target.closest?.(".learn-more > button");
+    if (button?.getAttribute("aria-expanded") === "true" || button?.matches(":focus-visible")) {
+      button.setAttribute("aria-expanded", "false");
+      // just this, not the dialog it's in
+      e.preventDefault();
+      e.stopPropagation();
+      button.parentElement.classList.add("learn-more-dismissed");
+      button.addEventListener("blur", () => button.parentElement.classList.remove("learn-more-dismissed"), {
+        once: true,
+      });
+    }
+  },
+  true,
+);

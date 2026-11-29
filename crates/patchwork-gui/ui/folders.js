@@ -130,9 +130,7 @@ export function folderSection({ folder, mods, all }, { item, layout, movable }) 
   const empty = h(
     "p",
     { class: "folder-empty muted" },
-    folder.linked
-      ? `Empty. Mods put in it from the folder button on each mod go into it in every profile that has it${friends(folder)}.`
-      : "Empty. Put mods in it from the folder button on each mod.",
+    "Empty. Put mods in it with each mod's folder button.",
   );
   const toggle = h("input", {
     type: "checkbox",
@@ -199,50 +197,39 @@ export function folderSection({ folder, mods, all }, { item, layout, movable }) 
     },
     "⋯",
   );
+  // Small badges for who has the folder: 💻 only here (or on the user's
+  // computers), 👥 everyone gets it but turns it on themselves, 🔗 the same
+  // folder in other profiles. Their tooltips say the rest.
+  const onlyHere = (title) =>
+    h(
+      "span",
+      { class: "badge folder-shared", title },
+      state.profile.devicesLinked ? "💻 Your computers only" : "💻 This computer only",
+    );
   const shared = folder.personal
-    ? h(
-        "span",
-        {
-          class: "badge folder-shared",
-          title: state.profile.devicesLinked
-            ? "These mods go to your linked computers, but not to anyone else the profile's shared with."
-            : "These mods stay on this computer: they aren't synced to anyone the profile's shared with. Link your other computers in Settings to have them there too.",
-        },
-        state.profile.devicesLinked ? "Only on your computers" : "Only on this computer",
+    ? onlyHere(
+        state.profile.devicesLinked
+          ? "Goes to your linked computers, not to anyone the profile's shared with"
+          : "Not synced to anyone the profile's shared with",
       )
     : folder.optional
     ? h(
         "span",
-        {
-          class: "badge folder-shared",
-          title:
-            "Everyone the profile's shared with gets these mods, but each person turns them on for themselves. " +
-            "Turning them on or off here is just for you.",
-        },
-        "Optional",
+        { class: "badge folder-shared", title: "Everyone the profile's shared with gets it, and turns it on for themselves" },
+        "👥 Everyone turns on",
       )
     : folder.linked && [
       h(
         "span",
         {
           class: "badge folder-shared",
-          title: folder.alsoIn.length
-            ? `Shared with ${folder.alsoIn.join(", ")}. Changing what's in it changes it there too${friends(folder)}; turning its mods on or off is this profile's own.`
-            : `Shared with other profiles. Changing what's in it changes it there too${friends(folder)}; turning its mods on or off is this profile's own.`,
+          title: `${folder.alsoIn.length ? `Also in ${folder.alsoIn.join(", ")}` : "Also in other profiles"}: changing what's in it changes it there too${friends(folder)}`,
         },
         folder.alsoIn.length
-          ? `Shared with ${folder.alsoIn.length} ${folder.alsoIn.length === 1 ? "profile" : "profiles"}`
-          : "Shared",
+          ? `🔗 Shared with ${folder.alsoIn.length} ${folder.alsoIn.length === 1 ? "profile" : "profiles"}`
+          : "🔗 Shared",
       ),
-      folder.personalSet &&
-        h(
-          "span",
-          {
-            class: "badge folder-shared",
-            title: `Only on ${where()}: it's in this profile just for you, so no one else it's shared with gets these mods.`,
-          },
-          state.profile.devicesLinked ? "Only on your computers" : "Only on this computer",
-        ),
+      folder.personalSet && onlyHere("In this profile just for you, so no one it's shared with gets it"),
     ];
   const head = h(
     "div",
@@ -571,14 +558,12 @@ function otherRow(other) {
       label,
     );
   const already = other.already.length
-    ? `This profile has ${other.already.join(", ")} already, and keeps its own ${
-        other.already.length === 1 ? "copy" : "copies"
-      }.`
+    ? `Already in this profile: ${other.already.join(", ")}`
     : null;
   // A synced profile asks who gets it, unless it's only followed here, when
   // it's just for this person whatever.
   const ask = state.profile.synced && !other.personal;
-  const same = "changing what's in it changes it in every profile that has it";
+  const same = "adding, removing or reordering its mods changes it in every profile that has it, while turning them on or off is each profile's own";
   return h(
     "li",
     {},
@@ -590,19 +575,19 @@ function otherRow(other) {
       h(
         "span",
         { class: "set-actions" },
-        act("Copy in", false, false, {
+        act("Copy", false, false, {
           title: "Copy its mods in as a folder of this profile's own, which changes apart from the other's",
         }),
         ask &&
-          act("Just for me", true, true, {
-            title: `Use the same folder here, only on ${where()}: no one else this profile's shared with gets it`,
+          act("Share just for me", true, true, {
+            title: `Use the same folder here, only on ${where()}: no one else this profile's shared with gets it; ${same}`,
           }),
-        act(ask ? "For everyone" : "Add", true, false, {
+        act(ask ? "Share with everyone" : "Share", true, false, {
           class: "primary",
           title: other.personal
-            ? `Use the same folder here, only on ${where()}: you follow this profile, so what you add is just for you`
+            ? `Use the same folder here, only on ${where()}, since you follow this profile; ${same}`
             : ask
-            ? `Use the same folder here, and everyone this profile's shared with gets it as a folder of the profile's own; ${same}`
+            ? `Use the same folder here, and everyone this profile's shared with gets it too; ${same}. What they change in it stays in this profile until you say otherwise.`
             : `Use the same folder here: ${same}`,
         }),
       ),
@@ -614,11 +599,6 @@ function otherRow(other) {
       h("br"),
       whose(other),
       already && [h("br"), already],
-      other.personal && [h("br"), `You follow this profile, so added it's only on ${where()}.`],
-      ask && [
-        h("br"),
-        "This profile's synced. For everyone, the people it's shared with get it too; what they change in it stays in this profile until you say otherwise.",
-      ],
     ),
   );
 }

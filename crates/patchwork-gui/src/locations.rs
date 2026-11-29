@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use patchwork_core::cancel::Cancel;
 use patchwork_core::deploy::DeployTarget;
 use patchwork_core::paths::Locations;
-use patchwork_core::{DataMove, Movable, MoveProgress};
+use patchwork_core::{DataMove, Movable, MoveProgress, StoreCleanup};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -166,6 +166,24 @@ pub async fn plan_data_move(handle: AppHandle, what: Movable, to: String) -> Cmd
     // sizing the store reads every file in it
     tauri::async_runtime::spawn_blocking(move || {
         handle.state::<App>().pw.plan_move(what, Path::new(&to))
+    })
+    .await
+    .map_err(msg)?
+    .map_err(msg)
+}
+
+/// The mods' files nothing uses any more: how many and how big, or with
+/// `remove`, removing them; see [`patchwork_core::Patchwork::clean_store`].
+#[tauri::command]
+pub async fn clean_store(handle: AppHandle, remove: bool) -> CmdResult<StoreCleanup> {
+    // reads every profile's history and sizes what's unused
+    tauri::async_runtime::spawn_blocking(move || {
+        let pw = &handle.state::<App>().pw;
+        if remove {
+            pw.clean_store()
+        } else {
+            pw.unused_store()
+        }
     })
     .await
     .map_err(msg)?

@@ -6,15 +6,13 @@
 
 import { invoke, listen, status } from "./state.js";
 import { $, copyString, h } from "./dom.js";
+import { onContext } from "./menu.js";
 
 const FOLDERS = {
-  config: {
-    name: "Settings",
-    about: "Your own games, rulesets and themes, and the app's preferences. It stays where it is.",
-  },
+  config: { name: "Settings", about: "Your games, themes and preferences" },
   data: {
     name: "Data",
-    about: "Profiles, mods' files, backups of game files mods replaced, and what's deployed where.",
+    about: "Profiles, mods, backups",
     movable: "Where should Patchwork's data go?",
     title: "Move Patchwork's data",
     // a folder of its own, in a folder with other things in
@@ -22,16 +20,20 @@ const FOLDERS = {
   },
   store: {
     name: "Mod files",
-    about: "Every mod's files, kept once however many profiles use them. Usually in Data; it's most of its size, so it can move on its own.",
-    movedAbout: "Every mod's files, kept once however many profiles use them. Moved out of Data.",
+    about: "Each mod's files, kept once",
+    // it's most of Data's size, so it can move on its own
     movable: "Where should the mods' files go?",
     title: "Move mods' files",
     own: "patchwork-mods",
+    in: "data",
   },
-  profiles: { name: "Profiles", about: "Each profile's mod list and lockfile. In Data." },
-  backups: { name: "Backups", about: "The game files mods replaced, put back when they're undeployed. In Data." },
-  cache: { name: "Cache", about: "Downloads in progress and what sources last said. Safe to delete." },
+  profiles: { name: "Profiles", about: "Mod lists and lockfiles", in: "data" },
+  backups: { name: "Backups", about: "Game files mods replaced", in: "data" },
+  cache: { name: "Cache", about: "Downloads and lookups; safe to delete" },
 };
+
+/** The order folders are listed in, with what's in Data under it. */
+const ORDER = ["config", "data", "store", "profiles", "backups", "cache"];
 
 export function size(bytes) {
   if (bytes < 1e3) return `${bytes} B`;
@@ -40,44 +42,69 @@ export function size(bytes) {
   return `${(bytes / 1e9).toFixed(2)} GB`;
 }
 
-/** Fills in the Folders tab, with sizes as they're worked out. */
+/** Each folder's size once it's worked out, for the bars. */
+let sizes = new Map();
+
+/** Fills in the Folders tab, as a tree with what's in Data under it, with
+ *  sizes (and bars comparing them) as they're worked out. */
 export async function renderFolders() {
   const { folders, home } = await invoke("app_folders");
   const homeNote = $("#app-folders-home");
   homeNote.hidden = !home;
   homeNote.textContent = home ? `PATCHWORK_HOME puts everything in ${home}.` : "";
-  $("#app-folders-list").replaceChildren(...folders.map(folderRow));
+  sizes = new Map();
+  const rank = (f) => {
+    const i = ORDER.indexOf(f.id);
+    return i < 0 ? ORDER.length : i;
+  };
+  const sorted = [...folders].sort((a, b) => rank(a) - rank(b));
+  $("#app-folders-list").replaceChildren(...sorted.map(folderRow));
   for (const f of folders) {
     if (!f.exists) continue;
     invoke("folder_size", { id: f.id }).then(
       (bytes) => {
+        sizes.set(f.id, bytes);
         const cell = document.querySelector(`#app-folders-list [data-size="${f.id}"]`);
         if (cell) cell.textContent = size(bytes);
+        showBars();
       },
       () => {},
     );
   }
 }
 
+/** Sets each folder's bar against the biggest one's. */
+function showBars() {
+  const biggest = Math.max(1, ...sizes.values());
+  for (const [id, bytes] of sizes) {
+    const bar = document.querySelector(`#app-folders-list [data-folder="${id}"] .app-folder-bar`);
+    bar?.style.setProperty("--pw-folder-size", String(bytes / biggest));
+  }
+}
+
 function folderRow(f) {
   const about = FOLDERS[f.id] ?? { name: f.id, about: "" };
+  // mods' files moved out of Data are a folder of their own
+  const inside = about.in && !f.moved;
   const open = () => invoke("open_app_folder", { id: f.id }).catch((err) => status(String(err), true));
-  return h(
+  const move = Boolean(about.movable);
+  const clean = f.id === "store" && f.exists;
+  const li = h(
     "li",
-    { class: "app-folder stack", "data-folder": f.id },
+    { class: `app-folder${inside ? " app-folder-inside" : ""}`, "data-folder": f.id, title: f.path },
     h(
-      "div",
-      { class: "row" },
-      h("b", { class: "grow" }, about.name, f.moved ? h("small", { class: "muted" }, " (moved)") : null),
-      h("small", { class: "muted", "data-size": f.id }, f.exists ? "…" : "Not made yet"),
+      "span",
+      { class: "app-folder-name" },
+      h("b", {}, about.name),
+      f.moved ? h("small", { class: "muted" }, " (moved)") : null,
+      h("small", { class: "muted app-folder-about" }, about.about),
     ),
-    h("code", { class: "app-folder-path", title: f.path }, f.path),
-    h("small", { class: "muted" }, (f.moved && about.movedAbout) || about.about),
+    h("span", { class: "app-folder-bar", "aria-hidden": "true" }),
+    h("small", { class: "muted app-folder-size", "data-size": f.id }, f.exists ? "…" : "Not made yet"),
     h(
-      "div",
-      { class: "row end" },
-      h("button", { type: "button", onclick: () => copyString(f.path, "Copied the path") }, "Copy path"),
-      h("button", { type: "button", onclick: open }, "Open"),
+      "span",
+      { class: "app-folder-actions" },
+      inside ? null : h("button", { type: "button", onclick: open }, "Open"),
       f.usual
         ? h(
             "button",
@@ -85,10 +112,77 @@ function folderRow(f) {
             "Move back",
           )
         : null,
-      about.movable ? h("button", { type: "button", onclick: () => startMove(f.id) }, "Move…") : null,
+      move ? h("button", { type: "button", onclick: () => startMove(f.id) }, "Move…") : null,
+      clean ? h("button", { type: "button", onclick: startClean }, "Clean up…") : null,
     ),
   );
+  onContext(li, () => [
+    { label: "Open", run: open },
+    { label: "Copy path", run: () => copyString(f.path, "Copied the path") },
+    f.usual && { label: "Move back", title: `Back to ${f.usual}`, run: () => startMove(f.id, f.usual) },
+    move && { label: "Move…", run: () => startMove(f.id) },
+    clean && { label: "Clean up…", run: startClean },
+  ]);
+  return li;
 }
+
+// Removing mods' files nothing uses any more: what would go is worked out
+// first, to ask before removing it.
+
+const cleanDialog = $("#store-clean-dialog");
+let cleaning = false;
+
+async function startClean() {
+  const go = $("#store-clean-go");
+  go.disabled = true;
+  go.textContent = "Remove";
+  $("#store-clean-error").hidden = true;
+  $("#store-clean-summary").textContent = "Working out what isn't used…";
+  cleanDialog.showModal();
+  try {
+    const found = await invoke("clean_store", { remove: false });
+    if (!found.bytes) {
+      $("#store-clean-summary").textContent = "Nothing to clean up: every mod's files are in use.";
+      return;
+    }
+    const mods = `${found.mods.toLocaleString()} mod${found.mods === 1 ? "" : "s"}`;
+    $("#store-clean-summary").textContent = `${size(found.bytes)} isn't used, the files of ${mods}.`;
+    go.textContent = `Remove ${size(found.bytes)}`;
+    go.disabled = false;
+  } catch (err) {
+    $("#store-clean-summary").textContent = "";
+    showCleanError(err);
+  }
+}
+
+function showCleanError(err) {
+  const p = $("#store-clean-error");
+  p.textContent = String(err);
+  p.hidden = false;
+}
+
+$("#store-clean-go").addEventListener("click", async () => {
+  if (cleaning) return;
+  cleaning = true;
+  const go = $("#store-clean-go");
+  go.disabled = true;
+  go.textContent = "Removing…";
+  try {
+    const removed = await invoke("clean_store", { remove: true });
+    cleanDialog.close();
+    status(`Freed ${size(removed.bytes)}`);
+    renderFolders();
+  } catch (err) {
+    go.textContent = "Remove";
+    showCleanError(err);
+  } finally {
+    cleaning = false;
+  }
+});
+
+cleanDialog.addEventListener("cancel", (e) => {
+  if (cleaning) e.preventDefault();
+});
 
 // Moving the data folder, or the mods' files (the store).
 

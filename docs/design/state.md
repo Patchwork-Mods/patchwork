@@ -59,6 +59,13 @@ The data folder can be moved somewhere else (Settings → Folders, or
   `locations.toml` says they were moved
 - `<data>/source-files/`: which stored file each download is
 
+Store entries nothing uses are removed by `patchwork data clean` (or
+Settings → Folders → Clean up). Kept are those in any profile's lockfile,
+listed as a local mod by any profile, personal layer or set, or deployed
+(`deployments/`), plus local mods in the deploy history and anything
+changed in the last hour. Other entries only the history has go, and
+rolling back downloads them again.
+
 ## Deploying
 
 - `<data>/deployments/<game>.json`: every file patchwork put in a game folder

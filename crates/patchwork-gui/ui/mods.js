@@ -180,8 +180,7 @@ function authorLink(item) {
   return a;
 }
 
-const PRIORITY_TITLE =
-  "Priority: mods with a higher one load later, so they win when two change the same file, wherever they are in the list. Mods with the same priority go by their place in it. Click to change it, or use the arrow keys.";
+const PRIORITY_TITLE = "Priority: higher wins conflicts. Click or use the arrow keys.";
 
 /** A priority with its sign, like "+2" or "−1". */
 const signed = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : "0");

@@ -3837,6 +3837,7 @@ mod capture;
 mod changed_folders;
 mod checkpoint;
 mod checks;
+mod cleanup;
 mod config;
 mod extensions;
 mod folders;
@@ -3854,6 +3855,7 @@ mod synced_sets;
 
 pub use capture::{Captured, ToolRan};
 pub use checkpoint::{Checkpoint, Edit};
+pub use cleanup::StoreCleanup;
 pub use config::{ConfigFileInfo, ConfigSet, ConfigView, SaveTo, SharedSetting};
 pub use history::{Change, HISTORY_LIMIT, HistoryEntry};
 pub use lists::ListInfo;

@@ -65,6 +65,12 @@ impl Store {
         }
     }
 
+    /// Drops what's remembered about an entry that's been removed.
+    pub fn forget(&self, path: &Path) {
+        let mut listed = self.listed.lock().unwrap_or_else(|e| e.into_inner());
+        listed.remove(path);
+    }
+
     /// Copies a local artifact into the store.
     pub fn ingest_path(&self, path: &Path, format: ArtifactFormat) -> Result<ContentHash> {
         match format {

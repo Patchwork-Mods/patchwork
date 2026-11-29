@@ -654,6 +654,97 @@ impl Source for Versioned {
 }
 
 #[tokio::test]
+async fn cleaning_the_store_keeps_what_is_used() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("mods");
+    fs::create_dir_all(&dir).unwrap();
+    let source = std::sync::Arc::new(Versioned {
+        dir,
+        version: std::sync::Mutex::new("1.0".to_owned()),
+    });
+    let pw = Patchwork::builder(Paths::rooted(tmp.path()))
+        .source(SharedSource(source.clone()))
+        .source(LocalFiles)
+        .deployer(NoDeployer)
+        .open()
+        .unwrap();
+    pw.add_game(new_game("my-game", "none")).unwrap();
+    set_up_game(&pw, tmp.path());
+    let profile = pw.create_profile("my-game", "default").unwrap();
+    let spec = |id: &str| ModSpec {
+        source: "versioned".to_owned(),
+        id: id.to_owned(),
+        version: None,
+    };
+    let local = tmp.path().join("local.txt");
+    fs::write(&local, "local").unwrap();
+    pw.add_mod(&profile, spec("a"), None, true).await.unwrap();
+    pw.add_mod(&profile, spec("gone"), None, true)
+        .await
+        .unwrap();
+    pw.add_mod(&profile, local_spec(&local), None, true)
+        .await
+        .unwrap();
+    pw.apply(&pw.plan_deploy(&profile).await.unwrap()).unwrap();
+    let hashes = |pw: &Patchwork| -> Vec<(String, ContentHash, ArtifactFormat)> {
+        let lock = pw.load_lock(&profile).unwrap().unwrap();
+        lock.mods
+            .iter()
+            .map(|m| (m.id.clone(), m.hash, m.format))
+            .collect()
+    };
+    let before = hashes(&pw);
+
+    // `a` updated, and `gone` and the local mod taken out, then deployed
+    *source.version.lock().unwrap() = "2.0".to_owned();
+    pw.lock(&profile, true).await.unwrap();
+    let local_id = before
+        .iter()
+        .find(|(id, ..)| id != "a" && id != "gone")
+        .unwrap();
+    let local_name = pw
+        .load_lock(&profile)
+        .unwrap()
+        .unwrap()
+        .mods
+        .into_iter()
+        .find(|m| m.source == "local")
+        .unwrap()
+        .name;
+    pw.remove_mods(&profile, &["gone".to_owned(), local_name])
+        .unwrap();
+    pw.apply(&pw.plan_deploy(&profile).await.unwrap()).unwrap();
+    let after = hashes(&pw);
+    assert_eq!(after.len(), 1);
+
+    // nothing's old enough yet
+    assert_eq!(pw.unused_store().unwrap().mods, 0);
+    let found = pw.sweep_store(false, std::time::Duration::ZERO).unwrap();
+    // updating locked `gone` 2.0 too, before it was taken out
+    assert_eq!(found.mods, 3, "a 1.0 and both of gone");
+    let removed = pw.sweep_store(true, std::time::Duration::ZERO).unwrap();
+    assert_eq!(removed.mods, 3);
+    assert!(removed.bytes > 0);
+
+    let has = |(_, hash, format): &(String, ContentHash, ArtifactFormat)| {
+        pw.store.contains(hash, *format)
+    };
+    assert!(has(&after[0]), "a 2.0 is locked");
+    assert!(has(local_id), "local mods in the history are kept");
+    let old: Vec<_> = before.iter().filter(|m| m.0 != local_id.0).collect();
+    assert!(
+        old.iter().all(|m| !has(m)),
+        "a 1.0 and gone are only in the history"
+    );
+    assert_eq!(
+        pw.sweep_store(false, std::time::Duration::ZERO)
+            .unwrap()
+            .mods,
+        0
+    );
+}
+
+#[tokio::test]
 async fn updating_some_mods_leaves_the_rest_locked() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("mods");

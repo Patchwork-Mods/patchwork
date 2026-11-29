@@ -15,7 +15,7 @@
 //       <p class="error settings-error" hidden></p>
 //       (fields' labels say what changed, or data-label="…" where they don't read well)
 //       <div class="row end">
-//         <small class="muted settings-saved">Changes are saved as you make them.</small>
+//         <small class="muted settings-saved"></small>   flashes "Saved ✓" on each save
 //         <button type="button" value="cancel">Close</button>
 //
 // Whoever saves a setting does it through `change()`, which runs saves (and
@@ -72,6 +72,9 @@ class Autosave {
     this.dialog = dialog;
     this.form = dialog.querySelector("form");
     this.error = dialog.querySelector(".settings-error");
+    this.saved = dialog.querySelector(".settings-saved");
+    this.saved?.setAttribute("aria-live", "polite");
+    this.savedTimer = null;
     /** Each thing's history, as `{ done, undone }`, the latest of each last. */
     this.histories = new Map();
     this.key = null;
@@ -199,6 +202,7 @@ class Autosave {
     }
     if (!saved) return false;
     if (saved.undo) this.record({ label, tab, undo: saved.undo, redo: saved.redo }, history);
+    else this.flashSaved();
     status(saved.message ?? `Saved the ${label}`);
     // its own errors are in the status bar already
     if (saved.afterwards) await this.queue(saved.afterwards).catch(() => {});
@@ -212,6 +216,7 @@ class Autosave {
    * after.
    */
   record(change, history = this.history) {
+    this.flashSaved();
     history.done.push({ tab: this.shownTab(), ...change });
     if (history.done.length > KEPT) history.done.shift();
     history.undone = [];
@@ -247,6 +252,21 @@ class Autosave {
     } finally {
       this.showButtons();
     }
+  }
+
+  /** Shows "Saved ✓" by the Close button for a moment. */
+  flashSaved() {
+    if (!this.saved) return;
+    clearTimeout(this.savedTimer);
+    this.saved.textContent = "Saved ✓";
+    this.saved.classList.remove("flash");
+    // restarts the fade for a save straight after another
+    void this.saved.offsetWidth;
+    this.saved.classList.add("flash");
+    this.savedTimer = setTimeout(() => {
+      this.saved.classList.remove("flash");
+      this.saved.textContent = "";
+    }, 1600);
   }
 
   showButtons() {

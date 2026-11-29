@@ -293,7 +293,7 @@
 				     once it's locked; see renderDependencies() in mods.js. -->
 				<details id="dependencies" hidden>
 					<summary></summary>
-					<p class="muted">Downloaded because the mods above need them. Add one to the list to pick its version, or have a mod in the list stand in for it, like a fork of it.</p>
+					<p class="muted">Downloaded because the mods above need them.</p>
 					<ul id="dependencies-list" class="mod-list"></ul>
 				</details>
 				<p id="mods-empty" class="empty" hidden></p>
@@ -504,7 +504,6 @@
 						<button type="button" data-browse="path">Browse…</button>
 						<button type="button" data-open-folder="install" title="Open the install folder">Open</button>
 					</div>
-					<small class="muted">Undeploy first to move a game that has mods deployed.</small>
 				</div>
 				<p id="game-settings-env" class="muted" data-panel="general" hidden></p>
 				<!-- Filled in from what the game's deployer takes; see
@@ -519,7 +518,6 @@
 							<option value="hardlink">Hard linking (saves space)</option>
 							<option value="symlink">Symlinking</option>
 						</select>
-						<small class="muted">Undeploy first to change this for a game that has mods deployed.</small>
 					</label>
 					<div id="game-settings-deployer" class="stack"></div>
 				</fieldset>
@@ -541,19 +539,14 @@
 				</fieldset>
 				<!-- Filled in from the game's other roots; see games.js. -->
 				<fieldset id="game-settings-roots" class="stack" data-panel="general" hidden>
-					<legend>Other folders</legend>
-					<small class="muted">
-						Folders outside the game's own that patchwork puts a few files in. Leave them empty to use
-						where patchwork finds them. Undeploy first to move one that has files deployed.
-					</small>
+					<legend title="Folders outside the game's own that Patchwork puts a few files in">Other folders</legend>
 					<div id="game-settings-prefix" class="field" hidden>
-						<label for="game-settings-prefix-input">Wine prefix</label>
+						<label for="game-settings-prefix-input" title="Where a Windows game keeps its files when it runs through Proton or Wine">Wine prefix</label>
 						<div class="row">
 							<input id="game-settings-prefix-input" name="prefix" autocomplete="off">
 							<button type="button" data-browse="prefix">Browse…</button>
 							<button type="button" data-open-folder="prefix" title="Open the Wine prefix">Open</button>
 						</div>
-						<small class="muted">Where a Windows game keeps its files when it runs through Proton or Wine.</small>
 					</div>
 					<div id="game-settings-root-list" class="stack"></div>
 				</fieldset>
@@ -575,7 +568,7 @@
 				</p>
 				<p id="game-settings-error" class="error settings-error" hidden></p>
 				<div class="row end">
-					<small class="muted settings-saved">Changes are saved as you make them.</small>
+					<small class="muted settings-saved"></small>
 					<button type="button" value="cancel" formnovalidate>Close</button>
 				</div>
 			</form>
@@ -615,46 +608,56 @@
 				</fieldset>
 				<fieldset id="computers" class="stack" data-panel="computers">
 					<legend>My computers</legend>
-					<p class="muted">Link the computers you play on so they all have the same profiles.</p>
-					<ul class="muted computers-about">
-						<li>Every profile on a linked computer shows up on the others, including ones you make later.</li>
-						<li>When you change a profile on one computer, the others get the change the next time Patchwork (or
-							background sync) is running on both.</li>
-						<li>Profiles you've shared with friends, or joined from them, are included.</li>
-					</ul>
-					<p class="muted">To link two computers, press <b>Create ticket</b> on one and paste the ticket on the other.</p>
+					<!-- "Learn more" shows the details on hover, focus or click;
+					     see the .learn-more handler in dom.js. -->
+					<div class="row computers-intro">
+						<p class="muted">Link the computers you play on so they all have the same profiles.</p>
+						<span class="learn-more">
+							<button type="button" class="link" aria-expanded="false" aria-controls="computers-about">Learn more</button>
+							<ul id="computers-about" class="learn-more-panel computers-about" role="tooltip">
+								<li>Every profile on a linked computer shows up on the others, including ones you make later.</li>
+								<li>When you change a profile on one computer, the others get the change the next time Patchwork (or
+									background sync) is running on both.</li>
+								<li>Profiles you've shared with friends, or joined from them, are included.</li>
+							</ul>
+						</span>
+					</div>
 					<p id="computers-state" class="muted" hidden>This computer is linked to your others.</p>
 					<div id="computers-peers" class="field" hidden>
-						<span>Your other computers <small class="muted">name them to tell them apart; names stay on this
-								computer</small></span>
+						<span>Your other computers</span>
 						<ul id="computers-peer-list" class="peer-list"></ul>
 						<small id="computers-me" class="muted"></small>
 					</div>
-					<div id="computers-ticket" class="field" hidden>
-						<label for="computers-text">On your other computer, open <b>Settings</b>
-							and paste this ticket under <b>My
-								computers</b></label>
-						<textarea id="computers-text" readonly rows="4"></textarea>
-						<small class="muted">Keep Patchwork open here until it has linked. The ticket lets whoever has it change every
-							profile here, so don't give it to anyone else.</small>
-					</div>
-					<div id="computers-join" class="field">
-						<label for="computers-paste">Got a ticket from your other computer? Paste it here and press <b>Link</b></label>
-						<textarea id="computers-paste" rows="3" autocomplete="off" spellcheck="false"></textarea>
+					<!-- The two halves of linking: making a ticket here, and
+					     pasting one made on the other computer. -->
+					<div class="computers-steps">
+						<section id="computers-make" class="computers-step stack">
+							<h3><span class="step-number" aria-hidden="true">1</span> On this computer</h3>
+							<button type="button" id="computers-create">Create ticket</button>
+							<div id="computers-ticket" class="field" hidden>
+								<textarea id="computers-text" readonly rows="4" aria-label="Ticket to paste on your other computer"></textarea>
+								<div class="row">
+									<button type="button" id="computers-copy">Copy</button>
+									<small class="muted">Anyone with it can change all your profiles.</small>
+								</div>
+							</div>
+						</section>
+						<section id="computers-join" class="computers-step stack">
+							<h3><span class="step-number" aria-hidden="true">2</span> On the other one</h3>
+							<textarea id="computers-paste" rows="3" autocomplete="off" spellcheck="false"
+								aria-label="Ticket from your other computer" placeholder="Paste the ticket"></textarea>
+							<button type="button" id="computers-submit">Link</button>
+						</section>
 					</div>
 					<div id="computers-offer"></div>
 					<p id="computers-error" class="error" hidden></p>
 					<div class="row end">
 						<button type="button" id="computers-unlink" class="danger-text" hidden>Unlink</button>
-						<button type="button" id="computers-copy" hidden>Copy</button>
-						<button type="button" id="computers-create">Create ticket</button>
-						<button type="button" id="computers-submit">Link</button>
 					</div>
 				</fieldset>
 				<fieldset id="daemon" class="stack" data-panel="daemon">
 					<legend>Background</legend>
-					<p class="muted">Keeps working after you close Patchwork: synced profiles still send and receive changes, and
-						mod updates are still checked for. It starts when you log in, and each job below can be turned off.</p>
+					<p class="muted">Keeps syncing and checking for updates after Patchwork closes.</p>
 					<div class="section-rule">Settings</div>
 					<label class="daemon-enabled"><input type="checkbox" id="daemon-enabled" name="daemon-enabled">
 						<span>Work in the background</span></label>
@@ -678,7 +681,7 @@
 				     folder or mods' files somewhere else; see locations.js. -->
 				<fieldset id="app-folders" class="stack" data-panel="folders">
 					<legend>Folders</legend>
-					<p class="muted">Where Patchwork keeps its own files. Each game's folders are in its own settings.</p>
+					<p class="muted hint">Where Patchwork keeps its own files. Each game's folders are in its own settings.</p>
 					<p id="app-folders-home" class="muted hint" hidden></p>
 					<ul id="app-folders-list" class="app-folders"></ul>
 					<p id="app-folders-error" class="error" hidden></p>
@@ -708,24 +711,21 @@
 					<div class="field">
 						<label class="row"><input type="checkbox" id="appearance-reduce-motion">
 							<span>Reduce motion</span></label>
-						<small class="muted">Stops themes' moving backgrounds and the app's animations. Always on when your
-							system asks for less motion.</small>
+						<small class="muted">Also on when your system asks for it.</small>
 					</div>
 					<div class="field">
 						<label for="appearance-game-themes">Game themes</label>
 						<select id="appearance-game-themes">
-							<option value="on">Full</option>
-							<option value="accent">Accent only</option>
-							<option value="off">Off</option>
+							<option value="on">Full: the game's own theme replaces yours</option>
+							<option value="accent">Accent only: yours, in the game's color</option>
+							<option value="off">Off: always yours</option>
 						</select>
-						<small class="muted">While a game is open, its own theme takes the place of yours when it has one, or
-							its color is used for yours. A game's settings can pick another theme for it.</small>
 					</div>
 					<p id="appearance-problems" class="error" hidden></p>
 				</fieldset>
 				<p id="settings-error" class="error settings-error" hidden></p>
 				<div class="row end">
-					<small class="muted settings-saved">Changes are saved as you make them.</small>
+					<small class="muted settings-saved"></small>
 					<button type="button" value="cancel" formnovalidate>Close</button>
 				</div>
 			</form>
@@ -766,7 +766,7 @@
 				</fieldset>
 				<p id="profile-settings-error" class="error settings-error" hidden></p>
 				<div class="row end">
-					<small class="muted settings-saved">Changes are saved as you make them.</small>
+					<small class="muted settings-saved"></small>
 					<button type="button" value="cancel" formnovalidate>Close</button>
 				</div>
 			</form>
@@ -784,8 +784,7 @@
 					<label for="capture-name">Keep them in the mod</label>
 					<input id="capture-name" name="name" required list="capture-names" placeholder="DynDOLOD output" autocomplete="off">
 					<datalist id="capture-names"></datalist>
-					<small class="muted">Added to the end of the profile, or added to if it's a mod captured into before. The
-						files are taken out of the game's folder and deployed again from the mod.</small>
+					<small class="muted">Taken out of the game folder and deployed from this mod.</small>
 				</div>
 				<p id="capture-error" class="error" hidden></p>
 				<div class="row end">
@@ -844,11 +843,6 @@
 		<dialog id="other-folders-dialog">
 			<form method="dialog" class="stack">
 				<h2>Add a folder from another profile</h2>
-				<p class="muted">
-					<b>Add</b> uses the same folder in both: adding, removing or reordering its mods changes it in
-					every profile that has it, while turning them on or off is each profile's own.
-					<b>Copy in</b> makes a folder of this profile's own instead.
-				</p>
 				<ul id="other-folders-list" class="history"></ul>
 				<p id="other-folders-error" class="error" hidden></p>
 				<div class="row end">
@@ -919,18 +913,21 @@
 					<small id="share-me" class="muted"></small>
 				</div>
 				<div id="share-modes" class="stack">
-					<label class="row">
-						<input type="radio" name="mode" value="write" checked>
-						<span>With friends <small class="muted">everyone can add, remove and change mods, and every change goes to
-								everyone</small></span>
-					</label>
-					<label class="row">
-						<input type="radio" name="mode" value="read">
-						<span>Read only <small class="muted">others get your mods and your changes; mods they add stay on their
-								computer</small></span>
-					</label>
-					<small class="muted">Just want this profile on your own computers? Link them under <b>My computers</b> in
-						<b>Settings</b> instead; that brings every profile across.</small>
+					<div class="option-cards">
+						<label class="option-card" title="Everyone can add, remove and change mods, and every change goes to everyone">
+							<input type="radio" name="mode" value="write" checked>
+							<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/></svg>
+							<b>With friends</b>
+							<small class="muted">Everyone can change the mods.</small>
+						</label>
+						<label class="option-card" title="Others get your mods and your changes; mods they add stay on their computer">
+							<input type="radio" name="mode" value="read">
+							<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+							<b>Read only</b>
+							<small class="muted">They follow your changes.</small>
+						</label>
+					</div>
+					<small class="muted">Just for your own computers? Use <button type="button" id="share-computers" class="link">My computers</button>.</small>
 				</div>
 				<div id="share-ticket" class="field" hidden>
 					<label for="share-text">Send this ticket; they choose <b>Join…</b>
@@ -955,8 +952,7 @@
 				<div class="field">
 					<label for="join-text">Paste the ticket someone made with <b>Share…</b></label>
 					<textarea id="join-text" name="ticket" rows="4" autocomplete="off" spellcheck="false"></textarea>
-					<small class="muted">Patchwork has to be open on their computer, or on the computer of someone else who's
-						joined. The profile's mods are downloaded here, but nothing is deployed until you deploy it.</small>
+					<small class="muted">Their Patchwork has to be open. Nothing deploys until you do.</small>
 				</div>
 				<p id="join-error" class="error" hidden></p>
 				<div class="row end">
@@ -991,6 +987,21 @@
 
 		<!-- Moving the data folder, or just the mods' files: what it'd do,
 		     then how far it's got; see locations.js. -->
+		<!-- Removing mods' files nothing uses any more; see locations.js. -->
+		<dialog id="store-clean-dialog">
+			<form method="dialog" class="stack">
+				<h2>Clean up mods' files</h2>
+				<p id="store-clean-summary"></p>
+				<p class="muted">This removes the files of mods that no profile has any more, and old versions of
+					mods that were updated. Going back to an older deploy downloads what it needs again.
+					Local mods and anything deployed are always kept.</p>
+				<p id="store-clean-error" class="error" hidden></p>
+				<div class="row end">
+					<button value="cancel" id="store-clean-close">Cancel</button>
+					<button type="button" id="store-clean-go" class="primary" disabled>Remove</button>
+				</div>
+			</form>
+		</dialog>
 		<dialog id="data-move-dialog">
 			<form method="dialog" class="stack">
 				<h2 id="data-move-title">Move Patchwork's data</h2>
@@ -1050,11 +1061,9 @@
 				<h2 id="game-versions-title"></h2>
 				<p id="game-versions-source" class="muted"></p>
 				<label class="field">
-					<span>Works with <small class="muted">versions or ranges like <code>1.5.97</code>,
-							<code>1.6.*</code>
-							or <code>&gt;=1.6.640 &lt;1.7</code>; separate several with
-							commas</small></span>
-					<input name="versions" autocomplete="off" spellcheck="false">
+					<span>Works with</span>
+					<input name="versions" autocomplete="off" spellcheck="false" placeholder="1.5.97, 1.6.*, >=1.6.640 <1.7"
+						title="Versions or ranges, separated by commas">
 				</label>
 				<p id="game-versions-error" class="error" hidden></p>
 				<div class="row end">
@@ -1070,8 +1079,6 @@
 		<dialog id="edit-mod-dialog">
 			<form id="edit-mod-form" class="stack">
 				<h2 id="edit-mod-title"></h2>
-				<p class="hint muted">Changes are kept in the profile. Anything left as its source has it
-					follows the source when that changes.</p>
 				<div id="edit-mod-fields" class="stack"></div>
 				<p id="edit-mod-error" class="error" hidden></p>
 				<div class="row end">
@@ -1097,10 +1104,7 @@
 		<dialog id="history-dialog">
 			<form method="dialog" class="stack">
 				<h2>History</h2>
-				<p class="muted">
-					Patchwork saves the states of the files whenever it makes changes. This allows you to roll
-					back to previous versions easily
-				</p>
+				<p class="muted">Roll back to an earlier deploy.</p>
 				<ol id="history-list" class="history"></ol>
 				<div class="row end">
 					<button value="close" autofocus>Close</button>
@@ -1112,11 +1116,11 @@
 		<dialog id="downloads-dialog">
 			<form method="dialog" class="stack">
 				<h2>Download from the browser</h2>
-				<p class="hint">
-					These mods' site only lets you start their downloads yourself. Open each one's page and
-					click <b>Mod Manager Download</b>, and patchwork takes the file from there. Or download it
-					however you like and choose the file.
-				</p>
+				<p class="hint">Their site only lets you start these downloads yourself.</p>
+				<ol class="downloads-steps muted">
+					<li><b>Open page</b> → click <b>Mod Manager Download</b></li>
+					<li>or <b>Choose file…</b> you downloaded</li>
+				</ol>
 				<ul id="downloads-list" class="downloads"></ul>
 				<p id="downloads-status" hidden></p>
 				<div class="row end">

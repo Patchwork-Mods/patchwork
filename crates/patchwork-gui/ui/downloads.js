@@ -111,8 +111,16 @@ $("#status-downloads").addEventListener("click", () => {
 
 function row(item) {
   const buttons = [
-    h("button", { type: "button", onclick: () => openExternal(item.pending.page) }, "Open page"),
-    h("button", { type: "button", onclick: () => chooseFile(item) }, "Choose file…"),
+    h(
+      "button",
+      { type: "button", title: "Open its page, then click Mod Manager Download there", onclick: () => openExternal(item.pending.page) },
+      "Open page",
+    ),
+    h(
+      "button",
+      { type: "button", title: "Or download it however you like and choose the file", onclick: () => chooseFile(item) },
+      "Choose file…",
+    ),
   ];
   if (item.done) {
     return h(

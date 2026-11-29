@@ -13,6 +13,7 @@ import { closeProfileMenu, menuTarget, openProfile, refresh, renderSidebar } fro
 import { openGame } from "./games.js";
 import { go } from "./nav.js";
 import { offerDaemon, offerDaemonAfterJoining } from "./daemon.js";
+import { openSettings } from "./settings.js";
 
 /** The last sync's warnings for each profile (or "" for the whole sync),
  * so a round of syncs that each warn reads as one message to open rather
@@ -85,6 +86,7 @@ function peerName(peer) {
     type: "text",
     value: saved,
     placeholder: "Give them a name",
+    title: "Names stay on this computer",
     maxlength: 64,
     spellcheck: "false",
     "aria-label": `Name for ${peer.id}`,
@@ -183,8 +185,8 @@ $("#share-profile").addEventListener("click", async () => {
   const note = $("#share-state");
   note.hidden = !sharingStatus;
   note.textContent = following
-    ? "You follow this profile, so you can only pass it on read only. Mods you add stay on this computer."
-    : "This profile is already synced; a new ticket lets more people join.";
+    ? "You follow this profile, so you can only pass it on read only."
+    : "Already synced; a new ticket lets more people join.";
   $("#share-leave").hidden = !sharingStatus;
   $("#share-peers").hidden = true;
   if (sharingStatus) renderPeers("share", sharing.id).catch(() => {});
@@ -229,10 +231,8 @@ shareForm.addEventListener("submit", async (e) => {
     submit.disabled = false;
   }
   $("#share-note").textContent = writable
-    ? "Keep Patchwork open here until they've joined. Anyone with the ticket can change this profile for everyone, " +
-      "and that can't be taken back, so only give it to people you mean to."
-    : "Keep Patchwork open here until they've joined. They get your mods and your changes, and can pass the " +
-      "profile on to each other, but only you can change what everyone gets.";
+    ? "Anyone with it can change this profile for good, so only send it to friends."
+    : "They get your changes, and only you can change what everyone gets.";
   showTicket(ticket);
   sharingStatus ??= { writable };
   renderPeers("share", profile.id).catch(() => {});
@@ -243,6 +243,11 @@ shareForm.addEventListener("submit", async (e) => {
 });
 
 $("#share-copy").addEventListener("click", () => copyText(shareForm.elements.ticket));
+
+$("#share-computers").addEventListener("click", () => {
+  $("#share-dialog").close();
+  openSettings("computers").catch(() => {});
+});
 
 $("#share-leave").addEventListener("click", async () => {
   const profile = sharing;

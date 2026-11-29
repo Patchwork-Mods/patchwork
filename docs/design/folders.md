@@ -544,8 +544,8 @@ checks. That's a lot of machinery for groups of friends. In order of cost:
        `include_personally` stays, for `patchwork set personal`.
      - CLI: `folder use --personal`, `set include --personal`, `folder
        everywhere <folder>`, `folder keep <folder>`. GUI: "From another
-       profile…" has Copy in, Just for me and For everyone for a synced
-       profile; `UiFolder::synced_in` names the synced profiles with a
+       profile…" has Copy, Share just for me and Share with everyone for
+       a synced profile; `UiFolder::synced_in` names the synced profiles with a
        folder for everyone, which the messages about changing a linked
        folder add ("and everyone X is shared with").
      - Not done: the friend's name in the issue, and a desktop

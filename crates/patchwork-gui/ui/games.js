@@ -630,7 +630,6 @@ const rootOrigins = { set: "", definition: "", prefix: " in the Wine prefix" };
 function rootField(root, set) {
   const id = `game-settings-root-${root.id}`;
   const name = `root-${root.id}`;
-  const found = root.path ? `Found${rootOrigins[root.origin] ?? ""}: ${root.path}` : root.problem;
   return h(
     "div",
     { class: "field" },
@@ -638,11 +637,19 @@ function rootField(root, set) {
     h(
       "div",
       { class: "row" },
-      h("input", { id, name, value: set ?? "", placeholder: root.path ?? "Not found", autocomplete: "off" }),
+      h("input", {
+        id,
+        name,
+        value: set ?? "",
+        // left empty, it's wherever patchwork finds it
+        placeholder: root.path ? `Found automatically: ${root.path}` : "Not found",
+        title: root.path ? `Found${rootOrigins[root.origin] ?? ""}: ${root.path}` : "",
+        autocomplete: "off",
+      }),
       h("button", { type: "button", "data-browse": name }, "Browse…"),
       h("button", { type: "button", "data-open-folder": root.id, title: `Open the ${root.id} folder` }, "Open"),
     ),
-    h("small", { class: "muted" }, root.origin === "set" ? "" : found),
+    root.path ? null : h("small", { class: "muted" }, root.problem),
   );
 }
 
@@ -684,7 +691,7 @@ async function fillGeneral(id) {
   $("#game-settings-prefix").hidden = !settings.usesPrefix;
   settingsForm.elements.prefix.defaultValue = install.prefix ?? "";
   settingsForm.elements.prefix.value = settingsForm.elements.prefix.defaultValue;
-  settingsForm.elements.prefix.placeholder = settings.prefix ?? "Not found";
+  settingsForm.elements.prefix.placeholder = settings.prefix ? `Found automatically: ${settings.prefix}` : "Not found";
   $("#game-settings-root-list").replaceChildren(
     ...rootSettings.map((r) => rootField(r, install.roots?.[r.id])),
   );

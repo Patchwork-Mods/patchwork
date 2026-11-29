@@ -511,6 +511,26 @@ impl Patchwork {
         Ok(())
     }
 
+    /// The mods and lockfile of the last deploy and of each in the
+    /// history, for [`Patchwork::clean_store`].
+    pub(super) fn deployed_mods(
+        &self,
+        profile: &ProfileRef,
+    ) -> Result<Vec<(Vec<ProfileMod>, Lockfile)>> {
+        let files = self
+            .history_numbers(profile)?
+            .into_iter()
+            .map(|n| self.history_file(profile, n))
+            .chain([self.deployed_file(profile)]);
+        let mut found = Vec::new();
+        for file in files {
+            if let Some(deployed) = read_deployed(&file)? {
+                found.push((deployed.mods, deployed.lock));
+            }
+        }
+        Ok(found)
+    }
+
     fn history_file(&self, profile: &ProfileRef, number: u32) -> PathBuf {
         self.history_dir(profile).join(format!("{number}.toml"))
     }
