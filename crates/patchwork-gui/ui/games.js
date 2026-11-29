@@ -12,6 +12,7 @@ import { renderGameAppearance, saveGameAppearance, setGameAppearance } from "./e
 import { autosave } from "./autosave.js";
 
 function showScreen(screen) {
+  if (screen !== "games" && document.body.dataset.screen === "games") trimOthers();
   document.body.dataset.screen = screen;
   $("#games-screen").hidden = screen !== "games";
   $("#sidebar").hidden = screen !== "game";
@@ -27,7 +28,8 @@ export async function showGames() {
   renderGames();
   showScreen("games");
   // Updates may have been found or made since the overview was fetched,
-  // so the cards' update counts are brought up to date behind the scenes.
+  // so the cards' update counts are brought up to date behind the scenes;
+  // only cards whose game changed are rebuilt (see cardFor).
   invoke("overview")
     .then((overview) => {
       if (document.body.dataset.screen !== "games") return;
@@ -42,6 +44,26 @@ const gameQuery = () => gameSearch.value.trim();
 let renders = 0;
 
 /**
+ * The cards built so far, by game id, with what each was built from, so a
+ * render keeps the cards of games that haven't changed instead of building
+ * hundreds of them again on every Back.
+ */
+const cards = new Map();
+
+/**
+ * How many "Not installed" cards are drawn. Most of the picker's cards are
+ * games the user doesn't have, and WebKitGTK pays for every one each time
+ * the picker is shown, so they're drawn a batch at a time as the user
+ * scrolls towards them (see `more`), and dropped again on leaving.
+ */
+const OTHERS_FIRST = 24;
+const OTHERS_BATCH = 48;
+let othersShown = OTHERS_FIRST;
+/** The games for "Not installed", all of them, from the last render. */
+let othersAll = [];
+let lastQuery = "";
+
+/**
  * Lays out the games matching the search, best first: the favorites, then
  * the ones with an install folder set, then the rest, with adding a game at
  * the very end.
@@ -52,15 +74,27 @@ async function renderGames() {
   const query = gameQuery();
   const shown = query ? await findGames(games, query).catch(() => null) : games;
   if (!shown || render !== renders) return;
+  if (query !== lastQuery) {
+    lastQuery = query;
+    othersShown = OTHERS_FIRST;
+  }
   const favorites = new Set(state.overview.favorites);
+  const profiles = new Map();
+  for (const p of state.overview.profiles) {
+    if (!profiles.has(p.game)) profiles.set(p.game, []);
+    profiles.get(p.game).push(p);
+  }
+  const card = (g) => cardFor(g, profiles.get(g.id) ?? [], favorites.has(g.id));
   const rest = shown.filter((g) => !favorites.has(g.id));
   // a game whose folder has gone shows as not installed, but keeps its settings
   const installed = rest.filter((g) => g.install && !g.missing);
-  const others = rest.filter((g) => !g.install || g.missing);
-  fillSection($("#favorite-games"), shown.filter((g) => favorites.has(g.id)));
-  // While searching, adding a game is only offered when nothing matches.
-  fillSection($("#installed-games"), installed);
-  fillSection($("#other-games"), others, query ? null : addGameCard());
+  othersAll = rest.filter((g) => !g.install || g.missing);
+  fillSection($("#favorite-games"), shown.filter((g) => favorites.has(g.id)).map(card));
+  fillSection($("#installed-games"), installed.map(card));
+  fillOthers(card, query);
+  // forget the cards of games that have gone
+  const known = new Set(games.map((g) => g.id));
+  for (const id of cards.keys()) if (!known.has(id)) cards.delete(id);
   $("#games-empty").hidden = shown.length > 0 || !query;
   $("#games-empty").replaceChildren(
     `No games match “${query}”. `,
@@ -68,11 +102,77 @@ async function renderGames() {
   );
 }
 
-/** Fills in a section's cards and count, hiding it when it'd be empty. */
-function fillSection(section, games, extra = null) {
-  section.querySelector(".game-grid").replaceChildren(...games.map(gameCard), ...(extra ? [extra] : []));
-  section.querySelector(".count").textContent = games.length;
-  section.hidden = !games.length && !extra;
+/** How the last render built a card, for `more` to draw further ones the same way. */
+let lastCard = null;
+
+/**
+ * Fills "Not installed" with its first `othersShown` cards, then a marker
+ * that draws more when scrolled near, or, once they're all drawn, adding a
+ * game (not while searching: then it's only offered when nothing matches).
+ */
+function fillOthers(card, query = lastQuery) {
+  lastCard = card;
+  const drawn = othersAll.slice(0, othersShown).map(card);
+  const extra = drawn.length < othersAll.length ? moreMarker : query ? null : (addCard ??= addGameCard());
+  fillSection($("#other-games"), drawn, extra, othersAll.length);
+  if (extra === moreMarker) {
+    // observing again reports whether it's still in reach after this batch
+    moreObserver.unobserve(moreMarker);
+    moreObserver.observe(moreMarker);
+  }
+}
+
+let addCard = null;
+const moreMarker = h("li", { class: "games-more", "aria-hidden": "true" });
+const moreObserver = new IntersectionObserver(
+  (entries) => {
+    if (!entries.some((e) => e.isIntersecting) || !lastCard) return;
+    othersShown += OTHERS_BATCH;
+    fillOthers(lastCard);
+  },
+  { root: $("#games-screen"), rootMargin: "800px 0px" },
+);
+
+/**
+ * Drops the "Not installed" cards below what the user has scrolled to, as
+ * the picker is left, so showing it again doesn't pay for them.
+ */
+function trimOthers() {
+  if (!lastCard || othersShown <= OTHERS_FIRST) return;
+  const screen = $("#games-screen");
+  const reach = screen.getBoundingClientRect().bottom + screen.clientHeight;
+  const grid = $("#other-games .game-grid");
+  let keep = 0;
+  for (const li of grid.children) {
+    if (li === moreMarker || li.getBoundingClientRect().top > reach) break;
+    keep++;
+  }
+  othersShown = Math.max(OTHERS_FIRST, keep);
+  fillOthers(lastCard);
+}
+
+/**
+ * Puts `items` in a section's grid, leaving it alone if they're already
+ * there, and its count (`count` if not all of them are drawn), hiding it
+ * when it'd be empty.
+ */
+function fillSection(section, items, extra = null, count = items.length) {
+  const grid = section.querySelector(".game-grid");
+  const want = extra ? [...items, extra] : items;
+  const have = grid.children;
+  if (have.length !== want.length || want.some((li, i) => have[i] !== li)) grid.replaceChildren(...want);
+  section.querySelector(".count").textContent = count;
+  section.hidden = !count && !extra;
+}
+
+/** A game's card: the one already built if nothing it shows has changed. */
+function cardFor(g, profiles, favorite) {
+  const key = JSON.stringify([g, favorite, profiles.map((p) => [p.id, p.name, p.updates])]);
+  const built = cards.get(g.id);
+  if (built?.key === key) return built.li;
+  const li = gameCard(g, profiles, favorite);
+  cards.set(g.id, { key, li });
+  return li;
 }
 
 /**
@@ -85,13 +185,12 @@ async function findGames(games, query) {
   return ids.map((id) => byId.get(id)).filter(Boolean);
 }
 
-function gameCard(g) {
-  const profiles = profilesOf(g.id);
+function gameCard(g, profiles, favorite) {
   const count = profiles.length;
   const card = h(
     "li",
     {},
-    favoriteButton(g),
+    favoriteButton(g, favorite),
     editButton(g),
     h(
       "button",
@@ -161,8 +260,7 @@ function gameMenu(g) {
 const starPath = "M12 2.5l2.9 6 6.6.8-4.9 4.6 1.3 6.5L12 17.2l-5.9 3.2 1.3-6.5-4.9-4.6 6.6-.8z";
 
 /** The star in a card's corner, which pins the game to the top. */
-function favoriteButton(g) {
-  const on = state.overview.favorites.includes(g.id);
+function favoriteButton(g, on) {
   const label = on ? `Unfavorite ${g.name}` : `Favorite ${g.name}`;
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("viewBox", "0 0 24 24");

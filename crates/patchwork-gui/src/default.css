@@ -408,6 +408,13 @@ button.link {
   gap: calc(var(--pw-gap) * 1.5);
 }
 
+/* Where more "Not installed" cards get drawn as it's scrolled near (games.js). */
+.game-grid>.games-more {
+  grid-column: 1 / -1;
+  height: 1px;
+  margin-top: calc(var(--pw-gap) * -1.5);
+}
+
 /* The li holds the card and its favorite star, laid over the card's corner
    (a button can't go inside another). */
 .game-grid>li {
