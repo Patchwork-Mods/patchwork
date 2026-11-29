@@ -903,6 +903,41 @@ body[data-sidebar="collapsed"] #sidebar:not([data-open]) {
   justify-content: space-between;
 }
 
+/* Several mods selected at once, to act on them all; see select.js. */
+#mods-selection {
+  gap: 6px;
+}
+
+#mods-selection-count {
+  color: var(--pw-muted);
+}
+
+.mod-row.selected {
+  background: var(--pw-selection);
+  box-shadow: inset 0 0 0 2px var(--pw-accent);
+}
+
+.mod-card.selected {
+  outline: 2px solid var(--pw-accent);
+  outline-offset: 1px;
+}
+
+/* The box dragged out from empty space in the Mods tab to select mods. */
+.selection-box {
+  position: fixed;
+  z-index: 50;
+  pointer-events: none;
+  background: var(--pw-selection);
+  border: 1px solid var(--pw-accent);
+  border-radius: 2px;
+}
+
+.box-selecting,
+.box-selecting * {
+  user-select: none;
+  cursor: default;
+}
+
 /* A button that drops down a list of choices, drawn from <details>. */
 .menu {
   position: relative;

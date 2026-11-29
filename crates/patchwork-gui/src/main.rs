@@ -1283,6 +1283,20 @@ fn set_enabled(
     profile_detail(&app.pw, id)
 }
 
+/// Turns several mods on or off at once, as one change.
+#[tauri::command]
+fn set_mods_enabled(
+    app: State<'_, App>,
+    id: String,
+    names: Vec<String>,
+    enabled: bool,
+) -> CmdResult<ProfileDetail> {
+    app.pw
+        .set_mods_enabled(&profile_ref(&id)?, &names, enabled)
+        .map_err(msg)?;
+    profile_detail(&app.pw, id)
+}
+
 /// Gives a mod a new priority; mods with a higher one load later, so they
 /// win when two provide the same file.
 #[tauri::command]
@@ -1341,6 +1355,12 @@ fn remove_mod(app: State<'_, App>, id: String, name: String) -> CmdResult<()> {
     app.pw.remove_mod(&profile_ref(&id)?, &name).map_err(msg)
 }
 
+/// Takes several mods out of the profile at once, as one change.
+#[tauri::command]
+fn remove_mods(app: State<'_, App>, id: String, names: Vec<String>) -> CmdResult<()> {
+    app.pw.remove_mods(&profile_ref(&id)?, &names).map_err(msg)
+}
+
 /// Makes a folder called `name` with `mods` in it, where the first of
 /// them is.
 #[tauri::command]
@@ -1388,6 +1408,20 @@ fn set_mod_folder(
 ) -> CmdResult<ProfileDetail> {
     app.pw
         .set_mod_folder(&profile_ref(&id)?, &name, folder.as_deref())
+        .map_err(msg)?;
+    profile_detail(&app.pw, id)
+}
+
+/// Moves several mods into `folder`, or out of theirs, as one change.
+#[tauri::command]
+fn set_mods_folder(
+    app: State<'_, App>,
+    id: String,
+    names: Vec<String>,
+    folder: Option<String>,
+) -> CmdResult<ProfileDetail> {
+    app.pw
+        .set_mods_folder(&profile_ref(&id)?, &names, folder.as_deref())
         .map_err(msg)?;
     profile_detail(&app.pw, id)
 }
@@ -2788,6 +2822,7 @@ fn main() {
             set_source_setting,
             check_source_settings,
             set_enabled,
+            set_mods_enabled,
             set_priority,
             mod_fields,
             game_fields,
@@ -2795,6 +2830,7 @@ fn main() {
             picture_preview,
             set_mod_edits,
             remove_mod,
+            remove_mods,
             revert_profile,
             profile_history,
             rollback_profile,
@@ -2803,6 +2839,7 @@ fn main() {
             rename_folder,
             remove_folder,
             set_mod_folder,
+            set_mods_folder,
             set_personal,
             set_folder_enabled,
             set_folder_optional,

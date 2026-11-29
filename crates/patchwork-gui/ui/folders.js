@@ -377,6 +377,31 @@ export function folderItems(m) {
   ];
 }
 
+/** Where several mods can go at once: any folder not all of them are in, out of theirs, or a new one. */
+export function folderItemsForAll(mods) {
+  const names = mods.map((m) => m.name);
+  const owns = mods.map(folderOf);
+  // a personal or shared set's mods are moved from their own menus
+  const movable = owns.every((f) => !f?.personal);
+  const count = `${mods.length} mods`;
+  const moveAll = async (folder) => {
+    const profile = await run("set_mods_folder", { id: state.profile.id, names, folder: folder?.id ?? null });
+    showProfile(profile);
+    status(folder ? `Put ${count} in ${folder.name}` : `Took ${count} out of their folders`);
+  };
+  return [
+    ...state.profile.folders
+      .filter((f) => !f.personal && movable && owns.some((own) => own !== f))
+      .map((f) => ({
+        label: f.linked ? `Move to ${f.name} (shared)` : f.optional ? `Move to ${f.name} (optional)` : `Move to ${f.name}`,
+        run: () => moveAll(f),
+      })),
+    movable && owns.some(Boolean) && { label: "Take out of their folders", run: () => moveAll(null) },
+    "-",
+    { label: "New folder…", run: () => newFolder(names) },
+  ];
+}
+
 async function moveTo(m, folder) {
   const profile = await run("set_mod_folder", {
     id: state.profile.id,

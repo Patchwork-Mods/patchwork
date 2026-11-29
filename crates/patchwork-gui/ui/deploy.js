@@ -199,6 +199,11 @@ export function updateMod(m) {
   return previewUpdates([m.key], m.name);
 }
 
+/** Shows the updates for several mods at once, to pick which to take. */
+export function updateMods(mods) {
+  return mods.length === 1 ? updateMod(mods[0]) : previewUpdates(mods.map((m) => m.key));
+}
+
 /**
  * Shows #update-dialog with the updates for the mods in `keys` (every mod,
  * if not given; `name` is the one mod's) and makes the ones that are kept

@@ -1116,22 +1116,40 @@ impl Patchwork {
     }
 
     pub fn remove_mod(&self, profile: &ProfileRef, name: &str) -> Result<()> {
+        self.remove_mods(profile, &[name.to_owned()])
+    }
+
+    /// Takes all of `names` out of the profile in one change, or none of
+    /// them if one isn't in it.
+    pub fn remove_mods(&self, profile: &ProfileRef, names: &[String]) -> Result<()> {
         let mut loaded = self.load_profile(profile)?;
-        let before = loaded.mods.len();
-        loaded.mods.retain(|m| m.name != name);
-        if loaded.mods.len() == before {
-            return Err(no_such_mod(&loaded.label(), name));
+        if let Some(missing) = names.iter().find(|n| loaded.find(n).is_none()) {
+            return Err(no_such_mod(&loaded.label(), missing));
         }
+        loaded.mods.retain(|m| !names.contains(&m.name));
         self.save_profile(profile, &loaded)
     }
 
     pub fn set_enabled(&self, profile: &ProfileRef, name: &str, enabled: bool) -> Result<()> {
+        self.set_mods_enabled(profile, &[name.to_owned()], enabled)
+    }
+
+    /// Turns all of `names` on or off in one change, or none of them if
+    /// one isn't in the profile.
+    pub fn set_mods_enabled(
+        &self,
+        profile: &ProfileRef,
+        names: &[String],
+        enabled: bool,
+    ) -> Result<()> {
         let mut loaded = self.load_profile(profile)?;
         let label = loaded.label();
-        loaded
-            .find_mut(name)
-            .ok_or_else(|| no_such_mod(&label, name))?
-            .enabled = enabled;
+        for name in names {
+            loaded
+                .find_mut(name)
+                .ok_or_else(|| no_such_mod(&label, name))?
+                .enabled = enabled;
+        }
         self.save_profile(profile, &loaded)
     }
 

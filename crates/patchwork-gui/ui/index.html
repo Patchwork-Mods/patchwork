@@ -258,6 +258,14 @@
                  off at once; see folders.js. -->
 						<button type="button" id="new-folder" aria-haspopup="menu" title="Group mods in a folder, to keep them together and turn them on or off at once; or use a folder from another of the game's profiles">Add folder</button>
 					</div>
+					<!-- Shown while several mods are selected (Ctrl+click, Shift+click
+               or dragging a box from empty space); Actions has what
+               right-clicking one of them does. See select.js. -->
+					<div id="mods-selection" class="row" hidden>
+						<span id="mods-selection-count"></span>
+						<button type="button" id="mods-selection-actions" aria-haspopup="menu">Actions</button>
+						<button type="button" id="mods-selection-clear" title="Clear the selection (Esc)">Clear</button>
+					</div>
 					<!-- Cards look like a source's search results; the list is denser,
                with rows that expand to show the rest. See setModsView() in
                mods.js. -->

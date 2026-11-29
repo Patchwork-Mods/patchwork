@@ -21,15 +21,16 @@ import {
 } from "./dom.js";
 import { openProfile, refresh, showProfile } from "./profile.js";
 import { isHidden, modQuery, modTags } from "./toolbar.js";
-import { updateMod } from "./deploy.js";
+import { updateMod, updateMods } from "./deploy.js";
 import { showChangelog } from "./changelog.js";
 import { dragHandle, dragging } from "./reorder.js";
-import { arrange, folderButton, folderItems, folderOf, folderSection, friends, refreshFolder, saveTop } from "./folders.js";
+import { arrange, folderButton, folderItems, folderItemsForAll, folderOf, folderSection, friends, refreshFolder, saveTop } from "./folders.js";
 import { conflictMark } from "./conflicts.js";
 import { describeVersions, gameVersionsOf, showGameVersions } from "./gameversions.js";
 import { requirementsList, requirementsMark } from "./requirements.js";
 import { settingsButton, settingsOf } from "./config.js";
 import { onContext } from "./menu.js";
+import { clearSelection, inSelection, selectAll, selectedMods, setBulkMenu, showSelection } from "./select.js";
 import { showEditMod } from "./editmod.js";
 import { ADD_TAB, selectTab } from "./browse.js";
 import { go } from "./nav.js";
@@ -496,7 +497,7 @@ function modRow(m, { movable, onToggle, onRemove, onVersion }) {
   updateNotes.set(key, { el: update, onVersion });
 
   const row = h("li", { class: m.enabled ? "mod-row" : "mod-row disabled", "data-name": m.name });
-  onContext(row, () => modMenu(m, row, { onRemove, onVersion }));
+  onContext(row, () => contextMenu(m, row, { onRemove, onVersion }));
   const arrow = h(
     "button",
     {
@@ -584,6 +585,68 @@ function rowDetails(m, item, onRemove) {
     ),
   ];
 }
+
+/**
+ * What right-clicking a mod offers: what can be done with all the selected
+ * mods, if it's one of them, or otherwise only with it.
+ */
+function contextMenu(m, el, actions) {
+  if (inSelection(m.name)) return bulkMenu();
+  clearSelection();
+  return modMenu(m, el, actions);
+}
+
+/** What can be done with all the selected mods at once; see select.js. */
+function bulkMenu() {
+  const mods = selectedMods();
+  const names = mods.map((m) => m.name);
+  const count = `${mods.length} mods`;
+  const id = state.profile.id;
+  const enable = async (enabled) => {
+    const profile = await run("set_mods_enabled", { id, names, enabled });
+    showProfile(profile);
+    status(`Turned ${enabled ? "on" : "off"} ${count}`);
+  };
+  const updatable = mods.filter((m) => m.update && !m.version);
+  const followable = mods.filter((m) => m.versioned || m.followed);
+  const follow = async (on) => {
+    const changing = followable.filter((m) => !!m.followed !== on);
+    for (const m of changing) await setFollowed(m, on);
+    if (changing.length > 1) status(on ? `Following ${changing.length} mods` : `Stopped following ${changing.length} mods`);
+    for (const m of changing) summaryViews.get(m.key)?.();
+  };
+  const remove = async () => {
+    if (!(await confirmRemoveAll(mods))) return;
+    await run("remove_mods", { id, names });
+    clearSelection();
+    status(`Removed ${count}`);
+    await refresh();
+  };
+  return [
+    { label: `${count} selected`, disabled: true },
+    "-",
+    mods.some((m) => !m.enabled) && { label: "Enable all", run: () => enable(true) },
+    mods.some((m) => m.enabled) && { label: "Disable all", run: () => enable(false) },
+    updatable.length > 0 && {
+      label: updatable.length === 1 ? `Update ${updatable[0].name}` : `Update ${updatable.length} mods…`,
+      run: () => updateMods(updatable),
+    },
+    "-",
+    { label: "Folder", items: folderItemsForAll(mods) },
+    followable.some((m) => !m.followed) && { label: "Follow all", run: () => follow(true) },
+    followable.some((m) => m.followed) && { label: "Stop following all", run: () => follow(false) },
+    {
+      label: "Copy their ids",
+      run: () => copyString(mods.map((m) => `${m.source}:${m.shownId}`).join("\n"), `Copied ${count}' ids`),
+    },
+    "-",
+    { label: "Select all", run: selectAll },
+    { label: "Clear selection", run: clearSelection },
+    "-",
+    { label: `Remove ${count}…`, danger: true, run: remove },
+  ];
+}
+setBulkMenu(bulkMenu);
 
 /**
  * What right-clicking a mod's row or card (`el`) offers: everything its
@@ -901,7 +964,7 @@ function modCard(m, { movable, onToggle, onRemove, onVersion }) {
       trashIcon(),
     ),
   );
-  onContext(card, () => modMenu(m, card, { onRemove, onVersion }));
+  onContext(card, () => contextMenu(m, card, { onRemove, onVersion }));
   // The sheet rises as far as what hangs below it needs, up to the strip
   // of picture left showing; CSS raises it while hovered or focused.
   const measure = () => {
@@ -1030,6 +1093,7 @@ export function fillUpdate(el, m, onVersion) {
 function confirmRemove(m) {
   const dialog = $("#remove-dialog");
   const folder = folderOf(m);
+  dialog.querySelector("h2").textContent = "Remove mod";
   $("#remove-summary").textContent = folder?.linked && !folder.personal
     ? `Remove ${m.name} from the shared folder ${folder.name}? The folder's shared, so it leaves ${
         folder.alsoIn.length ? `${state.profile.label} and ${folder.alsoIn.join(", ")}` : state.profile.label
@@ -1041,6 +1105,25 @@ function confirmRemove(m) {
     dialog.addEventListener("close", () => resolve(dialog.returnValue === "remove"), {
       once: true,
     }),
+  );
+}
+
+/** Asks before taking several mods out of the profile; resolves to whether to go ahead. */
+function confirmRemoveAll(mods) {
+  const dialog = $("#remove-dialog");
+  const shared = mods.filter((m) => folderOf(m)?.linked && !folderOf(m).personal);
+  dialog.querySelector("h2").textContent = "Remove mods";
+  const listed = mods.length <= 6 ? `: ${mods.map((m) => m.name).join(", ")}` : "";
+  $("#remove-summary").textContent =
+    `Remove ${mods.length} mods from ${state.profile.label}${listed}? ` +
+    (shared.length
+      ? `${shared.length === 1 ? "One is" : `${shared.length} are`} in a shared folder, so ${shared.length === 1 ? "it leaves" : "they leave"} every profile that has it too. `
+      : "") +
+    "Their files leave the game on the next deploy.";
+  dialog.returnValue = "";
+  dialog.showModal();
+  return new Promise((resolve) =>
+    dialog.addEventListener("close", () => resolve(dialog.returnValue === "remove"), { once: true }),
   );
 }
 
@@ -1214,6 +1297,7 @@ export async function renderMods(mods) {
   $("#hidden-mods-list").replaceChildren(...hiddenMods.map((m) => item(m)));
   $("#hidden-mods").hidden = !hiddenMods.length;
   renderHiddenCount();
+  showSelection();
   $("#mods-empty").hidden = shown.length > 0;
   $("#mods-empty").replaceChildren(
     ...(mods.length

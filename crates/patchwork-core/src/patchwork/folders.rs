@@ -72,12 +72,34 @@ impl Patchwork {
         name: &str,
         folder: Option<&str>,
     ) -> Result<()> {
+        self.set_mods_folder(profile, &[name.to_owned()], folder)
+    }
+
+    /// Moves all of `names` as [`Self::set_mod_folder`] does, in one change,
+    /// keeping their order among themselves.
+    pub fn set_mods_folder(
+        &self,
+        profile: &ProfileRef,
+        names: &[String],
+        folder: Option<&str>,
+    ) -> Result<()> {
         let mut loaded = self.load_profile(profile)?;
         let id = folder
             .map(|f| loaded.find_folder(f))
             .transpose()?
             .map(|f| f.id);
-        if move_to_folder(&mut loaded, name, id)? {
+        // in the order they're listed, since each goes to the end of the
+        // folder, or, taken out, the other way, since each goes just after it
+        let mut ordered: Vec<&String> = names.iter().collect();
+        ordered.sort_by_key(|n| loaded.mods.iter().position(|m| &m.name == *n));
+        if id.is_none() {
+            ordered.reverse();
+        }
+        let mut moved = false;
+        for name in ordered {
+            moved |= move_to_folder(&mut loaded, name, id)?;
+        }
+        if moved {
             self.save_profile(profile, &loaded)?;
         }
         Ok(())

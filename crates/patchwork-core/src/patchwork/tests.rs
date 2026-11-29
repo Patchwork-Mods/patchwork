@@ -4742,6 +4742,17 @@ fn folders_keep_their_mods_together() {
     // taken out, to just after it
     pw.set_mod_folder(&profile, "b", None).unwrap();
     assert_eq!(names(), ["a", "d", "e", "b", "c"]);
+    // several at once keep their order, going in or coming out
+    let many = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+    pw.set_mods_folder(&profile, &many(&["c", "a"]), Some("qol"))
+        .unwrap();
+    assert_eq!(names(), ["d", "e", "a", "c", "b"]);
+    pw.set_mods_folder(&profile, &many(&["a", "c"]), None)
+        .unwrap();
+    assert_eq!(names(), ["d", "e", "a", "c", "b"]);
+    let loaded = pw.load_profile(&profile).unwrap();
+    assert!(loaded.find("a").unwrap().folder.is_none());
+    assert!(loaded.find("c").unwrap().folder.is_none());
 
     // a reorder that takes a folder apart is put back together
     let order = ["d", "a", "b", "c", "e"].map(str::to_owned);
