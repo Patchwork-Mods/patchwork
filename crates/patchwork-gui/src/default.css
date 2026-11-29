@@ -588,6 +588,110 @@ button.link {
   overflow-y: auto;
 }
 
+.sidebar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* Collapsing (#sidebar-collapse, see sidebar.js): the sidebar shrinks to a
+   compact form, the game's picture for its name and the start of each
+   profile's, and opens over the main area at its usual width while the
+   pointer is over it or, moving by keyboard, while focus is in it
+   (#sidebar[data-open]). Open, its contents keep that width throughout, so
+   they don't reflow as it widens. */
+body[data-sidebar="collapsed"]:not([data-screen="games"]) {
+  grid-template-columns: 76px minmax(0, 1fr);
+}
+
+body[data-sidebar="collapsed"] #sidebar {
+  position: relative;
+  /* over the main area, under menus and popovers */
+  z-index: 9;
+  width: 76px;
+  overflow: hidden;
+  transition: width 0.15s ease, box-shadow 0.15s ease;
+}
+
+body[data-sidebar="collapsed"] #sidebar[data-open] {
+  width: clamp(150px, 24vw, 240px);
+  overflow-y: auto;
+  box-shadow: var(--pw-shadow-lg);
+}
+
+body[data-sidebar="collapsed"] #sidebar[data-open]>* {
+  flex: none;
+  width: calc(clamp(150px, 24vw, 240px) - 2 * var(--pw-gap));
+}
+
+body[data-sidebar="collapsed"] #sidebar[data-open] #profiles {
+  flex: 1 0 auto;
+}
+
+/* The compact form. */
+#game-art,
+.profile-short {
+  display: none;
+}
+
+body[data-sidebar="collapsed"] #sidebar:not([data-open]) {
+  .back-label,
+  #sidebar-collapse,
+  #game-title,
+  .profile-name,
+  #new-profile>* {
+    display: none;
+  }
+
+  .game-heading {
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  #game-art {
+    display: grid;
+    width: 100%;
+    margin: 0;
+    border-radius: var(--pw-radius);
+    font-size: 16px;
+  }
+
+  #profiles button {
+    justify-content: center;
+    padding-inline: 2px;
+  }
+
+  .profile-short {
+    display: block;
+  }
+
+  /* the mod counts and sync marks too: there's no room */
+  #profiles .muted {
+    display: none;
+  }
+
+  #profiles>p {
+    display: none;
+  }
+
+  /* where the New profile box is, a + */
+  #new-profile::before {
+    content: "+";
+    display: grid;
+    place-items: center;
+    height: 32px;
+    border: 1px dashed var(--pw-border);
+    border-radius: var(--pw-radius);
+    color: var(--pw-muted);
+    font-size: 18px;
+  }
+}
+
+:root[data-motion="reduced"] body[data-sidebar="collapsed"] #sidebar {
+  transition: none;
+}
+
 .brand {
   font-size: 18px;
 }
@@ -605,7 +709,8 @@ button.link {
 }
 
 #game-settings,
-#profile-settings {
+#profile-settings,
+#sidebar-collapse {
   display: inline-flex;
   flex: none;
   border: none;
@@ -615,12 +720,18 @@ button.link {
 }
 
 #game-settings:hover,
-#profile-settings:hover {
+#profile-settings:hover,
+#sidebar-collapse:hover {
   color: var(--pw-text);
 }
 
+#sidebar-collapse[aria-pressed="true"] {
+  color: var(--pw-accent);
+}
+
 #game-settings svg,
-#profile-settings svg {
+#profile-settings svg,
+#sidebar-collapse svg {
   width: 18px;
   height: 18px;
   fill: none;

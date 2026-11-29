@@ -31,6 +31,7 @@ import "./addlink.js";
 import "./sourcesearch.js";
 import "./wheel.js";
 import "./editmod.js";
+import "./sidebar.js";
 
 // Whether the last thing pressed was the pointer rather than a key, which
 // default.css uses to show focus rings only to people moving by keyboard.

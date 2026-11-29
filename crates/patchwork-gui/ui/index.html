@@ -67,9 +67,22 @@
 		</section>
 
 		<!-- One game: its profiles on the left, the selected one on the right. -->
+		<!-- With collapsing on (#sidebar-collapse, body[data-sidebar="collapsed"]),
+		     it shows a compact form (#game-art, .profile-short) until the pointer
+		     is over it; see sidebar.js. -->
 		<aside id="sidebar" hidden>
-			<button id="back" class="back">← All games</button>
+			<div class="sidebar-top">
+				<button id="back" class="back" title="All games"><span aria-hidden="true">←</span> <span class="back-label">All games</span></button>
+				<button id="sidebar-collapse" type="button" aria-pressed="false">
+					<svg viewBox="0 0 24 24" aria-hidden="true">
+						<rect x="3" y="4" width="18" height="16" rx="2"/>
+						<path d="M9 4v16"/>
+					</svg>
+				</button>
+			</div>
 			<div class="game-heading">
+				<!-- The game's picture, in place of its name while compact. -->
+				<div id="game-art" class="game-art" aria-hidden="true"></div>
 				<h1 id="game-title" class="brand"></h1>
 				<button id="game-settings" title="Game settings" aria-label="Game settings">
 					<svg viewBox="0 0 24 24" aria-hidden="true">

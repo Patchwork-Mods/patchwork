@@ -28,6 +28,7 @@ import { hasSetup, setupSummary } from "./setup.js";
 import { showGameVersions } from "./gameversions.js";
 import { profileStarter } from "./profilestart.js";
 import { renderNotices } from "./requirements.js";
+import { gameArt } from "./games.js";
 
 /** Reloads everything, staying on whichever screen and profile is open. */
 export async function refresh() {
@@ -46,6 +47,7 @@ export function renderSidebar() {
   const game = gameInfo(state.game);
   const current = state.profile?.id;
   $("#game-title").textContent = game.name;
+  $("#game-art").replaceWith(gameArt(game, "game-art"));
   mountStarter("#new-profile-start", game.id, { placeholder: "Name, code or ticket" });
   const ps = profilesOf(game.id);
   // with none yet, the Mods tab has the same box, bigger
@@ -58,8 +60,11 @@ export function renderSidebar() {
           "aria-current": String(p.id === current),
           onclick: () => go(() => switchProfile(p.id)),
           oncontextmenu: (e) => openProfileMenu(e, p),
+          title: p.name,
         },
-        h("span", {}, p.name),
+        h("span", { class: "profile-name" }, p.name),
+        // in the compact sidebar (see sidebar.js)
+        h("span", { class: "profile-short", "aria-hidden": "true" }, [...p.name].slice(0, 3).join("")),
         p.sync &&
           h(
             "span",

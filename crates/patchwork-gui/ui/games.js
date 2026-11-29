@@ -224,9 +224,12 @@ async function setFavorite(g, favorite) {
     ?.focus();
 }
 
-/** The game's picture, or its initials if it has none or it won't load. */
-function gameArt(g) {
-  const art = h("div", { class: "game-art", "aria-hidden": "true" }, initials(g.name));
+/**
+ * The game's picture, or its initials if it has none or it won't load;
+ * `id` for the sidebar's.
+ */
+export function gameArt(g, id) {
+  const art = h("div", { id, class: "game-art", "aria-hidden": "true" }, initials(g.name));
   if (g.image) {
     const img = h("img", {
       src: g.image,
