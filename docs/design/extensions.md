@@ -3,10 +3,12 @@
 Status (2026-11-06): steps 1 (the skeleton), 2 (`OrderedList`),
 3 (`ModTransform` + `ModOptions`), 4 (`Check`), 6 (`Action`, with `uses`)
 and 7 (crates per game) of "Order of work" are built, and so is step 5's
-`Runner`. Step 8 (mod settings) has value fields and config files, with
-readers for BepInEx and plain INI, JSON and TOML. `AccountKind` and `Provisioner` wait for Minecraft's launcher,
-which was taken out of `main` (2026-11-05) and kept on the
-`minecraft-launcher` branch. The sections below are the original proposal
+`Runner`, and (2026-11-30) its `AccountKind`, with Microsoft accounts for
+Minecraft. Step 8 (mod settings) has value fields and config files, with
+readers for BepInEx and plain INI, JSON and TOML. The Java runner and
+`Provisioner` wait for Minecraft's launcher to be rebuilt from the
+`minecraft-launcher` branch, where it was kept when it was taken out of
+`main` (2026-11-05). The sections below are the original proposal
 (2026-10-29). Where what was built differs from it, the notes under each
 step in "Order of work" say so, and those notes win.
 
@@ -71,7 +73,7 @@ The docs for rung 3 are mostly a "you need X → use hook Y" table:
 | an order the user arranges, apart from mod order | `OrderedList` | plugin load order |
 | the game itself downloaded and set up | `Provisioner` (not on `main`; see step 5) | Minecraft |
 | a new way to start a game | `Runner` | Steam, Proton, Wine, umu |
-| the user to sign in as someone | `AccountKind` (not built; see step 5) | Minecraft offline/Microsoft |
+| the user to sign in as someone | `AccountKind` | Minecraft offline/Microsoft |
 | a button or command that runs once | `Action` | "Sort with LOOT" |
 | settings in a kind of config file shown as a form | `ConfigFormat` | BepInEx `.cfg` |
 | problems reported before deploying | `Check` | plugin limit, missing masters |
@@ -781,6 +783,23 @@ Each step leaves `main` working and shippable.
      with Modrinth, `[env]` and instances. Profiles that use an instance
      can't be launched now. It comes back as an extension, with Microsoft
      sign-in, once that's possible.
+   - Done (2026-11-30, after Mojang approved patchwork's Azure app):
+     `AccountKind` (`account.rs`), registered with
+     `Registrar::account_kind(name, kind)` as `<extension>.<name>`. It
+     differs from the proposal: there's no `id()` (the hook id is it);
+     signing in is `start()` → `SignIn` (only `DeviceCode` so far, with an
+     opaque `state` frontends hand back) → `finish(started, cancel)` →
+     `Account`; and `vars(&mut Account)` may refresh tokens, which core then
+     saves. `Account` has an `id` (the same each time the same person
+     signs in, so signing in again replaces it), `name`, public `data` and
+     `secrets`. Core keeps them in `<config>/accounts/<ext>.toml` with each
+     secret in its own keychain entry (`accounts.<ext>.<id>.<secret>`), or
+     in the file when there's no keychain, plus a `default` account
+     (`patchwork/accounts.rs`). The `minecraft` extension
+     (`patchwork-minecraft`) has `minecraft.microsoft`: device code →
+     Xbox Live → XSTS → `login_with_xbox` → profile (which only owners
+     have). CLI: `patchwork account`. Still to come: offline accounts, the
+     Java runner, `Provisioner`, the GUI.
    - Tools (`plan_tool`) use the runner picked for the game if it can run
      them, then the usual ones; they don't use a launch's `runners` list.
 6. **`Action`.** Add it when the first real action (LOOT sorting) is

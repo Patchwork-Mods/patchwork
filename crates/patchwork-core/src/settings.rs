@@ -207,19 +207,19 @@ fn keychain_error(e: keyring::Error) -> Error {
     Error::invalid(format!("system keychain: {e}"))
 }
 
-fn keychain_get(name: &str) -> Result<String> {
+pub(crate) fn keychain_get(name: &str) -> Result<String> {
     keyring::Entry::new(KEYCHAIN_SERVICE, name)
         .and_then(|e| e.get_password())
         .map_err(keychain_error)
 }
 
-fn keychain_set(name: &str, value: &str) -> Result<()> {
+pub(crate) fn keychain_set(name: &str, value: &str) -> Result<()> {
     keyring::Entry::new(KEYCHAIN_SERVICE, name)
         .and_then(|e| e.set_password(value))
         .map_err(keychain_error)
 }
 
-fn keychain_delete(name: &str) -> Result<()> {
+pub(crate) fn keychain_delete(name: &str) -> Result<()> {
     match keyring::Entry::new(KEYCHAIN_SERVICE, name).and_then(|e| e.delete_credential()) {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
         Err(e) => Err(keychain_error(e)),
@@ -355,7 +355,7 @@ impl Settings {
 
 /// Writes `value` where only the user can read it, since it can have
 /// secrets in it when there's no keychain.
-fn write_private<T: Serialize>(path: &Path, value: &T) -> Result<()> {
+pub(crate) fn write_private<T: Serialize>(path: &Path, value: &T) -> Result<()> {
     let text = toml::to_string_pretty(value).map_err(|e| Error::parse(path, e))?;
     let dir = path.parent().unwrap_or(Path::new("."));
     std::fs::create_dir_all(dir).at(dir)?;

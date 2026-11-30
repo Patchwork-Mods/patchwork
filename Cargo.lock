@@ -5929,6 +5929,7 @@ dependencies = [
  "patchwork-formats",
  "patchwork-ftl",
  "patchwork-helldivers",
+ "patchwork-minecraft",
  "patchwork-smf",
  "patchwork-sources",
  "toml 1.1.6+spec-1.1.0",
@@ -6092,6 +6093,21 @@ dependencies = [
  "patchwork-core",
  "serde",
  "serde_json",
+ "toml 1.1.6+spec-1.1.0",
+]
+
+[[package]]
+name = "patchwork-minecraft"
+version = "0.3.1"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "jiff",
+ "patchwork-core",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
  "toml 1.1.6+spec-1.1.0",
 ]
 
@@ -7050,6 +7066,7 @@ dependencies = [
  "rustls-platform-verifier",
  "serde",
  "serde_json",
+ "serde_urlencoded",
  "sync_wrapper",
  "tokio",
  "tokio-rustls",
@@ -7653,6 +7670,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6662b5879511e06e8999a8a235d848113e942c9124f211511b16466ee2995f26"
 dependencies = [
  "serde_core",
+]
+
+[[package]]
+name = "serde_urlencoded"
+version = "0.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d3491c14715ca2294c4d6a88f15e84739788c1d030eed8c110436aafdaa2f3fd"
+dependencies = [
+ "form_urlencoded",
+ "itoa",
+ "ryu",
+ "serde",
 ]
 
 [[package]]

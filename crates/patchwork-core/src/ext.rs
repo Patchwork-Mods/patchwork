@@ -22,6 +22,7 @@ use std::sync::Arc;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use crate::account::AccountKind;
 use crate::action::Action;
 use crate::check::Check;
 use crate::config::ConfigFormat;
@@ -176,6 +177,18 @@ impl Registrar<'_> {
         self
     }
 
+    /// Adds a kind of account users sign in with, as `<extension>.<name>`.
+    /// Accounts belong to the extension, whichever of its kinds they are;
+    /// see [`crate::account`].
+    pub fn account_kind(
+        &mut self,
+        name: &'static str,
+        kind: impl AccountKind + 'static,
+    ) -> &mut Self {
+        self.registered.account_kind(self.ext, name, kind);
+        self
+    }
+
     /// Says the extension uses another's hook `id` (`<extension>.<name>`),
     /// such as a list its actions read and rearrange. The build can't open
     /// without it, the extension's hooks are only on for games that have it
@@ -224,6 +237,8 @@ pub(crate) struct Registered {
     pub actions: BTreeMap<String, Hook<dyn Action>>,
     /// By hook id.
     pub config_formats: BTreeMap<String, Hook<dyn ConfigFormat>>,
+    /// By hook id.
+    pub account_kinds: BTreeMap<String, Hook<dyn AccountKind>>,
     /// The other extensions' hooks each extension uses, by extension.
     pub uses: BTreeMap<&'static str, Vec<&'static str>>,
     /// Which extension registered each thing, by `(kind, id)`, so a clash
@@ -362,6 +377,22 @@ impl Registered {
                 hook: Arc::new(format) as Arc<dyn ConfigFormat>,
             };
             self.config_formats.insert(id, hook);
+        }
+    }
+
+    pub fn account_kind(
+        &mut self,
+        ext: &'static str,
+        name: &'static str,
+        kind: impl AccountKind + 'static,
+    ) {
+        if let Some(id) = self.hook("account kind", ext, name) {
+            let hook = Hook {
+                ext,
+                name,
+                hook: Arc::new(kind) as Arc<dyn AccountKind>,
+            };
+            self.account_kinds.insert(id, hook);
         }
     }
 

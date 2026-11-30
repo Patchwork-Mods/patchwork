@@ -9,12 +9,13 @@ homepage.workspace = true
 description = "Registers the extensions bundled with Patchwork"
 
 [features]
-default = ["bethesda", "bg3", "drg", "ftl", "helldivers", "smf"]
+default = ["bethesda", "bg3", "drg", "ftl", "helldivers", "minecraft", "smf"]
 bethesda = ["dep:patchwork-bethesda"]
 bg3 = ["dep:patchwork-bg3"]
 drg = ["dep:patchwork-drg"]
 ftl = ["dep:patchwork-ftl"]
 helldivers = ["dep:patchwork-helldivers"]
+minecraft = ["dep:patchwork-minecraft"]
 smf = ["dep:patchwork-smf"]
 
 [dependencies]
@@ -27,6 +28,7 @@ patchwork-bg3 = { workspace = true, optional = true }
 patchwork-drg = { workspace = true, optional = true }
 patchwork-ftl = { workspace = true, optional = true }
 patchwork-helldivers = { workspace = true, optional = true }
+patchwork-minecraft = { workspace = true, optional = true }
 patchwork-smf = { workspace = true, optional = true }
 toml_edit.workspace = true
 

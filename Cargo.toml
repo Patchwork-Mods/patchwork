@@ -25,6 +25,7 @@ patchwork-drg = { path = "crates/patchwork-drg" }
 patchwork-formats = { path = "crates/patchwork-formats" }
 patchwork-ftl = { path = "crates/patchwork-ftl" }
 patchwork-helldivers = { path = "crates/patchwork-helldivers" }
+patchwork-minecraft = { path = "crates/patchwork-minecraft" }
 patchwork-smf = { path = "crates/patchwork-smf" }
 patchwork-sync = { path = "crates/patchwork-sync" }
 

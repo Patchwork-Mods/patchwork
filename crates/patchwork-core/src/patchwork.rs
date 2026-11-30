@@ -359,6 +359,9 @@ impl Builder {
             checks: registered.checks,
             actions: registered.actions,
             config_formats: registered.config_formats,
+            account_kinds: registered.account_kinds,
+            accounts_lock: Mutex::default(),
+            account_refresh: tokio::sync::Mutex::default(),
             uses: registered.uses,
             reporter: self.reporter,
             categories: Mutex::default(),
@@ -420,6 +423,12 @@ pub struct Patchwork {
     actions: BTreeMap<String, Hook<dyn crate::action::Action>>,
     /// By hook id; see [`crate::config`].
     config_formats: BTreeMap<String, Hook<dyn crate::config::ConfigFormat>>,
+    /// By hook id; see [`crate::account`].
+    account_kinds: BTreeMap<String, Hook<dyn crate::account::AccountKind>>,
+    /// Held while an extension's accounts file is read and written again.
+    accounts_lock: Mutex<()>,
+    /// Held while an account's tokens are refreshed for a launch.
+    account_refresh: tokio::sync::Mutex<()>,
     /// The other extensions' hooks each extension uses, by extension.
     uses: BTreeMap<&'static str, Vec<&'static str>>,
     reporter: Arc<dyn Reporter>,
@@ -3832,6 +3841,7 @@ fn visit<'a>(
     order.push(locked);
 }
 
+mod accounts;
 mod actions;
 mod capture;
 mod changed_folders;

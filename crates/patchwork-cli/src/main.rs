@@ -7,6 +7,7 @@ use patchwork_core::Patchwork;
 use patchwork_core::event::{Event, Reporter};
 use patchwork_core::paths::Paths;
 
+mod account;
 mod common;
 mod config;
 mod daemon;
@@ -23,6 +24,7 @@ mod selfupdate;
 mod set;
 mod sync;
 
+use crate::account::AccountCommand;
 use crate::common::MoveTo;
 use crate::config::ConfigCommand;
 use crate::daemon::DaemonCommand;
@@ -55,6 +57,12 @@ enum Command {
     /// Settings for sources, such as API keys.
     #[command(subcommand)]
     Config(ConfigCommand),
+    /// Sign in, for games patchwork starts itself (Minecraft), or list
+    /// your accounts.
+    Account {
+        #[command(subcommand)]
+        command: Option<AccountCommand>,
+    },
     /// Add a mod to the profile, as `source:id`, a link to its page (or a
     /// download) or a path to a local mod. If the mod has several files
     /// to pick from, like a GitHub release's, asks which.
@@ -445,6 +453,7 @@ async fn run(cli: Cli) -> Result<()> {
     match command {
         Command::Game(command) => game::run(&pw, command)?,
         Command::Config(command) => config::run(&pw, command).await?,
+        Command::Account { command } => account::run(&pw, command).await?,
         Command::Sync { command } => sync::run(&pw, command, &cli.profile).await?,
         Command::Profile(command) => profile::run(&pw, command, &cli.profile).await?,
         Command::Add(args) => mods::add(&pw, &cli.profile, args).await?,
