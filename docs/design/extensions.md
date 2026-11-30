@@ -4,7 +4,7 @@ Status (2026-11-06): steps 1 (the skeleton), 2 (`OrderedList`),
 3 (`ModTransform` + `ModOptions`), 4 (`Check`), 6 (`Action`, with `uses`)
 and 7 (crates per game) of "Order of work" are built, and so is step 5's
 `Runner`, and (2026-11-30) its `AccountKind`, with Microsoft accounts for
-Minecraft, the `java` runner and `Provisioner`, which bring Minecraft's
+Minecraft (signed in to from either frontend), the `java` runner and `Provisioner`, which bring Minecraft's
 launcher back from the `minecraft-launcher` branch as an extension. Step 8
 (mod settings) has value fields and config files, with readers for
 BepInEx and plain INI, JSON and TOML. The sections below are the original proposal
@@ -825,8 +825,22 @@ Each step leaves `main` working and shippable.
      branch's provisioner (Mojang's manifest, Fabric-style loader
      metadata, Mojang's Java runtimes). CLI: `patchwork provision`, and
      `launch` sets up first when it's needed; the GUI's launch does too.
-     Still to come: offline accounts, Forge/NeoForge, the GUI's accounts
-     and settings.
+     Still to come: offline accounts, Forge/NeoForge, and Java settings
+     for profiles in instances.
+   - Done (2026-11-30): accounts in the GUI, with nothing about any one
+     kind. `Patchwork::account_groups` lists each extension with kinds of
+     account: its kinds, its accounts and the games started with them
+     (`Patchwork::sign_in_ext`: a game's provisioner's extension, if it has
+     kinds of account). Settings → Accounts shows a section per extension
+     (`accounts.js`), and `#sign-in-dialog` shows a `SignIn` through
+     `signInViews[kind]`, so a new way of signing in needs a view there and
+     nothing else. Starting a game with no account, or one that can't be
+     refreshed, is a blocker with `Fix::SignIn { ext, game }`, which the
+     window applies by signing in and then tries again (the CLI says
+     `patchwork account add <ext>`, which takes an extension now too).
+     Minecraft's `[instances] default` is true, and a game with no profiles
+     yet isn't asked where it's installed when its profiles get folders
+     of their own (`GameInfo::own_folders`).
    - Tools (`plan_tool`) use the runner picked for the game if it can run
      them, then the usual ones; they don't use a launch's `runners` list.
 6. **`Action`.** Add it when the first real action (LOOT sorting) is

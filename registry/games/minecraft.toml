@@ -18,12 +18,11 @@ default = "fabric"
 [env.loader-version]
 name = "Mod loader version"
 
-# A profile can have a folder of its own to be deployed to, rather than
-# the instance the game's set to, which patchwork sets the game up in and
-# starts it in itself. Off by default for now; `patchwork instance on` to
-# use one.
+# Each profile has a folder of its own (an instance), which patchwork sets
+# the game up in and starts it in itself. `patchwork instance off` deploys
+# a profile to the instance the game's set to instead, such as a Prism one.
 [instances]
-default = false
+default = true
 
 # What sets the game and its mod loader up in a profile's own instance
 # (`patchwork provision`). Loaders whose metadata is in the same form as

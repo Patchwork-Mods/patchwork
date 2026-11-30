@@ -3279,6 +3279,21 @@ textarea {
   font-size: 12px;
 }
 
+/* Signing in to a game's account (see accounts.js): the code to type in
+   on the sign-in page, big enough to read across the room. */
+#sign-in-dialog {
+  width: min(440px, 100vw - 32px);
+}
+
+.sign-in-code code {
+  font: 600 24px/1.2 ui-monospace, monospace;
+  letter-spacing: 0.12em;
+  padding: 6px 12px;
+  border: 1px solid var(--pw-border);
+  border-radius: 6px;
+  user-select: all;
+}
+
 /* Settings → Folders, patchwork's own folders; see locations.js. */
 /* A tree: what's in Data (.app-folder-inside) is indented under it. Each
    row is a name with a few words about it, a bar of its size against the

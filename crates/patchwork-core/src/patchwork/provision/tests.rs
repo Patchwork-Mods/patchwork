@@ -232,9 +232,26 @@ async fn profiles_in_instances_are_set_up_and_started_with_java() {
         .await
         .unwrap_err();
     assert!(err.to_string().contains("sign in"), "{err}");
+    // which frontends offer to clear by signing in
+    let blocker = err.blocker().expect("signing in is offered");
+    assert_eq!(
+        blocker.fix(),
+        Some(&crate::fix::Fix::SignIn {
+            ext: "blocks".to_owned(),
+            game: "My Game".to_owned(),
+        })
+    );
+    let groups = pw.account_groups().unwrap();
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0].ext, "blocks");
+    assert_eq!(groups[0].kinds[0].id, "blocks.player");
+    assert!(groups[0].accounts.is_empty());
+    assert_eq!(groups[0].games, ["My Game"]);
     pw.finish_sign_in("blocks.player", &sign_in(), &Cancel::never())
         .await
         .unwrap();
+
+    assert_eq!(pw.account_groups().unwrap()[0].accounts.len(), 1);
 
     let launch = pw.plan_profile_launch(&profile, None, None).await.unwrap();
     let java = runtime.join("java/bin/java");

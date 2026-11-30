@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use super::Patchwork;
-use crate::account::{Account, AccountInfo, AccountKind, AccountKindInfo, SignIn};
+use crate::account::{Account, AccountGroup, AccountInfo, AccountKind, AccountKindInfo, SignIn};
 use crate::cancel::Cancel;
 use crate::ext::{Hook, hook_id};
 use crate::settings::{keychain_delete, keychain_get, keychain_set, write_private};
@@ -68,6 +68,41 @@ impl Patchwork {
                 title: hook.hook.title().to_owned(),
             })
             .collect()
+    }
+
+    /// Every extension with kinds of account, with its accounts and the
+    /// games they're for, in extension id order. What frontends list
+    /// under accounts, so nothing in them is about any one extension.
+    pub fn account_groups(&self) -> Result<Vec<AccountGroup>> {
+        let mut groups: BTreeMap<&str, AccountGroup> = BTreeMap::new();
+        for (id, hook) in &self.account_kinds {
+            groups
+                .entry(hook.ext)
+                .or_insert_with(|| AccountGroup {
+                    ext: hook.ext.to_owned(),
+                    games: Vec::new(),
+                    kinds: Vec::new(),
+                    accounts: Vec::new(),
+                })
+                .kinds
+                .push(AccountKindInfo {
+                    id: id.clone(),
+                    title: hook.hook.title().to_owned(),
+                });
+        }
+        let registry = self.registry();
+        for entry in registry.games().filter(|e| !e.value.hidden) {
+            if let Some(group) = self
+                .sign_in_ext(&entry.value)
+                .and_then(|ext| groups.get_mut(ext))
+            {
+                group.games.push(entry.value.name.clone());
+            }
+        }
+        for group in groups.values_mut() {
+            group.accounts = self.accounts(&group.ext)?;
+        }
+        Ok(groups.into_values().collect())
     }
 
     fn account_kind(&self, id: &str) -> Result<&Hook<dyn AccountKind>> {

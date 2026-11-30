@@ -15,7 +15,8 @@ pub(crate) enum AccountCommand {
     /// List your accounts (the default with no command).
     List,
     /// Sign in. Takes the kind of account, like `minecraft.microsoft` (or
-    /// just `microsoft`), which can be left out when there's only one.
+    /// just `microsoft`, or the extension, `minecraft`, if it has only
+    /// one), which can be left out when there's only one.
     Add { kind: Option<String> },
     /// Sign out of an account, by name or id.
     Remove { account: String },
@@ -77,7 +78,10 @@ pub(crate) async fn run(pw: &Patchwork, command: Option<AccountCommand>) -> Resu
                     let matches: Vec<_> = kinds
                         .iter()
                         .filter(|k| {
-                            k.id == kind || k.id.split_once('.').map(|s| s.1) == Some(&kind)
+                            k.id == kind
+                                || k.id
+                                    .split_once('.')
+                                    .is_some_and(|(ext, name)| name == kind || ext == kind)
                         })
                         .collect();
                     match matches.as_slice() {

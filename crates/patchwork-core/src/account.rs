@@ -88,6 +88,23 @@ pub struct Account {
     pub secrets: BTreeMap<String, String>,
 }
 
+/// An extension's accounts, for frontends: what they're for, how to sign
+/// in, and who's signed in. See
+/// [`Patchwork::account_groups`](crate::Patchwork::account_groups).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountGroup {
+    /// The extension's id.
+    pub ext: String,
+    /// The names of the games started signed in with them, in the
+    /// registry's order. Can be empty, if none of them is on.
+    pub games: Vec<String>,
+    /// Its kinds of account, in id order.
+    pub kinds: Vec<AccountKindInfo>,
+    /// Its accounts, in the order they were added.
+    pub accounts: Vec<AccountInfo>,
+}
+
 /// A kind of account, for frontends.
 #[derive(Debug, Clone, Serialize)]
 pub struct AccountKindInfo {

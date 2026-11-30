@@ -191,6 +191,10 @@ pub enum Fix {
     /// Open Settings at `source`'s settings (its API key, say), named
     /// `name`, to fill in something it needs. Only a frontend can do this.
     SourceSettings { source: String, name: String },
+    /// Sign in with one of extension `ext`'s kinds of account, to play
+    /// `game` (its name); see [`crate::account`]. Only a frontend can do
+    /// this, since the user has to.
+    SignIn { ext: String, game: String },
     /// Save the profile's folder `folder` (by id, named `name`), which a
     /// friend changed, to the set it came from and include that again, so
     /// it's the same in every profile that has it; see
@@ -242,6 +246,7 @@ impl Fix {
             Fix::UpdatePatchwork => "Update Patchwork".to_owned(),
             Fix::ProfileSettings => "Open profile settings".to_owned(),
             Fix::SourceSettings { .. } => "Open Settings".to_owned(),
+            Fix::SignIn { .. } => "Sign in…".to_owned(),
             Fix::UseEverywhere { .. } => "Use in every profile".to_owned(),
             Fix::KeepHere { .. } => "Keep it only in this profile".to_owned(),
             Fix::MakeRequired { name, .. } => format!("Make {name} required"),
@@ -273,6 +278,7 @@ impl Fix {
             Fix::UpdatePatchwork => "Updating Patchwork…".to_owned(),
             Fix::ProfileSettings => "Opening profile settings…".to_owned(),
             Fix::SourceSettings { .. } => "Opening Settings…".to_owned(),
+            Fix::SignIn { .. } => "Signing in…".to_owned(),
             Fix::UseEverywhere { name, .. } => format!("Saving {name} for every profile…"),
             Fix::KeepHere { name, .. } => format!("Keeping {name} only in this profile…"),
             Fix::MakeRequired { name, .. } => format!("Making {name} required…"),
@@ -328,6 +334,7 @@ impl Fix {
             Fix::SourceSettings { source, .. } => {
                 format!("patchwork config set {source}.api_key <key>")
             }
+            Fix::SignIn { ext, .. } => format!("patchwork account add {ext}"),
             Fix::UseEverywhere { name, .. } => on(format!("folder everywhere {}", quoted(name))),
             Fix::KeepHere { name, .. } => on(format!("folder keep {}", quoted(name))),
             Fix::MakeRequired { label, name, .. } => format!(

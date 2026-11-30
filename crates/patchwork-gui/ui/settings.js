@@ -1,5 +1,5 @@
-// Settings: the app-wide dialog, in tabs, for sources' settings (a Nexus API
-// key, say), which program opens nxm:// links (links.js), linking computers (sync.js), background sync (daemon.js), patchwork's own folders (locations.js) and
+// Settings: the app-wide dialog, in tabs, for games' accounts (accounts.js),
+// sources' settings (a Nexus API key, say), which program opens nxm:// links (links.js), linking computers (sync.js), background sync (daemon.js), patchwork's own folders (locations.js) and
 // who the user plays as (setup.js), and the app's look (theme.js), each
 // saved as it's changed and undone with the buttons by the title
 // (autosave.js);
@@ -14,6 +14,7 @@ import { renderDaemon } from "./daemon.js";
 import { renderFolders } from "./locations.js";
 import { renderLinks } from "./links.js";
 import { renderAppearance } from "./theme.js";
+import { renderAccounts } from "./accounts.js";
 import { autosave } from "./autosave.js";
 
 /** What to say under a field about where its value came from. */
@@ -237,7 +238,7 @@ export async function openSettings(tab) {
   $("#links-state").textContent = "Checking…";
   $("#links-handle").hidden = true;
   saving.open({ tab });
-  const loads = [render(), renderComputers(), renderDaemon(), renderFolders(), renderLinks(), renderAppearance()];
+  const loads = [renderAccounts(), render(), renderComputers(), renderDaemon(), renderFolders(), renderLinks(), renderAppearance()];
   const failed = (await Promise.allSettled(loads)).find((r) => r.status === "rejected");
   if (failed) saving.showError(failed.reason);
 }

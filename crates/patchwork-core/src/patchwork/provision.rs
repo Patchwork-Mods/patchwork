@@ -16,6 +16,7 @@ use crate::environment::GameEnv;
 use crate::error::IoContext;
 use crate::event::Event;
 use crate::ext::{Hook, hook_id};
+use crate::fix::Fix;
 use crate::fsutil;
 use crate::game::GameDef;
 use crate::launch::{self, Launch as LaunchCommand};
@@ -55,7 +56,7 @@ struct ProvisionState {
 impl Patchwork {
     /// The provisioner that's on for `def`, with its hook id: the first by
     /// id, if more than one is.
-    fn provisioner_on(&self, def: &GameDef) -> Option<(&str, &Hook<dyn Provisioner>)> {
+    pub(super) fn provisioner_on(&self, def: &GameDef) -> Option<(&str, &Hook<dyn Provisioner>)> {
         self.provisioners
             .iter()
             .find(|(_, hook)| self.hook_on(def, hook.ext, hook.name))
@@ -66,6 +67,17 @@ impl Patchwork {
     /// profile's instance.
     pub fn can_provision(&self, def: &GameDef) -> bool {
         self.provisioner_on(def).is_some()
+    }
+
+    /// The extension whose accounts `def`'s game is signed in with when
+    /// patchwork starts it: its provisioner's, if that extension has kinds
+    /// of account.
+    pub fn sign_in_ext(&self, def: &GameDef) -> Option<&'static str> {
+        let (_, hook) = self.provisioner_on(def)?;
+        self.account_kinds
+            .values()
+            .any(|k| k.ext == hook.ext)
+            .then_some(hook.ext)
     }
 
     /// Sets up what `profile`'s game needs to run as the profile picks for
@@ -167,13 +179,13 @@ impl Patchwork {
         let loaded = self.load_profile(profile)?;
         let registry = self.registry();
         let game = &registry.game(&loaded.game)?.value;
-        let Some((_, hook)) = self.provisioner_on(game) else {
+        if self.provisioner_on(game).is_none() {
             return Err(Error::invalid(format!(
                 "patchwork can't start {} in an instance of its own; start it from the launcher the instance is for, or run `patchwork --profile {} instance off` to deploy it to the game's folder",
                 game.name,
                 loaded.label()
             )));
-        };
+        }
         let Some((setup, runtime)) = self.provisioned(profile)? else {
             return Err(Error::invalid(format!(
                 "{} isn't set up for what {} picks; run `patchwork --profile {} provision` first",
@@ -182,19 +194,12 @@ impl Patchwork {
                 loaded.label()
             )));
         };
-        let vars = if self.account_kinds.values().any(|k| k.ext == hook.ext) {
-            self.account_vars(hook.ext, None).await.map_err(|e| {
-                if self.accounts(hook.ext).is_ok_and(|a| a.is_empty()) {
-                    Error::invalid(format!(
-                        "sign in to play {}: `patchwork account add`",
-                        game.name
-                    ))
-                } else {
-                    e
-                }
-            })?
-        } else {
-            BTreeMap::new()
+        let vars = match self.sign_in_ext(game) {
+            Some(ext) => self
+                .account_vars(ext, None)
+                .await
+                .map_err(|e| self.sign_in_blocker(ext, game, e))?,
+            None => BTreeMap::new(),
         };
         let install = self.game_install(&loaded.game)?;
         let run_setup = launch::Setup::instance(self.instance_dir(profile), install.as_ref());
@@ -205,6 +210,40 @@ impl Patchwork {
         };
         let runners = launch::Runners::new(&self.runners, &registry);
         launch::plan_provisioned(game, &run_setup, provisioned, &runners)
+    }
+
+    /// What's in the way of starting `game` when its account (from
+    /// extension `ext`) couldn't be used: there being none, or `e`. Either
+    /// way, signing in clears it.
+    fn sign_in_blocker(&self, ext: &str, game: &GameDef, e: Error) -> Error {
+        if matches!(e, Error::Blocked(_)) {
+            return e;
+        }
+        let fix = Fix::SignIn {
+            ext: ext.to_owned(),
+            game: game.name.clone(),
+        };
+        if self.accounts(ext).is_ok_and(|a| a.is_empty()) {
+            return Error::blocked(
+                format!(
+                    "sign in to play {}: `patchwork account add {ext}`",
+                    game.name
+                ),
+                format!("Sign in to play {}", game.name),
+                format!(
+                    "{} starts signed in to your account. Sign in once and Patchwork \
+                     remembers it, keeping its tokens in the system keychain.",
+                    game.name
+                ),
+                fix,
+            );
+        }
+        Error::blocked(
+            e.to_string(),
+            format!("Couldn't sign in to {}", game.name),
+            format!("{e}. Sign in again, or if you're offline, try again once you're back online."),
+            fix,
+        )
     }
 
     fn setup_file(&self, hook: &Hook<dyn Provisioner>, id: &str) -> Result<PathBuf> {

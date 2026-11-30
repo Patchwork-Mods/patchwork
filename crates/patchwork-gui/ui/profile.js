@@ -172,7 +172,8 @@ export function renderProfile({ keepMods = false } = {}) {
     $("#mods-empty").hidden = true;
     $("#mods-toolbar").hidden = true;
     $("#mods-link").hidden = true;
-    renderGamePath(!!game.install);
+    // games whose profiles have folders of their own don't need the game's
+    renderGamePath(!!game.install || game.ownFolders);
     renderTabs();
     return;
   }

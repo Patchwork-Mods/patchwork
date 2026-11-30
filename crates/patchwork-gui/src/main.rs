@@ -1,6 +1,7 @@
 // Don't open a console window alongside the app on Windows release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod accounts;
 mod blockers;
 mod changelog;
 mod cli;
@@ -100,6 +101,7 @@ struct App {
     daemon: daemon::Daemon,
     /// What the main window's changes did, to undo them; see undo.rs.
     undo: undo::Undo,
+    signing_in: accounts::SigningIn,
 }
 
 /// Forwards core progress to the window as `patchwork://event`.
@@ -219,6 +221,9 @@ struct GameInfo {
     /// Whether `install` is set but isn't a folder any more, as when the
     /// game's been uninstalled or is on a drive that isn't plugged in.
     missing: bool,
+    /// Whether new profiles get folders of their own (instances), so the
+    /// game's folder isn't needed to start one.
+    own_folders: bool,
     /// Where the definition came from, e.g. `builtin` or `builtin + user`.
     origin: String,
     /// Something an `<img>` can load: the definition's URL, or a local
@@ -454,6 +459,7 @@ async fn overview(app: State<'_, App>) -> CmdResult<Overview> {
                 name: game.name.clone(),
                 missing: install.as_ref().is_some_and(|p| !p.is_dir()),
                 install: install.map(|p| p.display().to_string()),
+                own_folders: game.instances.as_ref().is_some_and(|i| i.default),
                 origin: entry.origins(),
                 image: match &game.image {
                     Some(image) => image_src(image),
@@ -2814,6 +2820,7 @@ fn main() {
                 sync: Default::default(),
                 daemon: daemon::Daemon::new(paused),
                 undo: Default::default(),
+                signing_in: Default::default(),
             });
             if std::env::var_os("PATCHWORK_BENCH").is_some() {
                 // TEMPORARY main-thread probe
@@ -2895,6 +2902,12 @@ fn main() {
             import_profile,
             set_game_path,
             find_installs,
+            accounts::account_groups,
+            accounts::start_sign_in,
+            accounts::finish_sign_in,
+            accounts::cancel_sign_in,
+            accounts::remove_account,
+            accounts::set_default_account,
             locations::app_folders,
             locations::folder_size,
             locations::open_app_folder,

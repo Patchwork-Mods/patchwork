@@ -165,7 +165,8 @@ pub async fn apply_fix(
         | Fix::ChooseGamePath { .. }
         | Fix::UpdatePatchwork
         | Fix::ProfileSettings
-        | Fix::SourceSettings { .. } => {
+        | Fix::SourceSettings { .. }
+        | Fix::SignIn { .. } => {
             return Err(format!("`{}` is done by the window", fix.label()).into());
         }
     }

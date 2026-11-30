@@ -603,6 +603,9 @@
 						<button type="button" role="tab" data-tab="appearance">Appearance</button>
 					</div>
 				</header>
+				<!-- Games' accounts, which patchwork starts them signed in to;
+				     see accounts.js. -->
+				<div id="settings-accounts" class="stack" data-panel="accounts" hidden></div>
 				<div id="settings-sources" class="stack" data-panel="accounts"></div>
 				<fieldset id="links" class="stack" data-panel="accounts">
 					<legend>Links from the browser</legend>
@@ -1183,6 +1186,19 @@
 
 		<!-- Something in the way of what was asked for, and the fixes for it;
 		     see chooseFix in state.js. -->
+		<!-- Signing in to a game's account, the way its kind says to; see
+		     accounts.js. -->
+		<dialog id="sign-in-dialog">
+			<form method="dialog" class="stack">
+				<h2 id="sign-in-title"></h2>
+				<div id="sign-in-body" class="stack"></div>
+				<p id="sign-in-error" class="error" hidden></p>
+				<div class="row end">
+					<button value="cancel" id="sign-in-cancel">Cancel</button>
+				</div>
+			</form>
+		</dialog>
+
 		<dialog id="blocker-dialog">
 			<form method="dialog" class="stack">
 				<h2 id="blocker-title"></h2>
