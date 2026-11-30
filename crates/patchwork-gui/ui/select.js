@@ -2,11 +2,17 @@
 // from a right-click menu or #mods-selection's Actions button (see
 // bulkMenu() in mods.js). Like a file manager:
 //
+// - a click selects only that mod, and in the list opens its row too
+//   (closing the row it opened before); clicking it again lets go and
+//   closes it
 // - Ctrl+click (⌘ on macOS) adds a mod to the selection or takes it out
 // - Shift+click selects every mod from the last one clicked to this one
 // - dragging from empty space in the Mods tab draws a box, selecting the
 //   mods it touches (with Ctrl or Shift held, adding them to the selection)
-// - Ctrl+A selects every mod shown, and Esc or a plain click clears it
+// - ↑/↓ move to the mod above or below, as a click on it would (with
+//   Shift, from the last one clicked, as Shift+click would)
+// - Ctrl+A selects every mod shown, Delete removes the selected mods (after
+//   asking), and Esc or a click on empty space clears it
 //
 // Selected mods get the class `selected`; the box is `.selection-box`.
 
@@ -20,8 +26,19 @@ const selected = new Set();
 let selectedProfile = null;
 /** The mod last Ctrl+clicked or clicked alone, which Shift+click goes from. */
 let anchor = null;
+/** The mod the arrow keys go from. */
+let cursor = null;
+/**
+ * The mod whose list row a click opened, which closes again once it's no
+ * longer the only one selected.
+ */
+let opened = null;
 /** Makes the menu of what to do with the selected mods; see setBulkMenu(). */
 let bulkMenu = () => [];
+/** Opens or closes a mod's list row; see setRowOpener(). */
+let openRow = () => {};
+/** Removes the selected mods, after asking; see setRemover(). */
+let removeSelected = () => {};
 
 const ITEMS = "#mods .mod-row, #mods .mod-card, #hidden-mods-list .mod-row, #hidden-mods-list .mod-card";
 /** What a click on doesn't select its mod, since it does something itself. */
@@ -40,6 +57,16 @@ export function setBulkMenu(menu) {
   bulkMenu = menu;
 }
 
+/** Says how to open or close a mod's list row: `open(name, open)`. */
+export function setRowOpener(open) {
+  openRow = open;
+}
+
+/** Says how to remove the selected mods, for the Delete key. */
+export function setRemover(remove) {
+  removeSelected = remove;
+}
+
 /** The selected mods, in the order they're in the profile. */
 export function selectedMods() {
   return (state.profile?.mods ?? []).filter((m) => selected.has(m.name));
@@ -47,6 +74,9 @@ export function selectedMods() {
 
 /** Whether more than one mod is selected, and `name` is one of them. */
 export const inSelection = (name) => selected.size > 1 && selected.has(name);
+
+/** Whether `name` is selected, alone or with others. */
+export const isSelected = (name) => selected.has(name);
 
 export function clearSelection() {
   if (!selected.size) return;
@@ -68,10 +98,14 @@ export function showSelection() {
   const names = new Set(state.profile?.mods.map((m) => m.name));
   if (state.profile?.id !== selectedProfile) {
     selected.clear();
-    anchor = null;
+    anchor = cursor = opened = null;
     selectedProfile = state.profile?.id ?? null;
   }
   for (const name of selected) if (!names.has(name)) selected.delete(name);
+  if (opened && !(selected.size === 1 && selected.has(opened))) {
+    openRow(opened, false);
+    opened = null;
+  }
   for (const li of document.querySelectorAll(ITEMS)) li.classList.toggle("selected", selected.has(li.dataset.name));
   const bar = $("#mods-selection");
   bar.hidden = selected.size < 2;
@@ -96,8 +130,21 @@ function pick(li, { toggle, range }) {
   }
   if (selected.has(name)) selected.delete(name);
   else selected.add(name);
-  anchor = name;
+  anchor = cursor = name;
   showSelection();
+}
+
+/** Selects only `li`'s mod, opening its row if it's in the list. */
+function selectOnly(li) {
+  const name = li.dataset.name;
+  selected.clear();
+  selected.add(name);
+  anchor = cursor = name;
+  showSelection(); // closes the row opened before
+  if (li.classList.contains("mod-row")) {
+    openRow(name, true);
+    opened = name;
+  }
 }
 
 /** Set right after a box is drawn, so the click its pointerup makes doesn't clear it. */
@@ -121,10 +168,24 @@ tab.addEventListener(
       pick(li, { toggle, range: e.shiftKey });
       return;
     }
-    if (!toggle && !e.shiftKey) {
-      // a plain click on a mod starts a new selection from it for Shift+click
-      if (li) anchor = li.dataset.name;
+    if (toggle || e.shiftKey) return;
+    if (!li) {
       clearSelection();
+      return;
+    }
+    // the mod's own buttons and links, and the end of selecting its text,
+    // leave the selection be
+    if (e.target.closest(CONTROLS) || !(getSelection()?.isCollapsed ?? true)) return;
+    const name = li.dataset.name;
+    const only = selected.size === 1 && selected.has(name);
+    if (e.target.closest(".row-details")) {
+      // inside an open row: it's selected, but stays open
+      if (!only) selectOnly(li);
+    } else if (only && (li.classList.contains("mod-card") || li.classList.contains("expanded"))) {
+      openRow(name, false);
+      clearSelection();
+    } else {
+      selectOnly(li);
     }
   },
   true,
@@ -142,6 +203,25 @@ document.addEventListener("keydown", (e) => {
   } else if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "a" && shownItems().length) {
     e.preventDefault();
     selectAll();
+  } else if (e.ctrlKey || e.metaKey || e.altKey || !selected.size || document.querySelector(".context-menu")) {
+    return;
+  } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    const items = shownItems();
+    const at = items.findIndex((li) => li.dataset.name === cursor);
+    const step = e.key === "ArrowDown" ? 1 : -1;
+    const next = items[at < 0 ? 0 : Math.max(0, Math.min(items.length - 1, at + step))];
+    if (!next) return;
+    e.preventDefault();
+    if (e.shiftKey && anchor) {
+      pick(next, { range: true });
+      cursor = next.dataset.name;
+    } else {
+      selectOnly(next);
+    }
+    next.scrollIntoView({ block: "nearest" });
+  } else if (e.key === "Delete") {
+    e.preventDefault();
+    removeSelected();
   }
 });
 

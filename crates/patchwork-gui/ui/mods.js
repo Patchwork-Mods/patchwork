@@ -30,7 +30,17 @@ import { describeVersions, gameVersionsOf, showGameVersions } from "./gameversio
 import { requirementsList, requirementsMark } from "./requirements.js";
 import { settingsButton, settingsOf } from "./config.js";
 import { onContext } from "./menu.js";
-import { clearSelection, inSelection, selectAll, selectedMods, setBulkMenu, showSelection } from "./select.js";
+import {
+  clearSelection,
+  inSelection,
+  isSelected,
+  selectAll,
+  selectedMods,
+  setBulkMenu,
+  setRemover,
+  setRowOpener,
+  showSelection,
+} from "./select.js";
 import { showEditMod } from "./editmod.js";
 import { ADD_TAB, selectTab } from "./browse.js";
 import { go } from "./nav.js";
@@ -94,6 +104,9 @@ function showingLoadOrder(mods) {
 
 /** The mods whose list rows are expanded, by key, so re-renders keep them open. */
 const expandedRows = new Set();
+/** Opens or closes each list row on screen, by mod name; for select.js. */
+const rowOpeners = new Map();
+setRowOpener((name, open) => rowOpeners.get(name)?.(open));
 
 // An added mod's list row: a handle to drag it by, its picture, name and
 // author (a link to their mods), a bell to follow it, an on/off switch and
@@ -515,10 +528,8 @@ function modRow(m, { movable, onToggle, onRemove, onVersion }) {
     if (open && details.hidden) fillDetails();
     details.hidden = !open;
   };
-  // clicking anywhere on the picture or name expands it too, but not the author's link
-  head.addEventListener("click", (e) => {
-    if (!e.target.closest("a")) setExpanded(!expandedRows.has(key));
-  });
+  // clicking the row opens it too, and selects it; see select.js
+  rowOpeners.set(m.name, setExpanded);
   setExpanded(expandedRows.has(key));
 
   // unlike h(), append() would show `false` as text
@@ -592,7 +603,7 @@ function rowDetails(m, item, onRemove) {
  */
 function contextMenu(m, el, actions) {
   if (inSelection(m.name)) return bulkMenu();
-  clearSelection();
+  if (!isSelected(m.name)) clearSelection();
   return modMenu(m, el, actions);
 }
 
@@ -677,13 +688,6 @@ function bulkMenu() {
     if (changing.length > 1) status(on ? `Following ${changing.length} mods` : `Stopped following ${changing.length} mods`);
     for (const m of changing) summaryViews.get(m.key)?.();
   };
-  const remove = async () => {
-    if (!(await confirmRemoveAll(mods))) return;
-    await run("remove_mods", { id, names });
-    clearSelection();
-    status(`Removed ${count}`);
-    await refresh();
-  };
   return [
     { label: `${count} selected`, disabled: true },
     "-",
@@ -706,10 +710,21 @@ function bulkMenu() {
     { label: "Select all", run: selectAll },
     { label: "Clear selection", run: clearSelection },
     "-",
-    { label: `Remove ${count}…`, danger: true, run: remove },
+    { label: `Remove ${count}…`, danger: true, run: removeSelected },
   ];
 }
 setBulkMenu(bulkMenu);
+
+/** Removes the selected mods, after asking. */
+async function removeSelected() {
+  const mods = selectedMods();
+  if (!mods.length || !(await confirmRemoveAll(mods))) return;
+  await run("remove_mods", { id: state.profile.id, names: mods.map((m) => m.name) });
+  clearSelection();
+  status(mods.length === 1 ? `Removed ${mods[0].name}` : `Removed ${mods.length} mods`);
+  await refresh();
+}
+setRemover(() => removeSelected().catch(() => {})); // run() showed what went wrong
 
 /**
  * What right-clicking a mod's row or card (`el`) offers: everything its
@@ -1178,14 +1193,15 @@ function confirmRemove(m) {
 function confirmRemoveAll(mods) {
   const dialog = $("#remove-dialog");
   const shared = mods.filter((m) => folderOf(m)?.linked && !folderOf(m).personal);
-  dialog.querySelector("h2").textContent = "Remove mods";
-  const listed = mods.length <= 6 ? `: ${mods.map((m) => m.name).join(", ")}` : "";
+  const one = mods.length === 1;
+  dialog.querySelector("h2").textContent = one ? "Remove mod" : "Remove mods";
+  const listed = !one && mods.length <= 6 ? `: ${mods.map((m) => m.name).join(", ")}` : "";
   $("#remove-summary").textContent =
-    `Remove ${mods.length} mods from ${state.profile.label}${listed}? ` +
+    `Remove ${one ? mods[0].name : `${mods.length} mods`} from ${state.profile.label}${listed}? ` +
     (shared.length
       ? `${shared.length === 1 ? "One is" : `${shared.length} are`} in a shared folder, so ${shared.length === 1 ? "it leaves" : "they leave"} every profile that has it too. `
       : "") +
-    "Their files leave the game on the next deploy.";
+    `${one ? "Its" : "Their"} files leave the game on the next deploy.`;
   dialog.returnValue = "";
   dialog.showModal();
   return new Promise((resolve) =>

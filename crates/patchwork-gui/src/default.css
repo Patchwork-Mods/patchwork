@@ -924,6 +924,11 @@ body[data-sidebar="collapsed"] #sidebar:not([data-open]) {
   box-shadow: inset 0 0 0 2px var(--pw-accent);
 }
 
+/* the row a click selected and opened: being open already says which */
+.mod-row.selected.expanded {
+  box-shadow: none;
+}
+
 .mod-card.selected {
   outline: 2px solid var(--pw-accent);
   outline-offset: 1px;
