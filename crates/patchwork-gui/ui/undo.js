@@ -31,6 +31,7 @@ const UNDOABLE = {
   add_mod: "adding a mod",
   remove_mod: (a) => `removing ${a.name}`,
   remove_mods: (a) => `removing ${a.names.length} mods`,
+  copy_mods: (a) => (a.names.length === 1 ? `pasting ${a.names[0]}` : `pasting ${a.names.length} mods`),
   set_enabled: (a) => `turning ${a.enabled ? "on" : "off"} ${a.name}`,
   set_mods_enabled: (a) => `turning ${a.enabled ? "on" : "off"} ${a.names.length} mods`,
   set_priority: (a) => `the priority of ${a.name}`,

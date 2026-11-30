@@ -6446,3 +6446,66 @@ fn checkpoints_undo_and_redo_any_change() {
     pw.redo_edit(&edit).unwrap();
     assert!(pw.load_profile(&other).is_ok());
 }
+
+#[tokio::test]
+async fn copied_mods_keep_their_settings_and_folders() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (pw, a, b) = two_profiles(tmp.path()).await;
+    pw.add_folder(&a, "QOL", &["b".to_owned(), "c".to_owned()])
+        .unwrap();
+    pw.set_enabled(&a, "b", false).unwrap();
+    pw.set_priority(&a, "c", 5).unwrap();
+    pw.set_replaces(&a, "c", &["versioned:z".to_owned()])
+        .unwrap();
+
+    let names = ["a", "b", "c"].map(str::to_owned);
+    let copied = pw.copy_mods(&a, &names, &b).unwrap();
+    assert_eq!(copied.added, names);
+    assert!(copied.already.is_empty());
+    assert_eq!(mod_names(&pw, &b), ["d", "a", "b", "c"]);
+    let loaded = pw.load_profile(&b).unwrap();
+    let b_mod = loaded.find("b").unwrap();
+    assert!(!b_mod.enabled);
+    assert_eq!(loaded.folder_of(b_mod).unwrap().name, "QOL");
+    let c_mod = loaded.find("c").unwrap();
+    assert_eq!(
+        (c_mod.priority, c_mod.replaces.as_slice()),
+        (5, ["versioned:z".to_owned()].as_slice())
+    );
+    // the folder is b's own, not linked to a's
+    assert!(loaded.includes.is_empty());
+    assert_ne!(
+        loaded.find_folder("QOL").unwrap().id,
+        pw.load_profile(&a).unwrap().find_folder("QOL").unwrap().id
+    );
+    // a's left as it was
+    assert_eq!(mod_names(&pw, &a), ["a", "b", "c"]);
+
+    // again, they're all there already
+    let again = pw.copy_mods(&a, &names, &b).unwrap();
+    assert!(again.added.is_empty());
+    assert_eq!(again.already, names);
+
+    // a mod whose name another mod has gets its profile's after it, and
+    // goes in the folder of the same name, ignoring case
+    let c = pw.create_profile("my-game", "c").unwrap();
+    let d = ModSpec {
+        source: "versioned".to_owned(),
+        id: "d".to_owned(),
+        version: None,
+    };
+    pw.add_mod(&c, d, Some("c".to_owned()), true).await.unwrap();
+    pw.add_folder(&c, "qol", &[]).unwrap();
+    let copied = pw.copy_mods(&a, &["c".to_owned()], &c).unwrap();
+    assert_eq!(copied.added, ["c (a)"]);
+    let loaded = pw.load_profile(&c).unwrap();
+    assert_eq!(loaded.folders.len(), 1);
+    let c_mod = loaded.find("c (a)").unwrap();
+    assert_eq!(
+        (c_mod.source.as_str(), c_mod.id.as_str()),
+        ("versioned", "c")
+    );
+    assert_eq!(loaded.folder_of(c_mod).unwrap().name, "qol");
+
+    assert!(pw.copy_mods(&a, &["nope".to_owned()], &b).is_err());
+}

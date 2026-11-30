@@ -68,7 +68,7 @@ use std::time::Duration;
 
 pub use error::{Error, Result};
 pub use patchwork::{
-    Builder, Captured, Change, Checkpoint, ConfigFileInfo, ConfigSet, ConfigView, DataMove,
+    Builder, Captured, Change, Checkpoint, ConfigFileInfo, ConfigSet, ConfigView, Copied, DataMove,
     DeployStatus, Detected, Edit, GameInstall, HISTORY_LIMIT, HistoryEntry, ImportOptions,
     Imported, KnownSummary, KnownVersions, ListInfo, Lookup, ModOptionsInfo, ModOptionsView,
     Movable, MoveProgress, Patchwork, ProfileChange, SaveTo, SharedSetting, StoreCleanup,

@@ -596,6 +596,68 @@ function contextMenu(m, el, actions) {
   return modMenu(m, el, actions);
 }
 
+// Copying mods into another profile of the same game: Ctrl+C (or Copy in
+// a mod's menu) keeps which mods, and Ctrl+V (or Paste) in the other
+// profile adds them there as they are, with their versions, options,
+// edits and folders (copy_mods in main.rs).
+
+/** The mods copied, as `{ game, from, label, names }`, or null. */
+let copied = null;
+
+function copyMods(mods) {
+  if (!mods.length) return;
+  copied = { game: state.profile.game, from: state.profile.id, label: state.profile.label, names: mods.map((m) => m.name) };
+  status(
+    mods.length === 1
+      ? `Copied ${mods[0].name}; paste it into another profile with Ctrl+V`
+      : `Copied ${mods.length} mods; paste them into another profile with Ctrl+V`,
+  );
+}
+
+/** What pasting would add here, for a menu item, or null if nothing. */
+function pasteLabel() {
+  if (!copied || !state.profile || copied.game !== state.profile.game || copied.from === state.profile.id) return null;
+  return copied.names.length === 1 ? `Paste ${copied.names[0]}` : `Paste ${copied.names.length} mods`;
+}
+
+async function pasteMods() {
+  if (!copied || !state.profile) return;
+  if (copied.game !== state.profile.game) {
+    status("The copied mods are for another game", true);
+    return;
+  }
+  if (copied.from === state.profile.id) {
+    status("They're from this profile; open another to paste them into", true);
+    return;
+  }
+  const { added, already } = await run("copy_mods", { id: state.profile.id, from: copied.from, names: copied.names });
+  const what = added.length === 1 ? added[0] : `${added.length} mods`;
+  const skipped = already.length ? ` (it has ${already.length === 1 ? already[0] : `${already.length} of them`} already)` : "";
+  if (added.length) status(`Pasted ${what} from ${copied.label}${skipped}`);
+  else status(`This profile has ${copied.names.length === 1 ? "it" : "them"} already`);
+  if (added.length) await refresh();
+}
+
+document.addEventListener("keydown", (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.defaultPrevented) return;
+  const key = e.key.toLowerCase();
+  if (key !== "c" && key !== "v") return;
+  const tab = $("#tab-mods");
+  if (tab.hidden || !tab.offsetParent || document.querySelector("dialog[open]")) return;
+  if (e.target.closest?.("input, textarea, select, [contenteditable]")) return;
+  if (key === "c") {
+    // copying text that's selected wins
+    if (getSelection()?.toString()) return;
+    const mods = selectedMods();
+    if (!mods.length) return;
+    e.preventDefault();
+    copyMods(mods);
+  } else if (copied) {
+    e.preventDefault();
+    pasteMods().catch(() => {}); // run() showed what went wrong
+  }
+});
+
 /** What can be done with all the selected mods at once; see select.js. */
 function bulkMenu() {
   const mods = selectedMods();
@@ -635,6 +697,7 @@ function bulkMenu() {
     { label: "Folder", items: folderItemsForAll(mods) },
     followable.some((m) => !m.followed) && { label: "Follow all", run: () => follow(true) },
     followable.some((m) => m.followed) && { label: "Stop following all", run: () => follow(false) },
+    { label: "Copy", title: "To paste into another profile (Ctrl+C)", run: () => copyMods(mods) },
     {
       label: "Copy their ids",
       run: () => copyString(mods.map((m) => `${m.source}:${m.shownId}`).join("\n"), `Copied ${count}' ids`),
@@ -704,6 +767,8 @@ function modMenu(m, el, { onRemove, onVersion }) {
     "-",
     item.url && { label: `View on ${sourceName(m.source)}`, title: item.url, run: () => openExternal(item.url) },
     item.author_url && { label: "Open the author's page", title: item.author_url, run: () => openExternal(item.author_url) },
+    { label: "Copy", title: "To paste into another profile (Ctrl+C)", run: () => copyMods([m]) },
+    pasteLabel() && { label: pasteLabel(), title: "Ctrl+V", run: pasteMods },
     { label: "Copy its id", run: () => copyString(`${m.source}:${m.shownId}`, `Copied ${m.source}:${m.shownId}`) },
     "-",
     { label: "Remove…", danger: true, run: onRemove },

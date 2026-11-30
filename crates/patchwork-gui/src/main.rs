@@ -1378,6 +1378,20 @@ fn remove_mods(app: State<'_, App>, id: String, names: Vec<String>) -> CmdResult
     app.pw.remove_mods(&profile_ref(&id)?, &names).map_err(msg)
 }
 
+/// Pastes the mods `names` copied from profile `from` into profile `id`,
+/// as they are there (see [`Patchwork::copy_mods`]).
+#[tauri::command]
+fn copy_mods(
+    app: State<'_, App>,
+    id: String,
+    from: String,
+    names: Vec<String>,
+) -> CmdResult<patchwork_core::Copied> {
+    app.pw
+        .copy_mods(&profile_ref(&from)?, &names, &profile_ref(&id)?)
+        .map_err(msg)
+}
+
 /// Makes a folder called `name` with `mods` in it, where the first of
 /// them is.
 #[tauri::command]
@@ -2905,6 +2919,7 @@ fn main() {
             set_mod_edits,
             remove_mod,
             remove_mods,
+            copy_mods,
             revert_profile,
             profile_history,
             rollback_profile,
