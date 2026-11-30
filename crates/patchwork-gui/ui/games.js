@@ -44,6 +44,52 @@ const gameQuery = () => gameSearch.value.trim();
 let renders = 0;
 
 /**
+ * How the games are ordered within each section, chosen with #game-sort
+ * and remembered on this computer. Each sort is one key, most first, with
+ * ties left in name order (or, while searching, best match first), so
+ * there's nothing to set up for tie-breaking.
+ */
+const SORTS = {
+  name: null,
+  mods: (profiles) => modCount(profiles),
+  profiles: (profiles) => profiles.length,
+  updates: (profiles) => profiles.reduce((n, p) => n + p.updates, 0),
+};
+const gameSortSelect = $("#game-sort");
+let gameSort = "name";
+try {
+  const saved = localStorage.getItem("gameSort");
+  if (saved in SORTS) gameSort = saved;
+} catch {}
+gameSortSelect.value = gameSort;
+gameSortSelect.addEventListener("change", () => {
+  gameSort = gameSortSelect.value in SORTS ? gameSortSelect.value : "name";
+  try {
+    localStorage.setItem("gameSort", gameSort);
+  } catch {}
+  if (state.overview) renderGames();
+});
+
+/** The mods across a game's profiles, each profile's counted. */
+const modCount = (profiles) => profiles.reduce((n, p) => n + p.mods, 0);
+
+const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
+/**
+ * `games` in the chosen order, ties by name; while `searching`, ties keep
+ * the search's order instead (the sort is stable), and sorting by name
+ * leaves them best match first.
+ */
+function sortGames(games, profiles, searching) {
+  const key = SORTS[gameSort];
+  if (!key) return searching ? games : [...games].sort((a, b) => byName.compare(a.name, b.name));
+  const value = new Map(games.map((g) => [g.id, key(profiles.get(g.id) ?? [])]));
+  return [...games].sort(
+    (a, b) => value.get(b.id) - value.get(a.id) || (searching ? 0 : byName.compare(a.name, b.name)),
+  );
+}
+
+/**
  * The cards built so far, by game id, with what each was built from, so a
  * render keeps the cards of games that haven't changed instead of building
  * hundreds of them again on every Back.
@@ -64,16 +110,16 @@ let othersAll = [];
 let lastQuery = "";
 
 /**
- * Lays out the games matching the search, best first: the favorites, then
- * the ones with an install folder set, then the rest, with adding a game at
- * the very end.
+ * Lays out the games matching the search: the favorites, then the ones
+ * with an install folder set, then the rest, with adding a game at the very
+ * end, each section in #game-sort's order (see sortGames).
  */
 async function renderGames() {
   const render = ++renders;
   const { games } = state.overview;
   const query = gameQuery();
-  const shown = query ? await findGames(games, query).catch(() => null) : games;
-  if (!shown || render !== renders) return;
+  const found = query ? await findGames(games, query).catch(() => null) : games;
+  if (!found || render !== renders) return;
   if (query !== lastQuery) {
     lastQuery = query;
     othersShown = OTHERS_FIRST;
@@ -84,6 +130,7 @@ async function renderGames() {
     if (!profiles.has(p.game)) profiles.set(p.game, []);
     profiles.get(p.game).push(p);
   }
+  const shown = sortGames(found, profiles, !!query);
   const card = (g) => cardFor(g, profiles.get(g.id) ?? [], favorites.has(g.id));
   const rest = shown.filter((g) => !favorites.has(g.id));
   // a game whose folder has gone shows as not installed, but keeps its settings
@@ -167,7 +214,7 @@ function fillSection(section, items, extra = null, count = items.length) {
 
 /** A game's card: the one already built if nothing it shows has changed. */
 function cardFor(g, profiles, favorite) {
-  const key = JSON.stringify([g, favorite, profiles.map((p) => [p.id, p.name, p.updates])]);
+  const key = JSON.stringify([g, favorite, gameSort, profiles.map((p) => [p.id, p.name, p.mods, p.updates])]);
   const built = cards.get(g.id);
   if (built?.key === key) return built.li;
   const li = gameCard(g, profiles, favorite);
@@ -186,7 +233,6 @@ async function findGames(games, query) {
 }
 
 function gameCard(g, profiles, favorite) {
-  const count = profiles.length;
   const card = h(
     "li",
     {},
@@ -200,7 +246,7 @@ function gameCard(g, profiles, favorite) {
       h(
         "span",
         { class: "game-meta" },
-        h("span", { class: "muted" }, `${count} profile${count === 1 ? "" : "s"}`),
+        gameMeta(profiles),
         updatesBadge(profiles),
       ),
       g.missing ? h("span", { class: "badge", title: `Not found at ${g.install}` }, "Folder missing") : null,
@@ -213,6 +259,20 @@ function gameCard(g, profiles, favorite) {
   );
   onContext(card, () => gameMenu(g));
   return card;
+}
+
+/**
+ * The line under a game's name: what the games are sorted by, so "N mods"
+ * when sorted by mods, and otherwise how many profiles it has (updates
+ * have a badge of their own beside it).
+ */
+function gameMeta(profiles) {
+  const plural = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
+  if (gameSort === "mods") {
+    const title = profiles.length > 1 ? profiles.map((p) => `${p.name}: ${plural(p.mods, "mod")}`).join("\n") : null;
+    return h("span", { class: "muted", title }, plural(modCount(profiles), "mod"));
+  }
+  return h("span", { class: "muted" }, plural(profiles.length, "profile"));
 }
 
 /**

@@ -47,6 +47,14 @@
 					</button>
 					<!-- Narrows the games down to the ones matching, best first; see
                find_games in main.rs. -->
+					<!-- The order of the games in each section; the cards' line under
+               the name says what it's sorted by. See gameSort in games.js. -->
+					<select id="game-sort" aria-label="Sort games" title="Sort games">
+						<option value="name">Name</option>
+						<option value="mods">Most mods</option>
+						<option value="profiles">Most profiles</option>
+						<option value="updates">Most updates</option>
+					</select>
 					<input id="game-search" type="search" placeholder="Search games" aria-label="Search games" autocomplete="off" spellcheck="false">
 				</div>
 			</header>
