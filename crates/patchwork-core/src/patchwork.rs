@@ -1,6 +1,5 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 
@@ -18,6 +17,7 @@ use crate::deploy::{
     DesiredState, Folders, GameFiles, InstalledMod, Os, Resolved, ResolvedRoots, RootId, RootSetup,
     Roots,
 };
+use crate::downloads::{self, DownloadFor, DownloadRecord};
 use crate::edits::game::{UserGameFile, game_field};
 use crate::edits::{FieldInfo, FieldValue};
 use crate::environment::GameEnv;
@@ -1981,6 +1981,7 @@ impl Patchwork {
                     &m.name,
                     &m.artifact,
                     m.format,
+                    Some(loaded.id),
                 )
                 .await?;
             accepted.push(m.name.clone());
@@ -2400,6 +2401,7 @@ impl Patchwork {
                         &old.name,
                         &old.artifact,
                         old.format,
+                        Some(loaded.id),
                     )
                     .await;
                 let hash = match fetched {
@@ -2462,6 +2464,7 @@ impl Patchwork {
                     &name,
                     &resolved.artifact,
                     resolved.format,
+                    Some(loaded.id),
                 )
                 .await
             }
@@ -2520,6 +2523,9 @@ impl Patchwork {
 
     /// Puts the artifact of mod `id` (named `name` in the profile) from
     /// `source` into the store.
+    /// `profile` is the one being locked, if any, for the download's
+    /// record (see [`crate::downloads`]).
+    #[allow(clippy::too_many_arguments)]
     async fn fetch(
         &self,
         game: &str,
@@ -2528,14 +2534,23 @@ impl Patchwork {
         name: &str,
         artifact: &ArtifactLocation,
         format: ArtifactFormat,
+        profile: Option<uuid::Uuid>,
     ) -> Result<ContentHash> {
+        let what = DownloadFor {
+            name,
+            game: Some(game),
+            source: Some(source),
+            mod_id: Some(id),
+            file: None,
+            profile,
+        };
         match artifact {
             ArtifactLocation::Path { path } => self.store.ingest_path(path, format),
             ArtifactLocation::Local { .. } => match self.local_origin(id)? {
                 Some(path) => self.store.ingest_path(&path, format),
                 None => Err(local::not_here(name)),
             },
-            ArtifactLocation::Url { url } => self.fetch_url(url, name, format).await,
+            ArtifactLocation::Url { url } => self.fetch_url(url, &what, format).await,
             ArtifactLocation::Source { file, .. } => {
                 // known by the mod alone, as links from the browser give it
                 let file = SourceFile {
@@ -2559,7 +2574,11 @@ impl Patchwork {
                 };
                 match self.source(source)?.download(&ctx, id, &file.file).await? {
                     Download::Url(url) => {
-                        let hash = self.fetch_url(&url, name, format).await?;
+                        let what = DownloadFor {
+                            file: Some(&file),
+                            ..what
+                        };
+                        let hash = self.fetch_url(&url, &what, format).await?;
                         self.remember_source_file(&file, hash)?;
                         Ok(hash)
                     }
@@ -2575,11 +2594,12 @@ impl Patchwork {
         }
     }
 
-    /// Downloads `url` into the store, reporting its progress as `name`'s.
+    /// Downloads `url` into the store, reporting its progress as
+    /// `what`'s name, and records how it went (see [`crate::downloads`]).
     async fn fetch_url(
         &self,
         url: &str,
-        name: &str,
+        what: &DownloadFor<'_>,
         format: ArtifactFormat,
     ) -> Result<ContentHash> {
         if format == ArtifactFormat::Dir {
@@ -2587,21 +2607,41 @@ impl Patchwork {
                 "{url} can't be downloaded as a directory"
             )));
         }
-        // downloads run side by side while locking, so each gets a
-        // file of its own, removed when it's dropped
-        let dir = self.paths.downloads();
-        fs::create_dir_all(&dir).at(&dir)?;
-        let tmp = tempfile::Builder::new()
-            .suffix(".tmp")
-            .tempfile_in(&dir)
-            .at(&dir)?
-            .into_temp_path();
-        let downloaded = download(url, &tmp, name, &*self.reporter).await;
-        self.reporter.report(Event::Downloaded {
-            name: name.to_owned(),
+        // downloads run side by side while locking, so each gets a file of
+        // its own: the file's partial download, or a temporary one
+        let target = downloads::Target::new(&self.paths.downloads(), url, what)?;
+        let started = Timestamp::now();
+        let (stats, downloaded) =
+            downloads::download(url, &target, what.name, &*self.reporter).await;
+        let stored = downloaded.and_then(|()| {
+            let stored = self.store.ingest_path(target.path(), format);
+            target.finish();
+            stored
         });
-        downloaded?;
-        self.store.ingest_path(&tmp, format)
+        let record = downloads::record_of(url, what, started, &stats, stored.as_ref().err());
+        self.reporter.report(Event::Downloaded {
+            name: what.name.to_owned(),
+            error: record.error.clone(),
+        });
+        if let Err(e) = downloads::record(&self.paths.data, record) {
+            self.reporter
+                .report(Event::Warning(format!("couldn't record the download: {e}")));
+        }
+        stored
+    }
+
+    /// The downloads that have run, newest first (see
+    /// [`crate::downloads`]).
+    pub fn download_history(&self) -> Vec<DownloadRecord> {
+        let mut history = downloads::load_history(&self.paths.data);
+        history.reverse();
+        history
+    }
+
+    /// Forgets the downloads that have run. Partial downloads are kept, so
+    /// trying again still carries on from where they got to.
+    pub fn clear_download_history(&self) -> Result<()> {
+        downloads::clear_history(&self.paths.data)
     }
 
     // Downloads the user finishes
@@ -2672,8 +2712,16 @@ impl Patchwork {
     /// Downloads a file from [`Patchwork::link_file`], reporting its
     /// progress under its `name`, so the next lock uses it.
     pub async fn download_linked(&self, linked: &LinkedFile) -> Result<()> {
+        let what = DownloadFor {
+            name: &linked.name,
+            game: Some(&linked.file.game),
+            source: Some(&linked.file.source),
+            mod_id: Some(&linked.file.id),
+            file: Some(&linked.file),
+            profile: None,
+        };
         let hash = self
-            .fetch_url(&linked.url, &linked.name, ArtifactFormat::File)
+            .fetch_url(&linked.url, &what, ArtifactFormat::File)
             .await?;
         self.remember_source_file(&linked.file, hash)
     }
@@ -3500,54 +3548,6 @@ impl Patchwork {
             }
         }
     }
-}
-
-/// How often [`download`] reports its progress, at most.
-const PROGRESS_EVERY: std::time::Duration = std::time::Duration::from_millis(100);
-
-/// Streams `url` into the file at `dest`, reporting its progress as `name`'s.
-async fn download(url: &str, dest: &Path, name: &str, reporter: &dyn Reporter) -> Result<()> {
-    let reqwest_error = |result| Error::Reqwest {
-        url: url.to_owned(),
-        result,
-    };
-    let mut response = crate::http_get(url)
-        .await
-        .and_then(|r| r.error_for_status())
-        .map_err(reqwest_error)?;
-    // No mod is a web page; this is a link to a folder or a mod's page, or
-    // a host wanting a sign-in.
-    if crate::is_web_page(&response) {
-        return Err(Error::invalid(format!(
-            "{url} sent a web page instead of a file; it may need a sign-in, or link to a \
-             page about the file rather than the file itself"
-        )));
-    }
-    if let Some(dir) = dest.parent() {
-        fs::create_dir_all(dir).at(dir)?;
-    }
-    let mut file = fs::File::create(dest).at(dest)?;
-    let total = response.content_length();
-    let progress = |downloaded| {
-        reporter.report(Event::Downloading {
-            name: name.to_owned(),
-            downloaded,
-            total,
-        });
-    };
-    let mut downloaded = 0;
-    progress(downloaded);
-    let mut last = std::time::Instant::now();
-    while let Some(chunk) = response.chunk().await.map_err(reqwest_error)? {
-        file.write_all(&chunk).at(dest)?;
-        downloaded += chunk.len() as u64;
-        if last.elapsed() >= PROGRESS_EVERY {
-            last = std::time::Instant::now();
-            progress(downloaded);
-        }
-    }
-    progress(downloaded);
-    Ok(())
 }
 
 /// Where a profile stands against what's deployed to its

@@ -58,6 +58,17 @@ The data folder can be moved somewhere else (Settings → Folders, or
 - `<data>/store/`: mod files, content-addressed by BLAKE3 hash, unless
   `locations.toml` says they were moved
 - `<data>/source-files/`: which stored file each download is
+- `<data>/download-history.json`: the last 200 downloads, for the
+  Downloads page: what each was for (name, game, profile, source file),
+  the host it came from (never its URL, which can carry keys), its size,
+  and why it failed, if it did. A failed file tried again replaces its
+  failure
+- `<cache>/downloads/`: downloads on their way into the store. One that
+  broke off is kept in `partial/<key>.part`, with its server's `ETag` or
+  `Last-Modified` beside it (`<key>.json`), so trying again asks for just
+  the rest (`Range` with `If-Range`). The key is the source file when
+  there is one, since sources' links change, or else the URL. Partial
+  downloads untouched for a week are removed
 
 Store entries nothing uses are removed by `patchwork data clean` (or
 Settings → Folders → Clean up). Kept are those in any profile's lockfile,

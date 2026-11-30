@@ -23,6 +23,7 @@ pub mod compat;
 pub mod config;
 pub mod conflicts;
 pub mod deploy;
+pub mod downloads;
 pub mod edits;
 pub mod environment;
 pub mod error;
@@ -111,11 +112,19 @@ pub fn is_web_page(response: &reqwest::Response) -> bool {
 /// locked), waits as long as it asks, or a little longer each time, and tries
 /// again before giving up.
 pub async fn http_get(url: impl reqwest::IntoUrl) -> reqwest::Result<reqwest::Response> {
+    http_get_with(url, |request| request).await
+}
+
+/// [`http_get`], with `build` adding to the request, such as headers.
+pub(crate) async fn http_get_with(
+    url: impl reqwest::IntoUrl,
+    build: impl Fn(reqwest::RequestBuilder) -> reqwest::RequestBuilder,
+) -> reqwest::Result<reqwest::Response> {
     const RETRIES: u32 = 5;
     let url = url.into_url()?;
     let mut attempt = 0;
     loop {
-        let response = http().get(url.clone()).send().await?;
+        let response = build(http().get(url.clone())).send().await?;
         if response.status() != reqwest::StatusCode::TOO_MANY_REQUESTS || attempt == RETRIES {
             return Ok(response);
         }

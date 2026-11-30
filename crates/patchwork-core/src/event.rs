@@ -18,9 +18,12 @@ pub enum Event {
         downloaded: u64,
         total: Option<u64>,
     },
-    /// A download for `name` stopped, whether it finished or failed.
+    /// A download for `name` stopped, whether it finished or failed (with
+    /// `error` saying why). It's in [`crate::Patchwork::download_history`]
+    /// by now.
     Downloaded {
         name: String,
+        error: Option<String>,
     },
     Building {
         step: String,

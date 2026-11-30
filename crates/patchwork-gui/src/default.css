@@ -2825,6 +2825,12 @@ body.mod-settings-shown .mod-row .mod-settings[hidden] {
   color: var(--pw-warning);
 }
 
+/* Downloads that failed since the Downloads page was last open. */
+#status-downloads.failed {
+  border-color: var(--pw-danger);
+  color: var(--pw-danger);
+}
+
 /* Deploy dialog */
 
 dialog {
@@ -3178,7 +3184,33 @@ dialog::backdrop {
   }
 }
 
-/* Downloads dialog */
+/* Downloads page (#downloads-dialog) and its lists (.downloads). On the
+   page the dialog scrolls, not each list. */
+
+#downloads-dialog {
+  width: min(760px, 92vw);
+}
+
+#downloads-dialog .downloads {
+  max-height: none;
+}
+
+.downloads-section h3 {
+  margin: 0;
+}
+
+.downloads-past-header h3 {
+  margin-right: auto;
+}
+
+.downloads .details {
+  display: block;
+  font-size: 0.9em;
+}
+
+#downloads-none {
+  margin: 0;
+}
 
 .downloads {
   list-style: none;

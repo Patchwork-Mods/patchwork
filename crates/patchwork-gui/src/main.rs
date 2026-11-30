@@ -27,6 +27,7 @@ use patchwork_core::cancel::Cancel;
 use patchwork_core::compat::GameVersions;
 use patchwork_core::conflicts::ModConflicts;
 use patchwork_core::deploy::{Check, DeployOp, DeployPlan, DeployTarget, Dest, RootOrigin};
+use patchwork_core::downloads::DownloadRecord;
 use patchwork_core::edits::{self, FieldInfo, FieldValue};
 use patchwork_core::environment::GameEnv;
 use patchwork_core::event::{Event, Reporter, Silent};
@@ -118,7 +119,7 @@ impl Reporter for Emit {
                 downloaded,
                 total,
             },
-            Event::Downloaded { name } => UiEvent::Downloaded { name },
+            Event::Downloaded { name, error } => UiEvent::Downloaded { name, error },
             Event::Building { step } => UiEvent::Building { step },
             Event::Applying(op) => UiEvent::Applying(op.into()),
             Event::Warning(message) => UiEvent::Warning { message },
@@ -153,6 +154,7 @@ enum UiEvent {
     },
     Downloaded {
         name: String,
+        error: Option<String>,
     },
     Building {
         step: String,
@@ -2377,6 +2379,18 @@ fn provide_download(app: State<'_, App>, file: SourceFile, path: String) -> CmdR
     Ok(())
 }
 
+/// The downloads that have run, newest first, for the Downloads page.
+#[tauri::command]
+fn download_history(app: State<'_, App>) -> Vec<DownloadRecord> {
+    app.pw.download_history()
+}
+
+/// Forgets the downloads that have run.
+#[tauri::command]
+fn clear_download_history(app: State<'_, App>) -> CmdResult<()> {
+    app.pw.clear_download_history().map_err(msg)
+}
+
 /// How a link from the browser went, sent to the window as
 /// `patchwork://link`. Once patchwork knows which file a link is for, the
 /// events say so, and `Downloading` gives the `name` its progress comes
@@ -2943,6 +2957,8 @@ fn main() {
             set_launch_option,
             lock_profile,
             provide_download,
+            download_history,
+            clear_download_history,
             links::handle_links,
             links::link_handler,
             theme,

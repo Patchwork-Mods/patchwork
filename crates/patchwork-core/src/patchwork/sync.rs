@@ -428,6 +428,7 @@ impl Patchwork {
                     &m.name,
                     &m.artifact,
                     m.format,
+                    Some(loaded.id),
                 )
                 .await;
             match fetched {

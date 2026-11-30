@@ -521,8 +521,9 @@ function modRow(m, { movable, onToggle, onRemove, onVersion }) {
   });
   setExpanded(expandedRows.has(key));
 
+  // unlike h(), append() would show `false` as text
+  if (movable) row.append(modHandle(m, movable));
   row.append(
-    movable && modHandle(m, movable),
     head,
     update,
     // the chip is left of the cog, so while it's hidden its space runs into

@@ -79,61 +79,6 @@ fn serve_once(status: &'static str, body: &'static [u8]) -> String {
     url
 }
 
-#[tokio::test]
-async fn downloads_to_a_file() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dest = tmp.path().join("downloads/download.tmp");
-    let progress = Progress::default();
-    download(&serve_once("200 OK", b"zip bytes"), &dest, "Mod", &progress)
-        .await
-        .unwrap();
-    assert_eq!(fs::read(&dest).unwrap(), b"zip bytes");
-    let seen = progress.0.lock().unwrap();
-    // it starts at nothing and ends with all of it, sized from the response
-    assert_eq!(seen.first(), Some(&("Mod".to_owned(), 0, Some(9))));
-    assert_eq!(seen.last(), Some(&("Mod".to_owned(), 9, Some(9))));
-}
-
-/// Keeps the download progress it's given.
-#[derive(Default)]
-struct Progress(std::sync::Mutex<Vec<(String, u64, Option<u64>)>>);
-
-impl crate::event::Reporter for Progress {
-    fn report(&self, event: Event) {
-        if let Event::Downloading {
-            name,
-            downloaded,
-            total,
-        } = event
-        {
-            self.0.lock().unwrap().push((name, downloaded, total));
-        }
-    }
-}
-
-#[tokio::test]
-async fn web_pages_fail_the_download() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dest = tmp.path().join("download.tmp");
-    let page = serve_once(
-        "200 OK\r\nContent-Type: text/html; charset=utf-8",
-        b"<html>a folder</html>",
-    );
-    let err = download(&page, &dest, "Mod", &Silent).await.unwrap_err();
-    assert!(err.to_string().contains("web page"), "{err}");
-    assert!(!dest.exists());
-}
-
-#[tokio::test]
-async fn http_errors_fail_the_download() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dest = tmp.path().join("download.tmp");
-    let err = download(&serve_once("404 Not Found", b""), &dest, "Mod", &Silent)
-        .await
-        .unwrap_err();
-    assert!(err.to_string().contains("404"), "{err}");
-}
-
 struct NoDeployer;
 
 impl Deployer for NoDeployer {
@@ -283,6 +228,41 @@ async fn updating_skips_downloads_that_havent_changed() {
     let first = pw.lock(&profile, true).await.unwrap();
     let second = pw.lock(&profile, true).await.unwrap();
     assert_eq!(first.mods[0].hash, second.mods[0].hash);
+}
+
+/// Locking records each download, for the profile it was for, and a
+/// failure with why.
+#[tokio::test]
+async fn downloads_are_recorded() {
+    for (status, failed) in [("200 OK", false), ("404 Not Found", true)] {
+        let tmp = tempfile::tempdir().unwrap();
+        let pw = Patchwork::builder(Paths::rooted(tmp.path()))
+            .source(FixedUrl(serve_once(status, b"mod bytes")))
+            .deployer(NoDeployer)
+            .open()
+            .unwrap();
+        pw.add_game(new_game("my-game", "none")).unwrap();
+        let profile = pw.create_profile("my-game", "default").unwrap();
+        let spec = ModSpec {
+            source: "fixed".to_owned(),
+            id: "a".to_owned(),
+            version: None,
+        };
+        pw.add_mod(&profile, spec, None, true).await.unwrap();
+        assert_eq!(pw.lock(&profile, false).await.is_err(), failed);
+        let history = pw.download_history();
+        assert_eq!(history.len(), 1, "{history:?}");
+        let record = &history[0];
+        assert_eq!(record.profile, Some(profile.uuid));
+        assert_eq!(record.game.as_deref(), Some("my-game"));
+        assert_eq!(record.host.as_deref(), Some("127.0.0.1"));
+        assert_eq!(record.error.is_some(), failed, "{record:?}");
+        if !failed {
+            assert_eq!(record.bytes, 9);
+        }
+        pw.clear_download_history().unwrap();
+        assert!(pw.download_history().is_empty());
+    }
 }
 
 /// Resolves every mod to a file of its own, which downloads from `url`, or

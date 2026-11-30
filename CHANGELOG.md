@@ -21,7 +21,10 @@ dialog shows, so the heading has to match the version being released.
 - Game cards show how many mod updates are waiting in the profile you last played
 - Right-clicking a game can update all of its profiles at once
 - The game list can be sorted by name, most mods, most profiles or most updates
-- Downloads from the browser can be reopened from the status bar
+- Added a Downloads page, opened from the status bar
+  - Shows what's downloading now, what's waiting on downloads from the browser, and recent downloads
+  - Failed downloads can be retried, one at a time or all together
+  - A download that broke off partway carries on from where it stopped, when its server allows it
 - Ctrl+Z and Ctrl+Shift+Z undo and redo changes to the mod list: removing or adding mods, folders, moving, sorting, turning mods on or off and more
 
 ### Games

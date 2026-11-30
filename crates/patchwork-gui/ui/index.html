@@ -409,9 +409,11 @@
 			     Stays until it's been clicked, whatever the status says after;
 			     see showWarnings in state.js. -->
 			<button id="status-warnings" hidden>Show warnings</button>
-			<!-- Shown while mods wait on downloads from the browser; reopens
-			     #downloads-dialog. See downloads.js. -->
-			<button id="status-downloads" hidden>Downloads</button>
+			<!-- Opens the Downloads page (#downloads-dialog). Says what's
+			     downloading, waiting on the browser, or failed, and gets the
+			     class .failed while there are failures nobody's looked at.
+			     See downloads.js. -->
+			<button id="status-downloads">Downloads</button>
 		</footer>
 
 		<dialog id="plan-dialog">
@@ -1120,16 +1122,44 @@
 			</form>
 		</dialog>
 
-		<!-- See downloads.js. -->
-		<dialog id="downloads-dialog">
+		<!-- The Downloads page; see downloads.js. What's downloading now
+		     (#downloads-active), what the user has to download from the
+		     browser (#downloads-waiting, #downloads-list), and the downloads
+		     that have run (#downloads-past, #downloads-history), with Retry
+		     on failed ones. -->
+		<dialog id="downloads-dialog" class="settings">
 			<form method="dialog" class="stack">
-				<h2>Download from the browser</h2>
-				<p class="hint">Their site only lets you start these downloads yourself.</p>
-				<ol class="downloads-steps muted">
-					<li><b>Open page</b> → click <b>Mod Manager Download</b></li>
-					<li>or <b>Choose file…</b> you downloaded</li>
-				</ol>
-				<ul id="downloads-list" class="downloads"></ul>
+				<header class="settings-header">
+					<div class="row settings-title">
+						<h2>Downloads</h2>
+					</div>
+				</header>
+				<section id="downloads-active" class="stack downloads-section" hidden>
+					<h3>Downloading</h3>
+					<ul id="downloads-active-list" class="downloads"></ul>
+				</section>
+				<section id="downloads-waiting" class="stack downloads-section" hidden>
+					<h3>Download from the browser</h3>
+					<p class="hint">Their site only lets you start these downloads yourself.</p>
+					<ol class="downloads-steps muted">
+						<li><b>Open page</b> → click <b>Mod Manager Download</b></li>
+						<li>or <b>Choose file…</b> you downloaded</li>
+					</ol>
+					<ul id="downloads-list" class="downloads"></ul>
+				</section>
+				<section id="downloads-past" class="stack downloads-section">
+					<div class="row downloads-past-header">
+						<h3>Recent</h3>
+						<div id="downloads-filter" class="tabs" role="tablist" aria-label="Show">
+							<button type="button" role="tab" data-filter="all" aria-selected="true">All</button>
+							<button type="button" role="tab" data-filter="failed" aria-selected="false">Failed</button>
+						</div>
+						<button type="button" id="downloads-retry-all" hidden>Retry failed</button>
+						<button type="button" id="downloads-clear" title="Forget these downloads; the mods stay downloaded">Clear</button>
+					</div>
+					<ul id="downloads-history" class="downloads"></ul>
+					<p id="downloads-none" class="muted">Nothing's been downloaded yet.</p>
+				</section>
 				<p id="downloads-status" hidden></p>
 				<div class="row end">
 					<button value="close">Close</button>
