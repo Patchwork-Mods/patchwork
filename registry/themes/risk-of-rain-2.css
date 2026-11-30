@@ -41,14 +41,8 @@
   --ror-chosen: 0 0 0 1px var(--ror-edge-chosen), inset 0 0 0 1px #000000,
     inset 0 0 0 2px var(--ror-gold);
 
-  /* Item rarities, for the strip along the top of each mod card. */
+  /* A common item's white, for the strip along the top of each mod card. */
   --ror-common: #e9ecef;
-  --ror-uncommon: #77c94a;
-  --ror-legendary: #e5463c;
-  --ror-boss: #e8cf3a;
-  --ror-lunar: #4f8dff;
-  --ror-void: #c46ad8;
-  --ror-equipment: #ff8a1c;
 
   --pw-font: "Bombardier", "Bahnschrift", "DIN Alternate", "Barlow Semi Condensed",
     "Roboto Condensed", "Arial Narrow", system-ui, sans-serif;
@@ -527,8 +521,8 @@ fieldset {
 
 /* ---- HUD: mods ---- */
 
-/* Mod cards as item pickups: a see-through panel with a strip of rarity
-   colour on top, going round the set. */
+/* Mod cards as item pickups: a see-through panel with a strip of a common
+   item's white on top. */
 .result {
   background: var(--ror-hud);
   border: 1px solid var(--ror-hud-edge);
@@ -539,14 +533,6 @@ fieldset {
   border-color: var(--ror-plate-hover);
   border-top-color: var(--rarity, var(--ror-common));
 }
-
-.result-grid > :nth-child(7n + 1) { --rarity: var(--ror-common); }
-.result-grid > :nth-child(7n + 2) { --rarity: var(--ror-uncommon); }
-.result-grid > :nth-child(7n + 3) { --rarity: var(--ror-legendary); }
-.result-grid > :nth-child(7n + 4) { --rarity: var(--ror-boss); }
-.result-grid > :nth-child(7n + 5) { --rarity: var(--ror-lunar); }
-.result-grid > :nth-child(7n + 6) { --rarity: var(--ror-void); }
-.result-grid > :nth-child(7n + 7) { --rarity: var(--ror-equipment); }
 
 .result h3,
 .result h3 a {

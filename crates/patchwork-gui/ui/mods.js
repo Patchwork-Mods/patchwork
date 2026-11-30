@@ -39,9 +39,9 @@ import { go } from "./nav.js";
 // or as a denser list of rows that each expand to show the rest.
 
 /** "cards" or "list"; remembered between runs. */
-export let modsView = "cards";
+export let modsView = "list";
 try {
-  if (localStorage.getItem("modsView") === "list") modsView = "list";
+  if (localStorage.getItem("modsView") === "cards") modsView = "cards";
 } catch {}
 
 export function setModsView(view) {
