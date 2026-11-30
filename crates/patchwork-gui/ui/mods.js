@@ -875,10 +875,11 @@ function cardPeek(card) {
 
 // An added mod's card: its picture, with a sheet under it holding its
 // details, the on/off switch, priority and version. Hovering the card (or
-// tabbing into it) slides the sheet up over the picture, leaving a strip of
-// it showing, to bring up what hangs below: icon buttons to edit it, for
-// its settings, changelog and the like, and its source id (a link to its
-// page). The bell to follow it sits by its tags in the footer. The remove button and
+// tabbing into it) raises the top of the sheet over the picture, leaving a
+// strip of it showing, to open up room above the footer: icon buttons to
+// edit it, for its settings, changelog and the like, and its source id (a
+// link to its page). The footer itself stays put, so the switch doesn't move
+// out from under the pointer. The bell to follow it sits by its tags in the footer. The remove button and
 // the handle to drag it by sit on the strip that still shows.
 function modCard(m, { movable, onToggle, onRemove, onVersion }) {
   const cover = h("div", { class: "card-cover" });
@@ -924,6 +925,7 @@ function modCard(m, { movable, onToggle, onRemove, onVersion }) {
       requirementsMark(m),
     ),
     update,
+    h("div", { class: "card-more-room" }, more),
     h(
       "div",
       { class: "card-footer" },
@@ -944,7 +946,6 @@ function modCard(m, { movable, onToggle, onRemove, onVersion }) {
         ? versionSelect(m, onVersion)
         : h("span", { class: "mod-version muted" }, m.version ?? m.locked ?? "No versions"),
     ),
-    more,
   );
   const card = h(
     "li",
@@ -964,8 +965,8 @@ function modCard(m, { movable, onToggle, onRemove, onVersion }) {
     ),
   );
   onContext(card, () => contextMenu(m, card, { onRemove, onVersion }));
-  // The sheet rises as far as what hangs below it needs, up to the strip
-  // of picture left showing; CSS raises it while hovered or focused.
+  // The sheet rises as far as the room above its footer needs, up to the
+  // strip of picture left showing; CSS raises it while hovered or focused.
   const measure = () => {
     if (!raised) {
       raised = true;
