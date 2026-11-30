@@ -86,6 +86,12 @@ rolling back downloads them again.
   or as the game rewrote them (`config/read-back-<hash>/`); kept while
   anything deployed comes from them
 
+- `<data>/runtime/<provisioner>/`: what a provisioner (by hook id, like
+  `minecraft.provision`) set games up with for profiles' instances: the
+  game, its libraries, assets and Java, shared by every setup, and each
+  setup's description (`setups/<id>.json`). Which setup a profile was set
+  up with is `<data>/profile-state/<id>/provisioned.toml`
+
 ## Sync
 
 - `<data>/sync/`: this machine's iroh key, which profiles it syncs, the

@@ -2,6 +2,7 @@
 
 use anyhow::{Context, Result};
 use patchwork_core::launch::LaunchOption;
+use patchwork_core::profile::{Profile, ProfileRef};
 use patchwork_core::{DeployStatus, Patchwork};
 
 use crate::common::selected;
@@ -57,9 +58,15 @@ pub(crate) async fn launch(pw: &Patchwork, explicit: &Option<String>, args: Laun
         print_launch_options(&options);
         return Ok(());
     }
-    if pw.uses_instance(&loaded)? {
+    if let Some(why) = options
+        .iter()
+        .find(|o| o.default)
+        .and_then(|o| o.unavailable.as_ref())
+        && option.is_none()
+        && pw.uses_instance(&loaded)?
+    {
         // says why it can't, before anything's deployed for nothing
-        pw.plan_profile_launch(&profile, option.as_deref(), runner.as_deref())?;
+        anyhow::bail!("can't launch {}: {why}", loaded.label());
     }
     if !no_deploy && pw.deploy_status(&profile)? != DeployStatus::Deployed {
         if dry_run {
@@ -69,7 +76,19 @@ pub(crate) async fn launch(pw: &Patchwork, explicit: &Option<String>, args: Laun
             finish(pw, &plan, false)?;
         }
     }
-    let launch = pw.plan_profile_launch(&profile, option.as_deref(), runner.as_deref())?;
+    if pw.needs_provisioning(&profile)? {
+        if dry_run {
+            println!(
+                "would set the game up in {}'s instance first",
+                loaded.label()
+            );
+            return Ok(());
+        }
+        set_up(pw, &profile, &loaded).await?;
+    }
+    let launch = pw
+        .plan_profile_launch(&profile, option.as_deref(), runner.as_deref())
+        .await?;
     let name = options
         .iter()
         .find(|o| o.id == launch.option)
@@ -101,5 +120,25 @@ pub(crate) async fn launch(pw: &Patchwork, explicit: &Option<String>, args: Laun
         );
     }
     println!("started {name} {}", launch.via);
+    Ok(())
+}
+
+/// `patchwork provision`.
+pub(crate) async fn provision(pw: &Patchwork, explicit: &Option<String>) -> Result<()> {
+    let (profile, loaded) = selected(pw, explicit)?;
+    set_up(pw, &profile, &loaded).await
+}
+
+async fn set_up(pw: &Patchwork, profile: &ProfileRef, loaded: &Profile) -> Result<()> {
+    let done = pw.provision(profile).await?;
+    let fetched = match done.downloaded {
+        0 => "nothing needed downloading".to_owned(),
+        n => format!(
+            "downloaded {n} of its {} files ({:.1} MB)",
+            done.files,
+            done.bytes as f64 / 1e6
+        ),
+    };
+    println!("set up {} with {}: {fetched}", loaded.label(), done.setup);
     Ok(())
 }

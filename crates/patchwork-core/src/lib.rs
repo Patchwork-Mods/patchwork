@@ -49,6 +49,7 @@ pub mod paths;
 pub mod personal;
 pub mod profile;
 pub mod provided;
+pub mod provision;
 pub mod registry;
 pub mod relpath;
 pub mod search;
@@ -72,8 +73,8 @@ pub use patchwork::{
     Builder, Captured, Change, Checkpoint, ConfigFileInfo, ConfigSet, ConfigView, Copied, DataMove,
     DeployStatus, Detected, Edit, GameInstall, HISTORY_LIMIT, HistoryEntry, ImportOptions,
     Imported, KnownSummary, KnownVersions, ListInfo, Lookup, ModOptionsInfo, ModOptionsView,
-    Movable, MoveProgress, Patchwork, ProfileChange, SaveTo, SharedSetting, StoreCleanup,
-    SyncApplied, ToolRan, latest_version, newer_version,
+    Movable, MoveProgress, Patchwork, ProfileChange, Provisioned, SaveTo, SharedSetting,
+    StoreCleanup, SyncApplied, ToolRan, latest_version, newer_version,
 };
 
 /// The HTTP client every request shares, so connections to a host are kept

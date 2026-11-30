@@ -34,6 +34,7 @@ use crate::relpath::RelPath;
 use crate::settings::{Origin, SettingState};
 use crate::{Error, Result};
 
+pub mod java;
 pub mod runner;
 
 pub use runner::{Fit, RunContext, Runner, Runners};
@@ -215,6 +216,27 @@ impl Setup {
         }
     }
 
+    /// A profile's instance at `dir`, for starting a game set up there by a
+    /// provisioner, with the user's runner settings for the game from
+    /// `install` if it has one.
+    pub fn instance(dir: PathBuf, install: Option<&GameInstall>) -> Self {
+        let os = Os::current();
+        Self {
+            os,
+            install: dir,
+            steam: None,
+            steam_client: None,
+            prefix: None,
+            proton: None,
+            runtime: None,
+            fhs: fhs_wrapper(os),
+            deployed: Vec::new(),
+            launch: None,
+            runner: None,
+            runner_settings: install.map(|i| i.runners.clone()).unwrap_or_default(),
+        }
+    }
+
     /// The user's setting `key` for the runner `runner`, if it's text.
     pub fn setting(&self, runner: &str, key: &str) -> Option<&str> {
         setting(&self.runner_settings, runner, key)
@@ -282,6 +304,8 @@ pub enum Via {
     Wine { prefix: PathBuf },
     /// The exe is run by a runner defined by data (see [`runner::Template`]).
     Runner { name: String },
+    /// A game patchwork set up itself is run with the Java at `java`.
+    Java { java: PathBuf },
 }
 
 impl fmt::Display for Via {
@@ -292,6 +316,7 @@ impl fmt::Display for Via {
             Via::Proton { proton } => write!(f, "Proton at {}", proton.display()),
             Via::Wine { prefix } => write!(f, "Wine in {}", prefix.display()),
             Via::Runner { name } => write!(f, "with {name}"),
+            Via::Java { java } => write!(f, "with the Java at {}", java.display()),
         }
     }
 }
@@ -311,6 +336,30 @@ pub fn plan(
         None => prepared.def.runners.as_slice(),
     };
     runners.pick(ids, &ctx)?.plan(&ctx)
+}
+
+/// How to start `game` as a provisioner set it up, in the instance that's
+/// `setup`'s install, with the runner its setup says.
+pub fn plan_provisioned(
+    game: &GameDef,
+    setup: &Setup,
+    provisioned: java::Provisioned<'_>,
+    runners: &Runners<'_>,
+) -> Result<Launch> {
+    let env = BTreeMap::new();
+    let ctx = RunContext {
+        game,
+        setup,
+        option: LaunchDefs::GAME,
+        exe: None,
+        args: &[],
+        env: &env,
+        overrides: &[],
+        custom: true,
+        provisioned: Some(provisioned),
+    };
+    let ids = [provisioned.launch.runner().to_owned()];
+    runners.pick(&ids, &ctx)?.plan(&ctx)
 }
 
 /// What's to be run for a launch option, before it's known what runs it.
@@ -386,6 +435,7 @@ impl Prepared {
             env: &self.env,
             overrides: &self.overrides,
             custom: self.def.exe.is_some() || !self.def.env.is_empty(),
+            provisioned: None,
         }
     }
 }
@@ -414,8 +464,15 @@ pub struct RunnerChoices {
 }
 
 /// Every runner there is, and how each would do with `game`'s default launch
-/// option. A runner whose definition is broken is listed with what's wrong.
-pub fn runner_choices(game: &GameDef, setup: &Setup, runners: &Runners<'_>) -> RunnerChoices {
+/// option, with `also` (runners that are left out unless asked for, like
+/// `java`) after them. A runner whose definition is broken is listed with
+/// what's wrong.
+pub fn runner_choices(
+    game: &GameDef,
+    setup: &Setup,
+    runners: &Runners<'_>,
+    also: &[&str],
+) -> RunnerChoices {
     let prepared = Prepared::new(game, None, setup);
     let ctx = prepared.as_ref().ok().map(|p| p.context(game, setup));
     let automatic = prepared
@@ -426,8 +483,14 @@ pub fn runner_choices(game: &GameDef, setup: &Setup, runners: &Runners<'_>) -> R
             let runner = runners.pick(&p.def.runners, ctx).ok()?;
             Some(runner.id().to_owned())
         });
-    let choices = runners
-        .ids()
+    let mut ids = runners.ids();
+    ids.extend(
+        also.iter()
+            .filter(|id| !ids.iter().any(|i| i == *id))
+            .map(|id| (*id).to_owned())
+            .collect::<Vec<_>>(),
+    );
+    let choices = ids
         .into_iter()
         .map(|id| {
             let runner = match runners.get(&id) {
@@ -508,6 +571,7 @@ pub fn plan_tool(
         env: &env,
         overrides: &[],
         custom: true,
+        provisioned: None,
     };
     runners.pick(&ids, &ctx)?.plan(&ctx)
 }

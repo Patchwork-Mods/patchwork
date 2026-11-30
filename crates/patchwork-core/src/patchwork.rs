@@ -360,6 +360,7 @@ impl Builder {
             actions: registered.actions,
             config_formats: registered.config_formats,
             account_kinds: registered.account_kinds,
+            provisioners: registered.provisioners,
             accounts_lock: Mutex::default(),
             account_refresh: tokio::sync::Mutex::default(),
             uses: registered.uses,
@@ -425,6 +426,8 @@ pub struct Patchwork {
     config_formats: BTreeMap<String, Hook<dyn crate::config::ConfigFormat>>,
     /// By hook id; see [`crate::account`].
     account_kinds: BTreeMap<String, Hook<dyn crate::account::AccountKind>>,
+    /// By hook id; see [`crate::provision`].
+    provisioners: BTreeMap<String, Hook<dyn crate::provision::Provisioner>>,
     /// Held while an extension's accounts file is read and written again.
     accounts_lock: Mutex<()>,
     /// Held while an account's tokens are refreshed for a launch.
@@ -811,10 +814,16 @@ impl Patchwork {
         let registry = self.registry();
         let def = &registry.game(game)?.value;
         let state = self.deploy_state(&DeployTarget::Game(game.to_owned()))?;
+        // Java only starts games patchwork set up itself
+        let also: &[&str] = match self.can_provision(def) {
+            true => &[launch::java::ID],
+            false => &[],
+        };
         Ok(Some(launch::runner_choices(
             def,
             &launch::Setup::find(def, &install, &state),
             &launch::Runners::new(&self.runners, &registry),
+            also,
         )))
     }
 
@@ -3859,6 +3868,7 @@ mod local;
 mod options;
 mod personal;
 mod profiles;
+mod provision;
 mod relocate;
 mod sets;
 mod sync;
@@ -3872,6 +3882,7 @@ pub use copying::Copied;
 pub use history::{Change, HISTORY_LIMIT, HistoryEntry};
 pub use lists::ListInfo;
 pub use options::{ModOptionsInfo, ModOptionsView};
+pub use provision::Provisioned;
 pub use relocate::{DataMove, Movable, MoveProgress};
 pub use sync::{Applied as SyncApplied, ProfileChange};
 

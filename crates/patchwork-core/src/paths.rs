@@ -226,6 +226,13 @@ impl Paths {
         self.data.join("generated")
     }
 
+    /// What a provisioner (by hook id) set games up with: the game itself,
+    /// its libraries and the like, shared by every profile it set up; see
+    /// [`crate::provision`].
+    pub fn runtime(&self, provisioner: &str) -> PathBuf {
+        self.data.join("runtime").join(provisioner)
+    }
+
     /// Where a kind of deployer keeps intermediate results between builds.
     pub fn deployer_cache(&self, kind: &str) -> PathBuf {
         self.cache.join("deployers").join(kind)

@@ -293,8 +293,14 @@ enum Command {
         sets: Option<deploy::Sets>,
     },
     /// Start the profile's game, deploying the profile first if it isn't
-    /// deployed as it is now.
+    /// deployed as it is now, and in an instance of its own, setting the
+    /// game up there first if it isn't (see `provision`).
     Launch(launch::Launch),
+    /// Set the game itself up in the profile's instance as the profile
+    /// picks with `env` (Minecraft and its mod loader), for games patchwork
+    /// can start itself. Files that are already there aren't downloaded
+    /// again.
+    Provision,
     /// Remove everything patchwork deployed to a game, or to the profile's
     /// instance if it has one.
     Undeploy {
@@ -503,6 +509,7 @@ async fn run(cli: Cli) -> Result<()> {
             sets,
         } => deploy::rollback(&pw, &cli.profile, number, dry_run, sets)?,
         Command::Launch(args) => launch::launch(&pw, &cli.profile, args).await?,
+        Command::Provision => launch::provision(&pw, &cli.profile).await?,
         Command::Undeploy { game, dry_run } => deploy::undeploy(&pw, &cli.profile, game, dry_run)?,
         Command::Provide { name, file } => mods::provide(&pw, &cli.profile, name, file).await?,
         Command::Link { link } => mods::link(&pw, link).await?,

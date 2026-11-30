@@ -82,8 +82,8 @@ impl Patchwork {
 
     /// The ways `profile`'s game can be started, the default one marked:
     /// as for the game (see [`Patchwork::launch_options`]) unless it uses
-    /// an instance, which patchwork can't start games in. `None` if the
-    /// game hasn't been set up.
+    /// an instance, where patchwork starts it itself if it can set the game
+    /// up. `None` if the game hasn't been set up.
     pub fn profile_launch_options(&self, profile: &Profile) -> Result<Option<Vec<LaunchOption>>> {
         if !self.uses_instance(profile)? {
             return self.launch_options(&profile.game);
@@ -94,13 +94,17 @@ impl Patchwork {
             id: LaunchDefs::GAME.to_owned(),
             name: game.name.clone(),
             default: true,
-            unavailable: Some("patchwork can't start it in an instance of its own".to_owned()),
+            unavailable: (!self.can_provision(game))
+                .then(|| "patchwork can't start it in an instance of its own".to_owned()),
         }]))
     }
 
-    /// How to start `profile`'s game, as [`Patchwork::plan_launch`] does,
-    /// unless it uses an instance. Deploying first is up to the caller.
-    pub fn plan_profile_launch(
+    /// How to start `profile`'s game: as [`Patchwork::plan_launch`] does,
+    /// unless it uses an instance, where it's started as it was last set up
+    /// (see [`Patchwork::provision`]), signed in as the default account.
+    /// `runner` and `option` only mean anything for the former. Deploying
+    /// and setting up first are up to the caller.
+    pub async fn plan_profile_launch(
         &self,
         profile: &ProfileRef,
         option: Option<&str>,
@@ -111,11 +115,20 @@ impl Patchwork {
             return self.plan_launch(&loaded.game, option, runner);
         }
         let registry = self.registry();
-        Err(Error::invalid(format!(
-            "patchwork can't start {} in an instance of its own; start it from the launcher the instance is for, or run `patchwork --profile {} instance off` to deploy it to the game's folder",
-            registry.game(&loaded.game)?.value.name,
-            loaded.label()
-        )))
+        let game = &registry.game(&loaded.game)?.value;
+        if let Some(runner) = runner {
+            return Err(Error::invalid(format!(
+                "patchwork starts {} itself in a profile's own instance, so it can't be run with `{runner}`",
+                game.name
+            )));
+        }
+        if let Some(option) = option.filter(|o| *o != LaunchDefs::GAME) {
+            return Err(Error::invalid(format!(
+                "{} can't be launched as `{option}` in an instance of its own",
+                game.name
+            )));
+        }
+        self.plan_provisioned_launch(profile).await
     }
 
     /// The folder `profile`'s instance is in. It's only made when

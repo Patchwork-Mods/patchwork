@@ -766,7 +766,7 @@ fn runners_from_data_have_settings() {
     assert_eq!(launch.env["PICK"], "/x");
 
     let registered = BTreeMap::new();
-    let choices = runner_choices(&game, &setup, &Runners::new(&registered, &registry));
+    let choices = runner_choices(&game, &setup, &Runners::new(&registered, &registry), &[]);
     assert_eq!(choices.automatic.as_deref(), Some("mine"));
     let ids: Vec<&str> = choices.runners.iter().map(|r| r.id.as_str()).collect();
     assert_eq!(ids, ["steam", "native", "proton", "wine", "mine"]);
@@ -817,4 +817,123 @@ fn script_extender_dwrite_is_a_proxy_dll() {
     game.detect.exe = vec!["bin/bg3.exe".to_owned()];
     let launch = plan(&game, None, &setup).unwrap();
     assert_eq!(launch.prefix_overrides.unwrap().dlls, ["dwrite"]);
+}
+
+fn java_launch(java_exe: Option<&str>) -> crate::provision::Launch {
+    crate::provision::Launch::Java(crate::provision::JavaLaunch {
+        java: Some(21),
+        java_exe: java_exe.map(rel),
+        main_class: "game.Main".to_owned(),
+        classpath: vec![rel("a.jar"), rel("b.jar")],
+        jvm_args: vec![
+            "-Xmx1G".to_owned(),
+            "-cp".to_owned(),
+            "${classpath}".to_owned(),
+        ],
+        game_args: vec!["--name".to_owned(), "${name}".to_owned()],
+        vars: BTreeMap::new(),
+        dirs: BTreeMap::new(),
+    })
+}
+
+/// [`super::plan_provisioned`] with only the built-in runners, in an
+/// instance at `/inst`.
+fn plan_java(
+    launch: &crate::provision::Launch,
+    runtime: &Path,
+    settings: &[(&str, &str)],
+) -> Result<Launch> {
+    let (registered, registry) = (BTreeMap::new(), Registry::default());
+    let mut setup = Setup::instance(PathBuf::from("/inst"), None);
+    setup.os = Os::Linux;
+    setup.fhs = None;
+    let java: toml::Table = settings
+        .iter()
+        .map(|(k, v)| ((*k).to_owned(), toml::Value::from(*v)))
+        .collect();
+    setup.runner_settings.insert("java".to_owned(), java);
+    let vars = BTreeMap::from([("name".to_owned(), "Steve".to_owned())]);
+    let provisioned = java::Provisioned {
+        launch,
+        runtime,
+        vars: &vars,
+    };
+    super::plan_provisioned(
+        &game(""),
+        &setup,
+        provisioned,
+        &Runners::new(&registered, &registry),
+    )
+}
+
+#[test]
+fn java_runs_what_was_set_up_with_the_users_settings() {
+    let tmp = tempfile::tempdir().unwrap();
+    let exe = tmp.path().join("java/bin/java");
+    std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+    std::fs::write(&exe, "").unwrap();
+    let launch = java_launch(Some("java/bin/java"));
+    let at = |p: &str| tmp.path().join(p).to_string_lossy().into_owned();
+
+    let planned = plan_java(&launch, tmp.path(), &[]).unwrap();
+    assert_eq!(planned.program, exe);
+    assert_eq!(planned.cwd, Path::new("/inst"));
+    assert_eq!(
+        planned.args,
+        [
+            "-Xmx1G".to_owned(),
+            "-cp".to_owned(),
+            format!("{}:{}", at("a.jar"), at("b.jar")),
+            "game.Main".to_owned(),
+            "--name".to_owned(),
+            "Steve".to_owned(),
+        ]
+    );
+
+    // the user's memory takes the place of the setup's, their arguments
+    // go before the class, and their Java is used instead
+    let planned = plan_java(
+        &launch,
+        tmp.path(),
+        &[
+            ("memory", "6G"),
+            ("args", "-XX:+UseZGC  -Dx=y"),
+            ("program", "/opt/jdk/bin/java"),
+        ],
+    )
+    .unwrap();
+    assert_eq!(planned.program, Path::new("/opt/jdk/bin/java"));
+    assert_eq!(
+        planned.via,
+        Via::Java {
+            java: PathBuf::from("/opt/jdk/bin/java")
+        }
+    );
+    assert_eq!(
+        planned.args[..5],
+        [
+            "-Xmx6G",
+            "-cp",
+            &format!("{}:{}", at("a.jar"), at("b.jar")),
+            "-XX:+UseZGC",
+            "-Dx=y"
+        ]
+    );
+    assert_eq!(planned.args[5], "game.Main");
+}
+
+#[test]
+fn java_says_when_its_java_has_gone() {
+    let tmp = tempfile::tempdir().unwrap();
+    let err = plan_java(&java_launch(Some("java/bin/java")), tmp.path(), &[]).unwrap_err();
+    assert!(err.to_string().contains("set the game up again"), "{err}");
+}
+
+#[test]
+fn java_only_runs_games_patchwork_set_up() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut setup = steam_setup(tmp.path(), &["Game.exe"]);
+    setup.runner = Some("java".to_owned());
+    let err = plan(&game(""), None, &setup).unwrap_err();
+    assert!(err.to_string().contains("set up itself"), "{err}");
 }

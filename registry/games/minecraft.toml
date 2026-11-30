@@ -1,7 +1,7 @@
 schema = 1
 id = "minecraft"
 name = "Minecraft: Java Edition"
-description = "Mods, resource packs and shaders from Modrinth, for the Minecraft version and mod loader you pick for each profile. Point it at an instance's .minecraft folder from a launcher like Prism, which installs the loader and starts the game."
+description = "Mods, resource packs and shaders from Modrinth, for the Minecraft version and mod loader you pick for each profile. Give a profile an instance of its own and patchwork sets up the game and Fabric or Quilt and starts it, signed in with your Microsoft account; or point it at an instance's .minecraft folder from a launcher like Prism."
 
 # Each profile picks which Minecraft and mod loader it's for, and mods are
 # found to suit them. The instance has to be set up with the same.
@@ -13,11 +13,26 @@ name = "Mod loader"
 choices = ["fabric", "quilt", "forge", "neoforge"]
 default = "fabric"
 
+# The mod loader's own version, for instances patchwork sets up. The
+# newest stable one if it isn't picked.
+[env.loader-version]
+name = "Mod loader version"
+
 # A profile can have a folder of its own to be deployed to, rather than
-# the instance the game's set to, for pointing a launcher's instance at.
-# Off by default; `patchwork instance on` to use one.
+# the instance the game's set to, which patchwork sets the game up in and
+# starts it in itself. Off by default for now; `patchwork instance on` to
+# use one.
 [instances]
 default = false
+
+# What sets the game and its mod loader up in a profile's own instance
+# (`patchwork provision`). Loaders whose metadata is in the same form as
+# Fabric's can be added here; Forge and NeoForge can't be set up yet.
+[ext.minecraft.provision.loaders.fabric]
+meta = "https://meta.fabricmc.net/v2"
+
+[ext.minecraft.provision.loaders.quilt]
+meta = "https://meta.quiltmc.org/v3"
 
 [sources.modrinth]
 project_types = ["mod", "resourcepack", "shader"]

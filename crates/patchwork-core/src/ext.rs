@@ -30,6 +30,7 @@ use crate::deploy::Deployer;
 use crate::launch::Runner;
 use crate::list::OrderedList;
 use crate::options::{ModOptions, ModTransform};
+use crate::provision::Provisioner;
 use crate::share::ProfileFormat;
 use crate::source::Source;
 use crate::{Error, Result};
@@ -189,6 +190,18 @@ impl Registrar<'_> {
         self
     }
 
+    /// Adds a way to set a game up to run, as `<extension>.<name>`, for
+    /// games it's on for that start their profiles in instances of their
+    /// own; see [`crate::provision`]. A game should have only one on.
+    pub fn provisioner(
+        &mut self,
+        name: &'static str,
+        provisioner: impl Provisioner + 'static,
+    ) -> &mut Self {
+        self.registered.provisioner(self.ext, name, provisioner);
+        self
+    }
+
     /// Says the extension uses another's hook `id` (`<extension>.<name>`),
     /// such as a list its actions read and rearrange. The build can't open
     /// without it, the extension's hooks are only on for games that have it
@@ -239,6 +252,8 @@ pub(crate) struct Registered {
     pub config_formats: BTreeMap<String, Hook<dyn ConfigFormat>>,
     /// By hook id.
     pub account_kinds: BTreeMap<String, Hook<dyn AccountKind>>,
+    /// By hook id.
+    pub provisioners: BTreeMap<String, Hook<dyn Provisioner>>,
     /// The other extensions' hooks each extension uses, by extension.
     pub uses: BTreeMap<&'static str, Vec<&'static str>>,
     /// Which extension registered each thing, by `(kind, id)`, so a clash
@@ -393,6 +408,22 @@ impl Registered {
                 hook: Arc::new(kind) as Arc<dyn AccountKind>,
             };
             self.account_kinds.insert(id, hook);
+        }
+    }
+
+    pub fn provisioner(
+        &mut self,
+        ext: &'static str,
+        name: &'static str,
+        provisioner: impl Provisioner + 'static,
+    ) {
+        if let Some(id) = self.hook("provisioner", ext, name) {
+            let hook = Hook {
+                ext,
+                name,
+                hook: Arc::new(provisioner) as Arc<dyn Provisioner>,
+            };
+            self.provisioners.insert(id, hook);
         }
     }
 

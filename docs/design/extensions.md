@@ -4,11 +4,10 @@ Status (2026-11-06): steps 1 (the skeleton), 2 (`OrderedList`),
 3 (`ModTransform` + `ModOptions`), 4 (`Check`), 6 (`Action`, with `uses`)
 and 7 (crates per game) of "Order of work" are built, and so is step 5's
 `Runner`, and (2026-11-30) its `AccountKind`, with Microsoft accounts for
-Minecraft. Step 8 (mod settings) has value fields and config files, with
-readers for BepInEx and plain INI, JSON and TOML. The Java runner and
-`Provisioner` wait for Minecraft's launcher to be rebuilt from the
-`minecraft-launcher` branch, where it was kept when it was taken out of
-`main` (2026-11-05). The sections below are the original proposal
+Minecraft, the `java` runner and `Provisioner`, which bring Minecraft's
+launcher back from the `minecraft-launcher` branch as an extension. Step 8
+(mod settings) has value fields and config files, with readers for
+BepInEx and plain INI, JSON and TOML. The sections below are the original proposal
 (2026-10-29). Where what was built differs from it, the notes under each
 step in "Order of work" say so, and those notes win.
 
@@ -71,7 +70,7 @@ The docs for rung 3 are mostly a "you need X → use hook Y" table:
 | to change which files a mod installs, before deploying | `ModTransform` | FOMOD |
 | the user to make choices about a mod | `ModOptions` | FOMOD wizard |
 | an order the user arranges, apart from mod order | `OrderedList` | plugin load order |
-| the game itself downloaded and set up | `Provisioner` (not on `main`; see step 5) | Minecraft |
+| the game itself downloaded and set up | `Provisioner` | Minecraft |
 | a new way to start a game | `Runner` | Steam, Proton, Wine, umu |
 | the user to sign in as someone | `AccountKind` | Minecraft offline/Microsoft |
 | a button or command that runs once | `Action` | "Sort with LOOT" |
@@ -798,8 +797,36 @@ Each step leaves `main` working and shippable.
      (`patchwork/accounts.rs`). The `minecraft` extension
      (`patchwork-minecraft`) has `minecraft.microsoft`: device code →
      Xbox Live → XSTS → `login_with_xbox` → profile (which only owners
-     have). CLI: `patchwork account`. Still to come: offline accounts, the
-     Java runner, `Provisioner`, the GUI.
+     have). CLI: `patchwork account`.
+   - Done (2026-11-30): `Provisioner` (`provision.rs`), registered with
+     `Registrar::provisioner(name, p)` and configured by the game's
+     `[ext.<extension>.<name>]` like other hooks, in place of the branch's
+     `[provision] kind`. There's no `kind()`; a game uses the first one
+     that's on for it. `plan(ctx)` → `Setup` (an id, `RuntimeFile`s, and a
+     `provision::Launch`, `#[non_exhaustive]`, only `Java` so far). Core
+     downloads the files into `<data>/runtime/<hook id>/` (sha1 and size
+     checked, zips unpacked) and remembers each profile's setup with its
+     `[env]` picks, so picking something else means setting it up again
+     (`patchwork/provision.rs`: `provision`, `provisioned`,
+     `needs_provisioning`). Only profiles that use an instance are set up.
+   - Done (2026-11-30): the `java` runner (`launch/java.rs`), built into
+     core like `steam` and `native`, instead of the branch's `Launch::Java`
+     and `Via::Java` special case. `RunContext::provisioned` carries the
+     setup, its runtime folder and the account's placeholders, which the
+     host gets first (async, refreshing tokens), since `Runner` is sync.
+     `launch::plan_provisioned` picks the runner the setup's launch names.
+     Its settings are `program`, `memory` and `args`, kept with the game's
+     install like other runners' (so only once the game has one), and it's
+     only listed among a game's runners when a provisioner is on for it.
+     `Patchwork::plan_profile_launch` is async now: in an instance it
+     plans with the provisioned setup and the default account of the
+     provisioner's extension, if that extension has kinds of account.
+     `minecraft.provision` (`patchwork-minecraft/src/provision.rs`) is the
+     branch's provisioner (Mojang's manifest, Fabric-style loader
+     metadata, Mojang's Java runtimes). CLI: `patchwork provision`, and
+     `launch` sets up first when it's needed; the GUI's launch does too.
+     Still to come: offline accounts, Forge/NeoForge, the GUI's accounts
+     and settings.
    - Tools (`plan_tool`) use the runner picked for the game if it can run
      them, then the usual ones; they don't use a launch's `runners` list.
 6. **`Action`.** Add it when the first real action (LOOT sorting) is

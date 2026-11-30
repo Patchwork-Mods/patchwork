@@ -79,7 +79,7 @@ fn serve_once(status: &'static str, body: &'static [u8]) -> String {
     url
 }
 
-struct NoDeployer;
+pub(super) struct NoDeployer;
 
 impl Deployer for NoDeployer {
     fn kind(&self) -> &str {
@@ -124,7 +124,7 @@ fn games_whose_deployer_is_missing_are_left_out() {
     assert!(with.registry().game("lethal-company").is_ok());
 }
 
-fn new_game(id: &str, kind: &str) -> GameDef {
+pub(super) fn new_game(id: &str, kind: &str) -> GameDef {
     GameDef {
         schema: 0,
         id: id.to_owned(),

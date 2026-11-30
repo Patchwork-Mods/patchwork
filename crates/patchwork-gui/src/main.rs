@@ -2327,9 +2327,14 @@ async fn launch_game(app: State<'_, App>, id: String, option: Option<String>) ->
     let r = profile_ref(&id)?;
     let loaded = app.pw.load_profile(&r).map_err(msg)?;
     let game = loaded.game.clone();
+    // a profile's own instance has the game set up in it first
+    if app.pw.needs_provisioning(&r).map_err(msg)? {
+        app.pw.provision(&r).await.map_err(msg)?;
+    }
     let launch = app
         .pw
         .plan_profile_launch(&r, option.as_deref(), None)
+        .await
         .map_err(msg)?;
     let name = app
         .pw
@@ -2354,6 +2359,7 @@ async fn launch_game(app: State<'_, App>, id: String, option: Option<String>) ->
         Via::Proton { .. } => " with Proton".to_owned(),
         Via::Wine { .. } => " with Wine".to_owned(),
         Via::Runner { name } => format!(" with {name}"),
+        Via::Java { .. } => " with Java".to_owned(),
     };
     let mut said = format!("Started {name}{how}");
     if !started.added_overrides.is_empty() {

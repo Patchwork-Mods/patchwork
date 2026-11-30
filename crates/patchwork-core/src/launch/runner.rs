@@ -41,7 +41,7 @@ const WINE_PROGRAM: SettingSpec = SettingSpec::new("program", "Wine program", Se
     .help("The Wine to run, by name or path, such as a build of your own.");
 
 /// A setting with nothing set yet, for [`Runner::settings`].
-fn unset(spec: SettingSpec, default: Option<&str>) -> SettingState {
+pub(super) fn unset(spec: SettingSpec, default: Option<&str>) -> SettingState {
     SettingState {
         spec,
         value: None,
@@ -66,7 +66,7 @@ pub enum Fit {
 }
 
 impl Fit {
-    fn into_error(self) -> Error {
+    pub(super) fn into_error(self) -> Error {
         match self {
             Fit::Ready => Error::invalid("the runner said it was ready and then wasn't"),
             Fit::Unsuited(why) | Fit::Missing(why) => Error::invalid(why),
@@ -106,6 +106,9 @@ pub struct RunContext<'a> {
     /// Whether this is something other than the game started the usual way,
     /// which Steam can't be asked for.
     pub custom: bool,
+    /// The game as a provisioner set it up, for a profile started in its
+    /// own instance (which is then [`Setup::install`]).
+    pub provisioned: Option<super::java::Provisioned<'a>>,
 }
 
 impl RunContext<'_> {
@@ -230,6 +233,7 @@ impl<'a> Runners<'a> {
             "native" => Arc::new(Native),
             "proton" => Arc::new(Proton),
             "wine" => Arc::new(Wine),
+            super::java::ID => Arc::new(super::java::Java),
             _ => return Err(Error::invalid(format!("no runner named `{id}`"))),
         })
     }
