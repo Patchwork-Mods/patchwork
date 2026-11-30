@@ -53,8 +53,17 @@ const SORTS = {
   name: null,
   mods: (profiles) => modCount(profiles),
   profiles: (profiles) => profiles.length,
-  updates: (profiles) => profiles.reduce((n, p) => n + p.updates, 0),
+  updates: (profiles) => opened(profiles)?.updates ?? 0,
 };
+
+/**
+ * The profile opening a game shows, out of its `profiles`: the one used
+ * last, or else the first. `profile`, if given, wins.
+ */
+function opened(profiles, profile = null) {
+  const last = profiles.length && state.overview.lastProfiles[profiles[0].game];
+  return profiles.find((p) => p.id === profile) ?? profiles.find((p) => p.id === last) ?? profiles[0];
+}
 const gameSortSelect = $("#game-sort");
 let gameSort = "name";
 try {
@@ -214,7 +223,13 @@ function fillSection(section, items, extra = null, count = items.length) {
 
 /** A game's card: the one already built if nothing it shows has changed. */
 function cardFor(g, profiles, favorite) {
-  const key = JSON.stringify([g, favorite, gameSort, profiles.map((p) => [p.id, p.name, p.mods, p.updates])]);
+  const key = JSON.stringify([
+    g,
+    favorite,
+    gameSort,
+    opened(profiles)?.id,
+    profiles.map((p) => [p.id, p.name, p.mods, p.updates]),
+  ]);
   const built = cards.get(g.id);
   if (built?.key === key) return built.li;
   const li = gameCard(g, profiles, favorite);
@@ -276,19 +291,18 @@ function gameMeta(profiles) {
 }
 
 /**
- * "N updates" across a game's profiles, counted as each profile's Update
+ * "N updates" in the profile opening the game shows, counted as its Update
  * button counts them, from the versions already fetched; nothing when
- * there are none. The tooltip says which profiles they're in.
+ * there are none. Other profiles' updates aren't counted, so updating the
+ * one that's played clears it (the game's menu can update the rest).
  */
 function updatesBadge(profiles) {
-  const having = profiles.filter((p) => p.updates > 0);
-  const total = having.reduce((n, p) => n + p.updates, 0);
-  if (!total) return null;
-  const title =
-    having.length === 1 && profiles.length === 1
-      ? `${total} mod${total === 1 ? " has" : "s have"} a newer version`
-      : having.map((p) => `${p.name}: ${p.updates}`).join("\n");
-  return h("span", { class: "game-updates", title }, `${total} update${total === 1 ? "" : "s"}`);
+  const p = opened(profiles);
+  const n = p?.updates ?? 0;
+  if (!n) return null;
+  const has = `${n} mod${n === 1 ? " has" : "s have"} a newer version`;
+  const title = profiles.length > 1 ? `${p.name}: ${has}` : has;
+  return h("span", { class: "game-updates", title }, `${n} update${n === 1 ? "" : "s"}`);
 }
 
 /** What right-clicking a game on the picker offers. */
@@ -300,6 +314,11 @@ function gameMenu(g) {
     profiles.length > 1 && {
       label: "Open profile",
       items: profiles.map((p) => ({ label: p.name, run: () => go(() => openGame(g.id, p.id)) })),
+    },
+    profiles.length > 1 && {
+      label: "Update all profiles",
+      title: "Move every mod that follows the latest version to its newest one, in each profile",
+      run: () => updateAllProfiles(g, profiles),
     },
     "-",
     { label: on ? "Unfavorite" : "Favorite", run: () => setFavorite(g, !on) },
@@ -315,6 +334,48 @@ function gameMenu(g) {
     },
     g.install && { label: "Copy install folder path", title: g.install, run: () => copyString(g.install, "Copied the path") },
   ];
+}
+
+/**
+ * Updates every profile of `g`'s mods that follow the latest version, one
+ * profile after another, as taking everything in each one's Update dialog
+ * would. Versions are checked afresh, so this finds updates the cards
+ * don't know of yet. Nothing changes in the game until each is deployed.
+ */
+async function updateAllProfiles(g, profiles) {
+  let mods = 0;
+  let touched = 0;
+  let failed = 0;
+  try {
+    for (const p of profiles) {
+      status(`Checking ${p.name} for updates…`);
+      const { updates, failures } = await run("preview_updates", { id: p.id, keys: null });
+      failed += failures.length;
+      for (const f of failures) console.warn(f);
+      if (!updates.length) continue;
+      status(`Updating ${p.name}…`);
+      const changes = await run("update_mods", { id: p.id, keys: updates.map((u) => u.key) });
+      if (changes.length) touched++;
+      mods += changes.length;
+    }
+  } catch {
+    // run() has shown the error; the profiles done so far stay updated
+    return;
+  } finally {
+    invoke("overview")
+      .then((overview) => {
+        state.overview = overview;
+        if (document.body.dataset.screen === "games") renderGames();
+      })
+      .catch(() => {});
+  }
+  const couldnt = failed ? `; couldn't check ${failed} mod${failed === 1 ? "" : "s"}` : "";
+  status(
+    mods
+      ? `Updated ${mods} mod${mods === 1 ? "" : "s"} in ${touched} profile${touched === 1 ? "" : "s"} of ${g.name}; deploy to apply${couldnt}`
+      : `Everything in ${g.name} is up to date${couldnt}`,
+    failed > 0 && !mods,
+  );
 }
 
 const starPath = "M12 2.5l2.9 6 6.6.8-4.9 4.6 1.3 6.5L12 17.2l-5.9 3.2 1.3-6.5-4.9-4.6 6.6-.8z";
@@ -487,9 +548,7 @@ export async function openGame(id, profile = null) {
   state.search = null;
   state.filters = {};
   selectTab("mods");
-  const last = state.overview.lastProfiles[id];
-  const ps = profilesOf(id);
-  const pick = ps.find((p) => p.id === profile) ?? ps.find((p) => p.id === last) ?? ps[0];
+  const pick = opened(profilesOf(id), profile);
   // Load before showing the screen, so the last game's mods don't flash up
   // while this one's profile is fetched.
   try {
