@@ -10,7 +10,9 @@ use super::{Launch, Via};
 use crate::Result;
 use crate::deploy::Os;
 use crate::provision::{self, JavaLaunch};
-use crate::settings::{SettingKind, SettingSpec, SettingState};
+use crate::settings::{SettingKind, SettingSpec, SettingState, Suggestion};
+
+pub mod detect;
 
 /// What games' setups call it.
 pub const ID: &str = "java";
@@ -21,7 +23,7 @@ pub const ID: &str = "java";
 const DEFAULT_MEMORY: &str = "4G";
 
 const PROGRAM: SettingSpec = SettingSpec::new("program", "Java", SettingKind::Path)
-    .help("The Java to run the game with, instead of the one patchwork downloaded for it or the system's.");
+    .help("The Java to run the game with, or its folder. Automatic is the one patchwork downloaded for the game, or else an installed Java of the version the game needs.");
 const MEMORY: SettingSpec = SettingSpec::new("memory", "Memory", SettingKind::Text)
     .help("The most memory the game can use, as Java takes it: 4G, or 4096M.");
 const ARGS: SettingSpec = SettingSpec::new("args", "Java arguments", SettingKind::Text)
@@ -66,7 +68,14 @@ impl Java {
             }
         };
         let exe = match ctx.setup.setting(ID, PROGRAM.key) {
-            Some(program) => PathBuf::from(program),
+            // the Java's own folder will do as well as its program
+            Some(program) => {
+                let program = PathBuf::from(program);
+                match detect::exe_in(&program) {
+                    Some(exe) if program.is_dir() => exe,
+                    _ => program,
+                }
+            }
             None => match &java.java_exe {
                 Some(exe) => {
                     let exe = exe.under(provisioned.runtime);
@@ -79,13 +88,7 @@ impl Java {
                     }
                     exe
                 }
-                None => system_java(ctx.setup.os).ok_or_else(|| {
-                    let version = java.java.map_or(String::new(), |v| format!(" {v}"));
-                    Fit::Missing(format!(
-                        "{} needs Java{version}, and patchwork couldn't find it; install it, or set the Java runner's `program` to it",
-                        ctx.game.name
-                    ))
-                })?,
+                None => installed_java(ctx, java.java)?,
             },
         };
         Ok(Found {
@@ -107,8 +110,43 @@ impl Runner for Java {
     }
 
     fn settings(&self) -> Vec<SettingState> {
+        self.settings_for(None)
+    }
+
+    fn settings_for(&self, provisioned: Option<Provisioned<'_>>) -> Vec<SettingState> {
+        let installed = detect::installed();
+        let downloaded = provisioned.map_or_else(Vec::new, |p| detect::downloaded(p.runtime));
+        let java = provisioned.and_then(|p| match p.launch {
+            provision::Launch::Java(java) => Some((java, p.runtime)),
+            #[allow(unreachable_patterns)] // more ways will come
+            _ => None,
+        });
+        let automatic = java.map(|(java, runtime)| automatic(java, runtime, &installed));
+        let suggestions = downloaded
+            .iter()
+            .map(|java| {
+                (
+                    java,
+                    format!("Java {}, downloaded by patchwork", java.version),
+                )
+            })
+            .chain(
+                installed
+                    .iter()
+                    .filter(|java| java.runs_here())
+                    .map(|java| (java, java.label())),
+            )
+            .map(|(java, label)| Suggestion {
+                label,
+                value: java.exe.to_string_lossy().into_owned(),
+            })
+            .collect();
         vec![
-            unset(PROGRAM, None),
+            SettingState {
+                suggestions,
+                automatic,
+                ..unset(PROGRAM, None)
+            },
             unset(MEMORY, Some(DEFAULT_MEMORY)),
             unset(ARGS, None),
         ]
@@ -198,14 +236,57 @@ impl Runner for Java {
     }
 }
 
-/// The system's Java, from `PATH`: `javaw` on Windows, so the game doesn't
-/// open a console.
-fn system_java(os: Os) -> Option<PathBuf> {
-    let name = match os {
-        Os::Windows => "javaw.exe",
-        _ => "java",
+/// What the Java setting comes to unset, for a game set up as `java` in
+/// `runtime`: the Java patchwork downloaded for it, or else the installed
+/// one [`installed_java`] would pick.
+fn automatic(java: &JavaLaunch, runtime: &Path, installed: &[detect::Installed]) -> String {
+    if let Some(exe) = &java.java_exe {
+        let exe = exe.under(runtime);
+        let home = exe.parent().and_then(Path::parent);
+        return match home.and_then(detect::probe) {
+            Some(found) => format!("Java {}, downloaded by patchwork", found.version),
+            None if exe.is_file() => "the Java patchwork downloaded".to_owned(),
+            None => {
+                "the Java patchwork downloaded, which is missing; set the game up again".to_owned()
+            }
+        };
+    }
+    let on_path = detect::on_path();
+    match detect::pick(installed, java.java, on_path.as_deref()) {
+        Some(found) => found.label(),
+        None if java.java.is_none() && on_path.is_some() => "the system's Java".to_owned(),
+        None => match java.java {
+            Some(v) => format!("none found; needs Java {v}"),
+            None => "none found".to_owned(),
+        },
+    }
+}
+
+/// An installed Java for something that needs Java `wanted` (see
+/// [`detect::pick`]), or why there's none.
+fn installed_java(ctx: &RunContext<'_>, wanted: Option<u32>) -> std::result::Result<PathBuf, Fit> {
+    let installed = detect::installed();
+    let on_path = detect::on_path();
+    if let Some(java) = detect::pick(&installed, wanted, on_path.as_deref()) {
+        return Ok(java.exe.clone());
+    }
+    // one patchwork couldn't tell the version of is better than none
+    if wanted.is_none()
+        && let Some(exe) = on_path
+    {
+        return Ok(exe);
+    }
+    let version = wanted.map_or(String::new(), |v| format!(" {v}"));
+    let found: Vec<_> = installed
+        .iter()
+        .map(|j| format!("{} at {}", j.label(), j.home.display()))
+        .collect();
+    let found = match found.is_empty() {
+        true => "couldn't find any".to_owned(),
+        false => format!("only found {}", found.join(", ")),
     };
-    std::env::split_paths(&std::env::var_os("PATH")?)
-        .map(|dir| dir.join(name))
-        .find(|p| p.is_file())
+    Err(Fit::Missing(format!(
+        "{} needs Java{version}, and patchwork {found}; install it, or set the Java runner's `program` to it",
+        ctx.game.name
+    )))
 }

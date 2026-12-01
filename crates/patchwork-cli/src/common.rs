@@ -67,6 +67,19 @@ pub(crate) fn print_setting(setting: &SettingState) {
         _ => String::new(),
     };
     println!("{key} = {shown}{from}");
+    if let Some(automatic) = setting
+        .automatic
+        .as_deref()
+        .filter(|_| setting.value.is_none())
+    {
+        println!("    automatic: {automatic}");
+    }
+    if !setting.suggestions.is_empty() {
+        println!("    found on this computer:");
+        for suggestion in &setting.suggestions {
+            println!("      {} ({})", suggestion.value, suggestion.label);
+        }
+    }
 }
 
 pub(crate) fn severity(severity: Severity) -> &'static str {

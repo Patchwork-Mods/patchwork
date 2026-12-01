@@ -47,6 +47,8 @@ pub(super) fn unset(spec: SettingSpec, default: Option<&str>) -> SettingState {
         value: None,
         default: default.map(toml::Value::from),
         origin: None,
+        suggestions: Vec::new(),
+        automatic: None,
     }
 }
 
@@ -194,6 +196,14 @@ pub trait Runner: Send + Sync {
     /// what they're set to with [`Setup::setting`].
     fn settings(&self) -> Vec<SettingState> {
         Vec::new()
+    }
+
+    /// [`Runner::settings`] as a profile shows them, given how its game was
+    /// set up for it (if it has been), so they can say what they'd come to
+    /// unset and offer what was downloaded for it.
+    fn settings_for(&self, provisioned: Option<super::java::Provisioned<'_>>) -> Vec<SettingState> {
+        let _ = provisioned;
+        self.settings()
     }
 
     /// Whether it can run what `ctx` says. Only looks, and doesn't change

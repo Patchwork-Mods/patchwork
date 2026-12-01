@@ -314,7 +314,8 @@ impl Patchwork {
         if !self.can_provision(game) || !self.uses_instance(&loaded)? {
             return Ok(None);
         }
-        let id = match self.provisioned(profile)? {
+        let provisioned = self.provisioned(profile)?;
+        let id = match &provisioned {
             Some((setup, _)) => setup.launch.runner(),
             // all a provisioner sets games up for so far
             None => launch::java::ID,
@@ -325,23 +326,33 @@ impl Patchwork {
         let game_set = install.as_ref().and_then(|i| i.runners.get(id));
         let local = self.local_settings(profile)?;
         let own = local.runners.get(id);
-        let settings = runner
-            .settings()
-            .into_iter()
-            .map(|setting| {
-                let key = setting.spec.key;
-                let value = own.and_then(|t| t.get(key)).cloned();
-                SettingState {
-                    origin: value.as_ref().map(|_| Origin::File),
-                    value,
-                    default: game_set
-                        .and_then(|t| t.get(key))
-                        .cloned()
-                        .or(setting.default),
-                    spec: setting.spec,
-                }
-            })
-            .collect();
+        let vars = BTreeMap::new();
+        let settings =
+            runner
+                .settings_for(provisioned.as_ref().map(|(setup, runtime)| {
+                    launch::java::Provisioned {
+                        launch: &setup.launch,
+                        runtime,
+                        vars: &vars,
+                    }
+                }))
+                .into_iter()
+                .map(|setting| {
+                    let key = setting.spec.key;
+                    let value = own.and_then(|t| t.get(key)).cloned();
+                    SettingState {
+                        origin: value.as_ref().map(|_| Origin::File),
+                        value,
+                        default: game_set
+                            .and_then(|t| t.get(key))
+                            .cloned()
+                            .or(setting.default),
+                        spec: setting.spec,
+                        suggestions: setting.suggestions,
+                        automatic: setting.automatic,
+                    }
+                })
+                .collect();
         Ok(Some(ProfileRunner {
             id: id.to_owned(),
             name: runner.name().to_owned(),

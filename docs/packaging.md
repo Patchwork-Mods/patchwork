@@ -46,6 +46,15 @@ update-command = "yay -Syu patchwork-bin"
 check-automatically = false
 ```
 
+## Java
+
+Minecraft profiles run on a Java found on the computer: `JAVA_HOME`, the
+`java` on `PATH`, and the usual install folders (`/usr/lib/jvm` and the
+like). Where those are empty, as on NixOS, list your package's Javas in
+`PATCHWORK_JAVA_PATHS` in its wrapper. It's a `PATH`-style list, each entry a
+`java` program (`<jdk>/bin/java`), a Java's home, or a folder of homes, as
+nixpkgs' `prismlauncher` does with `PRISMLAUNCHER_JAVA_PATHS`.
+
 ## Paths that change on update
 
 The background daemon's login entry (systemd user unit, autostart entry,
@@ -83,3 +92,5 @@ Our release archives and app bundles already contain all of them, in a
 The flake has the app and CLI as `packages.default`
 (`packaging/nix/package.nix`): `nix run github:patchwork-mods/patchwork`.
 It builds with `PATCHWORK_PACKAGE_MANAGER=Nix`.
+It also wraps both programs with `PATCHWORK_JAVA_PATHS` listing JDK 25, 21,
+17 and 8 (the package's `jdks` argument; `jdks = [ ]` leaves them out).

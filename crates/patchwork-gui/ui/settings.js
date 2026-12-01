@@ -91,17 +91,66 @@ export function settingField(setting, { idPrefix, onClear } = {}) {
   if (setting.kind === "secret" && isSet && !fromEnv && onClear) {
     controls.push(h("button", { type: "button", onclick: () => onClear(setting) }, "Remove"));
   }
+  let field = controls.length > 1 ? h("div", { class: "row" }, ...controls) : input;
+  let labelFor = id;
+  if ((setting.suggestions?.length || setting.automatic) && setting.kind !== "choice" && setting.kind !== "bool") {
+    // the suggestions in a dropdown, with the field only for "Another…"
+    labelFor = `${id}-pick`;
+    field = suggestionPicker(setting, input, field, labelFor, fromEnv);
+  }
 
   const notes = [setting.help, originNote(setting)].filter(Boolean).join(" ");
   return h(
     "div",
     { class: "field" },
-    h("label", { for: id }, setting.label),
-    controls.length > 1 ? h("div", { class: "row" }, ...controls) : input,
+    h("label", { for: labelFor }, setting.label),
+    field,
     notes || setting.link
       ? h("small", { class: "muted" }, notes, notes && setting.link ? " " : null, setting.link ? link(setting.link, "Learn more") : null)
       : null,
   );
+}
+
+/** The dropdown's value for "Another…", which no setting's value can be. */
+const ANOTHER = "\u0000another";
+
+/**
+ * A dropdown of `setting`'s suggestions (the Javas found on this computer,
+ * say) over `field`, which holds `input`, the setting's own text field, and
+ * is only shown for "Another…". Picking from the dropdown fills the input
+ * in and saves it, so the input is still what's read and saved.
+ */
+function suggestionPicker(setting, input, field, id, disabled) {
+  const value = setting.value == null ? "" : String(setting.value);
+  const suggestions = setting.suggestions ?? [];
+  const known = value === "" || suggestions.some((s) => s.value === value);
+  const fallback =
+    setting.default != null
+      ? `Default (${describe(setting, setting.default)})`
+      : setting.automatic
+        ? `Automatic (${setting.automatic})`
+        : "Automatic";
+  const select = h(
+    "select",
+    { id, disabled },
+    h("option", { value: "" }, fallback),
+    ...suggestions.map((s) =>
+      h("option", { value: s.value, title: s.value, selected: s.value === value }, `${s.label} — ${s.value}`),
+    ),
+    h("option", { value: ANOTHER, selected: !known }, "Another…"),
+  );
+  field.hidden = known;
+  select.addEventListener("change", () => {
+    field.hidden = select.value !== ANOTHER;
+    if (select.value === ANOTHER) {
+      input.focus();
+      return;
+    }
+    input.value = select.value;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  // the dropdown only fills the input in; it's the input that's saved
+  return h("div", { class: "stack" }, h("div", { "data-autosave": "off" }, select), field);
 }
 
 /**

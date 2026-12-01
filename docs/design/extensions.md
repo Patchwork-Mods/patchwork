@@ -865,6 +865,24 @@ Each step leaves `main` working and shippable.
      does (there's no per-profile account). accounts.js sends a
      `pw-accounts-changed` window event when accounts change, so the label
      keeps up. `patchwork launch` says "as <name>" too.
+   - Done (2026-11-30): Java detection (`launch/java/detect.rs`), like
+     Prism's: JAVA_HOME, PATH, each platform's usual folders (/usr/lib/jvm,
+     NixOS profiles, macOS bundles and Homebrew, Program Files and the
+     installers' registry keys), SDKMAN!/IntelliJ/Gradle/asdf/mise, Prism's
+     and Mojang's launchers' runtimes. Versions come from each Java's
+     `release` file, or from running it with `-XshowSettings:properties`
+     when it has none (cached by mtime); a whole look is kept 30 s. With no
+     `program` set and no downloaded runtime, the `java` runner picks the
+     Java of exactly the version the game needs, else the next newer one.
+     `program` can be a Java's folder too. `SettingState::suggestions`
+     offers values a spec can't list ahead of time (the Javas found, for
+     `program`); CLI: `print_setting` lists them; GUI: a path setting with
+     suggestions gets a dropdown (Automatic, each one, Another…) over its
+     field. `Runner::settings_for` gets the profile's provisioned setup, so
+     the `java` runner also offers the Javas downloaded into the runtime
+     folder (`detect::downloaded`) and fills `SettingState::automatic` with
+     what unset comes to ("Java 21.0.7, downloaded by patchwork"), shown as
+     "Automatic (…)" in the GUI and `automatic:` in the CLI.
    - Tools (`plan_tool`) use the runner picked for the game if it can run
      them, then the usual ones; they don't use a launch's `runners` list.
 6. **`Action`.** Add it when the first real action (LOOT sorting) is

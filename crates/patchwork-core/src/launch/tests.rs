@@ -977,6 +977,18 @@ fn java_runs_what_was_set_up_with_the_users_settings() {
 }
 
 #[test]
+fn java_takes_a_javas_folder_for_its_program() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("jdk-21");
+    let name = if cfg!(windows) { "javaw.exe" } else { "java" };
+    std::fs::create_dir_all(home.join("bin")).unwrap();
+    std::fs::write(home.join("bin").join(name), "").unwrap();
+    let launch = java_launch(None);
+    let planned = plan_java(&launch, tmp.path(), &[("program", &home.to_string_lossy())]).unwrap();
+    assert_eq!(planned.program, home.join("bin").join(name));
+}
+
+#[test]
 fn java_says_when_its_java_has_gone() {
     let tmp = tempfile::tempdir().unwrap();
     let err = plan_java(&java_launch(Some("java/bin/java")), tmp.path(), &[]).unwrap_err();

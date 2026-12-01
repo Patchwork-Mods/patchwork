@@ -18,6 +18,21 @@
   libsoup_3,
   glib-networking,
   librsvg,
+  makeBinaryWrapper,
+  jdk25,
+  jdk21,
+  jdk17,
+  jdk8,
+  # The Javas Minecraft profiles can use, as nixpkgs' prismlauncher has
+  # them: NixOS has none where patchwork looks (/usr/lib/jvm and the like),
+  # so they're listed for it in PATCHWORK_JAVA_PATHS. Override with
+  # `jdks = [ ]` to leave them out.
+  jdks ? [
+    jdk25
+    jdk21
+    jdk17
+    jdk8
+  ],
 }:
 
 let
@@ -84,7 +99,8 @@ rustPlatform.buildRustPackage {
     pkg-config
     copyDesktopItems
   ]
-  ++ lib.optionals stdenv.hostPlatform.isLinux [ wrapGAppsHook3 ];
+  ++ lib.optionals stdenv.hostPlatform.isLinux [ wrapGAppsHook3 ]
+  ++ lib.optionals stdenv.hostPlatform.isDarwin [ makeBinaryWrapper ];
 
   buildInputs = [
     openssl
@@ -127,6 +143,17 @@ rustPlatform.buildRustPackage {
     install -Dm644 $icons/32x32.png $out/share/icons/hicolor/32x32/apps/patchwork.png
     install -Dm644 $icons/128x128.png $out/share/icons/hicolor/128x128/apps/patchwork.png
     install -Dm644 $icons/128x128@2x.png $out/share/icons/hicolor/256x256/apps/patchwork.png
+  '';
+
+  # wrapGAppsHook3 wraps every program in bin/ on Linux, the CLI too; on
+  # macOS they're wrapped here.
+  preFixup = lib.optionalString (jdks != [ ] && stdenv.hostPlatform.isLinux) ''
+    gappsWrapperArgs+=(--prefix PATCHWORK_JAVA_PATHS : ${lib.makeSearchPath "bin/java" jdks})
+  '';
+  postFixup = lib.optionalString (jdks != [ ] && stdenv.hostPlatform.isDarwin) ''
+    for program in $out/bin/*; do
+      wrapProgram "$program" --prefix PATCHWORK_JAVA_PATHS : ${lib.makeSearchPath "bin/java" jdks}
+    done
   '';
 
   meta = {

@@ -172,6 +172,22 @@ pub struct SettingState {
     pub default: Option<toml::Value>,
     /// `None` if it isn't set.
     pub origin: Option<Origin>,
+    /// Values worth offering for it that the spec can't list ahead of time,
+    /// like the Javas found on this computer for a path. Any other value
+    /// still does.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub suggestions: Vec<Suggestion>,
+    /// What leaving it unset comes to, when that's worked out rather than
+    /// a fixed default: `Java 21.0.7, downloaded by patchwork`, say.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub automatic: Option<String>,
+}
+
+/// A value offered for a setting, found when it's shown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Suggestion {
+    pub value: String,
+    pub label: String,
 }
 
 /// `<config>/settings.toml`.
@@ -300,6 +316,8 @@ impl Settings {
                         .cloned(),
                     default: None,
                     origin: resolved.and_then(|r| r.origins.get(spec.key)).copied(),
+                    suggestions: Vec::new(),
+                    automatic: None,
                 }
             })
             .collect()

@@ -722,6 +722,8 @@ impl Patchwork {
                 value: set.get(spec.key).cloned(),
                 default: def.deployer.config.get(spec.key).cloned(),
                 origin: set.get(spec.key).map(|_| Origin::File),
+                suggestions: Vec::new(),
+                automatic: None,
             })
             .collect())
     }
