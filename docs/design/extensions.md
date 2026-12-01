@@ -825,7 +825,7 @@ Each step leaves `main` working and shippable.
      branch's provisioner (Mojang's manifest, Fabric-style loader
      metadata, Mojang's Java runtimes). CLI: `patchwork provision`, and
      `launch` sets up first when it's needed; the GUI's launch does too.
-     Still to come: offline accounts and Forge/NeoForge.
+     Offline accounts and Forge/NeoForge came later (below).
    - Done (2026-11-30): accounts in the GUI, with nothing about any one
      kind. `Patchwork::account_groups` lists each extension with kinds of
      account: its kinds, its accounts and the games started with them
@@ -895,6 +895,18 @@ Each step leaves `main` working and shippable.
      installer would. Their client jar is `versions/<id>/<id>.jar`, the
      name their `-DignoreList` leaves out. Installers from before Forge
      for 1.12.2 aren't supported.
+   - Done (2026-12-01): offline accounts (`minecraft.offline`,
+     `patchwork-minecraft/src/offline.rs`). `SignIn::Name` is a way of
+     signing in where the user types a name, which the frontend fills in
+     before `finish`; nothing is waited for. `AccountKind::needs` names
+     another of the extension's kinds that must have an account first;
+     core refuses to start or finish signing in until it does, and says
+     why in `AccountKindInfo::blocked`, which frontends show on a
+     disabled button. Like Prism Launcher, offline accounts need a
+     Microsoft account first. An offline player's id is the UUID the game
+     itself gives one (`nameUUIDFromBytes("OfflinePlayer:<name>")`).
+     CLI: `patchwork account add offline [--name <name>]`; `account add
+     minecraft` picks the one kind that can be added now.
    - Tools (`plan_tool`) use the runner picked for the game if it can run
      them, then the usual ones; they don't use a launch's `runners` list.
 6. **`Action`.** Add it when the first real action (LOOT sorting) is

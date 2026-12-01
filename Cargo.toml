@@ -49,6 +49,7 @@ iroh-gossip = "=0.101.0"
 iroh-tickets = "=1.0.0"
 jiff = { version = "0.2.38", features = ["serde"] }
 keyring = { version = "3.6.3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust", "vendored"] }
+md-5 = "0.10.6"
 lz4_flex = "0.14.0"
 notify = "8.2.2"
 notify-rust = { version = "4.19.0", default-features = false, features = ["z-with-tokio"] }

@@ -41,6 +41,14 @@ pub trait AccountKind: Send + Sync {
     /// token, say). It may refresh tokens that have run out, changing
     /// `account`; core saves it if it changed.
     async fn vars(&self, account: &mut Account) -> Result<BTreeMap<String, String>>;
+
+    /// Another of the extension's kinds (by its name, like `microsoft`)
+    /// that the user has to have an account of before they can add one of
+    /// this kind, if there is one. Offline accounts need an account that
+    /// owns the game, say.
+    fn needs(&self) -> Option<&str> {
+        None
+    }
 }
 
 /// How the user signs in, as [`AccountKind::start`] describes it. More
@@ -64,6 +72,23 @@ pub enum SignIn {
         /// What the kind needs to finish, which frontends pass back
         /// untouched.
         state: String,
+    },
+    /// The user types in a name, which frontends put in `name` before
+    /// passing this to [`AccountKind::finish`]. Nothing is waited for, so
+    /// a name `finish` turns down can be fixed and tried again.
+    #[serde(rename_all = "camelCase")]
+    Name {
+        /// What to ask for, like "Player name".
+        label: String,
+        /// Says what names it takes, if it's picky.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hint: Option<String>,
+        /// The longest name it takes, in characters.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_len: Option<u32>,
+        /// The name, filled in by the frontend.
+        #[serde(default)]
+        name: String,
     },
 }
 
@@ -107,10 +132,15 @@ pub struct AccountGroup {
 
 /// A kind of account, for frontends.
 #[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AccountKindInfo {
     /// `<extension>.<name>`.
     pub id: String,
     pub title: String,
+    /// Why the user can't add an account of this kind yet, if they can't
+    /// (see [`AccountKind::needs`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blocked: Option<String>,
 }
 
 /// An account, for frontends: no secrets.

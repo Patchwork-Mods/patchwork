@@ -6104,6 +6104,7 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "jiff",
+ "md-5",
  "patchwork-core",
  "reqwest",
  "serde",

@@ -15,9 +15,16 @@ pub(crate) enum AccountCommand {
     /// List your accounts (the default with no command).
     List,
     /// Sign in. Takes the kind of account, like `minecraft.microsoft` (or
-    /// just `microsoft`, or the extension, `minecraft`, if it has only
-    /// one), which can be left out when there's only one.
-    Add { kind: Option<String> },
+    /// just `microsoft`, or the extension, `minecraft`, if only one of its
+    /// kinds can be added now), which can be left out when there's only
+    /// one.
+    Add {
+        kind: Option<String>,
+        /// The name, for kinds of account that are only a name (like
+        /// `minecraft.offline`); asked for if it's left out.
+        #[arg(long)]
+        name: Option<String>,
+    },
     /// Sign out of an account, by name or id.
     Remove { account: String },
     /// Make an account, by name or id, the one games start with.
@@ -59,6 +66,47 @@ fn find(pw: &Patchwork, wanted: &str) -> Result<(String, AccountInfo)> {
     }
 }
 
+/// The kind of account `wanted` names (see [`AccountCommand::Add`]). When it
+/// could be several, the one that can be added now is picked, if only one
+/// can.
+fn pick_kind(pw: &Patchwork, wanted: Option<&str>) -> Result<String> {
+    let kinds = pw.account_kinds();
+    let list = || {
+        kinds
+            .iter()
+            .map(|k| k.id.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let matches: Vec<_> = match wanted {
+        Some(wanted) => kinds
+            .iter()
+            .filter(|k| {
+                k.id == wanted
+                    || k.id
+                        .split_once('.')
+                        .is_some_and(|(ext, name)| name == wanted || ext == wanted)
+            })
+            .collect(),
+        None => kinds.iter().collect(),
+    };
+    let open: Vec<_> = matches.iter().filter(|k| k.blocked.is_none()).collect();
+    match (matches.as_slice(), open.as_slice()) {
+        ([], _) if wanted.is_none() => bail!("this build has no kinds of account"),
+        ([], _) => bail!(
+            "no kind of account `{}`; there's {}",
+            wanted.unwrap(),
+            list()
+        ),
+        ([one], _) => match &one.blocked {
+            Some(why) => bail!("{why}"),
+            None => Ok(one.id.clone()),
+        },
+        (_, [one]) => Ok(one.id.clone()),
+        _ => bail!("say which kind of account: {}", list()),
+    }
+}
+
 pub(crate) async fn run(pw: &Patchwork, command: Option<AccountCommand>) -> Result<()> {
     match command.unwrap_or(AccountCommand::List) {
         AccountCommand::List => {
@@ -71,49 +119,10 @@ pub(crate) async fn run(pw: &Patchwork, command: Option<AccountCommand>) -> Resu
                 println!("{}  {}  {}{default}", a.name, a.kind, a.id);
             }
         }
-        AccountCommand::Add { kind } => {
-            let kinds = pw.account_kinds();
-            let kind = match kind {
-                Some(kind) => {
-                    let matches: Vec<_> = kinds
-                        .iter()
-                        .filter(|k| {
-                            k.id == kind
-                                || k.id
-                                    .split_once('.')
-                                    .is_some_and(|(ext, name)| name == kind || ext == kind)
-                        })
-                        .collect();
-                    match matches.as_slice() {
-                        [one] => one.id.clone(),
-                        [] => bail!(
-                            "no kind of account `{kind}`; there's {}",
-                            kinds
-                                .iter()
-                                .map(|k| k.id.as_str())
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        ),
-                        _ => bail!(
-                            "`{kind}` could be more than one kind of account; give its full id"
-                        ),
-                    }
-                }
-                None => match kinds.as_slice() {
-                    [one] => one.id.clone(),
-                    [] => bail!("this build has no kinds of account"),
-                    _ => bail!(
-                        "say which kind of account: {}",
-                        kinds
-                            .iter()
-                            .map(|k| k.id.as_str())
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    ),
-                },
-            };
-            let started = pw.start_sign_in(&kind).await?;
-            match &started {
+        AccountCommand::Add { kind, name } => {
+            let kind = pick_kind(pw, kind.as_deref())?;
+            let mut started = pw.start_sign_in(&kind).await?;
+            match &mut started {
                 SignIn::DeviceCode {
                     url,
                     code,
@@ -129,17 +138,44 @@ pub(crate) async fn run(pw: &Patchwork, command: Option<AccountCommand>) -> Resu
                     print!("Waiting for you to sign in...");
                     std::io::stdout().flush()?;
                 }
+                SignIn::Name {
+                    label,
+                    hint,
+                    name: typed,
+                    ..
+                } => {
+                    *typed = match name {
+                        Some(name) => name,
+                        None => {
+                            if let Some(hint) = hint {
+                                println!("{hint}");
+                            }
+                            print!("{label}: ");
+                            std::io::stdout().flush()?;
+                            let mut line = String::new();
+                            std::io::stdin().read_line(&mut line)?;
+                            line.trim().to_owned()
+                        }
+                    };
+                }
                 _ => bail!("this version of patchwork can't sign in to {kind}; update it"),
             }
+            let waited = matches!(started, SignIn::DeviceCode { .. });
             let account = pw.finish_sign_in(&kind, &started, &Cancel::never()).await;
-            println!();
+            if waited {
+                println!();
+            }
             let account = account?;
             let default = if account.default {
                 ", and it's the default"
             } else {
                 ""
             };
-            println!("signed in as {}{default}", account.name);
+            if waited {
+                println!("signed in as {}{default}", account.name);
+            } else {
+                println!("added {}{default}", account.name);
+            }
         }
         AccountCommand::Remove { account } => {
             let (ext, a) = find(pw, &account)?;

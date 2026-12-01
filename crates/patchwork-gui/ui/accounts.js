@@ -17,7 +17,9 @@ const shortUrl = (url) => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
 /**
  * How each way of signing in (core's `SignIn`, by its `kind`) is shown in
  * #sign-in-body while patchwork waits for the user: functions taking what
- * `start_sign_in` gave and returning the nodes to show.
+ * `start_sign_in` gave and returning the nodes to show, or `{ nodes, ready }`
+ * when the user has to fill something in first, `ready` being a promise of
+ * `started` filled in.
  */
 export const signInViews = {
   // Go to a page, on any device, and type in a code.
@@ -58,7 +60,50 @@ export const signInViews = {
       h("p", { class: "muted", role: "status" }, `Waiting for you to sign in… The code works until ${until}.`),
     ];
   },
+
+  // Type in a name. #sign-in-body is inside the dialog's form, so Enter is
+  // caught here rather than closing the dialog.
+  name(started) {
+    const input = h("input", {
+      id: "sign-in-name",
+      autocomplete: "off",
+      spellcheck: "false",
+      maxlength: started.maxLen ?? null,
+      value: lastName,
+    });
+    let submit;
+    const ready = new Promise((resolve) => (submit = resolve));
+    const add = h("button", { type: "button", class: "primary" }, "Add");
+    const go = () => {
+      lastName = input.value.trim();
+      add.disabled = input.disabled = true;
+      submit({ ...started, name: lastName });
+    };
+    add.addEventListener("click", go);
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        go();
+      }
+    });
+    queueMicrotask(() => input.focus());
+    return {
+      nodes: [
+        h("label", { class: "field" }, h("span", {}, started.label), input),
+        started.hint && h("p", { class: "muted" }, started.hint),
+        h("div", { class: "row" }, add),
+      ],
+      ready,
+    };
+  },
 };
+
+/** The name last typed into a name view, so one that was turned down can be
+ * fixed rather than typed again. */
+let lastName = "";
+
+/** "a" or "an", to go before `word`. */
+const article = (word) => (/^[aeiou]/i.test(word) ? "an" : "a");
 
 /** The sign-in that's showing, so a newer one can tell it's been replaced. */
 let current = 0;
@@ -84,7 +129,9 @@ export function signIn(group, kindId) {
   dialog.signedIn = null;
   const what = group.games.length ? group.games.join(", ") : group.ext;
   $("#sign-in-title").textContent = `Sign in to play ${what}`;
-  const kind = kindId ? group.kinds.find((k) => k.id === kindId) : group.kinds.length === 1 && group.kinds[0];
+  // kinds that need another kind's account first can't be picked yet
+  const open = group.kinds.filter((k) => !k.blocked);
+  const kind = kindId ? group.kinds.find((k) => k.id === kindId) : open.length === 1 && open[0];
   if (kind) start(seq, kind);
   else {
     showBody(
@@ -92,7 +139,7 @@ export function signIn(group, kindId) {
       h(
         "div",
         { class: "row" },
-        group.kinds.map((k) => h("button", { type: "button", onclick: () => start(seq, k) }, k.title)),
+        group.kinds.map((k) => h("button", { type: "button", disabled: !!k.blocked, title: k.blocked ?? null, onclick: () => start(seq, k) }, k.title)),
       ),
     );
   }
@@ -114,11 +161,15 @@ async function start(seq, kind) {
     const started = await invoke("start_sign_in", { kind: kind.id });
     if (stale()) return;
     const view = signInViews[started.kind];
-    if (!view) throw new Error(`This version of Patchwork can't sign in to a ${kind.title} that way; update it.`);
-    showBody(...view(started));
-    const account = await invoke("finish_sign_in", { kind: kind.id, started });
+    if (!view) throw new Error(`This version of Patchwork can't sign in to ${article(kind.title)} ${kind.title} that way; update it.`);
+    const shown = view(started);
+    showBody(...(Array.isArray(shown) ? shown : shown.nodes));
+    const filled = Array.isArray(shown) ? started : await shown.ready;
+    if (stale()) return;
+    const account = await invoke("finish_sign_in", { kind: kind.id, started: filled });
     if (stale()) return;
     dialog.signedIn = account;
+    lastName = "";
     accountsChanged(kind.id.split(".")[0]);
     status(`Signed in as ${account.name}${account.default ? "" : "; it isn't the default account"}`);
     dialog.close();
@@ -178,7 +229,9 @@ function groupSection(group) {
       "button",
       {
         type: "button",
-        class: group.accounts.length ? null : "primary",
+        class: group.accounts.length || kind.blocked ? null : "primary",
+        disabled: !!kind.blocked,
+        title: kind.blocked ?? null,
         onclick: async () => {
           if (await signIn(group, kind?.id)) renderAccounts().catch(() => {});
         },
@@ -187,8 +240,8 @@ function groupSection(group) {
     );
   const adds =
     group.kinds.length === 1
-      ? [add(group.kinds[0], group.accounts.length ? "Add another account" : `Sign in with a ${group.kinds[0].title}`)]
-      : group.kinds.map((k) => add(k, `Sign in with a ${k.title}`));
+      ? [add(group.kinds[0], group.accounts.length ? "Add another account" : `Sign in with ${article(group.kinds[0].title)} ${group.kinds[0].title}`)]
+      : group.kinds.map((k) => add(k, `Sign in with ${article(k.title)} ${k.title}`));
   return h(
     "fieldset",
     { class: "stack", "data-accounts": group.ext },

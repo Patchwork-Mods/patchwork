@@ -29,7 +29,9 @@ impl AccountKind for Fake {
     }
 
     async fn finish(&self, started: &SignIn, _cancel: &Cancel) -> Result<Account> {
-        let SignIn::DeviceCode { state, .. } = started;
+        let SignIn::DeviceCode { state, .. } = started else {
+            panic!("signed in some other way");
+        };
         Ok(Account {
             id: format!("{state}-id"),
             kind: String::new(),
@@ -100,11 +102,14 @@ async fn accounts_are_kept_and_refreshed_tokens_saved() {
         .finish_sign_in("fake.online", &sign_in_as("alex"), &Cancel::never())
         .await
         .unwrap();
-    assert!(!alex.default);
-    // signing in again replaces the account
-    pw.finish_sign_in("fake.online", &sign_in_as("alex"), &Cancel::never())
+    assert!(alex.default, "a new account becomes the default");
+    pw.set_default_account("fake", "steve-id").unwrap();
+    // signing in again replaces the account, and leaves the default alone
+    let again = pw
+        .finish_sign_in("fake.online", &sign_in_as("alex"), &Cancel::never())
         .await
         .unwrap();
+    assert!(!again.default);
     assert_eq!(pw.accounts("fake").unwrap().len(), 2);
 
     let vars = pw.account_vars("fake", None).await.unwrap();
@@ -169,4 +174,88 @@ async fn ids_that_cant_name_a_keychain_entry_are_refused() {
         .await
         .unwrap_err();
     assert!(err.to_string().contains("can't be saved"), "{err}");
+}
+
+#[tokio::test]
+async fn a_kind_that_needs_another_waits_for_its_account() {
+    /// Takes whatever name it's given, once there's a `fake.online` account.
+    struct Named;
+    #[async_trait]
+    impl AccountKind for Named {
+        fn title(&self) -> &str {
+            "Named"
+        }
+        async fn start(&self) -> Result<SignIn> {
+            Ok(SignIn::Name {
+                label: "Name".to_owned(),
+                hint: None,
+                max_len: None,
+                name: String::new(),
+            })
+        }
+        async fn finish(&self, started: &SignIn, _: &Cancel) -> Result<Account> {
+            let SignIn::Name { name, .. } = started else {
+                panic!("signed in some other way");
+            };
+            Ok(Account {
+                id: name.clone(),
+                kind: String::new(),
+                name: name.clone(),
+                data: toml::Table::new(),
+                secrets: BTreeMap::new(),
+            })
+        }
+        async fn vars(&self, _: &mut Account) -> Result<BTreeMap<String, String>> {
+            Ok(BTreeMap::new())
+        }
+        fn needs(&self) -> Option<&str> {
+            Some("online")
+        }
+    }
+    struct Both;
+    impl Extension for Both {
+        fn id(&self) -> &'static str {
+            "fake"
+        }
+        fn register(&self, ext: &mut Registrar<'_>) {
+            Ext.register(ext);
+            ext.account_kind("named", Named);
+        }
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let pw = Patchwork::builder(Paths::rooted(tmp.path()))
+        .extension(Both)
+        .open()
+        .unwrap();
+    let blocked = |pw: &Patchwork| {
+        pw.account_kinds()
+            .into_iter()
+            .find(|k| k.id == "fake.named")
+            .unwrap()
+            .blocked
+    };
+    assert_eq!(
+        blocked(&pw).as_deref(),
+        Some("Sign in with a Fake account first")
+    );
+    let err = pw.start_sign_in("fake.named").await.unwrap_err();
+    assert!(err.to_string().contains("first"), "{err}");
+
+    pw.finish_sign_in("fake.online", &sign_in_as("steve"), &Cancel::never())
+        .await
+        .unwrap();
+    assert_eq!(blocked(&pw), None);
+    let mut started = pw.start_sign_in("fake.named").await.unwrap();
+    let SignIn::Name { name, .. } = &mut started else {
+        panic!("wrong way of signing in");
+    };
+    *name = "alex".to_owned();
+    let alex = pw
+        .finish_sign_in("fake.named", &started, &Cancel::never())
+        .await
+        .unwrap();
+    assert_eq!(alex.kind, "fake.named");
+    let groups = pw.account_groups().unwrap();
+    assert_eq!(groups[0].kinds.len(), 2);
+    assert_eq!(groups[0].accounts.len(), 2);
 }

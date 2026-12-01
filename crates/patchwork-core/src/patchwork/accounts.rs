@@ -63,11 +63,35 @@ impl Patchwork {
     pub fn account_kinds(&self) -> Vec<AccountKindInfo> {
         self.account_kinds
             .iter()
-            .map(|(id, hook)| AccountKindInfo {
-                id: id.clone(),
-                title: hook.hook.title().to_owned(),
-            })
+            .map(|(id, hook)| self.kind_info(id, hook))
             .collect()
+    }
+
+    pub(super) fn kind_info(&self, id: &str, hook: &Hook<dyn AccountKind>) -> AccountKindInfo {
+        AccountKindInfo {
+            id: id.to_owned(),
+            title: hook.hook.title().to_owned(),
+            // an unreadable file shows up when signing in
+            blocked: self.kind_blocked(hook).ok().flatten(),
+        }
+    }
+
+    /// Why an account of kind `hook` can't be added yet, if it can't: the
+    /// extension has no account of the kind it needs.
+    fn kind_blocked(&self, hook: &Hook<dyn AccountKind>) -> Result<Option<String>> {
+        let Some(needed) = hook.hook.needs() else {
+            return Ok(None);
+        };
+        let file: AccountsFile =
+            fsutil::read_toml(&self.accounts_path(hook.ext))?.unwrap_or_default();
+        if file.accounts.iter().any(|a| a.kind == needed) {
+            return Ok(None);
+        }
+        let title = self
+            .account_kinds
+            .get(&hook_id(hook.ext, needed))
+            .map_or(needed, |h| h.hook.title());
+        Ok(Some(format!("Sign in with a {title} first")))
     }
 
     /// Every extension with kinds of account, with its accounts and the
@@ -85,10 +109,7 @@ impl Patchwork {
                     accounts: Vec::new(),
                 })
                 .kinds
-                .push(AccountKindInfo {
-                    id: id.clone(),
-                    title: hook.hook.title().to_owned(),
-                });
+                .push(self.kind_info(id, hook));
         }
         let registry = self.registry();
         for entry in registry.games().filter(|e| !e.value.hidden) {
@@ -196,13 +217,19 @@ impl Patchwork {
 
     /// Starts signing in with kind `kind` (`<extension>.<name>`). Show the
     /// user what it says to do, then call [`Patchwork::finish_sign_in`].
+    /// Fails if the kind needs an account of another kind first.
     pub async fn start_sign_in(&self, kind: &str) -> Result<SignIn> {
-        self.account_kind(kind)?.hook.start().await
+        let hook = self.account_kind(kind)?;
+        if let Some(why) = self.kind_blocked(hook)? {
+            return Err(Error::invalid(why));
+        }
+        hook.hook.start().await
     }
 
     /// Finishes signing in, once the user has done what `started` said, and
     /// saves the account. Signing in as someone who already has an account
-    /// replaces it. The first account becomes the default.
+    /// replaces it. A new account becomes the default; signing in again to
+    /// one already there leaves the default alone.
     pub async fn finish_sign_in(
         &self,
         kind: &str,
@@ -210,6 +237,9 @@ impl Patchwork {
         cancel: &Cancel,
     ) -> Result<AccountInfo> {
         let hook = self.account_kind(kind)?;
+        if let Some(why) = self.kind_blocked(hook)? {
+            return Err(Error::invalid(why));
+        }
         let mut account = cancel.guard(hook.hook.finish(started, cancel)).await?;
         let bad = |what: &str, name: &str| Error::Extension {
             id: hook.ext.to_owned(),
@@ -224,11 +254,17 @@ impl Patchwork {
         account.kind = hook.name.to_owned();
         let _held = self.accounts_lock.lock().unwrap();
         let mut file = self.load_accounts(hook.ext)?;
-        match file.accounts.iter_mut().find(|a| a.id == account.id) {
-            Some(old) => *old = account.clone(),
-            None => file.accounts.push(account.clone()),
-        }
-        if file.default.is_none() {
+        let new = match file.accounts.iter_mut().find(|a| a.id == account.id) {
+            Some(old) => {
+                *old = account.clone();
+                false
+            }
+            None => {
+                file.accounts.push(account.clone());
+                true
+            }
+        };
+        if new || file.default.is_none() {
             file.default = Some(account.id.clone());
         }
         let info = file.info(hook.ext, &account);

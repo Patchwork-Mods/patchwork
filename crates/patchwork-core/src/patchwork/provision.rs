@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 
 use super::Patchwork;
-use crate::account::{AccountGroup, AccountKindInfo};
+use crate::account::AccountGroup;
 use crate::environment::GameEnv;
 use crate::error::IoContext;
 use crate::event::Event;
@@ -100,10 +100,7 @@ impl Patchwork {
             .account_kinds
             .iter()
             .filter(|(_, hook)| hook.ext == ext)
-            .map(|(id, hook)| AccountKindInfo {
-                id: id.clone(),
-                title: hook.hook.title().to_owned(),
-            })
+            .map(|(id, hook)| self.kind_info(id, hook))
             .collect();
         Ok(Some(AccountGroup {
             ext: ext.to_owned(),
