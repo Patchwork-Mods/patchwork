@@ -256,6 +256,60 @@ fn the_newest_stable_loader_is_picked() {
 }
 
 #[test]
+fn game_versions_are_releases_after_a_newer_snapshot() {
+    let manifest: Manifest = serde_json::from_value(serde_json::json!({
+        "latest": { "release": "1.21.4", "snapshot": "25w02a" },
+        "versions": [
+            { "id": "25w02a", "type": "snapshot", "url": "u" },
+            { "id": "24w46a", "type": "snapshot", "url": "u" },
+            { "id": "1.21.4", "type": "release", "url": "u" },
+            { "id": "1.21.3", "type": "release", "url": "u" },
+            { "id": "b1.7.3", "type": "old_beta", "url": "u" }
+        ]
+    }))
+    .unwrap();
+    assert_eq!(
+        game_versions(&manifest),
+        [
+            EnvValue::new("25w02a").note("snapshot"),
+            EnvValue::new("1.21.4").note("latest"),
+            EnvValue::new("1.21.3"),
+        ]
+    );
+}
+
+#[test]
+fn loader_values_say_which_is_used_and_which_are_betas() {
+    let versions: Vec<LoaderVersion> = serde_json::from_value(serde_json::json!([
+        { "version": "0.27.0-beta.1" },
+        { "version": "0.26.4" },
+        { "version": "0.26.3" }
+    ]))
+    .unwrap();
+    assert_eq!(
+        loader_values(&versions),
+        [
+            EnvValue::new("0.27.0-beta.1").note("beta"),
+            EnvValue::new("0.26.4").note("newest stable"),
+            EnvValue::new("0.26.3"),
+        ]
+    );
+    // Fabric calls everything but its newest release unstable
+    let versions: Vec<LoaderVersion> = serde_json::from_value(serde_json::json!([
+        { "version": "0.20.1", "stable": true },
+        { "version": "0.20.0", "stable": false }
+    ]))
+    .unwrap();
+    assert_eq!(
+        loader_values(&versions),
+        [
+            EnvValue::new("0.20.1").note("newest stable"),
+            EnvValue::new("0.20.0"),
+        ]
+    );
+}
+
+#[test]
 fn a_library_listed_for_its_jar_and_its_natives_has_both() {
     let version: VersionJson = serde_json::from_value(serde_json::json!({
         "id": "1.14.4",

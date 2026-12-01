@@ -522,12 +522,35 @@ pub(crate) struct Env {
     /// Go back to the game's default.
     #[arg(long, requires = "axis", conflicts_with = "value")]
     reset: bool,
+    /// List what the axis can be set to, for axes like the game's version
+    /// whose values patchwork can look up.
+    #[arg(long, requires = "axis", conflicts_with_all = ["value", "reset"])]
+    list: bool,
 }
 
 /// `patchwork env`.
 pub(crate) async fn env(pw: &Patchwork, explicit: &Option<String>, args: Env) -> Result<()> {
-    let Env { axis, value, reset } = args;
+    let Env {
+        axis,
+        value,
+        reset,
+        list,
+    } = args;
     let (profile, loaded) = selected(pw, explicit)?;
+    if let Some(axis) = axis.as_deref().filter(|_| list) {
+        match pw.env_values(&profile, axis).await? {
+            Some(values) => {
+                for v in values {
+                    match v.note {
+                        Some(note) => println!("{} ({note})", v.value),
+                        None => println!("{}", v.value),
+                    }
+                }
+            }
+            None => println!("patchwork can't list what `{axis}` can be"),
+        }
+        return Ok(());
+    }
     if let Some(axis) = &axis
         && (reset || value.is_some())
     {

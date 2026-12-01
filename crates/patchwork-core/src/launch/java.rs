@@ -16,8 +16,9 @@ use crate::settings::{SettingKind, SettingSpec, SettingState};
 pub const ID: &str = "java";
 
 /// How much memory the game gets if neither its arguments nor the user
-/// say, as Mojang's launcher gives it.
-const DEFAULT_MEMORY: &str = "2G";
+/// say. Mojang's launcher gives 2G, which mods soon outgrow; Prism gives
+/// 4G.
+const DEFAULT_MEMORY: &str = "4G";
 
 const PROGRAM: SettingSpec = SettingSpec::new("program", "Java", SettingKind::Path)
     .help("The Java to run the game with, instead of the one patchwork downloaded for it or the system's.");

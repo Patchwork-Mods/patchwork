@@ -267,7 +267,7 @@ async fn profiles_in_instances_are_set_up_and_started_with_java() {
     assert_eq!(
         args,
         [
-            "-Xmx2G".to_owned(),
+            "-Xmx4G".to_owned(),
             format!("-Djava.library.path={}", at(&runtime.join("natives"))),
             "-cp".to_owned(),
             at(&runtime.join("versions/1.0.jar")),
@@ -294,7 +294,7 @@ async fn profiles_in_instances_are_set_up_and_started_with_java() {
         .iter()
         .find(|s| s.spec.key == "memory")
         .unwrap();
-    assert_eq!(memory.default, Some(toml::Value::from("2G")));
+    assert_eq!(memory.default, Some(toml::Value::from("4G")));
     assert!(memory.value.is_none());
     pw.set_profile_runner_setting(&profile, "memory", Some("6G".into()))
         .unwrap();
@@ -310,7 +310,7 @@ async fn profiles_in_instances_are_set_up_and_started_with_java() {
         "{:?}",
         launch.args
     );
-    assert!(!launch.args.contains(&"-Xmx2G".to_owned()));
+    assert!(!launch.args.contains(&"-Xmx4G".to_owned()));
     assert!(launch.args.contains(&"-XX:+UseZGC".to_owned()));
     let runner = pw.profile_runner(&profile).unwrap().unwrap();
     let memory = runner
@@ -322,7 +322,7 @@ async fn profiles_in_instances_are_set_up_and_started_with_java() {
     pw.set_profile_runner_setting(&profile, "memory", None)
         .unwrap();
     let launch = pw.plan_profile_launch(&profile, None, None).await.unwrap();
-    assert!(launch.args.contains(&"-Xmx2G".to_owned()));
+    assert!(launch.args.contains(&"-Xmx4G".to_owned()));
     pw.set_profile_runner_setting(&profile, "args", None)
         .unwrap();
 

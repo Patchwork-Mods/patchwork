@@ -31,27 +31,65 @@ export function setupSummary(p) {
   return parts.join(" · ");
 }
 
-/** The select or text field for one env axis, named after its id. */
+/** The id of the datalist suggesting values for env axis `axis`. */
+const valuesId = (axis) => `profile-env-${axis.id}-values`;
+
+/**
+ * The select or text field for one env axis, named after its id. A text
+ * field can be typed in or picked from what patchwork can set up (Minecraft
+ * versions, say), once loadValues() fills its list in.
+ */
 function axisField(axis) {
   const id = `profile-env-${axis.id}`;
-  const input = axis.choices.length
-    ? h(
-        "select",
-        { id, name: axis.id },
-        h("option", { value: "" }, axis.default ? `Default (${axis.default})` : "Default"),
-        ...axis.choices.map((c) => h("option", { value: c, selected: c === axis.picked }, c)),
-      )
-    : h("input", {
-        id,
-        name: axis.id,
-        autocomplete: "off",
-        spellcheck: "false",
-        // core's EnvDefs::VERSION, which stands in for the version found
-        placeholder: axis.default ?? (axis.id === "version" ? "The installed game's" : "Not picked"),
-      });
+  if (axis.choices.length) {
+    const select = h(
+      "select",
+      { id, name: axis.id },
+      h("option", { value: "" }, axis.default ? `Default (${axis.default})` : "Default"),
+      ...axis.choices.map((c) => h("option", { value: c, selected: c === axis.picked }, c)),
+    );
+    return h("div", { class: "field" }, h("label", { for: id }, axis.name), select);
+  }
+  const input = h("input", {
+    id,
+    name: axis.id,
+    list: valuesId(axis),
+    autocomplete: "off",
+    spellcheck: "false",
+    // core's EnvDefs::VERSION, which stands in for the version found
+    placeholder: axis.default ?? (axis.id === "version" ? "The installed game's" : "Not picked"),
+  });
   // what's saved goes in as defaultValue (see autosave.js)
-  if (!axis.choices.length) input.defaultValue = axis.picked ?? "";
-  return h("div", { class: "field" }, h("label", { for: id }, axis.name), input);
+  input.defaultValue = axis.picked ?? "";
+  return h("div", { class: "field" }, h("label", { for: id }, axis.name), input, h("datalist", { id: valuesId(axis) }));
+}
+
+/**
+ * What's been looked up for each text axis while the dialog's open, by
+ * profile, axis and the picks it was looked up with, as promises.
+ */
+const values = new Map();
+
+/** Fills in the lists of values to pick for profile `p`'s text axes. */
+function loadValues(p) {
+  const picks = JSON.stringify(p.setup.env.map((a) => [a.id, a.picked]));
+  for (const axis of p.setup.env.filter((a) => !a.choices.length)) {
+    const key = `${p.id}\n${axis.id}\n${picks}`;
+    if (!values.has(key)) {
+      values.set(
+        key,
+        invoke("profile_env_values", { id: p.id, axis: axis.id }).catch(() => {
+          values.delete(key); // offline, say; try again next time
+          return null;
+        }),
+      );
+    }
+    values.get(key).then((list) => {
+      const datalist = document.getElementById(valuesId(axis));
+      if (!list || !datalist || state.profile?.id !== p.id) return;
+      datalist.replaceChildren(...list.map((v) => h("option", { value: v.value, label: v.note ?? null })));
+    });
+  }
 }
 
 /** The instance select's value for how profile `p` is set: "" for the game's default. */
@@ -67,6 +105,7 @@ function fill(p) {
 
   $("#profile-settings-env").hidden = !p.setup.env.length;
   $("#profile-settings-axes").replaceChildren(...p.setup.env.map(axisField));
+  loadValues(p);
 
   const inst = p.setup.instance;
   $("#profile-settings-instance").hidden = !inst;
@@ -93,6 +132,7 @@ $("#profile-settings-open").addEventListener("click", () =>
 
 async function openSetup() {
   const p = state.profile;
+  values.clear();
   fill(p);
   saving.open({ key: p.id });
 }
@@ -138,6 +178,15 @@ function setAxis(id, axis, value) {
   status("Finding versions of the mods that suit…");
   return update(id, () => invoke("set_profile_env", { id, picks: { [axis]: value } }));
 }
+
+// Picking one of a text axis's values saves it at once, as a select would;
+// typing saves on Enter or leaving the field.
+form.addEventListener("input", (e) => {
+  const field = e.target;
+  if (!field.list || !state.profile?.setup.env.some((a) => a.id === field.name)) return;
+  const picked = !e.inputType || e.inputType === "insertReplacementText";
+  if (picked) field.dispatchEvent(new Event("change", { bubbles: true }));
+});
 
 // Where it's deployed saves as it changes, which can be refused (while it's
 // deployed); so do the picks, which can take a while, as relocking for

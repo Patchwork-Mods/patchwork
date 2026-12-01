@@ -43,6 +43,42 @@ pub struct ProvisionContext<'a> {
 pub trait Provisioner: Send + Sync {
     /// What's needed to run the game as `ctx.env` says.
     async fn plan(&self, ctx: &ProvisionContext<'_>) -> Result<Setup>;
+
+    /// What it can set up for the game's `[env]` axis `axis` (one without
+    /// `choices` of its own, like `version`), given what `ctx.env` picks
+    /// for the others, for frontends to suggest. Newest first. `None` if it
+    /// can't say; other values may still do.
+    async fn env_values(
+        &self,
+        ctx: &ProvisionContext<'_>,
+        axis: &str,
+    ) -> Result<Option<Vec<EnvValue>>> {
+        let _ = (ctx, axis);
+        Ok(None)
+    }
+}
+
+/// A value an `[env]` axis can be given, from [`Provisioner::env_values`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnvValue {
+    pub value: String,
+    /// A word on it, like `latest` or `beta`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+impl EnvValue {
+    pub fn new(value: impl Into<String>) -> Self {
+        Self {
+            value: value.into(),
+            note: None,
+        }
+    }
+
+    pub fn note(mut self, note: impl Into<String>) -> Self {
+        self.note = Some(note.into());
+        self
+    }
 }
 
 /// Everything a game needs to run as a profile picks, from

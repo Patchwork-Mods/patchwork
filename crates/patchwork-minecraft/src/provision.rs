@@ -24,14 +24,17 @@
 //!
 //! The `version` axis is the Minecraft version, and a `loader-version`
 //! axis, if the profile picks it, the loader's. Without one, the newest
-//! stable version of the loader is used.
+//! stable version of the loader is used. Both are suggested from the same
+//! places: Mojang's releases (and the newest snapshot), and the loader's
+//! versions for the Minecraft version picked.
 
 use std::collections::{BTreeMap, HashSet};
 
 use async_trait::async_trait;
 use patchwork_core::deploy::Os;
+use patchwork_core::game::EnvDefs;
 use patchwork_core::provision::{
-    JavaLaunch, Launch, ProvisionContext, Provisioner, RuntimeFile, Setup, Unpack,
+    EnvValue, JavaLaunch, Launch, ProvisionContext, Provisioner, RuntimeFile, Setup, Unpack,
 };
 use patchwork_core::relpath::RelPath;
 use patchwork_core::{Error, Result};
@@ -81,14 +84,42 @@ struct LoaderDef {
 
 #[async_trait]
 impl Provisioner for Provision {
+    async fn env_values(
+        &self,
+        ctx: &ProvisionContext<'_>,
+        axis: &str,
+    ) -> Result<Option<Vec<EnvValue>>> {
+        let config = config(ctx)?;
+        if axis == EnvDefs::VERSION {
+            let manifest_url = config.manifest.as_deref().unwrap_or(MANIFEST);
+            let manifest: Manifest = get_json(manifest_url).await?;
+            return Ok(Some(game_versions(&manifest)));
+        }
+        if axis != LOADER_VERSION {
+            return Ok(None);
+        }
+        // vanilla, or a loader it can't set up
+        let Some(def) = ctx.env.axes.get(LOADER).and_then(|l| config.loaders.get(l)) else {
+            return Ok(None);
+        };
+        let meta = def.meta.trim_end_matches('/');
+        let versions: Vec<LoaderVersion> = match &ctx.env.version {
+            Some(version) => loader_versions(meta, version)
+                .await?
+                .into_iter()
+                .map(|v| v.loader)
+                .collect(),
+            None => get_json::<Vec<LoaderVersion>>(&format!("{meta}/versions/loader")).await?,
+        };
+        Ok(Some(loader_values(&versions)))
+    }
+
     async fn plan(&self, ctx: &ProvisionContext<'_>) -> Result<Setup> {
-        let config: Config = toml::Value::Table(ctx.config.clone())
-            .try_into()
-            .map_err(|e| error(format!("its settings in the game definition: {e}")))?;
+        let config = config(ctx)?;
         let Some(version) = &ctx.env.version else {
             return Err(error(format!(
                 "pick a Minecraft version first, as in `patchwork env {} 1.21.1`",
-                patchwork_core::game::EnvDefs::VERSION
+                EnvDefs::VERSION
             )));
         };
         let loader = ctx.env.axes.get(LOADER).filter(|l| *l != "vanilla");
@@ -226,17 +257,78 @@ fn java_files(manifest: &JavaManifest, dir: &str, os: Os) -> Result<(Vec<Runtime
 
 /// The newest stable version of `loader` for Minecraft `version`, from
 /// its metadata at `meta`.
-async fn newest_loader(loader: &str, meta: &str, version: &str) -> Result<String> {
+fn config(ctx: &ProvisionContext<'_>) -> Result<Config> {
+    toml::Value::Table(ctx.config.clone())
+        .try_into()
+        .map_err(|e| error(format!("its settings in the game definition: {e}")))
+}
+
+/// What can be picked for the `version` axis out of Mojang's `manifest`:
+/// its releases, newest first, after the newest snapshot if that's newer.
+fn game_versions(manifest: &Manifest) -> Vec<EnvValue> {
+    let latest = manifest.latest.as_ref();
+    let snapshot = latest
+        .filter(|l| l.snapshot != l.release)
+        .map(|l| EnvValue::new(&l.snapshot).note("snapshot"));
+    let releases = manifest
+        .versions
+        .iter()
+        .filter(|v| v.kind == "release")
+        .map(|v| {
+            let value = EnvValue::new(&v.id);
+            if latest.is_some_and(|l| l.release == v.id) {
+                value.note("latest")
+            } else {
+                value
+            }
+        });
+    snapshot.into_iter().chain(releases).collect()
+}
+
+/// A loader's versions for Minecraft `version`, newest first.
+async fn loader_versions(meta: &str, version: &str) -> Result<Vec<LoaderVersions>> {
     let url = format!("{meta}/versions/loader/{version}");
     // Fabric's says a version it's never heard of is a bad request.
-    let versions = match get_json::<Vec<LoaderVersions>>(&url).await {
+    match get_json::<Vec<LoaderVersions>>(&url).await {
         Err(Error::Reqwest { result, .. })
             if result.status().is_some_and(|s| s.is_client_error()) =>
         {
-            Vec::new()
+            Ok(Vec::new())
         }
-        versions => versions?,
-    };
+        versions => versions,
+    }
+}
+
+/// Whether a loader's version is a stable one. Loaders that don't say
+/// (Quilt) mark the others with a `-`, as in `0.27.0-beta.1`.
+fn is_stable(v: &LoaderVersion) -> bool {
+    v.stable.unwrap_or(!v.version.contains('-'))
+}
+
+/// What can be picked for the `loader-version` axis out of `versions`
+/// (newest first): all of them, saying which is used if none is picked
+/// and which are betas. Fabric only calls its newest release stable, so
+/// older ones only count as betas if they're named like one or are newer.
+fn loader_values(versions: &[LoaderVersion]) -> Vec<EnvValue> {
+    let newest = versions.iter().position(is_stable);
+    versions
+        .iter()
+        .enumerate()
+        .map(|(i, v)| {
+            let value = EnvValue::new(&v.version);
+            if Some(i) == newest {
+                value.note("newest stable")
+            } else if v.version.contains('-') || newest.is_none_or(|n| i < n) {
+                value.note("beta")
+            } else {
+                value
+            }
+        })
+        .collect()
+}
+
+async fn newest_loader(loader: &str, meta: &str, version: &str) -> Result<String> {
+    let versions = loader_versions(meta, version).await?;
     pick_loader(&versions).ok_or_else(|| {
         error(format!(
             "{loader} doesn't have a version for Minecraft {version}"
@@ -245,13 +337,12 @@ async fn newest_loader(loader: &str, meta: &str, version: &str) -> Result<String
 }
 
 /// The newest stable one of `versions` (newest first, as metadata lists
-/// them). Loaders that don't say which are stable (Quilt) mark the others
-/// with a `-`, as in `0.27.0-beta.1`.
+/// them); see [`is_stable`].
 fn pick_loader(versions: &[LoaderVersions]) -> Option<String> {
     versions
         .iter()
         .map(|v| &v.loader)
-        .find(|l| l.stable.unwrap_or(!l.version.contains('-')))
+        .find(|l| is_stable(l))
         .map(|l| l.version.clone())
 }
 
@@ -525,13 +616,24 @@ async fn get_json<T: DeserializeOwned>(url: &str) -> Result<T> {
 
 #[derive(Debug, Deserialize)]
 struct Manifest {
+    #[serde(default)]
+    latest: Option<Latest>,
     versions: Vec<ManifestVersion>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Latest {
+    release: String,
+    snapshot: String,
 }
 
 #[derive(Debug, Deserialize)]
 struct ManifestVersion {
     id: String,
     url: String,
+    /// `release`, `snapshot`, `old_beta` or `old_alpha`.
+    #[serde(default, rename = "type")]
+    kind: String,
 }
 
 #[derive(Debug, Deserialize)]

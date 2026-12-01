@@ -25,6 +25,21 @@ pub struct UiEnvAxis {
     picked: Option<String>,
 }
 
+/// What the profile's game can be set up with for its `[env]` axis
+/// `axis` (one without choices, like `version`), newest first, for the
+/// field to suggest; `None` if patchwork can't say.
+#[tauri::command]
+pub async fn profile_env_values(
+    app: State<'_, App>,
+    id: String,
+    axis: String,
+) -> CmdResult<Option<Vec<patchwork_core::provision::EnvValue>>> {
+    app.pw
+        .env_values(&profile_ref(&id)?, &axis)
+        .await
+        .map_err(msg)
+}
+
 /// Whether a profile is deployed to an instance of its own, for games that
 /// can have them.
 #[derive(Serialize)]

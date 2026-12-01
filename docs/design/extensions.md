@@ -847,6 +847,15 @@ Each step leaves `main` working and shippable.
      game's one setting at a time (`Patchwork::profile_runner`,
      `set_profile_runner_setting`). CLI: `patchwork runner`; GUI: a
      section of the profile's settings named after the runner.
+   - Done (2026-11-30): `Provisioner::env_values(ctx, axis)` (default
+     `None`) suggests values for `[env]` axes without `choices`, newest
+     first, as `EnvValue`s with an optional note (`latest`, `beta`);
+     `Patchwork::env_values`. `minecraft.provision` lists Mojang's
+     releases (and a newer snapshot) for `version`, and the picked
+     loader's versions for `loader-version`. CLI: `patchwork env <axis>
+     --list`; GUI: the profile settings' text axes get a datalist, and
+     picking from it saves at once. Minecraft's `loader` gained `vanilla`,
+     and the `java` runner's default memory is 4G (was Mojang's 2G).
    - Tools (`plan_tool`) use the runner picked for the game if it can run
      them, then the usual ones; they don't use a launch's `runners` list.
 6. **`Action`.** Add it when the first real action (LOOT sorting) is

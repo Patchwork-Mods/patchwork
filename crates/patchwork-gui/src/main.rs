@@ -2921,6 +2921,7 @@ fn main() {
             game_settings,
             game_env,
             set_game_settings,
+            setup::profile_env_values,
             setup::set_profile_env,
             setup::set_profile_instance,
             setup::set_profile_runner_setting,

@@ -21,7 +21,7 @@ use crate::fsutil;
 use crate::game::GameDef;
 use crate::launch::{self, Launch as LaunchCommand};
 use crate::profile::ProfileRef;
-use crate::provision::{ProvisionContext, Provisioner, RuntimeFile, Setup, Unpack};
+use crate::provision::{EnvValue, ProvisionContext, Provisioner, RuntimeFile, Setup, Unpack};
 use crate::relpath::RelPath;
 use crate::{Error, Result};
 
@@ -78,6 +78,40 @@ impl Patchwork {
             .values()
             .any(|k| k.ext == hook.ext)
             .then_some(hook.ext)
+    }
+
+    /// What the provisioner that's on for `profile`'s game can set up for
+    /// its `[env]` axis `axis`, given the profile's other picks, newest
+    /// first. `None` if there's no provisioner, the axis has choices of its
+    /// own, or the provisioner can't say.
+    pub async fn env_values(
+        &self,
+        profile: &ProfileRef,
+        axis: &str,
+    ) -> Result<Option<Vec<EnvValue>>> {
+        let loaded = self.load_profile(profile)?;
+        let registry = self.registry();
+        let game = &registry.game(&loaded.game)?.value;
+        let Some(def) = game.env.get(axis) else {
+            return Err(Error::invalid(format!("{} has no env `{axis}`", game.name)));
+        };
+        if !def.choices.is_empty() {
+            return Ok(None);
+        }
+        let Some((_, hook)) = self.provisioner_on(game) else {
+            return Ok(None);
+        };
+        let picks = game.env.picks(&loaded.env);
+        let env = GameEnv::from_picks(&picks);
+        let empty = toml::Table::new();
+        let ctx = ProvisionContext {
+            game,
+            config: game.hook_config(hook.ext, hook.name).unwrap_or(&empty),
+            env: &env,
+            os: crate::deploy::Os::current(),
+            arch: std::env::consts::ARCH,
+        };
+        hook.hook.env_values(&ctx, axis).await
     }
 
     /// Sets up what `profile`'s game needs to run as the profile picks for

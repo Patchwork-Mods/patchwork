@@ -8,9 +8,11 @@ description = "Mods, resource packs and shaders from Modrinth, for the Minecraft
 [env.version]
 name = "Minecraft version"
 
+# `vanilla` is the game with no mod loader: mods aren't found for it, only
+# resource packs.
 [env.loader]
 name = "Mod loader"
-choices = ["fabric", "quilt", "forge", "neoforge"]
+choices = ["fabric", "quilt", "forge", "neoforge", "vanilla"]
 default = "fabric"
 
 # The mod loader's own version, for instances patchwork sets up. The
