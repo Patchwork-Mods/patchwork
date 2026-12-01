@@ -126,6 +126,7 @@ fn games_whose_deployer_is_missing_are_left_out() {
 
 pub(super) fn new_game(id: &str, kind: &str) -> GameDef {
     GameDef {
+        kinds: Default::default(),
         schema: 0,
         id: id.to_owned(),
         name: "My Game".to_owned(),
@@ -999,6 +1000,7 @@ async fn a_pinned_mod_is_told_only_about_versions_not_yet_seen() {
     let profile = pw.create_profile("my-game", "default").unwrap();
     let mut loaded = pw.load_profile(&profile).unwrap();
     loaded.mods.push(ProfileMod {
+        kind: None,
         name: "mod".to_owned(),
         source: "listed".to_owned(),
         id: "a".to_owned(),
@@ -1640,6 +1642,7 @@ fn duplicating_a_profile_copies_its_mods_and_lockfile() {
     let profile = pw.create_profile("my-game", "default").unwrap();
     let mut loaded = pw.load_profile(&profile).unwrap();
     loaded.mods.push(ProfileMod {
+        kind: None,
         name: "mod".to_owned(),
         source: "local".to_owned(),
         id: ContentHash::of(b"mod bytes").to_string(),
@@ -1693,6 +1696,7 @@ fn priorities_change_the_load_order_but_not_the_list() {
     let mut loaded = pw.load_profile(&profile).unwrap();
     for name in ["a", "b", "c"] {
         loaded.mods.push(ProfileMod {
+            kind: None,
             name: name.to_owned(),
             source: "local".to_owned(),
             id: name.to_owned(),
@@ -1856,6 +1860,7 @@ async fn profiles_from_before_local_mod_ids_are_migrated() {
     // how it was: ids and artifacts were paths, and everything was in the
     // profile's own folder
     let local_mod = |path: &Path| ProfileMod {
+        kind: None,
         name: path.file_stem().unwrap().to_string_lossy().into_owned(),
         source: "local".to_owned(),
         id: path.to_string_lossy().into_owned(),
@@ -4784,6 +4789,7 @@ fn folders_keep_their_mods_together() {
     let mut loaded = pw.load_profile(&profile).unwrap();
     for name in ["a", "b", "c", "d", "e"] {
         loaded.mods.push(ProfileMod {
+            kind: None,
             name: name.to_owned(),
             source: "local".to_owned(),
             id: name.to_owned(),
@@ -6398,6 +6404,7 @@ fn checkpoints_undo_and_redo_any_change() {
     let mut loaded = pw.load_profile(&profile).unwrap();
     for name in ["a", "b"] {
         loaded.mods.push(ProfileMod {
+            kind: None,
             name: name.to_owned(),
             source: "local".to_owned(),
             id: name.to_owned(),
@@ -6725,4 +6732,92 @@ async fn incompatible_mods_are_issues() {
     // turned off, clash isn't deployed, so it's no trouble
     pw.set_enabled(&profile, "clash", false).unwrap();
     assert!(clashes(&pw).is_empty());
+}
+
+/// Places each mod's files in a folder named after its kind (`none` for
+/// mods with none).
+struct ByKind;
+
+impl Deployer for ByKind {
+    fn kind(&self) -> &str {
+        "by-kind"
+    }
+
+    fn plan(&self, _: &DeployContext<'_>, mods: &[InstalledMod]) -> Result<deploy::DesiredState> {
+        let mut placements = Vec::new();
+        for m in mods {
+            for f in &m.files {
+                let dir = m.kind.as_deref().unwrap_or("none");
+                let rel = crate::relpath::RelPath::new(&format!("{dir}/{}", f.rel.as_str()))
+                    .map_err(Error::invalid)?;
+                placements.push(deploy::Placement {
+                    dst: deploy::Dest::game(rel),
+                    src: m.src(f),
+                    mod_name: m.name.clone(),
+                });
+            }
+        }
+        Ok(deploy::DesiredState {
+            placements,
+            warnings: Vec::new(),
+        })
+    }
+}
+
+#[tokio::test]
+async fn the_profile_can_say_what_kind_a_mod_is() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pw = Patchwork::builder(Paths::rooted(&tmp.path().join("home")))
+        .source(LocalFiles)
+        .deployer(ByKind)
+        .open()
+        .unwrap();
+    let mut game = new_game("my-game", "by-kind");
+    game.kinds.insert(
+        "pack".to_owned(),
+        crate::game::KindDef {
+            name: "Pack".to_owned(),
+            description: None,
+        },
+    );
+    pw.add_game(game).unwrap();
+    set_up_game(&pw, tmp.path());
+    let profile = pw.create_profile("my-game", "default").unwrap();
+    let file = tmp.path().join("Thing.txt");
+    fs::write(&file, "thing").unwrap();
+    pw.add_mod(&profile, local_spec(&file), None, true)
+        .await
+        .unwrap();
+    pw.lock(&profile, false).await.unwrap();
+    pw.apply(&pw.plan_deploy(&profile).await.unwrap()).unwrap();
+    let game_dir = tmp.path().join("game");
+    assert!(game_dir.join("none/Thing.txt").is_file());
+
+    // only kinds the game has
+    let err = pw
+        .set_mod_kind(&profile, "Thing", Some("map".to_owned()))
+        .unwrap_err();
+    assert!(err.to_string().contains("it has pack"), "{err}");
+
+    pw.set_mod_kind(&profile, "Thing", Some("pack".to_owned()))
+        .unwrap();
+    assert_eq!(
+        pw.load_profile(&profile)
+            .unwrap()
+            .find("Thing")
+            .unwrap()
+            .kind
+            .as_deref(),
+        Some("pack")
+    );
+    // no relock needed, but it isn't deployed like that yet
+    assert_eq!(pw.deploy_status(&profile).unwrap(), DeployStatus::Stale);
+    pw.apply(&pw.plan_deploy(&profile).await.unwrap()).unwrap();
+    assert!(game_dir.join("pack/Thing.txt").is_file());
+    assert!(!game_dir.join("none/Thing.txt").exists());
+    assert_eq!(pw.deploy_status(&profile).unwrap(), DeployStatus::Deployed);
+
+    pw.set_mod_kind(&profile, "Thing", None).unwrap();
+    pw.apply(&pw.plan_deploy(&profile).await.unwrap()).unwrap();
+    assert!(game_dir.join("none/Thing.txt").is_file());
 }

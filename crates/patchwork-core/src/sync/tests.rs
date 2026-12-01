@@ -5,6 +5,7 @@ use crate::source::{ArtifactFormat, ArtifactLocation};
 
 fn profile_mod(id: &str) -> ProfileMod {
     ProfileMod {
+        kind: None,
         name: id.to_owned(),
         source: "thunderstore".to_owned(),
         id: id.to_owned(),

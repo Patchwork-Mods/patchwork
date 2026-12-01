@@ -448,6 +448,12 @@ pub struct ProfileMod {
     /// its source says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game_versions: Option<GameVersions>,
+    /// What sort of thing the mod is (one of the game's
+    /// [`crate::game::GameDef::kinds`]), in place of whatever its source
+    /// says ([`crate::lock::LockedMod::kind`]). Deployer rules go by it,
+    /// so a local file can be said to be a resource pack, say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
     /// What extensions keep for the mod, like [`Profile::ext`].
     #[serde(default, skip_serializing_if = "ExtTables::is_empty")]
     pub ext: ExtTables,
@@ -494,6 +500,8 @@ struct ProfileModFile {
     #[serde(default)]
     game_versions: Option<GameVersions>,
     #[serde(default)]
+    kind: Option<String>,
+    #[serde(default)]
     ext: ExtTables,
     #[serde(default)]
     replaces: Vec<String>,
@@ -530,6 +538,7 @@ impl From<ProfileModFile> for ProfileMod {
             enabled: file.enabled,
             priority: file.priority,
             game_versions: file.game_versions,
+            kind: file.kind,
             ext,
             replaces: file.replaces,
             ignores: file.ignores,

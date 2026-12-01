@@ -409,6 +409,14 @@ unless = ["fomod/ModuleConfig.xml"]
 /// Plans one mod with `files` under `config`, giving its destinations and
 /// warnings, sorted.
 fn deploy(config: &str, files: &[&str]) -> Result<(Vec<String>, Vec<String>)> {
+    deploy_kind(config, None, files)
+}
+
+fn deploy_kind(
+    config: &str,
+    kind: Option<&str>,
+    files: &[&str],
+) -> Result<(Vec<String>, Vec<String>)> {
     let config: Config = toml::from_str(config).unwrap();
     let setup = RulesDeployer.setup(config, &|_| None)?;
     let m = InstalledMod {
@@ -424,7 +432,7 @@ fn deploy(config: &str, files: &[&str]) -> Result<(Vec<String>, Vec<String>)> {
                 src: f.into(),
             })
             .collect(),
-        kind: None,
+        kind: kind.map(str::to_owned),
         ext: Default::default(),
     };
     let mut desired = DesiredState::default();
@@ -996,4 +1004,63 @@ fn plans_again_when_a_ruleset_or_a_mods_files_change() {
     // the ruleset changed on disk, and the registry was loaded again
     write("two");
     assert_eq!(plan(&["a.txt", "b.txt"]), ["two/a.txt", "two/b.txt"]);
+}
+
+/// Minecraft's own rules, from its game definition.
+fn minecraft_rules() -> String {
+    let def: toml::Table =
+        toml::from_str(include_str!("../../../../registry/games/minecraft.toml")).unwrap();
+    let mut deployer = def["deployer"].as_table().unwrap().clone();
+    deployer.remove("kind");
+    toml::to_string(&deployer).unwrap()
+}
+
+#[test]
+fn minecraft_kinds() {
+    let rules = minecraft_rules();
+    let to = |kind: Option<&str>, files: &[&str]| {
+        let (dsts, _) = deploy_kind(&rules, kind, files).unwrap();
+        dsts.into_iter()
+            .map(|d| d.split_once(" -> ").unwrap().1.to_owned())
+            .collect::<Vec<_>>()
+    };
+    let dst = |s: &str| {
+        format!(
+            "{:?}",
+            patchwork_core::deploy::Dest::game(RelPath::new(s).unwrap())
+        )
+    };
+    // Modrinth's, kept whole
+    assert_eq!(
+        to(Some("resourcepack"), &["Faithful.zip"]),
+        [dst("resourcepacks/Faithful.zip")]
+    );
+    assert_eq!(
+        to(Some("shader"), &["BSL.zip"]),
+        [dst("shaderpacks/BSL.zip")]
+    );
+    assert_eq!(to(Some("mod"), &["sodium.jar"]), [dst("mods/sodium.jar")]);
+    assert_eq!(to(None, &["sodium.jar"]), [dst("mods/sodium.jar")]);
+    // a zip added from a file is unpacked, so it goes in as a folder
+    assert_eq!(
+        to(
+            Some("resourcepack"),
+            &["assets/minecraft/x.png", "pack.mcmeta"]
+        ),
+        [
+            dst("resourcepacks/Cool/assets/minecraft/x.png"),
+            dst("resourcepacks/Cool/pack.mcmeta")
+        ]
+    );
+    assert_eq!(
+        to(Some("shader"), &["shaders/final.fsh"]),
+        [dst("shaderpacks/Cool/shaders/final.fsh")]
+    );
+    // old mods were zips
+    assert_eq!(to(Some("mod"), &["Old.zip"]), [dst("mods/Old.zip")]);
+    // a modpack's own files, where they are
+    assert_eq!(
+        to(Some("instance"), &["config/sodium.json", "options.txt"]),
+        [dst("config/sodium.json"), dst("options.txt")]
+    );
 }

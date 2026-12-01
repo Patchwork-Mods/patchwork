@@ -324,6 +324,7 @@ fn from_r2z(format_id: &str, ctx: &FormatContext<'_>, input: &[u8]) -> Result<Sh
                 patch,
             } = m.version;
             ProfileMod {
+                kind: None,
                 name: m.name.clone(),
                 source: SOURCE.to_owned(),
                 id: m.name,

@@ -28,6 +28,7 @@ fn profile_mod(source: &str, id: &str, enabled: bool) -> ProfileMod {
         source: source.to_owned(),
         id: id.to_owned(),
         version: None,
+        kind: None,
         enabled,
         priority: 0,
         game_versions: None,

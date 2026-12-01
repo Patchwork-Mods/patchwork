@@ -51,18 +51,56 @@ project_types = ["mod", "resourcepack", "shader"]
 [sources.modrinth.loaders]
 quilt = ["quilt", "fabric"]
 
+# What a mod can be said to be, for files patchwork can't tell apart by
+# themselves: a resource pack and a shader pack are both zips. Modrinth says
+# which its projects are; local files and links get one picked for them.
+[kinds.mod]
+name = "Mod"
+
+[kinds.resourcepack]
+name = "Resource pack"
+
+[kinds.shader]
+name = "Shader pack"
+description = "Needs a mod like Iris to load it"
+
+[kinds.instance]
+name = "Instance files"
+description = "Copied into the instance folder as they are, like a modpack's settings"
+
 [deployer]
 kind = "rules"
 
-# Resource packs and shader packs are both zips, so they go by what Modrinth
-# says they are. Shaders need a mod like Iris to load them.
+# Files in the instance's own layout (config/, mods/, ...), as they are.
+[[deployer.rules]]
+kinds = "instance"
+to = "{path}"
+
+# Resource packs and shader packs go by their kind. Modrinth's are zips,
+# kept whole; a zip added from a file is unpacked, and Minecraft and Iris
+# both load a pack from a folder too.
+[[deployer.rules]]
+kinds = "shader"
+has = "shaders/**"
+to = "shaderpacks/{mod}/{path}"
+
 [[deployer.rules]]
 kinds = "shader"
 to = "shaderpacks/{file}"
 
 [[deployer.rules]]
 kinds = "resourcepack"
+has = "pack.mcmeta"
+to = "resourcepacks/{mod}/{path}"
+
+[[deployer.rules]]
+kinds = "resourcepack"
 to = "resourcepacks/{file}"
+
+[[deployer.rules]]
+kinds = "mod"
+files = "*.{jar,zip}"
+to = "mods/{file}"
 
 [[deployer.rules]]
 files = "*.jar"

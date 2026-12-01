@@ -117,6 +117,59 @@ pub(crate) fn supports(pw: &Patchwork, explicit: &Option<String>, args: Supports
     Ok(())
 }
 
+#[derive(clap::Args)]
+pub(crate) struct Kind {
+    name: String,
+    /// One of the game's kinds of mod, like `resourcepack`; without it,
+    /// the ones the game has are listed.
+    kind: Option<String>,
+    /// Go back to what the mod's source says.
+    #[arg(long, conflicts_with = "kind")]
+    reset: bool,
+}
+
+/// `patchwork kind`.
+pub(crate) fn kind(pw: &Patchwork, explicit: &Option<String>, args: Kind) -> Result<()> {
+    let Kind { name, kind, reset } = args;
+    let (profile, mut loaded) = selected(pw, explicit)?;
+    if reset || kind.is_some() {
+        pw.set_mod_kind(&profile, &name, kind)?;
+        loaded = pw.load_profile(&profile)?;
+    }
+    let m = loaded
+        .find(&name)
+        .with_context(|| format!("{} has no mod named `{name}`", loaded.label()))?;
+    let registry = pw.registry();
+    let game = &registry.game(&loaded.game)?.value;
+    let shown = |kind: &str| match game.kinds.get(kind) {
+        Some(def) => format!("{} ({kind})", def.name),
+        None => kind.to_owned(),
+    };
+    let locked = pw.load_lock(&profile)?.and_then(|lock| {
+        let key = mod_key(&m.source, &m.id);
+        lock.mods.into_iter().find(|l| l.key() == key)
+    });
+    match (&m.kind, locked.and_then(|l| l.kind)) {
+        (Some(k), _) => println!("{name}: {}, set in the profile", shown(k)),
+        (None, Some(k)) => println!("{name}: {}, going by its source", shown(&k)),
+        (None, None) => println!("{name} has no kind; its files go by their names"),
+    }
+    if m.kind.is_none() && !reset {
+        if game.kinds.is_empty() {
+            println!("{} has no kinds of mod to pick from", game.name);
+        } else {
+            println!("Kinds {} has:", game.name);
+            for (id, def) in &game.kinds {
+                match &def.description {
+                    Some(d) => println!("  {id}: {}, {d}", def.name),
+                    None => println!("  {id}: {}", def.name),
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// `patchwork deps`.
 pub(crate) fn deps(pw: &Patchwork, explicit: &Option<String>, all: bool) -> Result<()> {
     let (profile, loaded) = selected(pw, explicit)?;

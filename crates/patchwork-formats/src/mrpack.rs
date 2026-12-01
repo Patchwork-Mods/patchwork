@@ -5,9 +5,13 @@
 //! `client-overrides/`), files copied into the instance as they are.
 //!
 //! Importing only. Files on Modrinth's CDN become Modrinth mods pinned to
-//! the version the pack has; others become mods from their links.
+//! the version the pack has; others become mods from their links. The
+//! overrides come along as one local mod of the game's `instance` kind,
+//! which goes into the instance as it is.
 use std::collections::BTreeMap;
-use std::io::Cursor;
+use std::fs;
+use std::io::{self, Cursor, Read, Seek};
+use std::path::Path;
 
 use async_trait::async_trait;
 use futures_util::{StreamExt, stream};
@@ -15,8 +19,10 @@ use patchwork_core::Result;
 use patchwork_core::event::Event;
 use patchwork_core::game::{EnvDefs, GameDef};
 use patchwork_core::profile::ProfileMod;
-use patchwork_core::share::{FormatContext, ProfileFormat, SharedProfile};
-use patchwork_core::source::ModSpec;
+use patchwork_core::relpath::RelPath;
+use patchwork_core::share::{Bundled, FormatContext, ProfileFormat, SharedProfile};
+use patchwork_core::source::{ArtifactFormat, ModSpec};
+use patchwork_core::store;
 use serde::Deserialize;
 
 use crate::{read_zip_entry, zip_contains};
@@ -41,6 +47,14 @@ const LOADERS: &[(&str, &str)] = &[
 ];
 /// How many mods' names are looked up at once.
 const LOOKUPS: usize = 8;
+/// The folders of files copied into the instance as they are, the ones
+/// later in the list winning.
+const OVERRIDES: &[&str] = &["overrides/", "client-overrides/"];
+/// The game's kind of mod (see `GameDef::kinds`) that goes into the
+/// instance as it is.
+const INSTANCE_KIND: &str = "instance";
+/// The local source, which the overrides become a mod of.
+const LOCAL: &str = "local";
 
 fn error(message: impl Into<String>) -> patchwork_core::Error {
     crate::error(ID, message)
@@ -128,22 +142,7 @@ impl ProfileFormat for Mrpack {
         }
         let env = pack_env(&index.dependencies)?;
 
-        let overrides = zip
-            .file_names()
-            .filter(|name| {
-                name.as_deref().is_ok_and(|name| {
-                    (name.starts_with("overrides/") || name.starts_with("client-overrides/"))
-                        && !name.ends_with('/')
-                })
-            })
-            .count();
-        if overrides > 0 {
-            ctx.warn(format!(
-                "skipped the {overrides} file{} the pack copies in as they are (its configs \
-                 and such); patchwork can't bring those in yet",
-                if overrides == 1 { "" } else { "s" }
-            ));
-        }
+        let overrides = self.overrides(ctx, &mut zip, &index.name)?;
 
         let mut specs = Vec::new();
         let mut server_only = 0;
@@ -194,9 +193,11 @@ impl ProfileFormat for Mrpack {
             .buffered(LOOKUPS)
             .collect()
             .await;
-        let mods = named
+        let mut bundled = BTreeMap::new();
+        let mut mods: Vec<ProfileMod> = named
             .into_iter()
             .map(|(spec, name)| ProfileMod {
+                kind: None,
                 name,
                 source: spec.source,
                 id: spec.id,
@@ -212,13 +213,95 @@ impl ProfileFormat for Mrpack {
                 folder: None,
             })
             .collect();
+        if let Some((m, hash, files)) = overrides {
+            mods.push(m);
+            bundled.insert(hash, files);
+        }
         Ok(SharedProfile {
             name: Some(index.name),
             mods,
             env: Some(env),
+            bundled,
             ..Default::default()
         })
     }
+}
+
+impl Mrpack {
+    /// The pack's overrides, unpacked under [`FormatContext::scratch`], as
+    /// a local mod named after `pack` that goes into the instance as it
+    /// is, with its hash and files. `None` if the pack has none, or the
+    /// game has no kind of mod for them (which is warned about).
+    fn overrides<R: Read + Seek>(
+        &self,
+        ctx: &FormatContext<'_>,
+        zip: &mut zip::ZipArchive<R>,
+        pack: &str,
+    ) -> Result<Option<(ProfileMod, patchwork_core::hash::ContentHash, Bundled)>> {
+        let dir = ctx.scratch.join("overrides");
+        let mut count = 0;
+        // each folder in turn, so the later ones' files win
+        for prefix in OVERRIDES {
+            for i in 0..zip.len() {
+                let mut entry = zip.by_index(i).map_err(|e| error(e.to_string()))?;
+                let name = entry.name().map_err(|e| error(e.to_string()))?.into_owned();
+                let Some(rest) = name.strip_prefix(prefix) else {
+                    continue;
+                };
+                if entry.is_dir() || rest.is_empty() {
+                    continue;
+                }
+                let rel = RelPath::new(rest).map_err(|e| error(format!("{name}: {e}")))?;
+                unpack(&mut entry, &rel.under(&dir))?;
+                count += 1;
+            }
+        }
+        if count == 0 {
+            return Ok(None);
+        }
+        let s = if count == 1 { "" } else { "s" };
+        if !ctx.game()?.kinds.contains_key(INSTANCE_KIND) {
+            ctx.warn(format!(
+                "skipped the {count} file{s} the pack copies in as they are (its settings \
+                 and such): {} has no kind of mod for them",
+                ctx.game()?.name
+            ));
+            return Ok(None);
+        }
+        let hash = store::hash_path(&dir, ArtifactFormat::Dir)?;
+        let m = ProfileMod {
+            kind: Some(INSTANCE_KIND.to_owned()),
+            name: format!("{pack} files"),
+            source: LOCAL.to_owned(),
+            id: hash.to_string(),
+            version: None,
+            enabled: true,
+            priority: 0,
+            game_versions: None,
+            ext: Default::default(),
+            replaces: Vec::new(),
+            seen: None,
+            ignores: Vec::new(),
+            edits: Default::default(),
+            folder: None,
+        };
+        let files = Bundled {
+            path: dir,
+            name: "overrides".to_owned(),
+        };
+        Ok(Some((m, hash, files)))
+    }
+}
+
+/// Writes `entry` to `target`, making its folder.
+fn unpack(entry: &mut impl Read, target: &Path) -> Result<()> {
+    let failed = |e: io::Error| error(format!("{}: {e}", target.display()));
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent).map_err(failed)?;
+    }
+    let mut out = fs::File::create(target).map_err(failed)?;
+    io::copy(entry, &mut out).map_err(failed)?;
+    Ok(())
 }
 
 /// What the profile picks for the Minecraft and mod loader the pack says

@@ -277,3 +277,61 @@ fn only_format_1_minecraft_packs() {
     );
     assert!(rt.block_on(Mrpack.import(&ctx, &other)).is_err());
 }
+
+#[tokio::test]
+async fn overrides_come_along_as_a_mod_for_the_instance() {
+    let mut game = minecraft();
+    game.kinds.insert(
+        INSTANCE_KIND.to_owned(),
+        patchwork_core::game::KindDef {
+            name: "Instance files".to_owned(),
+            description: None,
+        },
+    );
+    let mut sources: BTreeMap<String, Arc<dyn Source>> = BTreeMap::new();
+    sources.insert(MODRINTH.to_owned(), Arc::new(FakeModrinth));
+    sources.insert(FALLBACK.to_owned(), Arc::new(Urls));
+    let scratch = tempfile::tempdir().unwrap();
+    let warnings = Warnings::default();
+    let ctx = FormatContext {
+        game: Some(&game),
+        sources: &sources,
+        settings: Default::default(),
+        links: Default::default(),
+        reporter: &warnings,
+        scratch: scratch.path(),
+    };
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let files: [(&str, &[u8]); 4] = [
+        (INDEX, INDEX_JSON.as_bytes()),
+        ("overrides/config/sodium.json", b"shared"),
+        ("overrides/options.txt", b"both"),
+        ("client-overrides/options.txt", b"client"),
+    ];
+    for (name, bytes) in files {
+        zip.start_file(name, SimpleFileOptions::default()).unwrap();
+        zip.write_all(bytes).unwrap();
+    }
+    let input = zip.finish().unwrap().into_inner();
+
+    let shared = Mrpack.import(&ctx, &input).await.unwrap();
+    let m = shared.mods.last().unwrap();
+    assert_eq!(m.name, "Cozy Pack files");
+    assert_eq!(m.source, LOCAL);
+    assert_eq!(m.kind.as_deref(), Some(INSTANCE_KIND));
+    let hash: patchwork_core::hash::ContentHash = m.id.parse().unwrap();
+    let bundled = &shared.bundled[&hash];
+    assert_eq!(
+        store::hash_path(&bundled.path, ArtifactFormat::Dir).unwrap(),
+        hash
+    );
+    let read = |rel: &str| fs::read_to_string(bundled.path.join(rel)).unwrap();
+    assert_eq!(read("config/sodium.json"), "shared");
+    // the client's own win
+    assert_eq!(read("options.txt"), "client");
+    let warnings = warnings.0.into_inner().unwrap();
+    assert!(
+        !warnings.iter().any(|w| w.contains("skipped")),
+        "{warnings:?}"
+    );
+}

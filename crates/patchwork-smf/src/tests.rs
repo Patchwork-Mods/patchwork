@@ -236,6 +236,7 @@ fn hitman_def() -> GameDef {
         accent: None,
         provided: Vec::new(),
         sources: Default::default(),
+        kinds: Default::default(),
         deployer: DeployerSpec {
             kind: "smf".to_owned(),
             config: toml::Table::new(),

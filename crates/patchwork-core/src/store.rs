@@ -93,16 +93,7 @@ impl Store {
 
     fn ingest_dir(&self, path: &Path) -> Result<ContentHash> {
         let files = list_tree(path)?;
-        // Hash of (path, content hash) pairs in sorted order, so the same
-        // tree always gets the same hash.
-        let mut hasher = blake3::Hasher::new();
-        for (rel, src) in &files {
-            hasher.update(rel.as_str().as_bytes());
-            hasher.update(&[0]);
-            hasher.update(ContentHash::of_file(src)?.to_string().as_bytes());
-            hasher.update(&[0]);
-        }
-        let hash = hasher.finalize().into();
+        let hash = tree_hash(&files)?;
         let dest = self.tree(&hash);
         if !dest.is_dir() {
             let tmp = self.scratch(&dest)?;
@@ -204,6 +195,30 @@ fn create_parent(path: &Path) -> Result<()> {
         fs::create_dir_all(parent).at(parent)?;
     }
     Ok(())
+}
+
+/// The hash `path` would be kept under in the store as `format`, without
+/// putting it there: what a local mod added from it gets as its id. For
+/// profile formats that bring files of their own along (see
+/// [`crate::share::SharedProfile::bundled`]).
+pub fn hash_path(path: &Path, format: ArtifactFormat) -> Result<ContentHash> {
+    match format {
+        ArtifactFormat::Archive | ArtifactFormat::File => ContentHash::of_file(path),
+        ArtifactFormat::Dir => tree_hash(&list_tree(path)?),
+    }
+}
+
+/// Hash of (path, content hash) pairs in sorted order, so the same tree
+/// always gets the same hash.
+fn tree_hash(files: &[(RelPath, PathBuf)]) -> Result<ContentHash> {
+    let mut hasher = blake3::Hasher::new();
+    for (rel, src) in files {
+        hasher.update(rel.as_str().as_bytes());
+        hasher.update(&[0]);
+        hasher.update(ContentHash::of_file(src)?.to_string().as_bytes());
+        hasher.update(&[0]);
+    }
+    Ok(hasher.finalize().into())
 }
 
 /// Every regular file under `root`, sorted by relative path.

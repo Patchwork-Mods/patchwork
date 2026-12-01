@@ -1212,6 +1212,7 @@ impl Patchwork {
             enabled,
             priority: 0,
             game_versions: None,
+            kind: None,
             ext: Default::default(),
             replaces: Vec::new(),
             seen: None,
@@ -1427,6 +1428,41 @@ impl Patchwork {
             .find_mut(name)
             .ok_or_else(|| no_such_mod(&label, name))?;
         m.game_versions = versions;
+        self.save_profile(profile, &loaded)
+    }
+
+    /// Says what sort of thing mod `name` is (one of the game's
+    /// [`GameDef::kinds`]), in place of what its source says, or with `None`
+    /// goes back to what the source says. Its files go where the game's
+    /// deployer puts that kind the next time the profile's deployed.
+    pub fn set_mod_kind(
+        &self,
+        profile: &ProfileRef,
+        name: &str,
+        kind: Option<String>,
+    ) -> Result<()> {
+        let mut loaded = self.load_profile(profile)?;
+        let label = loaded.label();
+        if let Some(kind) = &kind {
+            let registry = self.registry();
+            let game = &registry.game(&loaded.game)?.value;
+            if !game.kinds.contains_key(kind) {
+                let known: Vec<&str> = game.kinds.keys().map(String::as_str).collect();
+                return Err(Error::invalid(if known.is_empty() {
+                    format!("{} has no kinds of mod to pick from", game.name)
+                } else {
+                    format!(
+                        "{} has no kind of mod `{kind}`; it has {}",
+                        game.name,
+                        known.join(", ")
+                    )
+                }));
+            }
+        }
+        let m = loaded
+            .find_mut(name)
+            .ok_or_else(|| no_such_mod(&label, name))?;
+        m.kind = kind;
         self.save_profile(profile, &loaded)
     }
 
@@ -3205,6 +3241,67 @@ impl Patchwork {
             }
         }
 
+        // Local mods a format brings along with no lockfile (a modpack's
+        // own files, say) are locked here, to the files that came with them,
+        // since nothing else could lock them.
+        let unlocked: Vec<LockedMod> = shared
+            .mods
+            .iter()
+            .filter(|m| m.source == LOCAL)
+            .filter(|m| {
+                let key = mod_key(&m.source, &m.id);
+                !shared
+                    .lock
+                    .iter()
+                    .flat_map(|l| &l.mods)
+                    .any(|l| l.has_key(&key))
+            })
+            .filter_map(|m| {
+                let hash: ContentHash = m.id.parse().ok()?;
+                Some((m, hash, shared.bundled.get(&hash)?))
+            })
+            .map(|(m, hash, bundled)| {
+                let format = ArtifactFormat::of_path(&bundled.path);
+                if self.store.ingest_path(&bundled.path, format)? != hash {
+                    return Err(Error::invalid(format!(
+                        "the files that came with `{}` aren't the ones it was added with",
+                        m.name
+                    )));
+                }
+                Ok(LockedMod {
+                    name: m.name.clone(),
+                    source: LOCAL.to_owned(),
+                    id: m.id.clone(),
+                    requested: None,
+                    version: None,
+                    hash,
+                    format,
+                    artifact: ArtifactLocation::Local {
+                        name: bundled.name.clone(),
+                    },
+                    dependencies: Vec::new(),
+                    replaced: Default::default(),
+                    requires: Default::default(),
+                    soft_dependencies: Vec::new(),
+                    incompatible: Default::default(),
+                    game_versions: None,
+                    env: Default::default(),
+                    kind: None,
+                })
+            })
+            .collect::<Result<_>>()?;
+        if !unlocked.is_empty() {
+            let lock = shared.lock.get_or_insert_with(|| Lockfile {
+                schema: LOCK_SCHEMA,
+                game: LockedGame {
+                    id: game.clone(),
+                    env: Default::default(),
+                },
+                mods: Vec::new(),
+            });
+            lock.mods.extend(unlocked);
+        }
+
         profile.mods = dedupe_names(shared.mods);
         if let Some(tags) = shared.hidden_tags {
             profile.hidden_tags = tags;
@@ -3539,8 +3636,9 @@ impl Patchwork {
         )
     }
 
-    /// `locked`'s files as they're packed, from the store.
-    fn packed(&self, locked: &LockedMod) -> Result<InstalledMod> {
+    /// `locked`'s files as they're packed, from the store, with the kind
+    /// `loaded` says it is if it says (see [`ProfileMod::kind`]).
+    fn packed(&self, loaded: &Profile, locked: &LockedMod) -> Result<InstalledMod> {
         let files = self
             .store
             .files(&locked.hash, locked.format, &locked.artifact.file_name())?;
@@ -3551,7 +3649,7 @@ impl Patchwork {
             version: locked.version.clone(),
             hash: locked.hash,
             files,
-            kind: locked.kind.clone(),
+            kind: kind_of(loaded, locked).map(str::to_owned),
             ext: Default::default(),
         })
     }
@@ -3904,6 +4002,15 @@ fn existing_dir(path: &Path) -> Result<PathBuf> {
     Ok(path)
 }
 
+/// What sort of thing `locked` is: what `loaded` says (see
+/// [`ProfileMod::kind`]), else what its source says.
+fn kind_of<'a>(loaded: &'a Profile, locked: &'a LockedMod) -> Option<&'a str> {
+    loaded
+        .find(&locked.name)
+        .and_then(|m| m.kind.as_deref())
+        .or(locked.kind.as_deref())
+}
+
 /// Hashes everything a deploy depends on, for [`DeployPlan::inputs`].
 ///
 /// Deployers can read any registry data, so all of it is included rather
@@ -3959,6 +4066,12 @@ fn deploy_inputs(
         field(m.hash.to_string().as_bytes());
         field(format!("{:?}", m.format).as_bytes());
         field(m.artifact.file_name().as_bytes());
+        // Only when the profile says, so deploys from before it could
+        // don't all look stale (the source's is in the lockfile's hash).
+        if let Some(kind) = loaded.find(&m.name).and_then(|p| p.kind.as_deref()) {
+            field(b"kind");
+            field(kind.as_bytes());
+        }
     }
     // Only when there are any, so deploys from before they existed don't
     // all look stale.

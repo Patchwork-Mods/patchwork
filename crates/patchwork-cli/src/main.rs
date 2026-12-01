@@ -90,6 +90,10 @@ enum Command {
     /// Show which versions of the game a mod works with, or say so in place
     /// of what its source says, e.g. `supports EngineFixes 1.5.97 ">=1.6.640"`.
     Supports(deps::Supports),
+    /// Show what kind of mod one is (which says where its files go), or say
+    /// so in place of what its source says, e.g. `kind Faithful
+    /// resourcepack`.
+    Kind(deps::Kind),
     /// Show what the profile picks about the game it runs (its mod loader,
     /// say), or pick it, e.g. `env loader fabric`. Picking relocks every
     /// mod to suit.
@@ -483,6 +487,7 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Follow { name } => mods::follow(&pw, &cli.profile, name, true)?,
         Command::Unfollow { name } => mods::follow(&pw, &cli.profile, Some(name), false)?,
         Command::Supports(args) => deps::supports(&pw, &cli.profile, args)?,
+        Command::Kind(args) => deps::kind(&pw, &cli.profile, args)?,
         Command::Env(args) => options::env(&pw, &cli.profile, args).await?,
         Command::Instance { value, reset } => options::instance(&pw, &cli.profile, value, reset)?,
         Command::Runner { key, value, reset } => {

@@ -235,6 +235,16 @@ struct GameInfo {
     search_sources: Vec<String>,
     /// The orders each of `search_sources` can sort its results in.
     search_sorts: SearchSorts,
+    /// The kinds of mod one can be said to be (see `GameDef::kinds`), for
+    /// the mod Edit dialog's Kind picker.
+    kinds: Vec<UiKind>,
+}
+
+#[derive(Serialize)]
+struct UiKind {
+    id: String,
+    name: String,
+    description: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -356,6 +366,9 @@ struct UiMod {
     /// Which versions of the game its source says the locked version works
     /// with, if it says; the profile's `game_versions` overrides it.
     source_game_versions: Option<GameVersions>,
+    /// What kind of mod its source says the locked version is, if it says;
+    /// the profile's `kind` overrides it.
+    source_kind: Option<String>,
     /// Whether the mod's source has versions to pick from.
     versioned: bool,
     /// Its versions as last fetched, newest first, if they ever have been.
@@ -471,6 +484,15 @@ async fn overview(app: State<'_, App>) -> CmdResult<Overview> {
                 },
                 search_sources,
                 search_sorts,
+                kinds: game
+                    .kinds
+                    .iter()
+                    .map(|(id, def)| UiKind {
+                        id: id.clone(),
+                        name: def.name.clone(),
+                        description: def.description.clone(),
+                    })
+                    .collect(),
             })
         })
         .collect::<CmdResult<_>>()?;
@@ -844,6 +866,7 @@ fn profile_detail(pw: &Patchwork, id: String) -> CmdResult<ProfileDetail> {
                 versioned,
                 locked: locked.and_then(|l| l.version.clone()),
                 source_game_versions: locked.and_then(|l| l.game_versions.clone()),
+                source_kind: locked.and_then(|l| l.kind.clone()),
                 soft_dependencies: soft_dependencies
                     .remove(&key)
                     .unwrap_or_default()
@@ -941,6 +964,7 @@ fn create_game(app: State<'_, App>, game: NewGame) -> CmdResult<()> {
         accent: None,
         provided: Vec::new(),
         sources,
+        kinds: Default::default(),
         deployer: DeployerSpec {
             kind: "rules".to_owned(),
             config,
@@ -1882,6 +1906,21 @@ fn set_game_versions(
         .map_err(msg)?;
     app.pw
         .set_game_versions(&profile_ref(&id)?, &name, versions)
+        .map_err(msg)?;
+    profile_detail(&app.pw, id)
+}
+
+/// Says what kind of mod `name` is (one of its game's kinds), in place of
+/// what its source says; with `None`, goes back to what the source says.
+#[tauri::command]
+fn set_mod_kind(
+    app: State<'_, App>,
+    id: String,
+    name: String,
+    kind: Option<String>,
+) -> CmdResult<ProfileDetail> {
+    app.pw
+        .set_mod_kind(&profile_ref(&id)?, &name, kind)
         .map_err(msg)?;
     profile_detail(&app.pw, id)
 }
@@ -3081,6 +3120,7 @@ fn main() {
             set_version,
             set_replaces,
             set_game_versions,
+            set_mod_kind,
             set_ignored,
             dismiss_update,
             changelog::preview_updates,

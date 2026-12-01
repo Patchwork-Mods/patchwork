@@ -45,6 +45,18 @@ pub struct GameDef {
     /// Per-source settings, e.g. `[sources.thunderstore] community = "..."`.
     #[serde(default)]
     pub sources: BTreeMap<String, toml::Table>,
+    /// The kinds of mod the user can say one of theirs is, by kind id, for
+    /// mods whose source doesn't say (a local file, say) or says wrong.
+    /// The ids are what deployer rules match with `kinds`, like the kinds
+    /// sources give (Modrinth's `resourcepack`, say). See
+    /// [`crate::profile::ProfileMod::kind`].
+    ///
+    /// ```toml
+    /// [kinds.resourcepack]
+    /// name = "Resource pack"
+    /// ```
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub kinds: BTreeMap<String, KindDef>,
     pub deployer: DeployerSpec,
     /// How files get from the store into the game directory.
     #[serde(default)]
@@ -87,6 +99,17 @@ pub struct GameDef {
     /// ```
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub ext: BTreeMap<String, toml::Table>,
+}
+
+/// One of [`GameDef::kinds`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KindDef {
+    /// What it's called where the user picks it, like `Resource pack`.
+    pub name: String,
+    /// A line on what it is or where it goes, if the name isn't enough.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
 }
 
 /// A `#rrggbb` or `#rgb` colour, such as a game's accent. Only hex, so it

@@ -98,6 +98,7 @@ impl ProfileFormat for UrlList {
                 continue;
             }
             mods.push(ProfileMod {
+                kind: None,
                 name: resolved.name,
                 source: spec.source,
                 id: resolved.id,

@@ -88,7 +88,7 @@ impl Patchwork {
     ) -> Result<(Vec<InstalledMod>, Vec<String>)> {
         let mut mods = order
             .iter()
-            .map(|locked| self.packed(locked))
+            .map(|locked| self.packed(loaded, locked))
             .collect::<Result<Vec<_>>>()?;
         for m in &mut mods {
             for ext in self.extensions_on(game) {
@@ -158,7 +158,7 @@ impl Patchwork {
             let Some(dir) = self.store.unpacked(&locked.hash, locked.format) else {
                 continue;
             };
-            let peek = ModPeek::dir(&locked.name, locked.kind.as_deref(), &dir);
+            let peek = ModPeek::dir(&locked.name, super::kind_of(&loaded, locked), &dir);
             for (id, hook) in &hooks {
                 let state = self.mod_state(&loaded, hook.ext, &locked.name)?;
                 let config = game.hook_config(hook.ext, hook.name).unwrap_or(&empty);
@@ -277,7 +277,7 @@ impl Patchwork {
         let load = || {
             lock.iter()
                 .flat_map(|lock| deploy_order(&loaded, lock))
-                .filter_map(|l| self.packed(l).ok())
+                .filter_map(|l| self.packed(&loaded, l).ok())
                 .collect()
         };
         let empty = toml::Table::new();
@@ -365,7 +365,7 @@ impl Patchwork {
                 Fix::Lock,
             ));
         };
-        self.packed(locked)
+        self.packed(loaded, locked)
     }
 
     /// What extension `ext` keeps for `loaded`'s mod `name`, at its current
