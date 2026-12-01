@@ -234,7 +234,7 @@ impl Fix {
             Fix::AcceptChanged { names, .. } if names.len() == 1 => "Use the new file".to_owned(),
             Fix::AcceptChanged { .. } => "Use the new files".to_owned(),
             Fix::UpdateMods { .. } => "Update to latest".to_owned(),
-            Fix::RemoveMods { names } if names.len() == 1 => "Remove it".to_owned(),
+            Fix::RemoveMods { names } if names.len() == 1 => format!("Remove {}", names[0]),
             Fix::RemoveMods { .. } => "Remove them".to_owned(),
             Fix::Undeploy { .. } => "Undeploy and continue".to_owned(),
             Fix::Redeploy { .. } => "Undeploy and deploy again".to_owned(),

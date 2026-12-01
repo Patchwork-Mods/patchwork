@@ -414,6 +414,7 @@ fn to_resolved(config: &Config<'_>, map: &Map) -> Result<ResolvedMod> {
             .into_iter()
             .collect(),
         soft_dependencies: config.suggests(version),
+        incompatible: Vec::new(),
         game_versions: None,
         env: Default::default(),
         kind: Some(KIND.to_owned()),

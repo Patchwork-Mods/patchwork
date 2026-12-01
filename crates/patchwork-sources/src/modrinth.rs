@@ -321,30 +321,33 @@ fn to_resolved(
                 version.version_number, project.slug
             ))
         })?;
-    let mut dependencies = Vec::new();
-    for dep in version
-        .dependencies
-        .iter()
-        .filter(|d| d.dependency_type == "required")
-    {
-        let pinned = dep.version_id.as_ref().and_then(|v| numbers.get(v));
-        let Some(project_id) = dep
-            .project_id
-            .clone()
-            .or_else(|| pinned.map(|(project, _)| project.clone()))
-        else {
-            // a file that isn't on Modrinth, which nothing can be done about
-            continue;
-        };
-        dependencies.push(Dependency {
-            source: ID.to_owned(),
-            id: project_id,
-            req: match pinned {
-                Some((_, number)) => VersionReq::Exact(number.clone()),
-                None => VersionReq::Any,
-            },
-        });
-    }
+    // `required` ones are installed with it; `incompatible` ones are only
+    // checked for. Either may name just a version, or a file that isn't
+    // on Modrinth, which nothing can be done about.
+    let listed = |kind: &str| -> Vec<Dependency> {
+        version
+            .dependencies
+            .iter()
+            .filter(|d| d.dependency_type == kind)
+            .filter_map(|dep| {
+                let pinned = dep.version_id.as_ref().and_then(|v| numbers.get(v));
+                let project_id = dep
+                    .project_id
+                    .clone()
+                    .or_else(|| pinned.map(|(project, _)| project.clone()))?;
+                Some(Dependency {
+                    source: ID.to_owned(),
+                    id: project_id,
+                    req: match pinned {
+                        Some((_, number)) => VersionReq::Exact(number.clone()),
+                        None => VersionReq::Any,
+                    },
+                })
+            })
+            .collect()
+    };
+    let dependencies = listed("required");
+    let incompatible = listed("incompatible");
     // Optional ones are only shown; Modrinth names them by project, which
     // is all a soft dependency needs.
     let soft_dependencies = version
@@ -386,6 +389,7 @@ fn to_resolved(
         format: ArtifactFormat::File,
         dependencies,
         soft_dependencies,
+        incompatible,
         game_versions,
         env,
         kind: Some(kind),
@@ -561,8 +565,19 @@ fn facets(types: &[String], filter: &Filter, query: &SearchQuery) -> Vec<Vec<Str
 
 /// Recognizes project pages (`/mod/<slug>`, `/shader/<slug>/version/<v>`,
 /// ...), returning the slug and version.
+/// Also takes a file's download link
+/// (`cdn.modrinth.com/data/<project>/versions/<version>/<file>`), as
+/// modpacks list them, which pins the project to that version, by id.
 fn parse_project_url(url: &str) -> Option<(String, Option<String>)> {
     let (host, segments) = url_parts(url)?;
+    if host == "cdn.modrinth.com" {
+        return match segments.as_slice() {
+            ["data", project, "versions", version, _file] => {
+                Some((project.to_string(), Some(version.to_string())))
+            }
+            _ => None,
+        };
+    }
     if host != "modrinth.com" {
         return None;
     }
@@ -612,17 +627,20 @@ impl Source for Modrinth {
                     .map_err(|_| error(format!("{} has no version {wanted}", project.slug)))?
             }
             (None, None) => {
-                return Err(error(format!(
-                    "{} has no version for {}",
-                    project.slug,
-                    filter.describe(ctx.game)
-                )));
+                return Err(patchwork_core::Error::no_fit(
+                    ID,
+                    format!(
+                        "{} has no version for {}",
+                        project.slug,
+                        filter.describe(ctx.game)
+                    ),
+                ));
             }
         };
         let pinned: Vec<&String> = chosen
             .dependencies
             .iter()
-            .filter(|d| d.dependency_type == "required")
+            .filter(|d| matches!(d.dependency_type.as_str(), "required" | "incompatible"))
             .filter_map(|d| d.version_id.as_ref())
             .collect();
         let numbers: HashMap<String, (String, String)> = if pinned.is_empty() {

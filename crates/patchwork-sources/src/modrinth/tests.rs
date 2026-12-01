@@ -91,6 +91,8 @@ const VERSION: &str = r#"{
         {"version_id": "efgh5678", "project_id": null, "file_name": null, "dependency_type": "required"},
         {"version_id": null, "project_id": "optional1", "file_name": null, "dependency_type": "optional"},
         {"version_id": null, "project_id": "embedded1", "file_name": null, "dependency_type": "embedded"},
+        {"version_id": null, "project_id": "clash1", "file_name": null, "dependency_type": "incompatible"},
+        {"version_id": "ijkl9012", "project_id": "clash2", "file_name": null, "dependency_type": "incompatible"},
         {"version_id": null, "project_id": null, "file_name": "lib.jar", "dependency_type": "required"}
     ]
 }"#;
@@ -116,6 +118,10 @@ fn converts_a_version() {
         (
             "efgh5678".to_owned(),
             ("Ha28R6CL".to_owned(), "2.0".to_owned()),
+        ),
+        (
+            "ijkl9012".to_owned(),
+            ("clash2".to_owned(), "0.4".to_owned()),
         ),
     ]);
     let config = config(&ctx(&game, None)).unwrap();
@@ -148,6 +154,22 @@ fn converts_a_version() {
                 source: ID.to_owned(),
                 id: "Ha28R6CL".to_owned(),
                 req: VersionReq::Exact("2.0".to_owned()),
+            },
+        ]
+    );
+    // incompatible ones are kept to check for, not installed
+    assert_eq!(
+        resolved.incompatible,
+        vec![
+            Dependency {
+                source: ID.to_owned(),
+                id: "clash1".to_owned(),
+                req: VersionReq::Any,
+            },
+            Dependency {
+                source: ID.to_owned(),
+                id: "clash2".to_owned(),
+                req: VersionReq::Exact("0.4".to_owned()),
             },
         ]
     );
@@ -321,6 +343,16 @@ fn recognizes_project_urls() {
     assert_eq!(
         parse("https://modrinth.com/mod/sodium/versions?l=fabric"),
         Some(("sodium".into(), None))
+    );
+    assert_eq!(
+        parse(
+            "https://cdn.modrinth.com/data/AANobbMI/versions/u1OEbNKx/sodium-fabric-0.6.13%2Bmc1.21.1.jar"
+        ),
+        Some(("AANobbMI".into(), Some("u1OEbNKx".into())))
+    );
+    assert_eq!(
+        parse("https://cdn.modrinth.com/data/AANobbMI/images/icon.png"),
+        None
     );
     assert_eq!(parse("https://modrinth.com/user/jellysquid3"), None);
     assert_eq!(parse("https://example.com/mod/sodium"), None);

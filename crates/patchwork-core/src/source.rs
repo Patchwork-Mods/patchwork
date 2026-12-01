@@ -381,6 +381,11 @@ pub struct ResolvedMod {
     pub dependencies: Vec<Dependency>,
     /// What it lists that it may not need; see [`SoftDependency`].
     pub soft_dependencies: Vec<SoftDependency>,
+    /// Mods it says it doesn't work with, at the versions given (`Any` for
+    /// all of them), like Modrinth's `incompatible` dependencies. Nothing
+    /// is installed or left out for them; profiles that have both get an
+    /// issue.
+    pub incompatible: Vec<Dependency>,
     /// Which versions of the game this is for, if the source can tell.
     /// [`crate::compat::guess`] helps sources that only have free text to
     /// go on.

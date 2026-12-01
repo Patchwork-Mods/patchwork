@@ -175,6 +175,7 @@ fn thunderstore_to_resolved_mod(mod_: PackageVersion) -> Option<ResolvedMod> {
         format: ArtifactFormat::Archive,
         dependencies,
         soft_dependencies: Vec::new(),
+        incompatible: Default::default(),
         game_versions: None,
         env: Default::default(),
         kind: None,

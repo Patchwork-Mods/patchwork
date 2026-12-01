@@ -200,6 +200,7 @@ impl Source for FixedUrl {
             format: ArtifactFormat::File,
             dependencies: Vec::new(),
             soft_dependencies: Vec::new(),
+            incompatible: Default::default(),
             game_versions: None,
             env: Default::default(),
             kind: None,
@@ -298,6 +299,7 @@ impl Source for OwnFiles {
             format: ArtifactFormat::File,
             dependencies: Vec::new(),
             soft_dependencies: Vec::new(),
+            incompatible: Default::default(),
             game_versions: None,
             env: Default::default(),
             kind: None,
@@ -626,6 +628,7 @@ impl Source for Versioned {
             format: ArtifactFormat::File,
             dependencies: Vec::new(),
             soft_dependencies: Vec::new(),
+            incompatible: Default::default(),
             game_versions: None,
             env: Default::default(),
             kind: None,
@@ -863,11 +866,11 @@ fn a_changed_file_only_offers_what_applies() {
     };
     assert_eq!(
         labels(changed(true, false)),
-        ["Use the new file", "Update to latest", "Remove it"]
+        ["Use the new file", "Update to latest", "Remove A"]
     );
     assert_eq!(
         labels(changed(true, true)),
-        ["Use the new file", "Remove it"]
+        ["Use the new file", "Remove A"]
     );
     assert_eq!(
         labels(changed(false, false)),
@@ -1592,6 +1595,7 @@ impl Source for LocalFiles {
             artifact: ArtifactLocation::Path { path },
             dependencies: Vec::new(),
             soft_dependencies: Vec::new(),
+            incompatible: Default::default(),
             game_versions: None,
             env: Default::default(),
             kind: None,
@@ -1879,6 +1883,7 @@ async fn profiles_from_before_local_mod_ids_are_migrated() {
         },
         dependencies: Vec::new(),
         soft_dependencies: Vec::new(),
+        incompatible: Default::default(),
         requires: BTreeMap::new(),
         game_versions: None,
         env: Default::default(),
@@ -2037,6 +2042,7 @@ impl Source for ForOldGame {
             format: ArtifactFormat::Dir,
             dependencies: Vec::new(),
             soft_dependencies: Vec::new(),
+            incompatible: Default::default(),
             game_versions: Some("1.5.97".parse().unwrap()),
             env: Default::default(),
             kind: None,
@@ -3210,6 +3216,7 @@ impl Source for ByLoader {
             format: ArtifactFormat::File,
             dependencies: Vec::new(),
             soft_dependencies: Vec::new(),
+            incompatible: Default::default(),
             game_versions: None,
             env: compat::EnvSupport::default().with("loader", ["fabric"]),
             kind: None,
@@ -4518,6 +4525,7 @@ impl Source for WithSoft {
                     Some("https://soft.example/linked"),
                 ),
             ],
+            incompatible: Vec::new(),
             game_versions: None,
             env: Default::default(),
             kind: None,
@@ -6508,4 +6516,213 @@ async fn copied_mods_keep_their_settings_and_folders() {
     assert_eq!(loaded.folder_of(c_mod).unwrap().name, "qol");
 
     assert!(pw.copy_mods(&a, &["nope".to_owned()], &b).is_err());
+}
+
+/// Like [`Versioned`], but once `strict` is on, mods whose ids start with
+/// `old-` have no version that fits, and `app` needs `old-lib`.
+struct Unfitting {
+    inner: Versioned,
+    strict: std::sync::atomic::AtomicBool,
+}
+
+#[async_trait::async_trait]
+impl Source for Unfitting {
+    fn id(&self) -> &str {
+        "deps"
+    }
+
+    async fn resolve(
+        &self,
+        ctx: &SourceContext<'_>,
+        id: &str,
+        requested: Option<&str>,
+    ) -> Result<crate::source::ResolvedMod> {
+        if self.strict.load(SeqCst) && id.starts_with("old-") {
+            return Err(Error::no_fit(
+                "deps",
+                format!("{id} has no version for 1.0"),
+            ));
+        }
+        let mut resolved = self.inner.resolve(ctx, id, requested).await?;
+        if id == "app" {
+            resolved.dependencies = vec![crate::source::Dependency {
+                source: "deps".to_owned(),
+                id: "old-lib".to_owned(),
+                req: crate::source::VersionReq::Any,
+            }];
+        }
+        Ok(resolved)
+    }
+}
+
+#[tokio::test]
+async fn locking_names_every_mod_with_no_version_that_fits() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("mods");
+    fs::create_dir_all(&dir).unwrap();
+    let source = std::sync::Arc::new(Unfitting {
+        inner: Versioned {
+            dir,
+            version: std::sync::Mutex::new("1.0".to_owned()),
+        },
+        strict: false.into(),
+    });
+    struct Shared(std::sync::Arc<Unfitting>);
+    #[async_trait::async_trait]
+    impl Source for Shared {
+        fn id(&self) -> &str {
+            "deps"
+        }
+        async fn resolve(
+            &self,
+            ctx: &SourceContext<'_>,
+            id: &str,
+            requested: Option<&str>,
+        ) -> Result<crate::source::ResolvedMod> {
+            self.0.resolve(ctx, id, requested).await
+        }
+    }
+    let pw = Patchwork::builder(Paths::rooted(tmp.path()))
+        .source(Shared(source.clone()))
+        .deployer(NoDeployer)
+        .open()
+        .unwrap();
+    pw.add_game(new_game("my-game", "none")).unwrap();
+    let profile = pw.create_profile("my-game", "default").unwrap();
+    for id in ["good", "old-a", "app", "old-b"] {
+        pw.add_mod(&profile, deps_spec(id), None, true)
+            .await
+            .unwrap();
+    }
+    source.strict.store(true, SeqCst);
+
+    let err = pw.lock(&profile, false).await.unwrap_err();
+    let blocker = err.blocker().expect("a blocker");
+    assert_eq!(blocker.title, "3 mods have no version for this profile");
+    assert!(
+        blocker.detail.contains("• old-a has no version for 1.0\n"),
+        "{}",
+        blocker.detail
+    );
+    assert!(
+        blocker
+            .detail
+            .contains("• old-lib has no version for 1.0 (needed by app)"),
+        "{}",
+        blocker.detail
+    );
+    // the game has nothing to pick, so removing them is all there is
+    assert_eq!(
+        blocker.fixes,
+        [crate::fix::Fix::RemoveMods {
+            names: vec!["old-a".to_owned(), "old-b".to_owned(), "app".to_owned()]
+        }]
+    );
+    assert!(pw.load_lock(&profile).unwrap().is_none(), "nothing locked");
+
+    // which they do
+    let crate::fix::Fix::RemoveMods { names } = &blocker.fixes[0] else {
+        unreachable!()
+    };
+    pw.remove_mods(&profile, names).unwrap();
+    let lock = pw.lock(&profile, false).await.unwrap();
+    assert_eq!(lock.mods.len(), 1);
+}
+
+/// Like [`Versioned`], but `app` says it doesn't work with `clash` at all,
+/// or with `old` 1.0, and `clash` says the same of `app`.
+struct WithIncompatible(std::sync::Arc<Versioned>);
+
+#[async_trait::async_trait]
+impl Source for WithIncompatible {
+    fn id(&self) -> &str {
+        "clashing"
+    }
+
+    async fn resolve(
+        &self,
+        ctx: &SourceContext<'_>,
+        id: &str,
+        requested: Option<&str>,
+    ) -> Result<crate::source::ResolvedMod> {
+        let mut resolved = self.0.resolve(ctx, id, requested).await?;
+        let against = |id: &str, req| crate::source::Dependency {
+            source: "clashing".to_owned(),
+            id: id.to_owned(),
+            req,
+        };
+        resolved.incompatible = match id {
+            "app" => vec![
+                against("clash", crate::source::VersionReq::Any),
+                against("old", crate::source::VersionReq::Exact("1.0".to_owned())),
+            ],
+            "clash" => vec![against("app", crate::source::VersionReq::Any)],
+            _ => Vec::new(),
+        };
+        Ok(resolved)
+    }
+}
+
+#[tokio::test]
+async fn incompatible_mods_are_issues() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("mods");
+    fs::create_dir_all(&dir).unwrap();
+    let source = std::sync::Arc::new(Versioned {
+        dir,
+        version: std::sync::Mutex::new("1.0".to_owned()),
+    });
+    let pw = Patchwork::builder(Paths::rooted(tmp.path()))
+        .source(WithIncompatible(source.clone()))
+        .deployer(NoDeployer)
+        .open()
+        .unwrap();
+    pw.add_game(new_game("my-game", "none")).unwrap();
+    let profile = pw.create_profile("my-game", "default").unwrap();
+    for id in ["app", "clash", "old"] {
+        let spec = ModSpec {
+            source: "clashing".to_owned(),
+            id: id.to_owned(),
+            version: None,
+        };
+        pw.add_mod(&profile, spec, None, true).await.unwrap();
+    }
+    let lock = pw.lock(&profile, false).await.unwrap();
+    let app = lock.mods.iter().find(|m| m.id == "app").unwrap();
+    assert_eq!(app.incompatible.len(), 2);
+
+    let clashes = |pw: &Patchwork| {
+        pw.issues(&profile)
+            .unwrap()
+            .into_iter()
+            .filter(|i| matches!(i.kind, IssueKind::IncompatibleMod { .. }))
+            .collect::<Vec<_>>()
+    };
+    let found = clashes(&pw);
+    // app and clash each name the other, but it's one issue
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert_eq!(found[0].mods, ["app", "clash"]);
+    assert_eq!(
+        found[0].fix.as_ref().map(Fix::label).as_deref(),
+        Some("Remove app")
+    );
+    assert_eq!(found[0].other_fixes.len(), 1);
+    assert_eq!(found[1].mods, ["app", "old"]);
+    assert!(
+        found[1].message.contains("`old` 1.0"),
+        "{}",
+        found[1].message
+    );
+
+    // old 2.0 is fine
+    *source.version.lock().unwrap() = "2.0".to_owned();
+    pw.lock_updating(&profile, &["clashing:old".to_owned()])
+        .await
+        .unwrap();
+    let found = clashes(&pw);
+    assert_eq!(found.len(), 1, "{found:?}");
+
+    // turned off, clash isn't deployed, so it's no trouble
+    pw.set_enabled(&profile, "clash", false).unwrap();
+    assert!(clashes(&pw).is_empty());
 }

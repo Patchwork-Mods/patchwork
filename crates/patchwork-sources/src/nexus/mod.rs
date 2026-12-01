@@ -583,6 +583,7 @@ fn nexus_to_resolved_mod(game: &GameDef, mod_: &NexusMod, file: &NexusFile) -> R
         // installed by themselves; see `Nexus::requirements`.
         dependencies: Vec::new(),
         soft_dependencies: Vec::new(),
+        incompatible: Default::default(),
         game_versions: game_versions(game, file),
         env: Default::default(),
         kind: None,

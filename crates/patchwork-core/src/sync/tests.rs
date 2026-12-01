@@ -35,6 +35,7 @@ fn locked(id: &str, version: &str, deps: &[&str]) -> LockedMod {
         },
         dependencies: deps.iter().map(|d| mod_key("thunderstore", d)).collect(),
         soft_dependencies: Vec::new(),
+        incompatible: Default::default(),
         requires: BTreeMap::new(),
         game_versions: None,
         env: Default::default(),

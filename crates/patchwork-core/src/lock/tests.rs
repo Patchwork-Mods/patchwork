@@ -15,6 +15,7 @@ fn locked(id: &str, version: &str, requested: bool, requires: &[(&str, &str)]) -
         },
         dependencies: requires.iter().map(|(k, _)| k.to_string()).collect(),
         soft_dependencies: Vec::new(),
+        incompatible: Default::default(),
         requires: requires
             .iter()
             .map(|(k, r)| (k.to_string(), r.parse().unwrap()))

@@ -179,6 +179,7 @@ fn lock(entries: &[(&str, &[&str])]) -> Lockfile {
             },
             dependencies: deps.iter().map(|d| format!("ts:{d}")).collect(),
             soft_dependencies: Vec::new(),
+            incompatible: Default::default(),
             requires: Default::default(),
             game_versions: None,
             env: Default::default(),

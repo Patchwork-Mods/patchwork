@@ -54,6 +54,7 @@ fn locked(source: &str, id: &str, version: &str, dependencies: &[&str]) -> Locke
         },
         dependencies: dependencies.iter().map(|d| d.to_string()).collect(),
         soft_dependencies: Vec::new(),
+        incompatible: Default::default(),
         requires: Default::default(),
         game_versions: None,
         env: Default::default(),

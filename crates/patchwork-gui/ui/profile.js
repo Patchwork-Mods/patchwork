@@ -392,7 +392,9 @@ const exportFormat = () => exportFormats.find((f) => f.id === exportForm.element
 $("#export-profile").addEventListener("click", async () => {
   closeProfileMenu();
   exporting = menuProfile;
-  exportFormats = await run("profile_formats", { game: exporting.game });
+  exportFormats = (await run("profile_formats", { game: exporting.game })).filter(
+    (f) => f.exports,
+  );
   exportForm.reset();
   exportForm.elements.format.replaceChildren(
     ...exportFormats.map((f) => h("option", { value: f.id }, f.id)),

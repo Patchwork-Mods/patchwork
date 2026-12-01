@@ -474,10 +474,13 @@ fn pick<'p>(
                 ),
             }
         });
-        error(format!(
-            "{name} has no version for {game} {gv} yet{}",
-            latest.unwrap_or_default()
-        ))
+        patchwork_core::Error::no_fit(
+            ID,
+            format!(
+                "{name} has no version for {game} {gv} yet{}",
+                latest.unwrap_or_default()
+            ),
+        )
     })
 }
 
@@ -587,6 +590,7 @@ fn to_resolved(
         format: ArtifactFormat::Archive,
         dependencies,
         soft_dependencies: Vec::new(),
+        incompatible: Default::default(),
         game_versions: version.game_versions(),
         env: Default::default(),
         kind: None,

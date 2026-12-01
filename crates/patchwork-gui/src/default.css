@@ -3224,7 +3224,8 @@ dialog::backdrop {
   min-width: 0;
 }
 
-#options-description {
+#options-description,
+#blocker-detail {
   white-space: pre-line;
 }
 

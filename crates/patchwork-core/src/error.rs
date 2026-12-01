@@ -47,6 +47,12 @@ pub enum Error {
     Format { format_id: String, message: String },
     #[error("source `{source_id}`: {message}")]
     Source { source_id: String, message: String },
+    /// Nothing of a mod suits the profile: no version for its game
+    /// version, loader or system. Locking finds every mod like this before
+    /// it gives up, and says so as one [`Error::Blocked`]; see
+    /// [`Error::no_fit`].
+    #[error("source `{source_id}`: {message}")]
+    NoFit { source_id: String, message: String },
     #[error("uuid error: {0}")]
     UuidError(#[from] uuid::Error),
     #[error("deployer `{kind}`: {message}")]
@@ -157,6 +163,15 @@ impl Error {
     /// [`Error::blocker`].
     pub fn fix(&self) -> Option<Fix> {
         self.blocker()?.fixes.into_iter().next()
+    }
+
+    /// [`Error::NoFit`]: `message` says which mod has nothing for what,
+    /// like "sodium has no version for Minecraft 1.21.1 with Fabric".
+    pub fn no_fit(source_id: impl Into<String>, message: impl Into<String>) -> Self {
+        Error::NoFit {
+            source_id: source_id.into(),
+            message: message.into(),
+        }
     }
 
     pub fn invalid(message: impl Into<String>) -> Self {

@@ -428,6 +428,7 @@ fn to_resolved(m: &Mod, file: &Modfile, dependencies: Vec<DependencyMod>) -> Res
             })
             .collect(),
         soft_dependencies: Vec::new(),
+        incompatible: Default::default(),
         game_versions: None,
         env: EnvSupport::default(),
         kind: None,
@@ -571,10 +572,12 @@ impl Source for ModIo {
         let m = api.mod_(id).await?;
         let file = match version {
             // the file the author has made the current one
-            None => m
-                .modfile
-                .clone()
-                .ok_or_else(|| error(format!("{} has no file for {}", m.name_id, api.platform)))?,
+            None => m.modfile.clone().ok_or_else(|| {
+                patchwork_core::Error::no_fit(
+                    ID,
+                    format!("{} has no file for {}", m.name_id, api.platform),
+                )
+            })?,
             Some(wanted) => {
                 let files = api.files(m.id).await?;
                 pick(&files, wanted)

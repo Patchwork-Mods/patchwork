@@ -80,6 +80,9 @@ pub enum IssueKind {
         value: String,
         supports: Vec<String>,
     },
+    /// One of `mods` says it doesn't work with the other, `with` (by
+    /// name), or with the version of it the profile has.
+    IncompatibleMod { with: String },
     /// The game turns on an extension (see [`crate::ext`]) this build of
     /// patchwork doesn't have, so whatever it adds is missing.
     MissingExtension { id: String },
@@ -191,6 +194,34 @@ impl Issue {
             },
             other_fixes: Vec::new(),
             fix: None,
+        }
+    }
+
+    /// `name` says it doesn't work with `with`, or with its `version` if
+    /// it only names some. `fixes` are the ways out, first one first.
+    pub fn incompatible_mod(
+        name: &str,
+        with: &str,
+        version: Option<&str>,
+        mut fixes: Vec<Fix>,
+    ) -> Self {
+        let what = match version {
+            Some(version) => format!("`{with}` {version}"),
+            None => format!("`{with}`"),
+        };
+        let fix = (!fixes.is_empty()).then(|| fixes.remove(0));
+        Issue {
+            severity: Severity::Warning,
+            mods: vec![name.to_owned(), with.to_owned()],
+            message: format!(
+                "`{name}` says it doesn't work with {what}; the game may crash or \
+                 misbehave with both"
+            ),
+            kind: IssueKind::IncompatibleMod {
+                with: with.to_owned(),
+            },
+            fix,
+            other_fixes: fixes,
         }
     }
 

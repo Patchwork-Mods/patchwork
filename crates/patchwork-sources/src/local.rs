@@ -45,6 +45,7 @@ impl Source for LocalSource {
             format,
             dependencies: Vec::new(),
             soft_dependencies: Vec::new(),
+            incompatible: Default::default(),
             game_versions: None,
             env: Default::default(),
             kind: None,

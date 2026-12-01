@@ -458,6 +458,7 @@ mod tests {
             replaced: Default::default(),
             requires: Default::default(),
             soft_dependencies: Vec::new(),
+            incompatible: Default::default(),
             game_versions: None,
             env: Default::default(),
             kind: None,

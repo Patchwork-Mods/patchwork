@@ -41,6 +41,10 @@ pub struct SharedProfile {
     /// `None` like `hidden_tags`. What extensions keep for each mod is in
     /// `mods` whatever the format.
     pub ext: Option<ExtTables>,
+    /// What the profile picks for the game's `[env]` axes (see
+    /// [`Profile::env`](crate::profile::Profile::env)), or `None` like
+    /// `hidden_tags`.
+    pub env: Option<BTreeMap<String, String>>,
     /// The profile's [`Profile::config`](crate::profile::Profile::config),
     /// or `None` like `hidden_tags`.
     pub config: Option<BTreeMap<Dest, Edits>>,
@@ -124,6 +128,12 @@ pub trait ProfileFormat: Send + Sync {
     /// Whether this format can hold profiles for `game`; e.g. Thunderstore
     /// codes only make sense for games on Thunderstore.
     fn supports(&self, _game: &GameDef) -> bool {
+        true
+    }
+
+    /// Whether profiles can be exported to it, rather than only imported
+    /// from it.
+    fn exports(&self) -> bool {
         true
     }
 

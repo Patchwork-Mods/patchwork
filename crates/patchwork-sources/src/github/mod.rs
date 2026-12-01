@@ -261,6 +261,7 @@ fn to_resolved(id: &ModId<'_>, pattern: &str, release: &Release, asset: &Asset) 
         format,
         dependencies: Vec::new(),
         soft_dependencies: Vec::new(),
+        incompatible: Default::default(),
         game_versions: None,
         env: Default::default(),
         kind: None,

@@ -86,11 +86,14 @@ impl Manifest {
                 .map(|(_, link)| link.as_str())
                 .ok_or_else(|| {
                     let systems: Vec<&str> = links.iter().map(|(s, _)| s.as_str()).collect();
-                    error(format!(
-                        "{} has no file for {platform}, only for {}",
-                        self.name,
-                        systems.join(", ")
-                    ))
+                    patchwork_core::Error::no_fit(
+                        ID,
+                        format!(
+                            "{} has no file for {platform}, only for {}",
+                            self.name,
+                            systems.join(", ")
+                        ),
+                    )
                 }),
         }
     }
@@ -301,6 +304,7 @@ fn to_resolved(manifest: &Manifest, platform: &str, has_api: bool) -> Result<Res
         },
         dependencies,
         soft_dependencies: Vec::new(),
+        incompatible: Default::default(),
         game_versions: None,
         env: Default::default(),
         kind: is_api.then(|| API_ID.to_owned()),

@@ -1010,6 +1010,8 @@ struct FormatInfo {
     /// What exported files end in, or `None` for text (a code, links) to
     /// copy and paste.
     extension: Option<String>,
+    /// Whether profiles can be exported to it, not only imported from it.
+    exports: bool,
 }
 
 /// The formats `game`'s profiles can be exported to and imported from.
@@ -1025,6 +1027,7 @@ fn profile_formats(app: State<'_, App>, game: String) -> CmdResult<Vec<FormatInf
             id: f.id().to_owned(),
             description: f.description().to_owned(),
             extension: f.extension().map(str::to_owned),
+            exports: f.exports(),
         })
         .collect())
 }

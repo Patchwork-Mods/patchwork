@@ -66,6 +66,11 @@ pub struct LockedMod {
     /// [`SoftDependency`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub soft_dependencies: Vec<SoftDependency>,
+    /// Mods it says it doesn't work with, by `source:id` as the source
+    /// names them, and at which of their versions; see
+    /// [`crate::source::ResolvedMod::incompatible`].
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub incompatible: BTreeMap<String, VersionReq>,
     /// Which versions of the game the source says this is for. Left out
     /// for mods that don't care, going by the game's `[versions] files`.
     #[serde(default, skip_serializing_if = "Option::is_none")]

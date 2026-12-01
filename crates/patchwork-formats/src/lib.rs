@@ -1,10 +1,12 @@
 //! Built-in profile formats, for exporting and importing profiles.
 
 mod archive;
+mod mrpack;
 mod r2modman;
 mod urls;
 
 pub use archive::Archive;
+pub use mrpack::Mrpack;
 pub use r2modman::{R2modman, ThunderstoreCode};
 pub use urls::UrlList;
 

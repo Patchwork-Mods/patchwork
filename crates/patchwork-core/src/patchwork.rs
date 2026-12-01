@@ -3,7 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 
-use futures_util::{StreamExt, TryStreamExt, stream};
+use futures_util::{StreamExt, stream};
 use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
@@ -210,6 +210,91 @@ enum Locking {
     /// Its file changed since it was locked. Its dependencies still get
     /// locked, so every mod that changed is found at once.
     Changed(Box<ArtifactChanged>, Vec<String>),
+}
+
+/// Which mods brought a dependency into [`Patchwork::resolve_mods`]'s walk.
+#[derive(Clone)]
+struct Brought {
+    /// The one that needs it.
+    parent: String,
+    /// The profile's own mod `parent` is, or came from.
+    root: String,
+}
+
+/// A mod [`Patchwork::resolve_mods`] found nothing to suit the profile of
+/// (an [`Error::NoFit`]).
+struct NoFit {
+    /// Its name, if it's one of the profile's own.
+    in_profile: Option<String>,
+    /// The source's [`Error::NoFit`] message.
+    message: String,
+    /// The mod that needs it, if it's a dependency.
+    needed_by: Option<String>,
+    /// The profile's own mod it's a dependency of.
+    root: Option<String>,
+}
+
+/// One [`Error::Blocked`] for every mod in `unfit`: removing them (or the
+/// profile's mods that need them) clears it, and so might picking another
+/// game version or loader, if the game has those to pick (`env`).
+fn no_fit_blocked(unfit: &[NoFit], env: bool) -> Error {
+    let lines: Vec<String> = unfit
+        .iter()
+        .map(|u| match &u.needed_by {
+            Some(by) => format!("{} (needed by {by})", u.message),
+            None => u.message.clone(),
+        })
+        .collect();
+    let mut names: Vec<String> = Vec::new();
+    for u in unfit {
+        let name = u.in_profile.as_ref().or(u.root.as_ref());
+        if let Some(name) = name
+            && !names.contains(name)
+        {
+            names.push(name.clone());
+        }
+    }
+    let title = match unfit {
+        [one] => match &one.in_profile {
+            Some(name) => format!("{name} has no version for this profile"),
+            None => "A mod's dependency has no version for this profile".to_owned(),
+        },
+        _ => format!("{} mods have no version for this profile", unfit.len()),
+    };
+    let it = if names.len() == 1 { "it" } else { "them" };
+    let what = match names.as_slice() {
+        [one] => one.clone(),
+        _ => "the mods that need them".to_owned(),
+    };
+    let advice = match (env, unfit.iter().all(|u| u.needed_by.is_none())) {
+        (true, true) => format!(
+            "Pick another game version or loader in the profile's settings, or remove {it}."
+        ),
+        (true, false) => format!(
+            "Pick another game version or loader in the profile's settings, or remove {what}."
+        ),
+        (false, true) => format!("Remove {it}, or wait for versions that fit."),
+        (false, false) => format!("Remove {what}, or wait for versions that fit."),
+    };
+    let detail = format!(
+        "{}\n\n{advice}",
+        lines
+            .iter()
+            .map(|l| format!("• {l}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    let mut fixes = Vec::new();
+    if env {
+        fixes.push(Fix::ProfileSettings);
+    }
+    if !names.is_empty() {
+        fixes.push(Fix::RemoveMods { names });
+    }
+    Error::blocked_by(
+        lines.join("; "),
+        crate::fix::Blocker::with_fixes(title, detail, fixes),
+    )
 }
 
 /// Which store entry a [`SourceFile`] is, saved under
@@ -2165,6 +2250,7 @@ impl Patchwork {
                 if let Some(env) = &env {
                     issues.extend(self.incompatible(&loaded, &lock, env)?);
                 }
+                issues.extend(self.incompatible_mods(&loaded, &lock));
                 issues.extend(self.known_found_issues(&loaded, &lock)?);
                 // mods aren't downloaded for a game that isn't set up here
                 // (see `download_locked`), so there's nothing to say about
@@ -2287,6 +2373,61 @@ impl Patchwork {
         Ok(issues)
     }
 
+    /// Pairs of mods deploying `loaded` would place where one says it
+    /// doesn't work with the other (see [`LockedMod::incompatible`]), each
+    /// pair once. A version that can't be compared with the one named
+    /// isn't taken for it.
+    fn incompatible_mods(&self, loaded: &Profile, lock: &Lockfile) -> Vec<Issue> {
+        let order = deploy_order(loaded, lock);
+        let by_key: HashMap<String, &LockedMod> = order.iter().map(|m| (m.key(), *m)).collect();
+        let mut seen = HashSet::new();
+        let mut issues = Vec::new();
+        for m in &order {
+            for (key, req) in &m.incompatible {
+                let Some(other) = by_key.get(key) else {
+                    continue;
+                };
+                if other.has_key(&m.key()) {
+                    continue;
+                }
+                let applies = match (req.is_any(), &other.version) {
+                    (true, _) => true,
+                    (false, Some(version)) => {
+                        let source = self.source(&other.source).ok();
+                        req.matches(version, |a, b| {
+                            if a == b {
+                                return Some(std::cmp::Ordering::Equal);
+                            }
+                            source.as_ref()?.compare_versions(a, b)
+                        }) == Some(true)
+                    }
+                    (false, None) => false,
+                };
+                let pair = match m.key() < other.key() {
+                    true => (m.key(), other.key()),
+                    false => (other.key(), m.key()),
+                };
+                if !applies || !seen.insert(pair) {
+                    continue;
+                }
+                let removable: Vec<Fix> = [&m.name, &other.name]
+                    .into_iter()
+                    .filter(|name| loaded.mods.iter().any(|p| &p.name == *name))
+                    .map(|name| Fix::RemoveMods {
+                        names: vec![name.clone()],
+                    })
+                    .collect();
+                issues.push(Issue::incompatible_mod(
+                    &m.name,
+                    &other.name,
+                    other.version.as_deref().filter(|_| !req.is_any()),
+                    removable,
+                ));
+            }
+        }
+        issues
+    }
+
     /// One pass of [`Patchwork::lock`]: walks `roots` (some of the
     /// profile's mods) and their dependencies, reusing entries from
     /// `previous` where it can and leaving out those in `fixed`. Also
@@ -2306,7 +2447,10 @@ impl Patchwork {
         previous: &HashMap<String, LockedMod>,
         known: &HashMap<String, LockedMod>,
     ) -> Result<(Vec<LockedMod>, HashSet<String>)> {
-        let mut level: Vec<(ModSpec, Option<String>)> = roots
+        // each with its name if it's one of the profile's own, and the
+        // mods that brought it in: the one that needs it, and the profile's
+        // own mod that one came from
+        let mut level: Vec<(ModSpec, Option<String>, Option<Brought>)> = roots
             .iter()
             .map(|m| {
                 let spec = ModSpec {
@@ -2314,7 +2458,7 @@ impl Patchwork {
                     id: m.id.clone(),
                     version: m.version.clone(),
                 };
-                (spec, Some(m.name.clone()))
+                (spec, Some(m.name.clone()), None)
             })
             .collect();
         let replacements = loaded.replacements();
@@ -2324,36 +2468,61 @@ impl Patchwork {
         let mut mods = Vec::new();
         let mut pending = Vec::new();
         let mut changed = Vec::new();
+        let mut unfit = Vec::new();
 
         while !level.is_empty() {
             let todo: Vec<_> = level
                 .into_iter()
-                .filter(|(spec, _)| seen.insert(mod_key(&spec.source, &spec.id)))
+                .filter(|(spec, ..)| seen.insert(mod_key(&spec.source, &spec.id)))
                 .collect();
-            let locked: Vec<Locking> = stream::iter(todo)
-                .map(|(spec, name)| {
+            let brought: Vec<(Option<String>, Option<Brought>)> = todo
+                .iter()
+                .map(|(_, name, by)| (name.clone(), by.clone()))
+                .collect();
+            let locked: Vec<Result<Locking>> = stream::iter(todo)
+                .map(|(spec, name, _)| {
                     self.lock_mod(loaded, spec, name, previous, known, &replacements)
                 })
                 .buffered(LOCK_CONCURRENCY)
-                .try_collect()
-                .await?;
+                .collect()
+                .await;
             level = Vec::new();
-            for locking in locked {
-                let dependencies = match locking {
-                    Locking::Locked(locked, resolved) => {
+            for (locking, (name, by)) in locked.into_iter().zip(brought) {
+                let (parent, dependencies) = match locking {
+                    Ok(Locking::Locked(locked, resolved)) => {
                         resolved_keys.extend(resolved);
                         let dependencies = locked.dependencies.clone();
+                        let parent = locked.name.clone();
                         mods.push(*locked);
-                        dependencies
+                        (parent, dependencies)
                     }
-                    Locking::Pending(waiting, dependencies) => {
+                    Ok(Locking::Pending(waiting, dependencies)) => {
+                        let parent = waiting.first().map(|p| p.name.clone()).unwrap_or_default();
                         pending.extend(waiting);
-                        dependencies
+                        (parent, dependencies)
                     }
-                    Locking::Changed(one, dependencies) => {
+                    Ok(Locking::Changed(one, dependencies)) => {
+                        let parent = one.name.clone();
                         changed.push(*one);
-                        dependencies
+                        (parent, dependencies)
                     }
+                    // Its dependencies can't be known, but the rest of the
+                    // walk goes on, so every mod like it is found at once.
+                    Err(Error::NoFit { message, .. }) => {
+                        unfit.push(NoFit {
+                            in_profile: name.clone(),
+                            message,
+                            needed_by: by.as_ref().map(|b| b.parent.clone()),
+                            root: by.map(|b| b.root),
+                        });
+                        continue;
+                    }
+                    Err(e) => return Err(e),
+                };
+                let root = match (&name, &by) {
+                    (Some(name), _) => name.clone(),
+                    (None, Some(by)) => by.root.clone(),
+                    (None, None) => parent.clone(),
                 };
                 for dep in dependencies {
                     if let Some((source, id)) = dep.split_once(':') {
@@ -2362,10 +2531,21 @@ impl Patchwork {
                             id: id.to_owned(),
                             version: None,
                         };
-                        level.push((spec, None));
+                        let by = Brought {
+                            parent: parent.clone(),
+                            root: root.clone(),
+                        };
+                        level.push((spec, None, Some(by)));
                     }
                 }
             }
+        }
+        // nothing can be locked until these are seen to, so they come
+        // before what can wait
+        if !unfit.is_empty() {
+            let registry = self.registry();
+            let def = &registry.game(&loaded.game)?.value;
+            return Err(no_fit_blocked(&unfit, !def.env.is_empty()));
         }
         // everything else is fetched by now, so the user can see to all of
         // these at once
@@ -2528,6 +2708,11 @@ impl Patchwork {
             dependencies,
             replaced,
             soft_dependencies: resolved.soft_dependencies,
+            incompatible: resolved
+                .incompatible
+                .into_iter()
+                .map(|d| (mod_key(&d.source, &d.id), d.req))
+                .collect(),
             requires: resolved
                 .dependencies
                 .into_iter()
@@ -2803,7 +2988,7 @@ impl Patchwork {
         let loaded = self.load_profile(profile)?;
         let registry = self.registry();
         let game = &registry.game(&loaded.game)?.value;
-        if !format.supports(game) {
+        if !format.supports(game) || !format.exports() {
             return Err(Error::invalid(format!(
                 "{} profiles can't be exported as {}",
                 game.name,
@@ -2828,6 +3013,7 @@ impl Patchwork {
             hidden_tags: Some(loaded.hidden_tags),
             ext: Some(loaded.ext),
             config: Some(loaded.config),
+            env: Some(loaded.env),
             folders: Some(folders),
             ..Default::default()
         };
@@ -3029,6 +3215,9 @@ impl Patchwork {
         if let Some(config) = shared.config {
             profile.config = config;
         }
+        if let Some(env) = shared.env {
+            profile.env = env;
+        }
         if let Some(ext) = shared.ext {
             profile.ext = ext;
         }
@@ -3229,6 +3418,9 @@ impl Patchwork {
         let mut warnings = installer_warnings;
         warnings.extend(desired.warnings);
         for issue in self.incompatible(&loaded, &lock, &env)? {
+            warnings.push(issue.message);
+        }
+        for issue in self.incompatible_mods(&loaded, &lock) {
             warnings.push(issue.message);
         }
         let files = GameFiles::new(&root, &prev);
@@ -3825,7 +4017,7 @@ fn personal_needs_newer(loaded: &Profile, unmet: &[&UnmetRequirement]) -> Error 
         ),
         "A personal mod needs a newer version",
         format!(
-            "{}. Personal mods go on top of what everyone shares, so {them} can't change              the versions it's locked to. Remove {it}, or ask whoever shares {} to update.",
+            "{}. Personal mods go on top of what everyone shares, so {them} can't change the versions it's locked to. Remove {it}, or ask whoever shares {} to update.",
             needs.join(". "),
             loaded.label()
         ),

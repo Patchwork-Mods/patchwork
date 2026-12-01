@@ -313,6 +313,7 @@ fn to_resolved(config: &Config<'_>, asset: &Asset) -> Result<ResolvedMod> {
         format: ArtifactFormat::File,
         dependencies: config.needs(&asset.kind)?.into_iter().collect(),
         soft_dependencies: Vec::new(),
+        incompatible: Default::default(),
         game_versions: None,
         env: Default::default(),
         kind: Some(asset.kind.clone()),
