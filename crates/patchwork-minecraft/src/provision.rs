@@ -20,13 +20,18 @@
 //! # Picks that aren't here (or `vanilla`) get the game as it is.
 //! [ext.minecraft.provision.loaders.fabric]
 //! meta = "https://meta.fabricmc.net/v2"
+//!
+//! # Or a loader that's set up by running its installer's steps, which
+//! # is `forge` or `neoforge` (see the `installer` module).
+//! [ext.minecraft.provision.loaders.neoforge]
+//! installer = "neoforge"
 //! ```
 //!
 //! The `version` axis is the Minecraft version, and a `loader-version`
 //! axis, if the profile picks it, the loader's. Without one, the newest
-//! stable version of the loader is used. Both are suggested from the same
-//! places: Mojang's releases (and the newest snapshot), and the loader's
-//! versions for the Minecraft version picked.
+//! stable version of the loader is used (Forge's recommended one). Both
+//! are suggested from the same places: Mojang's releases (and the newest
+//! snapshot), and the loader's versions for the Minecraft version picked.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -34,7 +39,7 @@ use async_trait::async_trait;
 use patchwork_core::deploy::Os;
 use patchwork_core::game::EnvDefs;
 use patchwork_core::provision::{
-    EnvValue, JavaLaunch, Launch, ProvisionContext, Provisioner, RuntimeFile, Setup, Unpack,
+    EnvValue, JavaLaunch, Launch, ProvisionContext, Provisioner, RuntimeFile, Setup, Step, Unpack,
 };
 use patchwork_core::relpath::RelPath;
 use patchwork_core::{Error, Result};
@@ -76,10 +81,28 @@ enum JavaRuntimes {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct LoaderDef {
+#[serde(untagged)]
+enum LoaderDef {
     /// The root of its Fabric-style metadata API.
-    meta: String,
+    Meta { meta: String },
+    /// Which loader's installer sets it up.
+    Installer { installer: installer::Kind },
+}
+
+/// A mod loader's own part of a setup.
+enum Loader {
+    /// A Fabric-style loader's profile.
+    Profile(Box<VersionJson>),
+    Installer(Box<installer::Installer>),
+}
+
+impl Loader {
+    fn json(&self) -> &VersionJson {
+        match self {
+            Loader::Profile(json) => json,
+            Loader::Installer(installer) => &installer.json,
+        }
+    }
 }
 
 #[async_trait]
@@ -102,7 +125,15 @@ impl Provisioner for Provision {
         let Some(def) = ctx.env.axes.get(LOADER).and_then(|l| config.loaders.get(l)) else {
             return Ok(None);
         };
-        let meta = def.meta.trim_end_matches('/');
+        let meta = match def {
+            LoaderDef::Meta { meta } => meta.trim_end_matches('/'),
+            LoaderDef::Installer { installer } => {
+                return match &ctx.env.version {
+                    Some(version) => installer.versions(version).await.map(Some),
+                    None => Ok(None),
+                };
+            }
+        };
         let versions: Vec<LoaderVersion> = match &ctx.env.version {
             Some(version) => loader_versions(meta, version)
                 .await?
@@ -132,14 +163,29 @@ impl Provisioner for Provision {
                          up in a launcher like Prism and point patchwork at it"
                     ))
                 })?;
-                let meta = def.meta.trim_end_matches('/');
                 let picked = ctx.env.axes.get(LOADER_VERSION);
-                let loader_version = match picked {
-                    Some(v) => v.clone(),
-                    None => newest_loader(loader, meta, version).await?,
-                };
-                let url = format!("{meta}/versions/loader/{version}/{loader_version}/profile/json");
-                Some(get_json::<VersionJson>(&url).await?)
+                match def {
+                    LoaderDef::Meta { meta } => {
+                        let meta = meta.trim_end_matches('/');
+                        let loader_version = match picked {
+                            Some(v) => v.clone(),
+                            None => newest_loader(loader, meta, version).await?,
+                        };
+                        let url = format!(
+                            "{meta}/versions/loader/{version}/{loader_version}/profile/json"
+                        );
+                        Some(Loader::Profile(Box::new(get_json(&url).await?)))
+                    }
+                    LoaderDef::Installer { installer } => {
+                        let loader_version = match picked {
+                            Some(v) => v.clone(),
+                            None => installer.default_version(version).await?,
+                        };
+                        Some(Loader::Installer(Box::new(
+                            installer::fetch(*installer, version, &loader_version).await?,
+                        )))
+                    }
+                }
             }
         };
 
@@ -171,9 +217,29 @@ impl Provisioner for Provision {
             Some(url) => java_runtime(url, ctx.os, ctx.arch, &component).await?,
             None => None,
         };
-        let mut setup = assemble(ctx.os, ctx.arch, vanilla, loader, &index)?;
+        // An installer's loader runs from a copy of the game's jar named
+        // after it, as Mojang's launcher makes, which it leaves out of
+        // what it loads by that name.
+        let own_jar = matches!(loader, Some(Loader::Installer(_)));
+        let mut setup = assemble(
+            ctx.os,
+            ctx.arch,
+            vanilla,
+            loader.as_ref().map(Loader::json),
+            &index,
+            own_jar,
+        )?;
+        if let Some(Loader::Installer(installer)) = &loader {
+            let jar = rel(&format!("versions/{0}/{0}.jar", setup.id))?;
+            installer::add(&mut setup, installer, &jar)?;
+        }
         if let Some((files, exe)) = java {
             setup.files.extend(files);
+            for step in &mut setup.steps {
+                if let Step::Java(step) = step {
+                    step.java_exe = Some(exe.clone());
+                }
+            }
             if let Launch::Java(launch) = &mut setup.launch {
                 launch.java_exe = Some(exe);
             }
@@ -347,16 +413,18 @@ fn pick_loader(versions: &[LoaderVersions]) -> Option<String> {
 }
 
 /// Puts together the setup of `vanilla`, with `loader`'s profile (which
-/// inherits from it) on top, if there is one.
+/// inherits from it) on top, if there is one. The game's jar is named
+/// after the setup if `own_jar`, or else after `vanilla`.
 fn assemble(
     os: Os,
     arch: &str,
     vanilla: VersionJson,
-    loader: Option<VersionJson>,
+    loader: Option<&VersionJson>,
     index: &AssetIndex,
+    own_jar: bool,
 ) -> Result<Setup> {
-    let id = loader.as_ref().map_or(&vanilla.id, |l| &l.id).clone();
-    if let Some(loader) = &loader
+    let id = loader.map_or(&vanilla.id, |l| &l.id).clone();
+    if let Some(loader) = loader
         && loader
             .inherits_from
             .as_deref()
@@ -431,7 +499,8 @@ fn assemble(
                 vanilla.id
             ))
         })?;
-    let jar = rel(&format!("versions/{0}/{0}.jar", vanilla.id))?;
+    let jar_id = if own_jar { &id } else { &vanilla.id };
+    let jar = rel(&format!("versions/{jar_id}/{jar_id}.jar"))?;
     classpath.push(jar.clone());
     files.push(RuntimeFile {
         path: jar,
@@ -483,7 +552,7 @@ fn assemble(
     }
 
     let (mut jvm_args, mut game_args) = vanilla.args(os, arch);
-    let main_class = match &loader {
+    let main_class = match loader {
         Some(loader) => {
             let (jvm, game) = loader.args(os, arch);
             if loader.minecraft_arguments.is_some() {
@@ -528,6 +597,7 @@ fn assemble(
     Ok(Setup {
         id,
         files,
+        steps: Vec::new(),
         launch: Launch::Java(JavaLaunch {
             java,
             java_exe: None,
@@ -980,6 +1050,8 @@ struct AssetObject {
     hash: String,
     size: u64,
 }
+
+mod installer;
 
 #[cfg(test)]
 mod tests;

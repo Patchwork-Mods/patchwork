@@ -87,6 +87,7 @@ impl Provisioner for Fake {
                     executable: true,
                 },
             ],
+            steps: Vec::new(),
             launch: crate::provision::Launch::Java(JavaLaunch {
                 java: Some(21),
                 java_exe: Some(rel("java/bin/java")),

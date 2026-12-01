@@ -83,7 +83,7 @@ fn paths(setup: &Setup) -> Vec<&str> {
 
 #[test]
 fn vanilla_has_its_libraries_client_and_assets() {
-    let setup = assemble(Os::Linux, "x86_64", vanilla(), None, &index()).unwrap();
+    let setup = assemble(Os::Linux, "x86_64", vanilla(), None, &index(), false).unwrap();
     assert_eq!(setup.id, "1.21.1");
     assert_eq!(
         paths(&setup),
@@ -125,17 +125,25 @@ fn vanilla_has_its_libraries_client_and_assets() {
 
 #[test]
 fn rules_pick_the_os() {
-    let setup = assemble(Os::Macos, "aarch64", vanilla(), None, &index()).unwrap();
+    let setup = assemble(Os::Macos, "aarch64", vanilla(), None, &index(), false).unwrap();
     assert!(!paths(&setup).iter().any(|p| p.contains("natives")));
     assert_eq!(java(&setup).jvm_args[0], "-XstartOnFirstThread");
-    let setup = assemble(Os::Windows, "x86_64", vanilla(), None, &index()).unwrap();
+    let setup = assemble(Os::Windows, "x86_64", vanilla(), None, &index(), false).unwrap();
     assert!(paths(&setup).iter().any(|p| p.contains("natives-windows")));
     assert_eq!(java(&setup).vars["classpath_separator"], ";");
 }
 
 #[test]
 fn a_loader_goes_on_top_and_its_libraries_win() {
-    let setup = assemble(Os::Linux, "x86_64", vanilla(), Some(fabric()), &index()).unwrap();
+    let setup = assemble(
+        Os::Linux,
+        "x86_64",
+        vanilla(),
+        Some(&fabric()),
+        &index(),
+        false,
+    )
+    .unwrap();
     assert_eq!(setup.id, "fabric-loader-0.16.5-1.21.1");
     let java = java(&setup);
     assert_eq!(
@@ -170,7 +178,15 @@ fn a_loader_goes_on_top_and_its_libraries_win() {
 fn a_loader_for_another_version_is_refused() {
     let mut fabric = fabric();
     fabric.inherits_from = Some("1.20.1".to_owned());
-    let err = assemble(Os::Linux, "x86_64", vanilla(), Some(fabric), &index()).unwrap_err();
+    let err = assemble(
+        Os::Linux,
+        "x86_64",
+        vanilla(),
+        Some(&fabric),
+        &index(),
+        false,
+    )
+    .unwrap_err();
     assert!(err.to_string().contains("1.20.1"), "{err}");
 }
 
@@ -198,7 +214,7 @@ fn old_versions_unpack_their_natives_and_name_their_assets() {
         "objects": { "sounds/a.ogg": { "hash": "abcdef", "size": 5 } }
     }))
     .unwrap();
-    let setup = assemble(Os::Windows, "x86_64", old, None, &index).unwrap();
+    let setup = assemble(Os::Windows, "x86_64", old, None, &index, false).unwrap();
     let native = &setup.files[0];
     assert_eq!(
         native.path.as_str(),
@@ -332,7 +348,7 @@ fn a_library_listed_for_its_jar_and_its_natives_has_both() {
         ]
     }))
     .unwrap();
-    let setup = assemble(Os::Linux, "x86_64", version, None, &index()).unwrap();
+    let setup = assemble(Os::Linux, "x86_64", version, None, &index(), false).unwrap();
     let libraries: Vec<&str> = paths(&setup)
         .into_iter()
         .filter(|p| p.starts_with("libraries/"))

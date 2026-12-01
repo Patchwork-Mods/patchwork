@@ -188,6 +188,13 @@ impl Patchwork {
         let setup_file = self.setup_file(hook, &setup.id)?;
         let runtime = self.paths.runtime(id);
         let (downloaded, bytes) = self.fetch_runtime(&runtime, &setup).await?;
+        steps::run(
+            &*self.reporter,
+            &runtime,
+            &setup,
+            &setup_file.with_extension("steps"),
+        )
+        .await?;
         fsutil::write_json(&setup_file, &setup)?;
         let state = ProvisionState {
             provisioner: id.to_owned(),
@@ -505,6 +512,8 @@ fn unpack_zips(runtime: &Path, to: &Path, zips: &[(&RuntimeFile, &Unpack)]) -> R
     let tmp = tmp.keep();
     fs::rename(&tmp, to).at(to)
 }
+
+mod steps;
 
 #[cfg(test)]
 mod tests;

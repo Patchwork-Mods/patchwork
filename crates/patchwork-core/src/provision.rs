@@ -90,7 +90,55 @@ pub struct Setup {
     /// file name. Profiles that pick the same get the same id.
     pub id: String,
     pub files: Vec<RuntimeFile>,
+    /// What's done once its files are downloaded, in order: what a game's
+    /// installer would do, say, such as patching the game. Done again
+    /// only if they change or what they make is missing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<Step>,
     pub launch: Launch,
+}
+
+/// Something done to set a game up once its files are downloaded; see
+/// [`Setup::steps`]. More kinds will be added, so match with a wildcard.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "do", rename_all = "camelCase")]
+#[non_exhaustive]
+pub enum Step {
+    /// Copies the file `entry` out of the zip `from` (both in the runtime
+    /// folder) to `to`.
+    Extract {
+        from: RelPath,
+        entry: String,
+        to: RelPath,
+    },
+    /// Runs a Java program.
+    Java(JavaStep),
+}
+
+/// Running a jar with Java to set a game up, as [`Step::Java`].
+///
+/// `${runtime}` in its arguments is the runtime folder. It's run in the
+/// runtime folder too.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JavaStep {
+    /// What it's doing, for progress.
+    pub name: String,
+    /// As in [`JavaLaunch::java`] and [`JavaLaunch::java_exe`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub java: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub java_exe: Option<RelPath>,
+    /// The jar, whose manifest says which class to run. It's put on the
+    /// classpath before `classpath`.
+    pub jar: RelPath,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub classpath: Vec<RelPath>,
+    pub args: Vec<String>,
+    /// The files it makes, with their sha1s if known. It's skipped if
+    /// they're all there already, and fails if they aren't afterwards.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub outputs: BTreeMap<RelPath, Option<String>>,
 }
 
 /// A file to download into the runtime folder.

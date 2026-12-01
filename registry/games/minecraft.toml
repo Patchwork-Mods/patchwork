@@ -1,7 +1,7 @@
 schema = 1
 id = "minecraft"
 name = "Minecraft: Java Edition"
-description = "Mods, resource packs and shaders from Modrinth, for the Minecraft version and mod loader you pick for each profile. Give a profile an instance of its own and patchwork sets up the game and Fabric or Quilt and starts it, signed in with your Microsoft account; or point it at an instance's .minecraft folder from a launcher like Prism."
+description = "Mods, resource packs and shaders from Modrinth, for the Minecraft version and mod loader you pick for each profile. Give a profile an instance of its own and patchwork sets up the game and its mod loader and starts it, signed in with your Microsoft account; or point it at an instance's .minecraft folder from a launcher like Prism."
 
 # Each profile picks which Minecraft and mod loader it's for, and mods are
 # found to suit them. The instance has to be set up with the same.
@@ -30,12 +30,19 @@ default = true
 
 # What sets the game and its mod loader up in a profile's own instance
 # (`patchwork provision`). Loaders whose metadata is in the same form as
-# Fabric's can be added here; Forge and NeoForge can't be set up yet.
+# Fabric's can be added here. Forge and NeoForge are set up by doing what
+# their installers do, which works for Forge from Minecraft 1.12.2 on.
 [ext.minecraft.provision.loaders.fabric]
 meta = "https://meta.fabricmc.net/v2"
 
 [ext.minecraft.provision.loaders.quilt]
 meta = "https://meta.quiltmc.org/v3"
+
+[ext.minecraft.provision.loaders.forge]
+installer = "forge"
+
+[ext.minecraft.provision.loaders.neoforge]
+installer = "neoforge"
 
 [sources.modrinth]
 project_types = ["mod", "resourcepack", "shader"]

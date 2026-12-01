@@ -883,6 +883,18 @@ Each step leaves `main` working and shippable.
      folder (`detect::downloaded`) and fills `SettingState::automatic` with
      what unset comes to ("Java 21.0.7, downloaded by patchwork"), shown as
      "Automatic (…)" in the GUI and `automatic:` in the CLI.
+   - Done (2026-12-01): Forge and NeoForge. A `Setup` can have `steps`,
+     done by the host after its files are downloaded (`Step::Extract`, a
+     file out of a zip; `Step::Java`, a jar run with Java through the FHS
+     wrapper, with `${runtime}` in its arguments and `outputs` it checks
+     by sha1). They're skipped when `setups/<id>.steps` holds their hash
+     and their outputs are there. `minecraft.provision`'s loaders can be
+     `installer = "forge"` or `"neoforge"` (`provision/installer.rs`): it
+     downloads the installer, reads `install_profile.json` and
+     `version.json`, and turns the client's processors into steps, as the
+     installer would. Their client jar is `versions/<id>/<id>.jar`, the
+     name their `-DignoreList` leaves out. Installers from before Forge
+     for 1.12.2 aren't supported.
    - Tools (`plan_tool`) use the runner picked for the game if it can run
      them, then the usual ones; they don't use a launch's `runners` list.
 6. **`Action`.** Add it when the first real action (LOOT sorting) is
