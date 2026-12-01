@@ -105,6 +105,17 @@ enum Command {
         #[arg(long, conflicts_with = "value")]
         reset: bool,
     },
+    /// Show the profile's own settings for what starts it in its instance
+    /// (Java's memory, say), or change one, e.g. `runner memory 6G`. Only
+    /// for this machine; what isn't set here is the game's (see `game
+    /// runners`).
+    Runner {
+        key: Option<String>,
+        value: Option<String>,
+        /// Go back to the game's setting.
+        #[arg(long, requires = "key", conflicts_with = "value")]
+        reset: bool,
+    },
     /// Show the choices to make about a mod, like the options in its FOMOD
     /// installer, and which are picked, or pick them. Until some are picked,
     /// mods get the defaults, like the options an installer recommends.
@@ -474,6 +485,9 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Supports(args) => deps::supports(&pw, &cli.profile, args)?,
         Command::Env(args) => options::env(&pw, &cli.profile, args).await?,
         Command::Instance { value, reset } => options::instance(&pw, &cli.profile, value, reset)?,
+        Command::Runner { key, value, reset } => {
+            options::runner(&pw, &cli.profile, key, value, reset)?
+        }
         Command::Options(args) => options::options(&pw, &cli.profile, args)?,
         Command::Settings(args) => options::settings(&pw, &cli.profile, args)?,
         Command::Versions { name } => mods::versions(&pw, &cli.profile, name).await?,

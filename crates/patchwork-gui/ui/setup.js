@@ -1,19 +1,24 @@
 // How the open profile's game is set up to run: what it picks for the
 // game's [env] axes (its mod loader, say) and whether it's deployed to an
-// instance of its own. Like the CLI's `env` and `instance`. Each change is
+// instance of its own, and its own settings for what starts it there (Java's
+// memory, say). Like the CLI's `env`, `instance` and `runner`. Each change is
 // saved as it's made, and can be undone (see autosave.js).
 
 import { invoke, state, status, windowFixes } from "./state.js";
 import { $, h } from "./dom.js";
 import { openProfile, showProfile } from "./profile.js";
 import { autosave } from "./autosave.js";
+import { readSetting, settingField } from "./settings.js";
 
 const dialog = $("#profile-settings-dialog");
 const form = $("#profile-settings-form");
 const saving = autosave(dialog);
 
 /** Whether profile `p`'s game has anything to set up per profile. */
-export const hasSetup = (p) => !!p && (p.setup.env.length > 0 || !!p.setup.instance);
+export const hasSetup = (p) => !!p && (p.setup.env.length > 0 || !!p.setup.instance || !!p.setup.runner);
+
+/** A runner setting under a name of its own, apart from the env axes. */
+const runnerSetting = (setting) => ({ ...setting, key: `runner-${setting.key}` });
 
 /**
  * A short line on what profile `p` runs with, for under its name, like
@@ -71,6 +76,13 @@ function fill(p) {
     select.value = instanceValue(p);
     $("#profile-settings-dir").textContent = `Its own folder is ${inst.dir}`;
   }
+
+  const runner = p.setup.runner;
+  $("#profile-settings-runner").hidden = !runner?.settings.length;
+  $("#profile-settings-runner-name").textContent = runner ? runner.name : "Starting it";
+  $("#profile-settings-runner-fields").replaceChildren(
+    ...(runner?.settings ?? []).map((s) => settingField(runnerSetting(s), { idPrefix: "profile-runner" })),
+  );
 }
 
 $("#profile-settings-open").addEventListener("click", () =>
@@ -117,6 +129,10 @@ async function update(id, save) {
 const setInstance = (id, value) =>
   update(id, () => invoke("set_profile_instance", { id, on: value === "" ? null : value === "on" }));
 
+/** Sets profile `id`'s own runner setting `key` to `value`, or null for the game's. */
+const setRunnerSetting = (id, key, value) =>
+  update(id, () => invoke("set_profile_runner_setting", { id, key, value }));
+
 /** Picks `value` (null for the default) for profile `id`'s env axis `axis`. */
 function setAxis(id, axis, value) {
   status("Finding versions of the mods that suit…");
@@ -136,6 +152,19 @@ saving.watch(form, (field) => {
       if (value === before) return null;
       await setInstance(id, value);
       return { undo: () => setInstance(id, before), redo: () => setInstance(id, value) };
+    });
+  }
+  const setting = p.setup.runner?.settings.find((s) => runnerSetting(s).key === field.name);
+  if (setting) {
+    return saving.change(saving.labelOf(field), async () => {
+      const before = state.profile.setup.runner?.settings.find((s) => s.key === setting.key)?.value ?? null;
+      const value = readSetting(form, runnerSetting(setting)) ?? null;
+      if (value === before) return null;
+      await setRunnerSetting(id, setting.key, value);
+      return {
+        undo: () => setRunnerSetting(id, setting.key, before),
+        redo: () => setRunnerSetting(id, setting.key, value),
+      };
     });
   }
   const axis = p.setup.env.find((a) => a.id === field.name);

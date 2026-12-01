@@ -825,8 +825,7 @@ Each step leaves `main` working and shippable.
      branch's provisioner (Mojang's manifest, Fabric-style loader
      metadata, Mojang's Java runtimes). CLI: `patchwork provision`, and
      `launch` sets up first when it's needed; the GUI's launch does too.
-     Still to come: offline accounts, Forge/NeoForge, and Java settings
-     for profiles in instances.
+     Still to come: offline accounts and Forge/NeoForge.
    - Done (2026-11-30): accounts in the GUI, with nothing about any one
      kind. `Patchwork::account_groups` lists each extension with kinds of
      account: its kinds, its accounts and the games started with them
@@ -841,6 +840,13 @@ Each step leaves `main` working and shippable.
      Minecraft's `[instances] default` is true, and a game with no profiles
      yet isn't asked where it's installed when its profiles get folders
      of their own (`GameInfo::own_folders`).
+   - Done (2026-11-30): runner settings per profile, for profiles that
+     patchwork starts in their instances, which have no game install to
+     keep a game's runner settings in. They're local to the machine,
+     `runners` in `profile-state/<id>/settings.toml`, and go over the
+     game's one setting at a time (`Patchwork::profile_runner`,
+     `set_profile_runner_setting`). CLI: `patchwork runner`; GUI: a
+     section of the profile's settings named after the runner.
    - Tools (`plan_tool`) use the runner picked for the game if it can run
      them, then the usual ones; they don't use a launch's `runners` list.
 6. **`Action`.** Add it when the first real action (LOOT sorting) is

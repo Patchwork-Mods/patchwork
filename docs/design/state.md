@@ -44,6 +44,9 @@ The data folder can be moved somewhere else (Settings → Folders, or
   the last 50 deploys that changed something, for `rollback`
 - `<data>/profile-state/<id>/synced.json`: the profile as it was at the
   last sync, so local changes can be told apart from remote ones
+- `<data>/profile-state/<id>/settings.toml`: what the profile is set to
+  on this machine only: whether it uses its instance, and its own runner
+  settings (Java's memory, say) for when patchwork starts it there
 - `<data>/profile-state/<id>/personal.toml` and `personal.lock`: a synced
   profile's personal layer, mods kept here and on linked computers rather
   than synced with everyone, and what only they need locked (see

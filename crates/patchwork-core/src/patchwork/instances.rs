@@ -4,6 +4,7 @@
 //! is up to each machine, so it's kept with the profile's local state
 //! rather than in the profile.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 
@@ -16,8 +17,9 @@ use crate::event::Event;
 use crate::fix::{Blocker, Fix, ProfileName};
 use crate::fsutil;
 use crate::game::LaunchDefs;
-use crate::launch::{Launch, LaunchOption};
+use crate::launch::{self, Launch, LaunchOption};
 use crate::profile::{Profile, ProfileRef};
+use crate::settings::{Origin, SettingSpec, SettingState};
 use crate::{Error, Result};
 
 /// What a profile is set to on this machine only.
@@ -26,6 +28,21 @@ struct LocalSettings {
     /// Whether it uses its instance; the game's default if `None`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     instance: Option<bool>,
+    /// Its own settings for the runner that starts it in its instance, by
+    /// runner id, over the game's (see [`Patchwork::profile_runner`]).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    runners: BTreeMap<String, toml::Table>,
+}
+
+/// The runner that starts a profile in its instance, and the profile's own
+/// settings for it.
+#[derive(Debug, Clone, Serialize)]
+pub struct ProfileRunner {
+    pub id: String,
+    pub name: String,
+    /// Each setting with the profile's value, if it has one, and as its
+    /// default the game's, or else the runner's own.
+    pub settings: Vec<SettingState>,
 }
 
 impl Patchwork {
@@ -286,10 +303,105 @@ impl Patchwork {
         Ok(())
     }
 
+    /// The runner that starts `profile` in its instance, with the
+    /// profile's settings for it. `None` unless patchwork starts it there
+    /// itself (its game has a provisioner, and the profile uses its
+    /// instance), since otherwise the game's own runner settings are used.
+    pub fn profile_runner(&self, profile: &ProfileRef) -> Result<Option<ProfileRunner>> {
+        let loaded = self.load_profile(profile)?;
+        let registry = self.registry();
+        let game = &registry.game(&loaded.game)?.value;
+        if !self.can_provision(game) || !self.uses_instance(&loaded)? {
+            return Ok(None);
+        }
+        let id = match self.provisioned(profile)? {
+            Some((setup, _)) => setup.launch.runner(),
+            // all a provisioner sets games up for so far
+            None => launch::java::ID,
+        };
+        let runners = launch::Runners::new(&self.runners, &registry);
+        let runner = runners.get(id)?;
+        let install = self.game_install(&loaded.game)?;
+        let game_set = install.as_ref().and_then(|i| i.runners.get(id));
+        let local = self.local_settings(profile)?;
+        let own = local.runners.get(id);
+        let settings = runner
+            .settings()
+            .into_iter()
+            .map(|setting| {
+                let key = setting.spec.key;
+                let value = own.and_then(|t| t.get(key)).cloned();
+                SettingState {
+                    origin: value.as_ref().map(|_| Origin::File),
+                    value,
+                    default: game_set
+                        .and_then(|t| t.get(key))
+                        .cloned()
+                        .or(setting.default),
+                    spec: setting.spec,
+                }
+            })
+            .collect();
+        Ok(Some(ProfileRunner {
+            id: id.to_owned(),
+            name: runner.name().to_owned(),
+            settings,
+        }))
+    }
+
+    /// Sets `profile`'s own `key` for the runner that starts it in its
+    /// instance (see [`Patchwork::profile_runner`]), or with `None` goes
+    /// back to the game's.
+    pub fn set_profile_runner_setting(
+        &self,
+        profile: &ProfileRef,
+        key: &str,
+        value: Option<toml::Value>,
+    ) -> Result<()> {
+        let Some(runner) = self.profile_runner(profile)? else {
+            let loaded = self.load_profile(profile)?;
+            return Err(Error::invalid(format!(
+                "{} isn't started in an instance of its own by patchwork, so it has no runner settings of its own; change the game's instead",
+                loaded.label()
+            )));
+        };
+        let specs: Vec<_> = runner.settings.iter().map(|s| s.spec).collect();
+        let spec = SettingSpec::find(&specs, &format!("the runner `{}`", runner.id), key)?;
+        let mut settings = self.local_settings(profile)?;
+        match value {
+            Some(value) => {
+                spec.check(&value)?;
+                settings
+                    .runners
+                    .entry(runner.id)
+                    .or_default()
+                    .insert(key.to_owned(), value);
+            }
+            None => {
+                if let Some(set) = settings.runners.get_mut(&runner.id) {
+                    set.remove(key);
+                    if set.is_empty() {
+                        settings.runners.remove(&runner.id);
+                    }
+                }
+            }
+        }
+        fsutil::write_toml(&self.local_settings_file(profile), &settings)
+    }
+
+    /// `profile`'s own runner settings, by runner id, to go over the
+    /// game's when it's started in its instance.
+    pub(super) fn profile_runner_settings(
+        &self,
+        profile: &ProfileRef,
+    ) -> Result<BTreeMap<String, toml::Table>> {
+        Ok(self.local_settings(profile)?.runners)
+    }
+
     /// Gives `to` what `from` is set to on this machine, for a copy.
     pub(super) fn copy_local_settings(&self, from: &ProfileRef, to: &ProfileRef) -> Result<()> {
         let settings = self.local_settings(from)?;
-        if settings.instance.is_none() {
+        if settings.instance.is_none() && settings.runners.is_empty() {
             return Ok(());
         }
         fsutil::write_toml(&self.local_settings_file(to), &settings)

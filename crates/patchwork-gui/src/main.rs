@@ -2923,6 +2923,7 @@ fn main() {
             set_game_settings,
             setup::set_profile_env,
             setup::set_profile_instance,
+            setup::set_profile_runner_setting,
             setup::tool_output,
             setup::capture,
             source_settings,

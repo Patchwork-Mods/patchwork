@@ -202,7 +202,15 @@ impl Patchwork {
             None => BTreeMap::new(),
         };
         let install = self.game_install(&loaded.game)?;
-        let run_setup = launch::Setup::instance(self.instance_dir(profile), install.as_ref());
+        let mut run_setup = launch::Setup::instance(self.instance_dir(profile), install.as_ref());
+        // the profile's own settings go over the game's, one by one
+        for (runner, own) in self.profile_runner_settings(profile)? {
+            run_setup
+                .runner_settings
+                .entry(runner)
+                .or_default()
+                .extend(own);
+        }
         let provisioned = launch::java::Provisioned {
             launch: &setup.launch,
             runtime: &runtime,

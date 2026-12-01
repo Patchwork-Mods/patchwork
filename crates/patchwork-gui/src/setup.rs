@@ -1,13 +1,13 @@
 //! How a profile's game is set up to run: what it picks for the game's
 //! `[env]` (its mod loader, say) and whether it's deployed to an instance
-//! of its own. Also capturing what tools wrote into the game's folder as a
+//! of its own, and its own settings for what starts it there. Also capturing what tools wrote into the game's folder as a
 //! mod. These are the CLI's `env`, `instance` and `capture`.
 
 use std::collections::BTreeMap;
 
 use patchwork_core::capture::ToolOutput;
 use patchwork_core::profile::Profile;
-use patchwork_core::{Captured, Patchwork};
+use patchwork_core::{Captured, Patchwork, ProfileRunner};
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
@@ -43,6 +43,9 @@ pub struct UiInstance {
 pub struct ProfileSetup {
     env: Vec<UiEnvAxis>,
     instance: Option<UiInstance>,
+    /// What starts it in its instance and the profile's own settings for
+    /// it, if patchwork starts it there itself.
+    runner: Option<ProfileRunner>,
     /// Whether the game has somewhere tools write files that can be
     /// captured.
     capture: bool,
@@ -68,9 +71,11 @@ pub fn profile_setup(pw: &Patchwork, profile: &Profile) -> CmdResult<ProfileSetu
         default: def.default,
         dir: pw.instance_dir(&profile.reference()).display().to_string(),
     });
+    let runner = pw.profile_runner(&profile.reference()).map_err(msg)?;
     Ok(ProfileSetup {
         env,
         instance,
+        runner,
         capture: game.capture.is_some(),
     })
 }
@@ -112,6 +117,21 @@ pub fn set_profile_instance(
     on: Option<bool>,
 ) -> CmdResult<ProfileDetail> {
     app.pw.set_instance(&profile_ref(&id)?, on).map_err(msg)?;
+    profile_detail(&app.pw, id)
+}
+
+/// Sets the profile's own setting `key` for what starts it in its
+/// instance, or with `None` goes back to the game's.
+#[tauri::command]
+pub fn set_profile_runner_setting(
+    app: State<'_, App>,
+    id: String,
+    key: String,
+    value: Option<toml::Value>,
+) -> CmdResult<ProfileDetail> {
+    app.pw
+        .set_profile_runner_setting(&profile_ref(&id)?, &key, value)
+        .map_err(msg)?;
     profile_detail(&app.pw, id)
 }
 

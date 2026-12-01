@@ -281,6 +281,51 @@ async fn profiles_in_instances_are_set_up_and_started_with_java() {
             "${unknown}".to_owned(),
         ]
     );
+
+    // the profile's own Java settings go over the runner's defaults, with
+    // no game install to keep them in
+    let runner = pw
+        .profile_runner(&profile)
+        .unwrap()
+        .expect("started with Java");
+    assert_eq!(runner.id, "java");
+    let memory = runner
+        .settings
+        .iter()
+        .find(|s| s.spec.key == "memory")
+        .unwrap();
+    assert_eq!(memory.default, Some(toml::Value::from("2G")));
+    assert!(memory.value.is_none());
+    pw.set_profile_runner_setting(&profile, "memory", Some("6G".into()))
+        .unwrap();
+    pw.set_profile_runner_setting(&profile, "args", Some("-XX:+UseZGC".into()))
+        .unwrap();
+    let err = pw
+        .set_profile_runner_setting(&profile, "colour", Some("red".into()))
+        .unwrap_err();
+    assert!(err.to_string().contains("memory"), "{err}");
+    let launch = pw.plan_profile_launch(&profile, None, None).await.unwrap();
+    assert!(
+        launch.args.contains(&"-Xmx6G".to_owned()),
+        "{:?}",
+        launch.args
+    );
+    assert!(!launch.args.contains(&"-Xmx2G".to_owned()));
+    assert!(launch.args.contains(&"-XX:+UseZGC".to_owned()));
+    let runner = pw.profile_runner(&profile).unwrap().unwrap();
+    let memory = runner
+        .settings
+        .iter()
+        .find(|s| s.spec.key == "memory")
+        .unwrap();
+    assert_eq!(memory.value, Some(toml::Value::from("6G")));
+    pw.set_profile_runner_setting(&profile, "memory", None)
+        .unwrap();
+    let launch = pw.plan_profile_launch(&profile, None, None).await.unwrap();
+    assert!(launch.args.contains(&"-Xmx2G".to_owned()));
+    pw.set_profile_runner_setting(&profile, "args", None)
+        .unwrap();
+
     let err = pw
         .plan_profile_launch(&profile, None, Some("native"))
         .await
@@ -310,6 +355,12 @@ async fn only_profiles_in_instances_are_set_up() {
     assert!(!pw.needs_provisioning(&profile).unwrap());
     let err = pw.provision(&profile).await.unwrap_err();
     assert!(err.to_string().contains("instance on"), "{err}");
+    // the game's runner settings are all it has
+    assert!(pw.profile_runner(&profile).unwrap().is_none());
+    let err = pw
+        .set_profile_runner_setting(&profile, "memory", Some("4G".into()))
+        .unwrap_err();
+    assert!(err.to_string().contains("game's"), "{err}");
 
     // without the extension on, there's nothing to set it up
     let mut plain = game(true);

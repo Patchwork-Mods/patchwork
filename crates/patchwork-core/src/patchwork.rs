@@ -3880,6 +3880,7 @@ pub use cleanup::StoreCleanup;
 pub use config::{ConfigFileInfo, ConfigSet, ConfigView, SaveTo, SharedSetting};
 pub use copying::Copied;
 pub use history::{Change, HISTORY_LIMIT, HistoryEntry};
+pub use instances::ProfileRunner;
 pub use lists::ListInfo;
 pub use options::{ModOptionsInfo, ModOptionsView};
 pub use provision::Provisioned;

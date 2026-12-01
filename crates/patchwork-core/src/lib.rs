@@ -73,8 +73,8 @@ pub use patchwork::{
     Builder, Captured, Change, Checkpoint, ConfigFileInfo, ConfigSet, ConfigView, Copied, DataMove,
     DeployStatus, Detected, Edit, GameInstall, HISTORY_LIMIT, HistoryEntry, ImportOptions,
     Imported, KnownSummary, KnownVersions, ListInfo, Lookup, ModOptionsInfo, ModOptionsView,
-    Movable, MoveProgress, Patchwork, ProfileChange, Provisioned, SaveTo, SharedSetting,
-    StoreCleanup, SyncApplied, ToolRan, latest_version, newer_version,
+    Movable, MoveProgress, Patchwork, ProfileChange, ProfileRunner, Provisioned, SaveTo,
+    SharedSetting, StoreCleanup, SyncApplied, ToolRan, latest_version, newer_version,
 };
 
 /// The HTTP client every request shares, so connections to a host are kept

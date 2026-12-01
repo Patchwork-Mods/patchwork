@@ -6,7 +6,7 @@ use patchwork_core::options::{Answer, Field, FieldKind, Form, ItemState, Pick, V
 use patchwork_core::profile::ProfileRef;
 use patchwork_core::{ConfigFileInfo, ConfigView, ModOptionsView, Patchwork, SaveTo};
 
-use crate::common::selected;
+use crate::common::{print_setting, selected};
 
 /// The id of the choices `wanted` names (an id, or the last part of one)
 /// for mod `name`, or `None` to let core take the mod's only ones.
@@ -587,6 +587,60 @@ pub(crate) fn instance(
             pw.instance_dir(&profile).display()
         ),
         Some(_) => println!("{} is deployed to the game's folder", loaded.label()),
+    }
+    Ok(())
+}
+
+/// `patchwork runner`.
+pub(crate) fn runner(
+    pw: &Patchwork,
+    explicit: &Option<String>,
+    key: Option<String>,
+    value: Option<String>,
+    reset: bool,
+) -> Result<()> {
+    let (profile, loaded) = selected(pw, explicit)?;
+    let Some(runner) = pw.profile_runner(&profile)? else {
+        bail!(
+            "{} isn't started in an instance of its own by patchwork, so it uses the game's runner settings; see `patchwork game runners {}`",
+            loaded.label(),
+            loaded.game
+        );
+    };
+    if let Some(key) = &key {
+        let value = match (&value, reset) {
+            (Some(text), _) => {
+                let Some(setting) = runner.settings.iter().find(|s| s.spec.key == key) else {
+                    let keys: Vec<_> = runner.settings.iter().map(|s| s.spec.key).collect();
+                    bail!(
+                        "the runner `{}` has no setting `{key}`; it has {}",
+                        runner.id,
+                        keys.join(", ")
+                    );
+                };
+                Some(setting.spec.parse(text)?)
+            }
+            (None, true) => None,
+            (None, false) => {
+                let found = runner.settings.iter().find(|s| s.spec.key == key);
+                let Some(setting) = found else {
+                    bail!("the runner `{}` has no setting `{key}`", runner.id);
+                };
+                print_setting(setting);
+                return Ok(());
+            }
+        };
+        pw.set_profile_runner_setting(&profile, key, value)?;
+        let runner = pw.profile_runner(&profile)?.context("it was just there")?;
+        if let Some(setting) = runner.settings.iter().find(|s| s.spec.key == key) {
+            print_setting(setting);
+        }
+        return Ok(());
+    }
+    println!("{} is started with {}", loaded.label(), runner.name);
+    for setting in &runner.settings {
+        print!("  ");
+        print_setting(setting);
     }
     Ok(())
 }
