@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 
 use super::Patchwork;
+use crate::account::{AccountGroup, AccountKindInfo};
 use crate::environment::GameEnv;
 use crate::error::IoContext;
 use crate::event::Event;
@@ -20,7 +21,7 @@ use crate::fix::Fix;
 use crate::fsutil;
 use crate::game::GameDef;
 use crate::launch::{self, Launch as LaunchCommand};
-use crate::profile::ProfileRef;
+use crate::profile::{Profile, ProfileRef};
 use crate::provision::{EnvValue, ProvisionContext, Provisioner, RuntimeFile, Setup, Unpack};
 use crate::relpath::RelPath;
 use crate::{Error, Result};
@@ -78,6 +79,38 @@ impl Patchwork {
             .values()
             .any(|k| k.ext == hook.ext)
             .then_some(hook.ext)
+    }
+
+    /// The accounts `profile` is started signed in to: its game's sign-in
+    /// extension's (see [`Patchwork::sign_in_ext`]), with only that game
+    /// in `games`, when patchwork starts it in the profile's instance.
+    /// `None` when it doesn't, or the game needs no account. What
+    /// frontends show by Play, so the user can see and change who they'll
+    /// play as.
+    pub fn profile_accounts(&self, profile: &Profile) -> Result<Option<AccountGroup>> {
+        let registry = self.registry();
+        let game = &registry.game(&profile.game)?.value;
+        let Some(ext) = self.sign_in_ext(game) else {
+            return Ok(None);
+        };
+        if !self.uses_instance(profile)? {
+            return Ok(None);
+        }
+        let kinds = self
+            .account_kinds
+            .iter()
+            .filter(|(_, hook)| hook.ext == ext)
+            .map(|(id, hook)| AccountKindInfo {
+                id: id.clone(),
+                title: hook.hook.title().to_owned(),
+            })
+            .collect();
+        Ok(Some(AccountGroup {
+            ext: ext.to_owned(),
+            games: vec![game.name.clone()],
+            kinds,
+            accounts: self.accounts(ext)?,
+        }))
     }
 
     /// What the provisioner that's on for `profile`'s game can set up for

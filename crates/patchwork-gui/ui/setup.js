@@ -22,13 +22,14 @@ const runnerSetting = (setting) => ({ ...setting, key: `runner-${setting.key}` }
 
 /**
  * A short line on what profile `p` runs with, for under its name, like
- * "fabric · 1.21.1 · own folder". Values the game picks by default are
- * left out.
+ * "fabric · 1.21.1". Values the game picks by default, and axes the game
+ * keeps out of it (`summary = false`), are left out.
  */
 export function setupSummary(p) {
-  const parts = p.setup.env.filter((a) => a.picked).map((a) => a.picked);
-  if (p.setup.instance?.on) parts.push("own folder");
-  return parts.join(" · ");
+  return p.setup.env
+    .filter((a) => a.picked && a.summary)
+    .map((a) => a.picked)
+    .join(" · ");
 }
 
 /** The id of the datalist suggesting values for env axis `axis`. */

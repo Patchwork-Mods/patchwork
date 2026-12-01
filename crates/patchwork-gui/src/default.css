@@ -309,6 +309,41 @@ textarea:focus-visible,
   padding-left: 16px;
 }
 
+/* Play's menu's "Playing as" heading, over the accounts. */
+#play-options .menu-note {
+  margin-bottom: 2px;
+}
+
+/* Play, with who it signs in as just under it. */
+#play-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+
+/* Who Play signs in as: quiet text under it that opens Play's menu. */
+#play-as {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 4px;
+  line-height: 1.2;
+  border: none;
+  background: none;
+  color: var(--pw-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+#play-as:hover {
+  color: var(--pw-text);
+}
+
+#play-as.signed-out {
+  color: var(--pw-warning);
+}
+
 /* Opens leftwards, as it's at the right edge of the window. */
 .split .menu-items {
   left: auto;
@@ -2828,6 +2863,39 @@ body.mod-settings-shown .mod-row .mod-settings[hidden] {
 #status-warnings.unseen {
   border-color: var(--pw-warning);
   color: var(--pw-warning);
+}
+
+/* A game that stopped with an error, until its log's been looked at. */
+#status-game-log {
+  border-color: var(--pw-danger);
+  color: var(--pw-danger);
+}
+
+#game-log-dialog {
+  width: min(900px, 92vw);
+}
+
+.game-log {
+  margin: 0;
+  padding: 8px 10px;
+  max-height: 45vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.85em;
+  background: var(--pw-bg);
+  border: 1px solid var(--pw-border);
+  border-radius: 6px;
+  user-select: text;
+}
+
+#game-log-excerpt {
+  border-color: var(--pw-danger);
+}
+
+#game-log-all summary {
+  cursor: pointer;
+  margin-bottom: 6px;
 }
 
 /* Downloads that failed since the Downloads page was last open. */

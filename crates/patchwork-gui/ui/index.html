@@ -170,14 +170,19 @@
 						</div>
 					</details>
 				</div>
-				<!-- Play, with the other ways to start the game in a menu joined on
-             its right; see play.js. Hidden until the game's folder is known. -->
-				<div class="split" id="play-split" hidden>
-					<button id="play">Play</button>
-					<details id="play-menu" class="menu">
-						<summary title="Launch options" aria-label="Launch options"></summary>
-						<div id="play-options" class="menu-items" role="menu"></div>
-					</details>
+				<div id="play-box">
+					<!-- Play, with the other ways to start the game in a menu joined on
+					     its right; see play.js. Hidden until the game's folder is known. -->
+					<div class="split" id="play-split" hidden>
+						<button id="play">Play</button>
+						<details id="play-menu" class="menu">
+							<summary title="Launch options" aria-label="Launch options"></summary>
+							<div id="play-options" class="menu-items" role="menu"></div>
+						</details>
+					</div>
+					<!-- Who Play signs in as, under it, for games patchwork starts
+					     itself (like Minecraft); opens Play's menu to change it. -->
+					<button type="button" id="play-as" title="Change who you play as" hidden></button>
 				</div>
 			</header>
 
@@ -409,6 +414,10 @@
 			     Stays until it's been clicked, whatever the status says after;
 			     see showWarnings in state.js. -->
 			<button id="status-warnings" hidden>Show warnings</button>
+			<!-- Shown when a game patchwork started fails or stops with an
+			     error; opens #game-log-dialog, and stays until it's clicked.
+			     See play.js. -->
+			<button id="status-game-log" hidden>Show game log</button>
 			<!-- Opens the Downloads page (#downloads-dialog). Says what's
 			     downloading, waiting on the browser, or failed, and gets the
 			     class .failed while there are failures nobody's looked at.
@@ -1300,6 +1309,26 @@
 					<button value="cancel">Cancel</button>
 					<button type="button" id="options-back">Back</button>
 					<button type="button" id="options-next" class="primary">Next</button>
+				</div>
+			</form>
+		</dialog>
+
+		<dialog id="game-log-dialog">
+			<!-- What the game printed the last time patchwork started it, with
+			     the lines that look like they say why it stopped first. See
+			     play.js. -->
+			<form method="dialog" class="stack">
+				<h2 id="game-log-title">Game log</h2>
+				<p id="game-log-summary" class="muted"></p>
+				<pre id="game-log-excerpt" class="game-log" hidden></pre>
+				<details id="game-log-all">
+					<summary>Everything it printed</summary>
+					<pre id="game-log-text" class="game-log"></pre>
+				</details>
+				<div class="row end">
+					<button type="button" id="game-log-copy">Copy</button>
+					<button type="button" id="game-log-open">Open log file</button>
+					<button value="close" class="primary">Close</button>
 				</div>
 			</form>
 		</dialog>

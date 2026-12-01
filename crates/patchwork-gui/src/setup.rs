@@ -23,6 +23,8 @@ pub struct UiEnvAxis {
     choices: Vec<String>,
     default: Option<String>,
     picked: Option<String>,
+    /// Whether its pick goes in the line under the profile's name.
+    summary: bool,
 }
 
 /// What the profile's game can be set up with for its `[env]` axis
@@ -78,6 +80,7 @@ pub fn profile_setup(pw: &Patchwork, profile: &Profile) -> CmdResult<ProfileSetu
             choices: axis.choices.clone(),
             default: axis.default.clone(),
             picked: profile.env.get(id).cloned(),
+            summary: axis.summary,
         })
         .collect();
     let uses_instance = pw.uses_instance(profile).map_err(msg)?;

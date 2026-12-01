@@ -856,6 +856,15 @@ Each step leaves `main` working and shippable.
      --list`; GUI: the profile settings' text axes get a datalist, and
      picking from it saves at once. Minecraft's `loader` gained `vanilla`,
      and the `java` runner's default memory is 4G (was Mojang's 2G).
+   - Done (2026-11-30): "playing as" by Play. `Patchwork::profile_accounts`
+     gives the accounts a profile's game starts signed in to (an
+     `AccountGroup` with only that game), or `None` when patchwork doesn't
+     start it itself. The GUI shows `#play-as` ("as <name>", or "Not signed
+     in") just under Play (both in `#play-box`), and Play's menu lists the accounts and "Sign in…";
+     picking one makes it the extension's default, as Settings → Accounts
+     does (there's no per-profile account). accounts.js sends a
+     `pw-accounts-changed` window event when accounts change, so the label
+     keeps up. `patchwork launch` says "as <name>" too.
    - Tools (`plan_tool`) use the runner picked for the game if it can run
      them, then the usual ones; they don't use a launch's `runners` list.
 6. **`Action`.** Add it when the first real action (LOOT sorting) is

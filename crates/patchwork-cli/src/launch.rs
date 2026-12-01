@@ -93,6 +93,14 @@ pub(crate) async fn launch(pw: &Patchwork, explicit: &Option<String>, args: Laun
         .iter()
         .find(|o| o.id == launch.option)
         .map_or(launch.option.as_str(), |o| o.name.as_str());
+    // who it's signed in as, for games patchwork starts itself
+    let name = match pw
+        .profile_accounts(&loaded)?
+        .and_then(|g| g.accounts.into_iter().find(|a| a.default))
+    {
+        Some(account) => format!("{name} as {}", account.name),
+        None => name.to_owned(),
+    };
     if dry_run {
         println!(
             "would start {name} {}, in {}:",

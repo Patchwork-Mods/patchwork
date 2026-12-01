@@ -303,6 +303,19 @@ pub struct EnvAxis {
     pub choices: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default: Option<String>,
+    /// Whether frontends show its pick in a profile's short summary (the
+    /// line under its name). `false` for details that'd crowd it, like a
+    /// mod loader's own version.
+    #[serde(default = "yes", skip_serializing_if = "is_yes")]
+    pub summary: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn is_yes(b: &bool) -> bool {
+    *b
 }
 
 impl EnvAxis {

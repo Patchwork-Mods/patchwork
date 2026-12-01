@@ -23,6 +23,7 @@ use std::fmt::Display;
 use std::sync::Mutex;
 
 use base64::prelude::*;
+use patchwork_core::account::AccountGroup;
 use patchwork_core::action::{ActionInfo, ActionReport};
 use patchwork_core::cancel::Cancel;
 use patchwork_core::compat::GameVersions;
@@ -308,6 +309,9 @@ struct ProfileDetail {
     /// The ways the game can be started, for the Play button; none until
     /// it's known where it's installed.
     launch_options: Vec<LaunchOption>,
+    /// The accounts the game is started signed in to, when patchwork
+    /// starts it itself, so Play can say who the user will play as.
+    accounts: Option<AccountGroup>,
     /// What it picks about the game it runs, where it's deployed to, and
     /// so on, for the profile settings dialog.
     setup: setup::ProfileSetup,
@@ -759,6 +763,7 @@ fn profile_detail(pw: &Patchwork, id: String) -> CmdResult<ProfileDetail> {
         .profile_launch_options(&loaded)
         .map_err(msg)?
         .unwrap_or_default();
+    let accounts = pw.profile_accounts(&loaded).map_err(msg)?;
     let setup = setup::profile_setup(pw, &loaded)?;
     let label = loaded.label();
     let lookup = pw.lookup(&loaded).map_err(msg)?;
@@ -884,6 +889,7 @@ fn profile_detail(pw: &Patchwork, id: String) -> CmdResult<ProfileDetail> {
         has_changes,
         steam_branch,
         launch_options,
+        accounts,
         setup,
     })
 }
@@ -2328,7 +2334,12 @@ async fn apply_plan(handle: AppHandle, app: State<'_, App>) -> CmdResult<Deploye
 /// is up to the UI. Says how it was started, with a warning if Steam is
 /// needed and isn't running.
 #[tauri::command]
-async fn launch_game(app: State<'_, App>, id: String, option: Option<String>) -> CmdResult<String> {
+async fn launch_game(
+    handle: AppHandle,
+    app: State<'_, App>,
+    id: String,
+    option: Option<String>,
+) -> CmdResult<String> {
     let _work = app.work.start()?;
     let r = profile_ref(&id)?;
     let loaded = app.pw.load_profile(&r).map_err(msg)?;
@@ -2351,9 +2362,28 @@ async fn launch_game(app: State<'_, App>, id: String, option: Option<String>) ->
         .find(|o| o.id == launch.option)
         .map_or(launch.option.clone(), |o| o.name);
     let log = app.pw.paths().launch_log(&game);
-    // it watches the game start for a few seconds
+    // it watches the game start for a few seconds, and says if it stops
+    // after that
+    let exited = {
+        let (game, name) = (game.clone(), name.clone());
+        move |status: std::process::ExitStatus, ran: std::time::Duration| {
+            let _ = handle.emit(
+                "patchwork://game-exited",
+                GameExited {
+                    game,
+                    name,
+                    ok: status.success(),
+                    status: match status.code() {
+                        Some(code) => format!("exit code {code}"),
+                        None => status.to_string(),
+                    },
+                    seconds: ran.as_secs(),
+                },
+            );
+        }
+    };
     let (launch, started) = tauri::async_runtime::spawn_blocking(move || {
-        let started = launch.spawn(&log);
+        let started = launch.spawn_then(&log, exited);
         (launch, started)
     })
     .await
@@ -2378,6 +2408,80 @@ async fn launch_game(app: State<'_, App>, id: String, option: Option<String>) ->
         said.push_str("; Steam doesn't look to be running, and the game may need it");
     }
     Ok(said)
+}
+
+/// A game `launch_game` started has stopped, sent to the window as
+/// `patchwork://game-exited`.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GameExited {
+    game: String,
+    /// How it was started, as the launch option's name.
+    name: String,
+    /// Whether it says it ended fine.
+    ok: bool,
+    /// How it ended, like "exit code 1".
+    status: String,
+    /// How long it ran.
+    seconds: u64,
+}
+
+/// What a game printed the last time patchwork started it.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LaunchLog {
+    path: String,
+    /// The lines that say why it failed, if it did (see `log_excerpt`).
+    excerpt: Vec<String>,
+    /// All of it, or its end if it's long.
+    text: String,
+    /// Whether `text` leaves the start out.
+    cut: bool,
+}
+
+/// The log of the last time `game` was started, if it has been.
+#[tauri::command]
+async fn launch_log(app: State<'_, App>, game: String) -> CmdResult<Option<LaunchLog>> {
+    const MOST: usize = 512 * 1024;
+    let path = app.pw.paths().launch_log(&game);
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = match std::fs::read(&path) {
+            Ok(b) => b,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(msg(format!("{}: {e}", path.display()))),
+        };
+        let all = String::from_utf8_lossy(&bytes);
+        let cut = all.len() > MOST;
+        let text = if cut {
+            let mut start = all.len() - MOST;
+            while !all.is_char_boundary(start) {
+                start += 1;
+            }
+            // from the start of a line
+            let start = all[start..].find('\n').map_or(start, |i| start + i + 1);
+            all[start..].to_owned()
+        } else {
+            all.clone().into_owned()
+        };
+        Ok(Some(LaunchLog {
+            path: path.display().to_string(),
+            excerpt: launch::log_excerpt(&all),
+            text,
+            cut,
+        }))
+    })
+    .await
+    .map_err(msg)?
+}
+
+/// Opens `game`'s launch log in whatever opens text files.
+#[tauri::command]
+fn open_launch_log(app: State<'_, App>, game: String) -> CmdResult<()> {
+    let path = app.pw.paths().launch_log(&game);
+    if !path.is_file() {
+        return Err(msg(format!("{} isn't there", path.display())));
+    }
+    tauri_plugin_opener::open_path(&path, None::<&str>).map_err(msg)
 }
 
 // Downloads the user has to start themselves (see `patchwork://pending`).
@@ -2990,6 +3094,8 @@ fn main() {
             plan_undeploy,
             apply_plan,
             launch_game,
+            launch_log,
+            open_launch_log,
             set_launch_option,
             lock_profile,
             provide_download,

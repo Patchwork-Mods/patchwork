@@ -119,6 +119,7 @@ async function start(seq, kind) {
     const account = await invoke("finish_sign_in", { kind: kind.id, started });
     if (stale()) return;
     dialog.signedIn = account;
+    accountsChanged(kind.id.split(".")[0]);
     status(`Signed in as ${account.name}${account.default ? "" : "; it isn't the default account"}`);
     dialog.close();
   } catch (e) {
@@ -158,7 +159,7 @@ function groupSection(group) {
               "button",
               {
                 type: "button",
-                onclick: () => change(() => invoke("set_default_account", { ext: group.ext, id: a.id }), `${a.name} is the default now`),
+                onclick: () => change(group.ext, () => invoke("set_default_account", { ext: group.ext, id: a.id }), `${a.name} is the default now`),
               },
               "Make default",
             )),
@@ -166,7 +167,7 @@ function groupSection(group) {
         "button",
         {
           type: "button",
-          onclick: () => change(() => invoke("remove_account", { ext: group.ext, id: a.id }), `Signed out of ${a.name}`),
+          onclick: () => change(group.ext, () => invoke("remove_account", { ext: group.ext, id: a.id }), `Signed out of ${a.name}`),
         },
         "Sign out",
       ),
@@ -204,15 +205,23 @@ function groupSection(group) {
   );
 }
 
-/** Does `action`, then says `done` and shows the accounts as they are now. */
-async function change(action, done) {
+/** Does `action` to extension `ext`'s accounts, then says `done` and shows
+ * the accounts as they are now. */
+async function change(ext, action, done) {
   try {
     await action();
     status(done);
   } catch (e) {
     status(errorText(e), true);
   }
+  accountsChanged(ext);
   await renderAccounts().catch(() => {});
+}
+
+/** Tells the rest of the window (Play's "as …", see play.js) that extension
+ * `ext`'s accounts changed. */
+function accountsChanged(ext) {
+  window.dispatchEvent(new CustomEvent("pw-accounts-changed", { detail: { ext } }));
 }
 
 // A blocker's Sign in… (see state.js), for a game that needs an account to

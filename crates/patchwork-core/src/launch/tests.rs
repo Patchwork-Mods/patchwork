@@ -330,6 +330,60 @@ fn games_that_fail_straight_away_say_why() {
     assert_eq!(launch("exit 0").spawn(&log).unwrap(), Started::default());
 }
 
+#[cfg(unix)]
+#[test]
+fn games_that_fail_while_loading_are_reported() {
+    let tmp = tempfile::tempdir().unwrap();
+    let log = tmp.path().join("game.log");
+    let launch = Launch {
+        option: "game".to_owned(),
+        via: Via::Direct,
+        program: PathBuf::from("sh"),
+        args: vec!["-c".to_owned(), "sleep 3.5; exit 3".to_owned()],
+        env: BTreeMap::new(),
+        cwd: tmp.path().to_owned(),
+        prefix_overrides: None,
+    };
+    let (tx, rx) = std::sync::mpsc::channel();
+    launch
+        .spawn_then(&log, move |status, ran| {
+            tx.send((status.code(), ran)).unwrap();
+        })
+        .unwrap();
+    let (code, ran) = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert_eq!(code, Some(3));
+    assert!(ran >= SETTLE, "{ran:?}");
+}
+
+#[test]
+fn log_excerpts_skip_to_the_error_and_stop_at_the_stack_trace() {
+    let log = "\
+[21:56:06] [main/INFO]: Loading Minecraft 1.21.1 with Fabric Loader 0.20.1
+[21:56:07] [main/ERROR]: Incompatible mods found!
+net.fabricmc.loader.impl.FormattedException: Some of your mods are incompatible
+A potential solution has been determined, this may resolve your problem:
+\t - Replace 'OpenJDK 64-Bit Server VM' (java) 21 with version 25 or later.
+\tat net.fabricmc.loader.impl.FormattedException.ofLocalized(FormattedException.java:51)
+[21:56:07] [main/ERROR]: Uncaught exception in thread \"main\"
+";
+    assert_eq!(
+        log_excerpt(log),
+        [
+            "[21:56:07] [main/ERROR]: Incompatible mods found!",
+            "net.fabricmc.loader.impl.FormattedException: Some of your mods are incompatible",
+            "A potential solution has been determined, this may resolve your problem:",
+            "\t - Replace 'OpenJDK 64-Bit Server VM' (java) 21 with version 25 or later.",
+        ]
+    );
+
+    // with nothing that looks like an error, the end
+    let quiet: String = (1..=20).map(|i| format!("line {i}\n")).collect();
+    let excerpt = log_excerpt(&quiet);
+    assert_eq!(excerpt.len(), 15);
+    assert_eq!(excerpt[0], "line 6");
+    assert!(log_excerpt("").is_empty());
+}
+
 #[test]
 fn nothing_is_overridden_on_windows() {
     let tmp = tempfile::tempdir().unwrap();

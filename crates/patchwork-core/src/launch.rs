@@ -651,6 +651,50 @@ fn steam_command(os: Os, client: Option<&Path>) -> Result<(PathBuf, Vec<String>)
 /// How long [`Launch::spawn`] watches a game start for it failing.
 pub const SETTLE: Duration = Duration::from_secs(3);
 
+/// The lines of a game's log that say why it failed: from the first one
+/// that reports an error up to the stack trace after it, or failing that,
+/// the last lines. Long lines are cut short.
+pub fn log_excerpt(log: &str) -> Vec<String> {
+    const MOST: usize = 15;
+    const WIDTH: usize = 300;
+    let cut = |l: &str| match l.char_indices().nth(WIDTH) {
+        Some((i, _)) => format!("{}…", &l[..i]),
+        None => l.to_owned(),
+    };
+    let lines: Vec<&str> = log.lines().map(str::trim_end).collect();
+    let frame = |l: &str| {
+        let l = l.trim_start();
+        l.starts_with("at ") || (l.starts_with("...") && l.ends_with("more"))
+    };
+    let error = |l: &str| {
+        [
+            "ERROR",
+            "FATAL",
+            "Exception",
+            "Error:",
+            "panicked at",
+            "Traceback",
+        ]
+        .iter()
+        .any(|m| l.contains(m))
+    };
+    if let Some(first) = lines.iter().position(|l| error(l)) {
+        return lines[first..]
+            .iter()
+            .take_while(|l| !frame(l))
+            .filter(|l| !l.is_empty())
+            .take(MOST)
+            .map(|l| cut(l))
+            .collect();
+    }
+    let start = lines.len().saturating_sub(MOST);
+    lines[start..]
+        .iter()
+        .filter(|l| !l.is_empty())
+        .map(|l| cut(l))
+        .collect()
+}
+
 /// What [`Launch::spawn`] did besides starting the game.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -769,6 +813,18 @@ impl Launch {
     /// once it's clear it didn't fail straight away (see [`SETTLE`]). Says
     /// which DLL overrides it had to add to the prefix's registry first.
     pub fn spawn(&self, log: &Path) -> Result<Started> {
+        self.spawn_then(log, |_, _| {})
+    }
+
+    /// [`Launch::spawn`], calling `exited` with how the game ended and how
+    /// long it ran once it does, if that's after [`SETTLE`] (before, it's
+    /// `spawn`'s error). A game can still fail while it loads, like
+    /// Minecraft with a mod that needs a newer Java.
+    pub fn spawn_then(
+        &self,
+        log: &Path,
+        exited: impl FnOnce(ExitStatus, Duration) + Send + 'static,
+    ) -> Result<Started> {
         let added_overrides = match &self.prefix_overrides {
             Some(o) => add_prefix_overrides(&o.prefix, &o.dlls)?,
             None => Vec::new(),
@@ -784,14 +840,13 @@ impl Launch {
                     return Ok(Started { added_overrides });
                 }
                 let output = std::fs::read_to_string(log).unwrap_or_default();
-                let tail: Vec<&str> = output.lines().rev().take(15).collect();
-                let tail: Vec<&str> = tail.into_iter().rev().collect();
+                let excerpt = log_excerpt(&output);
                 return Err(Error::invalid(format!(
                     "the game didn't start ({status}){}; everything it printed is in {}",
-                    if tail.is_empty() {
+                    if excerpt.is_empty() {
                         String::new()
                     } else {
-                        format!(":\n{}", tail.join("\n"))
+                        format!(":\n{}", excerpt.join("\n"))
                     },
                     log.display()
                 )));
@@ -800,7 +855,11 @@ impl Launch {
         }
         // reaped in the background, so a long-running patchwork doesn't
         // collect finished games
-        std::thread::spawn(move || child.wait());
+        std::thread::spawn(move || {
+            if let Ok(status) = child.wait() {
+                exited(status, since.elapsed());
+            }
+        });
         Ok(Started { added_overrides })
     }
 

@@ -252,6 +252,13 @@ async fn profiles_in_instances_are_set_up_and_started_with_java() {
         .unwrap();
 
     assert_eq!(pw.account_groups().unwrap()[0].accounts.len(), 1);
+    // what Play shows it'll be signed in as
+    let loaded = pw.load_profile(&profile).unwrap();
+    let mine = pw.profile_accounts(&loaded).unwrap().expect("signs in");
+    assert_eq!(mine.ext, "blocks");
+    assert_eq!(mine.games, ["My Game"]);
+    assert_eq!(mine.kinds.len(), 1);
+    assert!(mine.accounts[0].default);
 
     let launch = pw.plan_profile_launch(&profile, None, None).await.unwrap();
     let java = runtime.join("java/bin/java");
@@ -353,6 +360,9 @@ async fn only_profiles_in_instances_are_set_up() {
     pw.add_game(game(false)).unwrap();
     let profile = pw.create_profile("blocks", "a").unwrap();
     assert!(!pw.needs_provisioning(&profile).unwrap());
+    // not started by patchwork, so not signed in to anything
+    let loaded = pw.load_profile(&profile).unwrap();
+    assert!(pw.profile_accounts(&loaded).unwrap().is_none());
     let err = pw.provision(&profile).await.unwrap_err();
     assert!(err.to_string().contains("instance on"), "{err}");
     // the game's runner settings are all it has
@@ -370,6 +380,7 @@ async fn only_profiles_in_instances_are_set_up() {
     let profile = pw.create_profile("plain", "b").unwrap();
     assert!(!pw.needs_provisioning(&profile).unwrap());
     let loaded = pw.load_profile(&profile).unwrap();
+    assert!(pw.profile_accounts(&loaded).unwrap().is_none());
     let options = pw.profile_launch_options(&loaded).unwrap().unwrap();
     assert!(options[0].unavailable.is_some());
     let err = pw
