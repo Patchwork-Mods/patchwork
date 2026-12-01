@@ -486,3 +486,29 @@ fn folders_made_at_once_with_one_name_are_told_apart() {
     assert_eq!(names.len(), 2);
     assert_ne!(names[0].to_lowercase(), names[1].to_lowercase());
 }
+
+#[test]
+fn a_lockfile_with_no_mods_keeps_its_env() {
+    let profile = Profile::new("minecraft", "default");
+    let lock = Lockfile {
+        schema: LOCK_SCHEMA,
+        game: LockedGame {
+            id: "minecraft".to_owned(),
+            env: BTreeMap::from([
+                ("loader".to_owned(), "fabric".to_owned()),
+                ("version".to_owned(), "1.21.1".to_owned()),
+            ]),
+        },
+        mods: Vec::new(),
+    };
+    let entries = to_entries(&profile, Some(&lock));
+    let back = from_entries(&entries).unwrap().lock.unwrap();
+    assert_eq!(back.game.env, lock.game.env);
+    // and one that's never been locked still has none
+    assert!(
+        from_entries(&to_entries(&profile, None))
+            .unwrap()
+            .lock
+            .is_none()
+    );
+}

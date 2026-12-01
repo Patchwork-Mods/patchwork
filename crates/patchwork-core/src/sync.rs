@@ -255,10 +255,15 @@ pub fn from_entries(entries: &Entries) -> Result<Synced> {
     };
     // two machines' moves can leave a folder's mods apart
     profile.group_folders();
-    let env = decode(entries, LOCK_ENV)?.unwrap_or_default();
-    let lock = (!locked.is_empty()).then(|| Lockfile {
+    // A lockfile with no mods still has its env (a Minecraft profile's
+    // loader and version, say); dropping it would make every sync undo it.
+    let env: Option<BTreeMap<String, String>> = decode(entries, LOCK_ENV)?;
+    let lock = (!locked.is_empty() || env.is_some()).then(|| Lockfile {
         schema: LOCK_SCHEMA,
-        game: LockedGame { id: meta.game, env },
+        game: LockedGame {
+            id: meta.game,
+            env: env.unwrap_or_default(),
+        },
         mods: reachable(&profile, locked),
     });
     Ok(Synced { profile, lock })
