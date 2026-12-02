@@ -275,7 +275,6 @@ button:not(
     .remove,
     .theme-choice,
     #game-settings,
-    #profile-settings,
     :is(.menu-items, .card-update, .settings-menu, .tabs, #profiles) button
   ),
 .menu summary {
@@ -297,7 +296,6 @@ button:not(
     .remove,
     .theme-choice,
     #game-settings,
-    #profile-settings,
     :is(.menu-items, .card-update, .settings-menu, .tabs, #profiles) button
   ):hover:not(:disabled),
 .menu summary:hover,
@@ -307,14 +305,14 @@ button:not(
 
 /* The main actions in red ink, like a stamp. */
 button.primary,
-#deploy.primary + .menu > summary {
+.split > button.primary + .menu > summary {
   background: var(--od-red);
   border-color: var(--od-red);
   color: var(--od-ink);
 }
 
 button.primary:hover:not(:disabled),
-#deploy.primary + .menu > summary:hover {
+.split > button.primary + .menu > summary:hover {
   background: var(--od-red);
   outline: 1px solid var(--od-red);
   outline-offset: 2px;

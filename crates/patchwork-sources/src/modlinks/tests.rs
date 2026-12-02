@@ -204,6 +204,7 @@ fn searches() {
         sort: None,
         categories: Vec::new(),
         excluded_categories: Vec::new(),
+        kinds: Vec::new(),
         page: 0,
     };
     let names =
@@ -268,6 +269,7 @@ fn pages_searches() {
         sort: None,
         categories: Vec::new(),
         excluded_categories: Vec::new(),
+        kinds: Vec::new(),
         page: 0,
     };
     let first = search_page(&many, &query);

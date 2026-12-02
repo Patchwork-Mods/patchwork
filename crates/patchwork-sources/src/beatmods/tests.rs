@@ -376,6 +376,7 @@ fn searches() {
         sort: None,
         categories: Vec::new(),
         excluded_categories: Vec::new(),
+        kinds: Vec::new(),
         page: 0,
     };
     let ids = |page: SearchPage| -> Vec<String> { page.items.into_iter().map(|m| m.id).collect() };

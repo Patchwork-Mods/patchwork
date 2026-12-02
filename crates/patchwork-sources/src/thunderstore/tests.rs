@@ -386,6 +386,7 @@ async fn searches() {
 
     let without = SearchQuery {
         excluded_categories: vec!["libraries".to_owned()],
+        kinds: Vec::new(),
         ..Default::default()
     };
     let found = Thunderstore.search(&ctx, &without).await.unwrap();

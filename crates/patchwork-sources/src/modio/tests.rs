@@ -191,6 +191,7 @@ fn search_params_say_what_was_asked() {
         sort: None,
         categories: vec!["Items".to_owned(), "Maps".to_owned()],
         excluded_categories: vec!["NSFW".to_owned()],
+        kinds: Vec::new(),
         page: 2,
     };
     let params = search_params(&query, SortBy::Updated);

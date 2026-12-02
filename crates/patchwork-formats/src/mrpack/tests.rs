@@ -286,6 +286,7 @@ async fn overrides_come_along_as_a_mod_for_the_instance() {
         patchwork_core::game::KindDef {
             name: "Instance files".to_owned(),
             description: None,
+            plural: None,
         },
     );
     let mut sources: BTreeMap<String, Arc<dyn Source>> = BTreeMap::new();

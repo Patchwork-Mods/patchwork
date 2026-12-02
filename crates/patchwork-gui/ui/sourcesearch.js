@@ -9,6 +9,7 @@ import { sourceName, state, status } from "./state.js";
 import { $, h } from "./dom.js";
 import { modQuery } from "./toolbar.js";
 import { addedMods, failures, openSearch, resultCard, searchAll, sourceNames, ticked } from "./browse.js";
+import { searchKinds } from "./kinds.js";
 
 const more = $("#mods-more");
 
@@ -39,7 +40,10 @@ export function sourcesChanged() {
 
 /** Whether `found` is a search of what's in the box, of the ticked sources. */
 const sameSearch = () =>
-  !!found && found.text === modQuery() && found.sources.join() === ticked().join();
+  !!found &&
+  found.text === modQuery() &&
+  found.sources.join() === ticked().join() &&
+  found.kinds === searchKinds().join();
 
 /**
  * Searches the ticked sources for what's in the box, showing what they find
@@ -53,7 +57,7 @@ async function searchSources({ scroll = true } = {}) {
   const names = sourceNames(list);
   // what was last found stays up meanwhile
   const previous = found?.search ?? found?.previous ?? null;
-  const mine = (found = { text, sources: list, loading: true, search: null, previous });
+  const mine = (found = { text, sources: list, kinds: searchKinds().join(), loading: true, search: null, previous });
   render();
   status(`Searching ${names}…`);
   const search = await searchAll(list, text);

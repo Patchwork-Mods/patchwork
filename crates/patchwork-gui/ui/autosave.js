@@ -1,6 +1,8 @@
 // Settings dialogs that save each change as it's made, with no Save button,
-// and undo and redo to take changes back: Settings (settings.js), a game's
-// settings (games.js) and a profile's (setup.js).
+// and undo and redo to take changes back: Settings (settings.js) and a
+// game's settings (games.js). A profile's Settings tab (setup.js) works the
+// same way, with the tab's section in place of the dialog: it's never
+// opened as one, and gets a "close" event when it's left.
 //
 // A dialog gets all of this from `autosave(dialog)` going by what's in it:
 //

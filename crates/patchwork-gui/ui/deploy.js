@@ -20,6 +20,22 @@ import { renderEntries } from "./changelog.js";
 // deploy in History, takes it back. While one runs, the button that started
 // it (Deploy, or Play deploying first) turns into Cancel, which stops it
 // before the next file.
+//
+// For games patchwork can start, deploying is part of Play: the Deploy
+// button is hidden, and its menu's items (and Deploy itself) are in Play's
+// menu instead; see renderDeploy() in profile.js and renderPlay() in play.js.
+
+/** Whether profile `p`'s game deploys as part of Play, having launch options. */
+export const deploysOnPlay = (p) => (p?.launchOptions?.length ?? 0) > 0;
+
+/** The button that shows Cancel while the open profile deploys or undeploys. */
+export const jobButton = () => (deploysOnPlay(state.profile) ? "#play" : "#deploy");
+
+/** Closes the menu the deploy items are in, whichever it is. */
+export function closeDeployMenus() {
+  $("#deploy-menu").open = false;
+  $("#play-menu").open = false;
+}
 
 /**
  * Deploys profile `id`, with `button` (a selector) showing Cancel until it's
@@ -28,7 +44,7 @@ import { renderEntries } from "./changelog.js";
  * Resolves to whether it deployed; it says how it went in the status bar
  * either way.
  */
-export async function deployProfile(id, { verify = false, button = "#deploy", message } = {}) {
+export async function deployProfile(id, { verify = false, button = jobButton(), message } = {}) {
   status(message ?? (verify ? "Checking deployed files…" : "Working out what to deploy…"));
   const outcome = await job(button, () => run("deploy", { id, verify }), id);
   if (outcome.outcome === "cancelled") {
@@ -68,8 +84,7 @@ export const deployFirst = (id) =>
  */
 async function job(button, work, id) {
   state.job = { button, cancelled: false };
-  $("#deploy-menu").open = false;
-  $("#play-menu").open = false;
+  closeDeployMenus();
   renderDeploy(state.profile);
   try {
     return await work();
@@ -97,8 +112,14 @@ $("#deploy").addEventListener("click", () => {
   deployProfile(state.profile.id).catch(() => {});
 });
 
+// The not-deployed mark by the profile's name (see renderDeployMark() in
+// profile.js), for games whose Deploy button is in Play's menu.
+$("#deploy-mark").addEventListener("click", () => {
+  if (!state.job) deployProfile(state.profile.id).catch(() => {});
+});
+
 $("#verify-deploy").addEventListener("click", () => {
-  $("#deploy-menu").open = false;
+  closeDeployMenus();
   deployProfile(state.profile.id, { verify: true }).catch(() => {});
 });
 
@@ -113,7 +134,7 @@ document.addEventListener("keydown", (e) => {
 // touched. Unlike deploying, it asks first.
 
 $("#undeploy").addEventListener("click", async () => {
-  $("#deploy-menu").open = false;
+  closeDeployMenus();
   const game = gameInfo(state.game);
   status("Working out what to undeploy…");
   const plan = await run("plan_undeploy", { game: game.id, id: state.profile?.id });
@@ -133,7 +154,7 @@ $("#plan-dialog").addEventListener("close", async () => {
   if ($("#plan-dialog").returnValue !== "apply") return;
   const name = gameInfo(state.game).name;
   status("Undeploying…");
-  const outcome = await job("#deploy", () => run("apply_plan"), state.profile?.id);
+  const outcome = await job(jobButton(), () => run("apply_plan"), state.profile?.id);
   if (outcome.outcome === "cancelled") {
     status("Undeploy stopped partway; undeploy again to finish it");
   } else {

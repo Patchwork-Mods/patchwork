@@ -26,6 +26,8 @@
   --pw-accent: #c4643f;
   --pw-accent-text: #ffffff;
   --pw-danger: #b3261e;
+  /* All's well, like a profile ready to play. */
+  --pw-success: #2e7d4f;
   /* A favorite game's star. */
   --pw-favorite: #f5c518;
   /* What shadows and the dark wash behind dialogs are mixed from. */
@@ -73,6 +75,7 @@
   --pw-accent: #e07a52;
   --pw-accent-text: #141413;
   --pw-danger: #f2b8b5;
+  --pw-success: #7cc79a;
 }
 
 * {
@@ -282,7 +285,7 @@ textarea:focus-visible,
   content: "▾";
 }
 
-#deploy.primary+.menu>summary {
+.split>button.primary+.menu>summary {
   background: var(--pw-accent);
   color: var(--pw-accent-text);
   border-color: transparent;
@@ -290,7 +293,7 @@ textarea:focus-visible,
   box-shadow: inset 1px 0 0 color-mix(in srgb, var(--pw-shadow-color) 20%, transparent);
 }
 
-#deploy.primary+.menu>summary::after {
+.split>button.primary+.menu>summary::after {
   color: inherit;
 }
 
@@ -301,6 +304,14 @@ textarea:focus-visible,
 }
 
 #play-options .tick {
+  width: 1em;
+}
+
+/* Deploy's menu's items, moved into Play's for games that deploy as part
+   of Play (renderDeploy() in profile.js), lined up with the ticked ones. */
+#play-options :is(#verify-deploy, #capture, #history, #undeploy)::before {
+  content: "";
+  flex: none;
   width: 1em;
 }
 
@@ -617,6 +628,29 @@ button.link {
   color: var(--pw-muted);
 }
 
+/* The not-deployed mark, which deploys when clicked (games with Play). */
+button#deploy-mark {
+  font-size: 11px;
+  line-height: inherit;
+  padding: 1px 6px;
+  border-radius: 999px;
+  color: var(--pw-muted);
+  background: transparent;
+}
+
+button#deploy-mark:not(:disabled):hover {
+  color: var(--pw-text);
+  border-color: var(--pw-accent);
+}
+
+.deploy-mark-action {
+  margin-left: 6px;
+  padding-left: 6px;
+  border-left: 1px solid var(--pw-border);
+  color: var(--pw-accent);
+  font-weight: 600;
+}
+
 /* Sidebar */
 
 #sidebar {
@@ -699,7 +733,9 @@ body[data-sidebar="collapsed"] #sidebar:not([data-open]) {
     font-size: 16px;
   }
 
-  #profiles button {
+  #profiles button,
+  #profiles button:has(.profile-summary) {
+    display: flex;
     justify-content: center;
     padding-inline: 2px;
   }
@@ -751,7 +787,6 @@ body[data-sidebar="collapsed"] #sidebar:not([data-open]) {
 }
 
 #game-settings,
-#profile-settings,
 #sidebar-collapse {
   display: inline-flex;
   flex: none;
@@ -762,7 +797,6 @@ body[data-sidebar="collapsed"] #sidebar:not([data-open]) {
 }
 
 #game-settings:hover,
-#profile-settings:hover,
 #sidebar-collapse:hover {
   color: var(--pw-text);
 }
@@ -772,7 +806,6 @@ body[data-sidebar="collapsed"] #sidebar:not([data-open]) {
 }
 
 #game-settings svg,
-#profile-settings svg,
 #sidebar-collapse svg {
   width: 18px;
   height: 18px;
@@ -811,6 +844,42 @@ body[data-sidebar="collapsed"] #sidebar:not([data-open]) {
 #profiles button[aria-current="true"] {
   background: var(--pw-surface);
   font-weight: 600;
+}
+
+/* For games whose profiles have folders of their own, what each runs with
+   (like "fabric · 1.21.1") goes under its name, with the count on the
+   right of both. */
+#profiles button:has(.profile-summary) {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: 6px;
+}
+
+#profiles .profile-summary {
+  grid-column: 1;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+#profiles button:has(.profile-summary)>.muted:last-child {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+/* The game's name opens its profile overview (overview.js). */
+.game-title-link {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.game-title-link:hover,
+.game-title-link[aria-current="true"] {
+  color: var(--pw-accent);
 }
 
 /* Main */
@@ -869,6 +938,220 @@ body[data-sidebar="collapsed"] #sidebar:not([data-open]) {
   display: flex;
   flex-direction: column;
   gap: var(--pw-gap);
+}
+
+/* The profile overview: a card per profile (overview.js). */
+#profile-overview {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--pw-gap) calc(var(--pw-gap) * 1.5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--pw-gap);
+}
+
+#profile-overview[hidden] {
+  display: none;
+}
+
+/* The overview takes the sidebar's place: its cards are the profiles. */
+body[data-screen="game"][data-view="overview"] {
+  grid-template-columns: 1fr;
+  grid-template-areas:
+    "main"
+    "status";
+}
+
+body[data-screen="game"][data-view="overview"] #sidebar {
+  display: none;
+}
+
+#overview-back {
+  align-self: flex-start;
+}
+
+.overview-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.overview-head h2 {
+  margin: 0;
+}
+
+.overview-head p {
+  margin: 2px 0 0;
+}
+
+#overview-art {
+  flex: none;
+  width: 48px;
+  margin: 0;
+  border-radius: var(--pw-radius);
+  font-size: 16px;
+}
+
+#overview-settings {
+  display: inline-flex;
+  margin-left: auto;
+  padding: 4px;
+  border: none;
+  background: none;
+  color: var(--pw-muted);
+}
+
+#overview-settings:hover {
+  color: var(--pw-text);
+}
+
+#overview-settings svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.profile-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: var(--pw-gap);
+}
+
+.profile-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--pw-border);
+  border-radius: var(--pw-radius);
+  background: var(--pw-surface);
+  cursor: pointer;
+}
+
+.profile-card:hover {
+  border-color: var(--pw-accent);
+}
+
+.profile-card p {
+  margin: 0;
+}
+
+.profile-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.profile-card-name {
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  color: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.profile-card-counts {
+  font-size: 12px;
+}
+
+/* Pictures of its first few mods, so profiles look different at a glance. */
+.profile-card-icons {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+}
+
+.profile-card-icons img {
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  object-fit: cover;
+  background: var(--pw-bg);
+}
+
+.profile-card-more {
+  font-size: 12px;
+  color: var(--pw-muted);
+  padding-left: 2px;
+}
+
+/* Whether it's ready to play; see readiness() in overview.js. */
+.profile-card-status {
+  font-size: 12px;
+  min-height: 1.4em;
+  color: var(--pw-muted);
+}
+
+.profile-card-status::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: 1px;
+}
+
+.profile-card-status:empty::before {
+  display: none;
+}
+
+.profile-card-status[data-ready="ready"] {
+  color: var(--pw-success);
+}
+
+.profile-card-status[data-ready="stale"] {
+  color: var(--pw-warning);
+}
+
+.profile-card-status[data-ready="error"] {
+  color: var(--pw-danger);
+}
+
+/* Starting a new profile, after the profiles. */
+.profile-card.add {
+  border-style: dashed;
+  background: none;
+  cursor: default;
+}
+
+.profile-card.add:hover {
+  border-color: var(--pw-border);
+}
+
+.profile-card.add h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.profile-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 4px;
+  font-size: 12px;
+}
+
+/* Back from Add to the kind tab it was opened from; see browse.js. */
+#browse-back {
+  align-self: flex-start;
 }
 
 .empty {
@@ -3962,14 +4245,14 @@ legend {
 /* The settings dialogs' sections, titled so each stands out from the next. */
 #settings-dialog fieldset,
 #game-settings-dialog fieldset,
-#profile-settings-dialog fieldset {
+#tab-settings fieldset {
   padding: 12px var(--pw-gap) var(--pw-gap);
   background: var(--pw-bg);
 }
 
 #settings-dialog legend,
 #game-settings-dialog legend,
-#profile-settings-dialog legend {
+#tab-settings legend {
   padding: 0 6px;
   font-size: 16px;
   font-weight: 700;
@@ -4014,6 +4297,24 @@ dialog.settings .other-tab {
 
 .settings-undo {
   gap: 2px;
+}
+
+/* A profile's Settings tab (see setup.js): a settings dialog's form, as a
+   tab of the profile. Its header scrolls with it, as the tab's own
+   header is above it already. */
+#tab-settings > form {
+  width: 100%;
+  max-width: 44rem;
+}
+
+#tab-settings .settings-header {
+  position: static;
+  padding-top: 0;
+  background: none;
+}
+
+#profile-settings-profile .row {
+  flex-wrap: wrap;
 }
 
 /* "Saved ✓", flashed by autosave.js after each save. */

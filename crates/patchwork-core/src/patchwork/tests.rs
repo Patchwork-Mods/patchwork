@@ -127,6 +127,7 @@ fn games_whose_deployer_is_missing_are_left_out() {
 pub(super) fn new_game(id: &str, kind: &str) -> GameDef {
     GameDef {
         kinds: Default::default(),
+        tabs: Vec::new(),
         schema: 0,
         id: id.to_owned(),
         name: "My Game".to_owned(),
@@ -1404,6 +1405,28 @@ async fn removing_a_profile_needs_it_undeployed_first() {
     pw.remove_profile(&pw.create_profile("my-game", "third").unwrap())
         .unwrap();
     assert_eq!(pw.current_profile().unwrap(), Some(other));
+}
+
+#[test]
+fn remembers_when_each_profile_was_played() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pw = Patchwork::builder(Paths::rooted(tmp.path()))
+        .deployer(NoDeployer)
+        .open()
+        .unwrap();
+    pw.add_game(new_game("my-game", "none")).unwrap();
+    let a = pw.create_profile("my-game", "a").unwrap();
+    let b = pw.create_profile("my-game", "b").unwrap();
+    assert!(pw.last_played().unwrap().is_empty());
+
+    pw.mark_played(&a).unwrap();
+    let played = pw.last_played().unwrap();
+    assert!(played[&a] > 0);
+    assert!(!played.contains_key(&b));
+
+    // a removed profile is forgotten
+    pw.remove_profile(&a).unwrap();
+    assert!(pw.last_played().unwrap().is_empty());
 }
 
 #[test]
@@ -6778,6 +6801,7 @@ async fn the_profile_can_say_what_kind_a_mod_is() {
         crate::game::KindDef {
             name: "Pack".to_owned(),
             description: None,
+            plural: None,
         },
     );
     pw.add_game(game).unwrap();

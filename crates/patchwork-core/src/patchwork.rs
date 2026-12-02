@@ -2022,6 +2022,7 @@ impl Patchwork {
         let query = SearchQuery {
             categories: resolve(&query.categories)?,
             excluded_categories: resolve(&query.excluded_categories)?,
+            kinds: Vec::new(),
             ..query.clone()
         };
         source.search(&ctx, &query).await

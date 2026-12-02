@@ -43,6 +43,7 @@ import {
 } from "./select.js";
 import { showEditMod } from "./editmod.js";
 import { ADD_TAB, selectTab } from "./browse.js";
+import { MODS_TAB, modsOnTab, shownKindTab } from "./kinds.js";
 import { go } from "./nav.js";
 
 // The Mods tab shows mods either as cards, like a source's search results,
@@ -1321,9 +1322,15 @@ async function toggleMod(m, input) {
 /** Counts renderMods() calls, so one still waiting on a search gives way to a later one. */
 let renders = 0;
 
-export async function renderMods(mods) {
+/**
+ * Shows those of `mods` on the kind tab shown (see kinds.js), which is all
+ * of them for a game that lists them together.
+ */
+export async function renderMods(all) {
   const id = state.profile.id;
   const render = ++renders;
+  const mods = modsOnTab(all);
+  const tab = shownKindTab();
   const query = modQuery();
   const loadOrder = showingLoadOrder(mods);
   const shown = query
@@ -1381,11 +1388,12 @@ export async function renderMods(mods) {
   renderHiddenCount();
   showSelection();
   $("#mods-empty").hidden = shown.length > 0;
+  const what = tab.label.toLowerCase();
   $("#mods-empty").replaceChildren(
     ...(mods.length
-      ? [`No mods match “${query}”.`]
+      ? [`No ${what} match “${query}”.`]
       : [
-          "No mods yet. ",
+          `No ${what} yet. `,
           h("button", { type: "button", class: "link", onclick: () => go(() => selectTab(ADD_TAB)) }, "Add some"),
         ]),
   );
@@ -1419,7 +1427,9 @@ document.addEventListener("click", (e) => {
  * one, counting only those; with none matching, the section is hidden.
  */
 function renderDependencies(query) {
-  const all = (state.profile.dependencies ?? []).filter((d) => !d.inProfile);
+  // on the first kind tab only, for games with several
+  const all =
+    shownKindTab().key === MODS_TAB ? (state.profile.dependencies ?? []).filter((d) => !d.inProfile) : [];
   const words = (query ?? "").toLowerCase();
   const shown = words ? all.filter((d) => d.name.toLowerCase().includes(words)) : all;
   const replaced = shown.filter((d) => d.replacedBy).length;

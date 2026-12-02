@@ -26,8 +26,12 @@ dialog shows, so the heading has to match the version being released.
   - Failed downloads can be retried, one at a time or all together
   - A download that broke off partway carries on from where it stopped, when its server allows it
 - Ctrl+Z and Ctrl+Shift+Z undo and redo changes to the mod list: removing or adding mods, folders, moving, sorting, turning mods on or off and more
+- Added the concept of profile "Overviews", riffing on some of the UI for miencraft mod managers (like Prism) as we're supporting minecraft now
+- Major UI overhauls
 
 ### Games
+- Added Minecraft support
+  - Full support for mods, shader packs, texture packs, etc.
 - Added Beat Saber and BeatMods support
   - On a game version with no mods yet, Patchwork says so and which version to switch to in Steam
   - Sabers, notes, avatars and platforms from BeatMods' assets, each with the mod that loads it; paste an asset's page or one-click link to add it

@@ -7,12 +7,13 @@ import { openGame, showGames } from "./games.js";
 import { switchProfile } from "./profile.js";
 import { ADD_TAB, selectTab, sources } from "./browse.js";
 import { listTab } from "./list.js";
+import { OVERVIEW, overviewShown, showOverview } from "./overview.js";
 
 /** Where the user is now. */
 const here = () => ({
   game: state.game,
   profile: state.game ? (state.profile?.id ?? null) : null,
-  tab: state.game ? (state.tab ?? "mods") : null,
+  tab: state.game ? (overviewShown() ? OVERVIEW : (state.tab ?? "mods")) : null,
 });
 
 const same = (a, b) => a.game === b.game && a.profile === b.profile && a.tab === b.tab;
@@ -54,6 +55,11 @@ function exists(place) {
 
 async function restore(place) {
   if (!place.game) return showGames();
+  if (place.tab === OVERVIEW) {
+    if (state.game !== place.game) await openGame(place.game);
+    if (!overviewShown()) showOverview();
+    return;
+  }
   if (state.game !== place.game) await openGame(place.game, place.profile);
   else if (place.profile && state.profile?.id !== place.profile) await switchProfile(place.profile);
   const p = state.profile;

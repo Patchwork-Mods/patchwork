@@ -28,6 +28,10 @@ struct State {
     /// The profile last used for each game, so the GUI can reopen it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     last_profiles: BTreeMap<String, String>,
+    /// When each profile's game was last started from patchwork, in
+    /// seconds since the Unix epoch, by profile id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    played: BTreeMap<String, u64>,
 }
 
 impl Patchwork {
@@ -52,6 +56,28 @@ impl Patchwork {
         let mut state: State = fsutil::read_toml(&self.paths.state_file())?.unwrap_or_default();
         state.current_profile = Some(profile.to_string());
         state.last_profiles.insert(loaded.game, profile.to_string());
+        fsutil::write_toml(&self.paths.state_file(), &state)
+    }
+
+    /// When each profile's game was last started from patchwork, in seconds
+    /// since the Unix epoch.
+    pub fn last_played(&self) -> Result<BTreeMap<ProfileRef, u64>> {
+        let state: State = fsutil::read_toml(&self.paths.state_file())?.unwrap_or_default();
+        Ok(state
+            .played
+            .into_iter()
+            .filter_map(|(p, at)| Some((p.parse().ok()?, at)))
+            .collect())
+    }
+
+    /// Notes that `profile`'s game was started just now, for
+    /// [`Self::last_played`].
+    pub fn mark_played(&self, profile: &ProfileRef) -> Result<()> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let mut state: State = fsutil::read_toml(&self.paths.state_file())?.unwrap_or_default();
+        state.played.insert(profile.to_string(), now);
         fsutil::write_toml(&self.paths.state_file(), &state)
     }
 
@@ -148,7 +174,7 @@ impl Patchwork {
         let id = profile.to_string();
         let before = state.last_profiles.len();
         state.last_profiles.retain(|_, p| *p != id);
-        let forgotten = state.last_profiles.len() != before;
+        let forgotten = state.last_profiles.len() != before || state.played.remove(&id).is_some();
         if state.current_profile.as_deref() == Some(id.as_str()) {
             state.current_profile = None;
             fsutil::write_toml(&self.paths.state_file(), &state)?;

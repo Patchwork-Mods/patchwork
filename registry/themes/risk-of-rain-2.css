@@ -158,7 +158,6 @@ button:not(
     .remove,
     .theme-choice,
     #game-settings,
-    #profile-settings,
     :is(.menu-items, .card-update, .settings-menu, .tabs, #profiles) button
   ),
 .menu summary {
@@ -181,7 +180,6 @@ button:not(
     .remove,
     .theme-choice,
     #game-settings,
-    #profile-settings,
     :is(.menu-items, .card-update, .settings-menu, .tabs, #profiles) button
   ):hover:not(:disabled),
 .menu summary:hover,
@@ -198,7 +196,7 @@ button:not(
 
 /* The main action (Deploy, Play) in the game's yellow. */
 button.primary,
-#deploy.primary + .menu > summary {
+.split > button.primary + .menu > summary {
   background: var(--ror-gold);
   border-color: var(--ror-gold);
   color: var(--pw-accent-text);

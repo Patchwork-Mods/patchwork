@@ -13,11 +13,13 @@ import { gameInfo, invoke, run, sourceName, state, status } from "./state.js";
 import { $, copyString, eyeIcon, eyeOffIcon, h, ms, nextFrame, openExternal } from "./dom.js";
 import { onContext } from "./menu.js";
 import { renderProfile } from "./profile.js";
-import { cardMain } from "./mods.js";
+import { cardMain, renderModsSoon } from "./mods.js";
 import { refreshDetails } from "./details.js";
 import { go } from "./nav.js";
 import { listOf, listTab, openList } from "./list.js";
 import { CONFIG_TAB, openConfig } from "./config.js";
+import { SETTINGS_TAB, leaveSetup, showSetup } from "./setup.js";
+import { MODS_TAB, isKindTab, kindTabs, searchKinds, shownKindTab } from "./kinds.js";
 import { asLink } from "./addlink.js";
 import { sourcesChanged } from "./sourcesearch.js";
 import { askForProfile } from "./profilestart.js";
@@ -82,25 +84,57 @@ export function sourceNames(list) {
 }
 
 /**
- * Opens the Mods tab ("mods"), a list's tab (see listTab), the Config tab
- * or the Add mods tab; list tabs all share #tab-list.
+ * Opens a kind's tab ("mods" or another; see kinds.js), a list's tab (see
+ * listTab), the Config tab, the Add mods tab or the profile's Settings
+ * tab; kind tabs all share #tab-mods, and list tabs #tab-list. While a
+ * profile's open, Add mods has no tab of its own: it's opened from a kind
+ * tab, which stays picked.
  */
 export function selectTab(key) {
+  const kind = isKindTab(key);
   const list = listOf(key);
   const config = key === CONFIG_TAB;
   const add = key === ADD_TAB;
+  const settings = key === SETTINGS_TAB && !!state.profile;
+  if (state.tab === SETTINGS_TAB && !settings) leaveSetup();
+  const otherKind = kind && key !== state.kindTab;
   state.tab = key;
+  if (kind) state.kindTab = key;
+  const picked = add && state.profile ? shownKindTab().key : key;
   for (const tab of document.querySelectorAll("#tabs [role=tab]")) {
-    tab.setAttribute("aria-selected", String(tab.dataset.tab === key));
+    tab.setAttribute("aria-selected", String(tab.dataset.tab === picked));
   }
-  $("#tab-mods").hidden = key !== "mods";
+  $("#tab-mods").hidden = !kind;
   $("#tab-list").hidden = !list;
   $("#tab-config").hidden = !config;
   $("#tab-browse").hidden = !add;
+  $("#tab-settings").hidden = !settings;
   clearTimeout(typing);
   if (list) openList(list);
   if (config) openConfig();
   if (add) showSearch();
+  if (settings) showSetup().catch(() => {});
+  if (otherKind && state.profile) {
+    renderKindTab();
+    renderModsSoon();
+    // the search of sources under the mods is for the tab's kind
+    sourcesChanged();
+  }
+}
+
+// Add on a kind tab opens the search for that kind, and the arrow above
+// the search goes back to the tab.
+$("#mods-add").addEventListener("click", () => go(() => selectTab(ADD_TAB)));
+$("#browse-back").addEventListener("click", () => go(() => selectTab(shownKindTab().key)));
+
+/** Says what the kind tab shown is for, where the Mods tab says "mods". */
+function renderKindTab() {
+  const tab = shownKindTab();
+  const what = tab.label.toLowerCase();
+  $("#mod-search").placeholder = `Search ${what} or paste a link`;
+  $("#mods-add").textContent = `Add ${what}`;
+  $("#browse-back").textContent = `← ${tab.label}`;
+  $("#browse-back").title = `Back to the profile's ${what}`;
 }
 
 /** The text to search for: what's in the box, unless it's a link. */
@@ -111,13 +145,18 @@ const current = (found) =>
   !!found &&
   found.text === boxText() &&
   found.sort === (form.elements.sort.value || null) &&
-  found.sources.join() === ticked().join();
+  found.sources.join() === ticked().join() &&
+  found.kinds.join() === kindsNow().join();
+
+/** The kinds a search looks for now: the kind tab's, with a profile open. */
+const kindsNow = () => (state.profile ? searchKinds() : []);
 
 /** Shows the Add mods tab's search, searching again if it's out of date. */
 function showSearch() {
   const list = sources();
   form.hidden = !list.length;
-  box.placeholder = list.length ? "Search mods or paste a link" : "Paste a link to a mod";
+  const what = state.profile ? shownKindTab().label.toLowerCase() : "mods";
+  box.placeholder = list.length ? `Search ${what} or paste a link` : "Paste a link to a mod";
   renderSourcePicker();
   renderSorts();
   renderFilterCount();
@@ -182,31 +221,41 @@ function renderSorts() {
 }
 
 /**
- * Replaces the tabs, staying on the open one if it's still there: Mods, one
- * for each of the game's ordered lists, Config if the game has config files,
- * then Add mods, while there's a profile to add to or sources to look
- * through.
+ * Replaces the tabs, staying on the open one if it's still there: one for
+ * each kind of mod the game lists apart (or just Mods), one for each of the
+ * game's ordered lists, Config if the game has config files, then the
+ * profile's Settings. With no profile, it's Mods, then Add mods if there are
+ * sources to look through.
  */
 export function renderTabs() {
   const p = state.profile;
+  const kinds = p ? kindTabs() : [{ key: MODS_TAB, label: "Mods" }];
   const lists = p?.lists ?? [];
   const config = !!p?.hasConfig;
   const add = !!p || sources().length > 0;
   const tab = (key, label) =>
     h("button", { role: "tab", "data-tab": key, onclick: () => go(() => selectTab(key)) }, label);
   $("#tabs").replaceChildren(
-    tab("mods", "Mods"),
+    ...kinds.map((k) => tab(k.key, k.label)),
     ...lists.map((l) => tab(listTab(l.id), l.title)),
     ...(config ? [tab(CONFIG_TAB, "Config")] : []),
-    ...(add ? [tab(ADD_TAB, "Add mods")] : []),
+    ...(!p && add ? [tab(ADD_TAB, "Add mods")] : []),
+    ...(p ? [tab(SETTINGS_TAB, "Settings")] : []),
   );
+  $("#browse-back").hidden = !p;
+  if (!kinds.some((k) => k.key === state.kindTab)) state.kindTab = MODS_TAB;
+  if (p) renderKindTab();
   const open = listOf(state.tab);
-  const still = open
-    ? lists.some((l) => l.id === open)
-    : state.tab === CONFIG_TAB
-      ? config
-      : state.tab === ADD_TAB && add;
-  selectTab(still ? state.tab : "mods");
+  const still = isKindTab(state.tab)
+    ? kinds.some((k) => k.key === state.tab)
+    : open
+      ? lists.some((l) => l.id === open)
+      : state.tab === CONFIG_TAB
+        ? config
+        : state.tab === SETTINGS_TAB
+          ? !!p
+          : state.tab === ADD_TAB && add;
+  selectTab(still ? state.tab : MODS_TAB);
 }
 
 // A search of several sources: `{ text, sort, sources, parts, items }`,
@@ -261,7 +310,7 @@ export const failures = (found) =>
   found.sources.filter((s) => found.parts[s]?.error).map((s) => [s, found.parts[s].error]);
 
 /** Searches one source, for searchAll(). */
-async function searchPart(source, text, sort) {
+async function searchPart(source, text, sort, kinds) {
   try {
     const filter = await filterOf(source);
     const query = {
@@ -272,6 +321,7 @@ async function searchPart(source, text, sort) {
       sort: sort && sortsOf(source).includes(sort) ? sort : null,
       categories: filter.only,
       excludedCategories: filter.hide,
+      kinds,
       page: 0,
     };
     const page = await invoke("search", { query });
@@ -289,15 +339,17 @@ async function searchPart(source, text, sort) {
 }
 
 /**
- * Searches every one of `list` of sources at once for `text`, returning
- * what they found (see above), or null if another game was opened
- * meanwhile. A source that fails doesn't stop the others.
+ * Searches every one of `list` of sources at once for `text`, for the kind
+ * of mod the kind tab shown is for (see kinds.js), returning what they
+ * found (see above), or null if another game was opened meanwhile. A
+ * source that fails doesn't stop the others.
  */
 export async function searchAll(list, text, sort = null) {
   const game = state.game;
-  const results = await Promise.all(list.map((s) => searchPart(s, text, sort)));
+  const kinds = kindsNow();
+  const results = await Promise.all(list.map((s) => searchPart(s, text, sort, kinds)));
   if (state.game !== game) return null;
-  const found = { text, sort, sources: list, parts: {}, items: [], loading: false };
+  const found = { text, sort, kinds, sources: list, parts: {}, items: [], loading: false };
   list.forEach((s, i) => (found.parts[s] = results[i]));
   found.items = merge(found);
   return found;

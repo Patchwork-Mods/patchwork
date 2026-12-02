@@ -98,6 +98,7 @@ fn query(text: Option<&str>, sort: Option<SortBy>) -> SearchQuery {
         sort,
         categories: Vec::new(),
         excluded_categories: Vec::new(),
+        kinds: Vec::new(),
         page: 0,
     }
 }

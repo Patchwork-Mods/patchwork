@@ -428,6 +428,7 @@ fn builds_search_filters() {
     // leaving categories out has to rule out each one, so its group is ANDed
     let query = SearchQuery {
         excluded_categories: vec!["Utilities".to_owned(), "Modders Resources".to_owned()],
+        kinds: Vec::new(),
         ..Default::default()
     };
     let filter = mods_filter("skyrimspecialedition", &query);

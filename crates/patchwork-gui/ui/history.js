@@ -4,6 +4,7 @@
 // rollback`; the game itself isn't touched until the next deploy, and the
 // Revert button undoes the rollback like any other change.
 
+import { closeDeployMenus } from "./deploy.js";
 import { $, h } from "./dom.js";
 import { invokeResolving, run, state, status, windowFixes } from "./state.js";
 import { showProfile } from "./profile.js";
@@ -82,7 +83,7 @@ async function rollBack(number) {
 }
 
 $("#history").addEventListener("click", async () => {
-  $("#deploy-menu").open = false;
+  closeDeployMenus();
   const history = await run("profile_history", { id: state.profile.id });
   $("#history-list").replaceChildren(
     ...(history.length

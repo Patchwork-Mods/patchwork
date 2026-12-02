@@ -15,7 +15,8 @@
 
 import { errorText, invoke, listen, run, state, status } from "./state.js";
 import { $, h } from "./dom.js";
-import { cancelJob, deployFirst } from "./deploy.js";
+import { cancelJob, deployFirst, deployProfile } from "./deploy.js";
+import { deployItems } from "./profile.js";
 import { signIn } from "./accounts.js";
 
 /** Whether the game's being started, which takes a few seconds. */
@@ -62,6 +63,7 @@ function accountItems(p) {
         {
           type: "button",
           role: "menuitemradio",
+          class: "account-item",
           "aria-checked": String(a.default),
           onclick: () => {
             $("#play-menu").open = false;
@@ -78,6 +80,7 @@ function accountItems(p) {
       {
         type: "button",
         role: "menuitem",
+        class: "sign-in-item",
         onclick: () => {
           $("#play-menu").open = false;
           signIn(group).catch(() => {});
@@ -122,11 +125,14 @@ export function renderPlay(p) {
   // Play deploying first shows Cancel for it, like Deploy does
   const busy = state.job?.button === "#play";
   play.textContent = busy ? (state.job.cancelled ? "Cancelling…" : "Cancel") : "Play";
+  // the main button, so always coloured, except as Cancel
+  play.classList.toggle("primary", !busy);
   play.disabled = busy ? state.job.cancelled : !pick || !!state.job || starting;
   play.title = busy
     ? "Stop deploying before the next file; the game won't start (Esc)"
     : pick
-      ? `Play ${pick.name}${playingAs(p) ? ` as ${playingAs(p).name}` : ""}`
+      ? `Play ${pick.name}${playingAs(p) ? ` as ${playingAs(p).name}` : ""}` +
+        (p.deployStatus === "deployed" ? "" : ", deploying the profile first")
       : "None of the game's launch options can be used";
   $("#play-menu").inert = !!state.job;
   $("#play-options").replaceChildren(
@@ -179,7 +185,34 @@ export function renderPlay(p) {
       "Last game log…",
     ),
     ...accountItems(p),
+    ...deployMenuItems(p),
   );
+}
+
+/**
+ * Deploying's part of Play's menu, as Play deploys first: Deploy on its
+ * own, then what was Deploy's menu (moved here, ids and all; see
+ * renderDeploy() in profile.js).
+ */
+function deployMenuItems(p) {
+  return [
+    h("hr"),
+    h(
+      "button",
+      {
+        type: "button",
+        role: "menuitem",
+        id: "deploy-only",
+        disabled: !p.install,
+        title: "Put the profile's mods in place without starting the game",
+        onclick: () => deployProfile(p.id).catch(() => {}),
+      },
+      h("span", { class: "tick", "aria-hidden": "true" }),
+      "Deploy",
+      h("span", { class: "muted" }, p.deployStatus === "deployed" ? "up to date" : "without playing"),
+    ),
+    ...deployItems(),
+  ];
 }
 
 /**
@@ -210,7 +243,7 @@ $("#play-as").addEventListener("click", () => {
   const menu = $("#play-menu");
   if (menu.inert) return;
   menu.open = true;
-  menu.querySelector("[role=menuitemradio][aria-checked=true], [role=menuitem]:last-child")?.focus();
+  menu.querySelector(".account-item[aria-checked=true], .sign-in-item")?.focus();
 });
 
 $("#play").addEventListener("click", () => {

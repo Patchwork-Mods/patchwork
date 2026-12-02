@@ -238,12 +238,17 @@ struct GameInfo {
     /// The kinds of mod one can be said to be (see `GameDef::kinds`), for
     /// the mod Edit dialog's Kind picker.
     kinds: Vec<UiKind>,
+    /// The kinds of mod listed apart, each on a tab of its own, in order
+    /// (see `GameDef::tabs`); empty to list them all on one.
+    tabs: Vec<String>,
 }
 
 #[derive(Serialize)]
 struct UiKind {
     id: String,
     name: String,
+    /// What more than one is called, for its tab.
+    plural: String,
     description: Option<String>,
 }
 
@@ -262,6 +267,15 @@ struct ProfileInfo {
     /// `"sync"` if it's kept in step with the user's other computers or
     /// shared with friends, `"follow"` if this one only follows it.
     sync: Option<&'static str>,
+    /// What it runs with, like `fabric · 1.21.1`: its picks for the game's
+    /// `[env]` axes that go in the summary (`setupSummary` in `setup.js`).
+    summary: String,
+    /// How many of its mods are of each kind, by kind id; `""` for mods of
+    /// no kind. Kinds are as the mods list says (`kindOf` in `kinds.js`).
+    kinds: BTreeMap<String, usize>,
+    /// When its game was last started from patchwork, in seconds since the
+    /// Unix epoch.
+    played: Option<u64>,
 }
 
 #[derive(Serialize)]
@@ -490,9 +504,11 @@ async fn overview(app: State<'_, App>) -> CmdResult<Overview> {
                     .map(|(id, def)| UiKind {
                         id: id.clone(),
                         name: def.name.clone(),
+                        plural: def.plural(),
                         description: def.description.clone(),
                     })
                     .collect(),
+                tabs: game.tabs.clone(),
             })
         })
         .collect::<CmdResult<_>>()?;
@@ -505,21 +521,21 @@ async fn overview(app: State<'_, App>) -> CmdResult<Overview> {
         warnings.push(format!("couldn't read which profiles are synced: {e:#}"));
         Vec::new()
     });
+    let played = pw.last_played().unwrap_or_else(|e| {
+        warnings.push(format!("couldn't read when profiles were played: {e:#}"));
+        BTreeMap::new()
+    });
     let profiles = pw
         .profiles()
         .map_err(msg)?
         .into_iter()
-        .map(|(r, p)| ProfileInfo {
-            updates: known_updates(pw, &r, &p),
-            id: r.to_string(),
-            label: p.label(),
-            mods: p.mods.len(),
-            sync: synced
+        .map(|(r, p)| {
+            let sync = synced
                 .iter()
                 .find(|s| s.profile == r.uuid)
-                .map(|s| if s.writable { "sync" } else { "follow" }),
-            game: p.game,
-            name: p.name,
+                .map(|s| if s.writable { "sync" } else { "follow" });
+            let played = played.get(&r).copied();
+            profile_info(pw, r, p, sync, played)
         })
         .collect();
     let favorites = themes::GuiPrefs::load(&pw.paths().config)
@@ -719,17 +735,113 @@ fn set_mod_edits(
 /// How many of `loaded`'s mods follow the latest version and have a newer
 /// one out, going by the versions already fetched, so it costs no requests.
 /// What can't be read counts as no updates, since it's only a hint.
-fn known_updates(pw: &Patchwork, r: &ProfileRef, loaded: &Profile) -> usize {
+/// What the sidebar and the profile overview show about a profile.
+fn profile_info(
+    pw: &Patchwork,
+    r: ProfileRef,
+    p: Profile,
+    sync: Option<&'static str>,
+    played: Option<u64>,
+) -> ProfileInfo {
+    let lock = pw.load_lock(&r).ok().flatten();
+    let mut kinds = BTreeMap::<String, usize>::new();
+    for m in &p.mods {
+        let key = mod_key(&m.source, &m.id);
+        let kind = m.kind.clone().or_else(|| {
+            lock.iter()
+                .flat_map(|l| &l.mods)
+                .find(|l| l.has_key(&key))
+                .and_then(|l| l.kind.clone())
+        });
+        *kinds.entry(kind.unwrap_or_default()).or_default() += 1;
+    }
+    let summary = match pw.registry().game(&p.game) {
+        Ok(game) => game
+            .value
+            .env
+            .iter()
+            .filter(|(_, axis)| axis.summary)
+            .filter_map(|(id, _)| p.env.get(id).map(String::as_str))
+            .collect::<Vec<_>>()
+            .join(" · "),
+        Err(_) => String::new(),
+    };
+    ProfileInfo {
+        updates: known_updates(pw, &p, lock.as_ref()),
+        id: r.to_string(),
+        label: p.label(),
+        mods: p.mods.len(),
+        sync,
+        summary,
+        kinds,
+        played,
+        game: p.game,
+        name: p.name,
+    }
+}
+
+fn known_updates(pw: &Patchwork, loaded: &Profile, lock: Option<&Lockfile>) -> usize {
     let Ok(lookup) = pw.lookup(loaded) else {
         return 0;
     };
-    let lock = pw.load_lock(r).ok().flatten();
     loaded
         .mods
         .iter()
         .filter(|m| m.version.is_none() && pw.lists_versions(&m.source).unwrap_or(false))
-        .filter(|m| pw.known_update(&lookup, m, lock.as_ref()).is_some())
+        .filter(|m| pw.known_update(&lookup, m, lock).is_some())
         .count()
+}
+
+/// What a card on the profile overview shows beyond [`ProfileInfo`], for
+/// each of a game's profiles; see `overview.js`. Asked for only when the
+/// overview opens, as it reads more of each profile than the sidebar needs.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProfileCard {
+    id: String,
+    /// Pictures of its first few enabled mods that have one, in load order.
+    icons: Vec<String>,
+    /// How many of its mods are enabled, for the "+N" after `icons`.
+    enabled: usize,
+    deploy_status: DeployStatus,
+    /// Whether it's changed since it was last deployed.
+    has_changes: bool,
+    /// How many of its issues are errors, and how many warnings.
+    errors: usize,
+    warnings: usize,
+}
+
+/// How many mod pictures a profile card shows.
+const CARD_ICONS: usize = 6;
+
+#[tauri::command]
+async fn profile_cards(app: State<'_, App>, game: String) -> CmdResult<Vec<ProfileCard>> {
+    let pw = &app.pw;
+    pw.profiles()
+        .map_err(msg)?
+        .into_iter()
+        .filter(|(_, p)| p.game == game)
+        .map(|(r, p)| {
+            let enabled: Vec<&ProfileMod> = p.mods.iter().filter(|m| m.enabled).collect();
+            let icons = enabled
+                .iter()
+                .filter_map(|m| shown_summary(m, pw.mod_summary(&p.game, m))?.icon_url)
+                .take(CARD_ICONS)
+                .collect();
+            // a profile that can't be checked just shows no problems
+            let issues = pw.issues(&r).unwrap_or_default();
+            let count = |severity| issues.iter().filter(|i| i.severity == severity).count();
+            Ok(ProfileCard {
+                id: r.to_string(),
+                icons,
+                enabled: enabled.len(),
+                deploy_status: pw.deploy_status(&r).map_err(msg)?,
+                has_changes: pw.has_changes(&r).map_err(msg)?,
+                errors: count(patchwork_core::issue::Severity::Error),
+                warnings: count(patchwork_core::issue::Severity::Warning),
+            })
+        })
+        .collect()
 }
 
 #[tauri::command]
@@ -965,6 +1077,7 @@ fn create_game(app: State<'_, App>, game: NewGame) -> CmdResult<()> {
         provided: Vec::new(),
         sources,
         kinds: Default::default(),
+        tabs: Vec::new(),
         deployer: DeployerSpec {
             kind: "rules".to_owned(),
             config,
@@ -2132,6 +2245,10 @@ struct Search {
     categories: Vec<String>,
     /// Category ids; mods in any of them are left out.
     excluded_categories: Vec<String>,
+    /// Kinds of mod (see `GameDef::kinds`); mods must be one of them, for
+    /// sources that can tell. Empty for any kind.
+    #[serde(default)]
+    kinds: Vec<String>,
     page: u32,
 }
 
@@ -2155,6 +2272,7 @@ async fn search(app: State<'_, App>, query: Search) -> CmdResult<FoundPage> {
         sort,
         categories,
         excluded_categories,
+        kinds,
         page,
     } = query;
     let query = SearchQuery {
@@ -2162,6 +2280,7 @@ async fn search(app: State<'_, App>, query: Search) -> CmdResult<FoundPage> {
         sort,
         categories,
         excluded_categories,
+        kinds,
         page,
     };
     // a broken entry just hides nothing; the registry test catches it
@@ -2431,6 +2550,8 @@ async fn launch_game(
     .await
     .map_err(msg)?;
     let started = started.map_err(msg)?;
+    // only for the profile overview, so not worth failing over
+    let _ = app.pw.mark_played(&r);
     let how = match &launch.via {
         Via::Steam { .. } => " through Steam".to_owned(),
         Via::Direct => String::new(),
@@ -3025,6 +3146,7 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
+            profile_cards,
             blockers::apply_fix,
             blockers::preview_undeploy,
             undo::begin_change,

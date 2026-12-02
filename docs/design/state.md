@@ -36,6 +36,10 @@ The data folder can be moved somewhere else (Settings → Folders, or
 
 ## Profiles
 
+- `<data>/state.toml`: the current profile (`current_profile`), the one
+  last opened for each game (`last_profiles`), and when each profile's
+  game was last started from patchwork (`played`, Unix seconds by profile
+  id), for the profile overview
 - `<data>/profiles/<id>/profile.toml`: the mods the user asked for
 - `<data>/profiles/<id>/profile.lock`: exactly what they resolved to.
   These two files are the same on every machine; everything specific to one

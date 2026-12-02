@@ -3,13 +3,15 @@
 // system's file picker, and files or folders dropped on the window while a
 // game is open are added the same way. Each one becomes a `local` mod (see
 // local.rs in patchwork-sources): an archive is unpacked, a folder is taken
-// as it is, and any other file is deployed as-is.
+// as it is, and any other file is deployed as-is. Added on a kind's tab
+// (see kinds.js), like Shader packs, a file is said to be of that kind.
 
 import { listen, run, state, status } from "./state.js";
 import { $ } from "./dom.js";
 import { renderProfile } from "./profile.js";
 import { refreshDetails } from "./details.js";
 import { askForProfile } from "./profilestart.js";
+import { addedKind } from "./kinds.js";
 
 /** Whether files are being added, so a second drop waits its turn. */
 let adding = false;
@@ -24,6 +26,7 @@ export async function addFiles(paths, form) {
   if (adding) return status("Still adding the last files", true);
   if (!state.profile && !(await askForProfile(form, { after: true }))) return;
   const p = state.profile;
+  const kind = addedKind();
   adding = true;
   const added = [];
   const failed = [];
@@ -33,7 +36,11 @@ export async function addFiles(paths, form) {
       try {
         const result = await run("add_mod", { id: p.id, source: "local", modId: path });
         added.push(result.name);
-        if (state.profile?.id === p.id) state.profile = result.profile;
+        let profile = result.profile;
+        if (kind && !profile.mods.find((m) => m.name === result.name)?.kind) {
+          profile = await run("set_mod_kind", { id: p.id, name: result.name, kind });
+        }
+        if (state.profile?.id === p.id) state.profile = profile;
       } catch (err) {
         failed.push(`${baseName(path)}: ${err}`);
       }

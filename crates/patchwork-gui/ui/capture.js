@@ -6,7 +6,7 @@
 import { run, state, status } from "./state.js";
 import { $, h } from "./dom.js";
 import { openProfile } from "./profile.js";
-import { deployProfile } from "./deploy.js";
+import { closeDeployMenus, deployProfile } from "./deploy.js";
 
 const dialog = $("#capture-dialog");
 const form = $("#capture-form");
@@ -19,7 +19,7 @@ function showError(err) {
 const files = (n) => `${n} file${n === 1 ? "" : "s"}`;
 
 $("#capture").addEventListener("click", async () => {
-  $("#deploy-menu").open = false;
+  closeDeployMenus();
   const p = state.profile;
   form.reset();
   showError(null);

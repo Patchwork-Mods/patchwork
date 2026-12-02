@@ -3,6 +3,10 @@ id = "minecraft"
 name = "Minecraft: Java Edition"
 description = "Mods, resource packs and shaders from Modrinth, for the Minecraft version and mod loader you pick for each profile. Give a profile an instance of its own and patchwork sets up the game and its mod loader and starts it, signed in with your Microsoft account; or point it at an instance's .minecraft folder from a launcher like Prism."
 
+# Mods, resource packs and shader packs are each listed on a tab of their
+# own (see [kinds] below); instance files go with the mods.
+tabs = ["mod", "resourcepack", "shader"]
+
 # Each profile picks which Minecraft and mod loader it's for, and mods are
 # found to suit them. The instance has to be set up with the same.
 [env.version]

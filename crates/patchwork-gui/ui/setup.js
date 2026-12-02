@@ -1,21 +1,23 @@
-// How the open profile's game is set up to run: what it picks for the
-// game's [env] axes (its mod loader, say) and whether it's deployed to an
-// instance of its own, and its own settings for what starts it there (Java's
-// memory, say). Like the CLI's `env`, `instance` and `runner`. Each change is
-// saved as it's made, and can be undone (see autosave.js).
+// The open profile's Settings tab: renaming it and the like, then how its
+// game is set up to run: what it picks for the game's [env] axes (its mod
+// loader, say) and whether it's deployed to an instance of its own, and its
+// own settings for what starts it there (Java's memory, say). Like the
+// CLI's `env`, `instance` and `runner`. Each change is saved as it's made,
+// and can be undone (see autosave.js).
 
 import { invoke, state, status, windowFixes } from "./state.js";
 import { $, h } from "./dom.js";
-import { openProfile, showProfile } from "./profile.js";
+import { openProfile, runProfileAction, showProfile } from "./profile.js";
+import { selectTab } from "./browse.js";
 import { autosave } from "./autosave.js";
 import { readSetting, settingField } from "./settings.js";
 
-const dialog = $("#profile-settings-dialog");
-const form = $("#profile-settings-form");
-const saving = autosave(dialog);
+/** The tab's key, for selectTab() in browse.js. */
+export const SETTINGS_TAB = "settings";
 
-/** Whether profile `p`'s game has anything to set up per profile. */
-export const hasSetup = (p) => !!p && (p.setup.env.length > 0 || !!p.setup.instance || !!p.setup.runner);
+const page = $("#tab-settings");
+const form = $("#profile-settings-form");
+const saving = autosave(page);
 
 /** A runner setting under a name of its own, apart from the env axes. */
 const runnerSetting = (setting) => ({ ...setting, key: `runner-${setting.key}` });
@@ -66,7 +68,8 @@ function axisField(axis) {
 }
 
 /**
- * What's been looked up for each text axis while the dialog's open, by
+ * What's been looked up for each text axis since the tab was filled in for
+ * another profile, by
  * profile, axis and the picks it was looked up with, as promises.
  */
 const values = new Map();
@@ -102,8 +105,6 @@ function instanceValue(p) {
 
 /** Fills the form in for profile `p`, as it's saved. */
 function fill(p) {
-  $("#profile-settings-title").textContent = `${p.name} settings`;
-
   $("#profile-settings-env").hidden = !p.setup.env.length;
   $("#profile-settings-axes").replaceChildren(...p.setup.env.map(axisField));
   loadValues(p);
@@ -131,19 +132,45 @@ $("#profile-settings-open").addEventListener("click", () =>
   ),
 );
 
-async function openSetup() {
+/** The profile the tab was last filled in for. */
+let shown = null;
+
+/**
+ * Fills the tab in for the open profile, as it's saved: afresh for another
+ * profile, otherwise keeping focus and typing that isn't saved yet. Run by
+ * selectTab() each time the tab's shown, and so each time the profile is.
+ */
+export async function showSetup() {
   const p = state.profile;
-  values.clear();
-  fill(p);
-  saving.open({ key: p.id });
+  if (!p) return;
+  if (shown !== p.id) {
+    shown = p.id;
+    values.clear();
+    saving.use(p.id);
+    saving.hideError();
+    fill(p);
+    return;
+  }
+  await saving.refill(() => fill(p));
 }
 
-$("#profile-settings").addEventListener("click", () => openSetup().catch(() => {}));
+/**
+ * Called by selectTab() when the tab's left: typing that isn't saved yet
+ * is saved, as closing a settings dialog does (see autosave.js).
+ */
+export function leaveSetup() {
+  page.dispatchEvent(new Event("close"));
+}
+
+// Rename, Duplicate, ... do what the profile's right-click menu does.
+for (const button of page.querySelectorAll("[data-profile-action]")) {
+  button.addEventListener("click", () => runProfileAction(button.dataset.profileAction));
+}
 
 // A blocker's Open profile settings (see state.js). What it was for is
 // tried again once the settings are saved, by whoever does it.
 windowFixes.profileSettings = async () => {
-  await openSetup().catch(() => {});
+  selectTab(SETTINGS_TAB);
   return false;
 };
 
@@ -157,13 +184,12 @@ async function update(id, save) {
   try {
     detail = await save();
   } catch (err) {
+    // which shows it again, so the tab's filled in as it's saved
     await openProfile(id).catch(() => {});
-    if (state.profile?.id === id && dialog.open) await saving.refill(() => fill(state.profile));
     throw err;
   }
   if (!detail || state.profile?.id !== id) return;
   showProfile(detail);
-  if (dialog.open) await saving.refill(() => fill(state.profile));
 }
 
 /** Where profile `id` is deployed: "" for the game's default, "on" or "off". */

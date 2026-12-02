@@ -237,6 +237,7 @@ fn hitman_def() -> GameDef {
         provided: Vec::new(),
         sources: Default::default(),
         kinds: Default::default(),
+        tabs: Vec::new(),
         deployer: DeployerSpec {
             kind: "smf".to_owned(),
             config: toml::Table::new(),

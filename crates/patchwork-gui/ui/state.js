@@ -50,9 +50,11 @@ export const state = {
   /** The game being looked at, or null on the game picker. */
   game: null,
   profile: null,
-  /** The open tab: "mods", a list's (see listTab in list.js), "config" or
-   * "add". */
+  /** The open tab: "mods" or another kind's (see kinds.js), a list's (see
+   * listTab in list.js), "config", "add" or "settings". */
   tab: "mods",
+  /** The kind tab last shown, which adding mods is for; see kinds.js. */
+  kindTab: "mods",
   /** What the open list's tab is showing, from list in main.rs. */
   list: null,
   /** The Add mods tab's last search, from searchAll() in browse.js. */

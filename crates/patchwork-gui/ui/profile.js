@@ -21,14 +21,15 @@ import { loadModConfigs } from "./config.js";
 import { modSearch } from "./toolbar.js";
 import { renderTabs } from "./browse.js";
 import { clearLink } from "./addlink.js";
-import { markUpdates } from "./deploy.js";
+import { deploysOnPlay, markUpdates } from "./deploy.js";
 import { renderPlay } from "./play.js";
 import { go } from "./nav.js";
-import { hasSetup, setupSummary } from "./setup.js";
+import { setupSummary } from "./setup.js";
 import { showGameVersions } from "./gameversions.js";
 import { profileStarter } from "./profilestart.js";
 import { renderNotices } from "./requirements.js";
 import { gameArt } from "./games.js";
+import { leaveOverview, overviewShown, renderOverview, showOverview } from "./overview.js";
 
 /** Reloads everything, staying on whichever screen and profile is open. */
 export async function refresh() {
@@ -37,7 +38,7 @@ export async function refresh() {
   if (state.game && gameInfo(state.game)) {
     renderSidebar();
     if (state.profile) await openProfile(state.profile.id);
-    else renderProfile();
+    else if (!overviewShown()) renderProfile();
   } else {
     await showGames();
   }
@@ -46,10 +47,25 @@ export async function refresh() {
 export function renderSidebar() {
   const game = gameInfo(state.game);
   const current = state.profile?.id;
-  $("#game-title").textContent = game.name;
+  // the game's name opens its profile overview
+  $("#game-title").replaceChildren(
+    h(
+      "button",
+      {
+        type: "button",
+        class: "game-title-link",
+        title: `All of ${game.name}'s profiles`,
+        "aria-current": String(overviewShown()),
+        onclick: () => go(showOverview),
+      },
+      game.name,
+    ),
+  );
   $("#game-art").replaceWith(gameArt(game, "game-art"));
   mountStarter("#new-profile-start", game.id, { placeholder: "Name, code or ticket" });
   const ps = profilesOf(game.id);
+  // profiles with folders of their own can differ a lot, so say how
+  const summaries = game.ownFolders;
   // with none yet, the Mods tab has the same box, bigger
   $("#new-profile").hidden = !ps.length;
   $("#profiles").replaceChildren(
@@ -63,6 +79,7 @@ export function renderSidebar() {
           title: p.name,
         },
         h("span", { class: "profile-name" }, p.name),
+        summaries && p.summary && h("span", { class: "profile-summary muted" }, p.summary),
         // in the compact sidebar (see sidebar.js)
         h("span", { class: "profile-short", "aria-hidden": "true" }, [...p.name].slice(0, 3).join("")),
         p.sync &&
@@ -84,6 +101,7 @@ export function renderSidebar() {
   if (!ps.length) {
     $("#profiles").append(h("p", { class: "muted" }, "No profiles yet."));
   }
+  renderOverview();
 }
 
 export async function switchProfile(id) {
@@ -107,6 +125,7 @@ export async function openProfile(id, options) {
  * search stays, for a profile made to add one of its mods to.
  */
 export function showProfile(profile, { keepMods = false, keepSearch = false } = {}) {
+  leaveOverview();
   state.profile = profile;
   // The sidebar counts come from the overview, which commands that return
   // the changed profile (like adding a mod) don't reload.
@@ -130,6 +149,11 @@ export function showProfile(profile, { keepMods = false, keepSearch = false } = 
  * (`state.job`), the button that started it is Cancel and the rest wait.
  */
 export function renderDeploy(p) {
+  const onPlay = deploysOnPlay(p);
+  $("#deploy-split").hidden = onPlay;
+  // back from Play's menu (see renderPlay() in play.js)
+  if (!onPlay) $("#deploy-menu .menu-items").append(...deployItems());
+  renderDeployMark(p, onPlay);
   const deploy = $("#deploy");
   const busy = state.job?.button === "#deploy";
   deploy.textContent = busy ? (state.job.cancelled ? "Cancelling…" : "Cancel") : "Deploy";
@@ -150,10 +174,10 @@ export function renderDeploy(p) {
 }
 
 export function renderProfile({ keepMods = false } = {}) {
+  leaveOverview();
   const p = state.profile;
   renderDeploy(p);
   renderNotices();
-  $("#profile-settings").hidden = !hasSetup(p);
   $("#revert").hidden = !p?.hasChanges;
   $("#update").disabled = !p?.mods.length;
   markUpdates();
@@ -196,6 +220,29 @@ export function renderProfile({ keepMods = false } = {}) {
     ),
   );
   renderTabs();
+}
+
+/** The items of Deploy's menu, wherever they are: there, or in Play's. */
+export const deployItems = () => ["#verify-deploy", "#capture", "#history", "#undeploy"].map((s) => $(s));
+
+/**
+ * For games that deploy as part of Play, says by the profile's name when
+ * what's deployed isn't the profile as it is now, as the Deploy button
+ * standing out says it for the others. It's a button that deploys, for
+ * people who start the game outside patchwork; it's only there when
+ * there's something to deploy, so it costs no room otherwise.
+ */
+function renderDeployMark(p, onPlay) {
+  const mark = $("#deploy-mark");
+  const status = p?.deployStatus;
+  mark.hidden = !onPlay || !p.install || status === "deployed";
+  if (mark.hidden) return;
+  mark.disabled = !!state.job;
+  mark.replaceChildren(
+    status === "stale" ? "Changes not deployed" : "Not deployed",
+    h("span", { class: "deploy-mark-action" }, "Deploy"),
+  );
+  mark.title = "Deploy without playing (Play deploys first anyway)";
 }
 
 /** Says which Steam beta branch the game is on, if it's on one. */
@@ -265,7 +312,18 @@ let menuProfile = null;
 /** The profile the menu was opened on, for items wired up elsewhere. */
 export const menuTarget = () => menuProfile;
 
-function openProfileMenu(e, profile) {
+/**
+ * Does what the menu's item `selector` (like "#rename-profile") does, to
+ * the open profile: for its Settings tab's buttons (see setup.js).
+ */
+export function runProfileAction(selector) {
+  const profile = state.overview.profiles.find((p) => p.id === state.profile?.id);
+  if (!profile) return;
+  menuProfile = profile;
+  $(selector).click();
+}
+
+export function openProfileMenu(e, profile) {
   e.preventDefault();
   menuProfile = profile;
   profileMenu.hidden = false;

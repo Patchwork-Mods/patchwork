@@ -176,7 +176,6 @@ button:where(
       .edit-game,
       .game-card,
       #game-settings,
-      #profile-settings,
       :is(.menu-items, .card-update, .settings-menu, .color-pick-popover) button
     )
   ),
@@ -201,7 +200,7 @@ button:where(
 
 /* Deploy: the jump drive, charged. */
 button.primary,
-#deploy.primary + .menu > summary {
+.split > button.primary + .menu > summary {
   --ftl-edge: var(--ftl-green);
   --ftl-fill: var(--ftl-green);
 }
@@ -220,8 +219,8 @@ dialog button.danger-text {
 button:hover:not(:disabled),
 .menu summary:hover,
 .menu[open] > summary,
-#deploy.primary + .menu > summary:hover,
-#deploy.primary + .menu[open] > summary,
+.split > button.primary + .menu > summary:hover,
+.split > button.primary + .menu[open] > summary,
 #update.has-updates:hover:not(:disabled) {
   --ftl-edge: var(--ftl-yellow);
   --ftl-fill: var(--ftl-yellow);
@@ -463,14 +462,14 @@ dialog::backdrop {
 fieldset,
 #settings-dialog fieldset,
 #game-settings-dialog fieldset,
-#profile-settings-dialog fieldset {
+#tab-settings fieldset {
   border: 4px solid var(--ftl-white);
   border-radius: 0;
   background: none;
 }
 
 legend,
-#profile-settings-dialog legend {
+#tab-settings legend {
   padding: 0 6px;
   color: var(--ftl-white);
   font-size: 15px;

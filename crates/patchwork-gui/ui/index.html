@@ -113,20 +113,37 @@
 		</aside>
 
 		<main id="main" hidden>
+			<!-- The game's home page: a card per profile, in place of the sidebar,
+			     header and tabs; games whose profiles have folders of their own
+			     open on it, and the game's name in the sidebar opens it. See
+			     overview.js. -->
+			<section id="profile-overview" hidden>
+				<button id="overview-back" class="back" title="All games"><span aria-hidden="true">←</span> All games</button>
+				<header class="overview-head">
+					<div id="overview-art" class="game-art" aria-hidden="true"></div>
+					<div>
+						<h2 id="overview-title"></h2>
+						<p id="overview-meta" class="muted"></p>
+					</div>
+					<button id="overview-settings" title="Game settings" aria-label="Game settings">
+					<svg viewBox="0 0 24 24" aria-hidden="true">
+						<circle cx="12" cy="12" r="3"/>
+						<path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>
+					</svg>
+				</button>
+				</header>
+				<ul id="overview-cards" class="profile-grid"></ul>
+			</section>
 			<header id="profile-header">
 				<div>
 					<div class="profile-heading">
 						<h2 id="profile-title">No profile yet</h2>
 						<!-- The Steam beta branch the game is on, if any; see profile.js. -->
 						<span id="steam-branch" class="badge" hidden></span>
-						<!-- Only for games with anything to set up per profile, like
-						     Minecraft's mod loader; see setup.js. -->
-						<button id="profile-settings" title="Profile settings" aria-label="Profile settings" hidden>
-							<svg viewBox="0 0 24 24" aria-hidden="true">
-								<circle cx="12" cy="12" r="3"/>
-								<path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>
-							</svg>
-						</button>
+						<!-- For games with Play: that what's deployed isn't this profile as
+						     it is now, which Play deploys first; clicking it deploys
+						     without playing. See profile.js. -->
+						<button type="button" id="deploy-mark" class="badge" hidden></button>
 					</div>
 					<p id="profile-meta" class="muted"></p>
 				</div>
@@ -142,7 +159,9 @@
 				<button id="update" title="Update all mods that are set to Auto" disabled>Update</button>
 				<!-- Deploy, with the less common things to do in a menu joined on
              its right; see deploy.js. -->
-				<div class="split">
+				<!-- Hidden for games with Play, whose menu then has these items, as
+				     Play deploys first; see renderDeploy() in profile.js. -->
+				<div class="split" id="deploy-split">
 					<button id="deploy" disabled>Deploy</button>
 					<details id="deploy-menu" class="menu">
 						<summary title="More deploy options" aria-label="More deploy options"></summary>
@@ -174,7 +193,7 @@
 					<!-- Play, with the other ways to start the game in a menu joined on
 					     its right; see play.js. Hidden until the game's folder is known. -->
 					<div class="split" id="play-split" hidden>
-						<button id="play">Play</button>
+						<button id="play" class="primary">Play</button>
 						<details id="play-menu" class="menu">
 							<summary title="Launch options" aria-label="Launch options"></summary>
 							<div id="play-options" class="menu-items" role="menu"></div>
@@ -219,6 +238,10 @@
 						<button type="submit" class="link-submit" hidden>Add</button>
 						<!-- Adds mods from files on this computer; see addfile.js. -->
 						<button type="button" class="link-pick-file" title="Add mods from files on this computer (or drop them on the window)">From file…</button>
+						<!-- Opens #tab-browse to search for more of the tab's kind of
+						     mod; its words are the kind's (see renderKindTab() in
+						     browse.js). -->
+						<button type="button" id="mods-add" class="primary">Add mods</button>
 					</div>
 					<!-- What Enter does: adds the mod for a link, or searches a source
 					     for more mods (#mods-more); see sourcesearch.js. -->
@@ -353,6 +376,9 @@
 			     or adds the mod from a link pasted into it (see addlink.js and
 			     browse.js). -->
 			<section id="tab-browse" class="tab" hidden>
+				<!-- Back to the kind tab it was opened from, while there's a
+				     profile; see renderKindTab() in browse.js. -->
+				<button type="button" id="browse-back" class="link" hidden>← Mods</button>
 				<form id="browse-link" class="link-form stack">
 					<div class="row">
 						<input id="browse-search" class="link-url" name="link" type="search" placeholder="Search mods or paste a link" aria-label="Search for mods, or add one from a link" title="Searches every source ticked below, or adds a mod from a link" autocomplete="off" spellcheck="false">
@@ -400,6 +426,60 @@
 				<ul id="results" class="result-grid"></ul>
 				<!-- Scrolling near this loads the next page; see showMore() in browse.js. -->
 				<p id="more" class="muted" hidden>Loading more…</p>
+			</section>
+			<!-- The open profile's settings, for every game: renaming and the like,
+			     then what it picks about the game it runs and whether it has an
+			     instance of its own on this machine, for games with any; see
+			     setup.js. Changes save as they're made, and can be undone (see
+			     autosave.js). -->
+			<section id="tab-settings" class="tab" hidden>
+				<form id="profile-settings-form" class="stack">
+					<header class="settings-header">
+						<div class="row settings-title">
+							<p class="muted">Changes save as they're made.</p>
+						</div>
+					</header>
+					<fieldset id="profile-settings-profile" class="stack">
+						<legend>Profile</legend>
+						<div class="row">
+							<button type="button" data-profile-action="#rename-profile">Rename…</button>
+							<button type="button" data-profile-action="#duplicate-profile">Duplicate…</button>
+							<button type="button" data-profile-action="#export-profile">Export…</button>
+							<button type="button" data-profile-action="#share-profile">Share…</button>
+							<button type="button" data-profile-action="#delete-profile" class="danger-text">Delete…</button>
+						</div>
+					</fieldset>
+					<fieldset id="profile-settings-env" class="stack" hidden>
+						<legend>Game</legend>
+						<div id="profile-settings-axes" class="stack"></div>
+						<small class="muted">Changing these finds the version of each mod that suits them, which can mean
+							downloading.</small>
+					</fieldset>
+					<fieldset id="profile-settings-instance" class="stack" hidden>
+						<legend>Where it's deployed</legend>
+						<label class="field">
+							<span>Deploy to</span>
+							<select name="instance" data-label="folder it deploys to">
+								<option value="">Default</option>
+								<option value="on">A folder of its own</option>
+								<option value="off">The game's folder</option>
+							</select>
+							<span class="row">
+								<small id="profile-settings-dir" class="muted grow"></small>
+								<button type="button" id="profile-settings-open" title="Open the profile's own folder">Open</button>
+							</span>
+							<small class="muted">Only on this computer. Undeploy first to change this while it's deployed.</small>
+						</label>
+					</fieldset>
+					<fieldset id="profile-settings-runner" class="stack" hidden>
+						<legend id="profile-settings-runner-name">Starting it</legend>
+						<div id="profile-settings-runner-fields" class="stack"></div>
+						<small class="muted">Only on this computer, and only for this profile. Left empty, it's what the
+							game's settings say.</small>
+					</fieldset>
+					<p id="profile-settings-error" class="error settings-error" hidden></p>
+					<small class="muted settings-saved"></small>
+				</form>
 			</section>
 		</main>
 
@@ -746,53 +826,6 @@
 					<p id="appearance-problems" class="error" hidden></p>
 				</fieldset>
 				<p id="settings-error" class="error settings-error" hidden></p>
-				<div class="row end">
-					<small class="muted settings-saved"></small>
-					<button type="button" value="cancel" formnovalidate>Close</button>
-				</div>
-			</form>
-		</dialog>
-
-		<!-- The open profile's settings: what it picks about the game it runs
-		     and whether it has an instance of its own on this machine; see
-		     setup.js. Changes save as they're made, and can be undone (see
-		     autosave.js). -->
-		<dialog id="profile-settings-dialog" class="settings">
-			<form id="profile-settings-form" method="dialog" class="stack">
-				<header class="settings-header">
-					<div class="row settings-title">
-						<h2 id="profile-settings-title">Profile settings</h2>
-					</div>
-				</header>
-				<fieldset id="profile-settings-env" class="stack" hidden>
-					<legend>Game</legend>
-					<div id="profile-settings-axes" class="stack"></div>
-					<small class="muted">Changing these finds the version of each mod that suits them, which can mean
-						downloading.</small>
-				</fieldset>
-				<fieldset id="profile-settings-instance" class="stack" hidden>
-					<legend>Where it's deployed</legend>
-					<label class="field">
-						<span>Deploy to</span>
-						<select name="instance" data-label="folder it deploys to">
-							<option value="">Default</option>
-							<option value="on">A folder of its own</option>
-							<option value="off">The game's folder</option>
-						</select>
-						<span class="row">
-							<small id="profile-settings-dir" class="muted grow"></small>
-							<button type="button" id="profile-settings-open" title="Open the profile's own folder">Open</button>
-						</span>
-						<small class="muted">Only on this computer. Undeploy first to change this while it's deployed.</small>
-					</label>
-				</fieldset>
-				<fieldset id="profile-settings-runner" class="stack" hidden>
-					<legend id="profile-settings-runner-name">Starting it</legend>
-					<div id="profile-settings-runner-fields" class="stack"></div>
-					<small class="muted">Only on this computer, and only for this profile. Left empty, it's what the
-						game's settings say.</small>
-				</fieldset>
-				<p id="profile-settings-error" class="error settings-error" hidden></p>
 				<div class="row end">
 					<small class="muted settings-saved"></small>
 					<button type="button" value="cancel" formnovalidate>Close</button>

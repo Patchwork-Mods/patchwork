@@ -583,6 +583,18 @@ fn index(sort: SortBy) -> &'static str {
     }
 }
 
+/// Which of the game's project `types` a search looks through: those of
+/// the query's kinds, if it says, or all of them.
+fn search_types(types: Vec<String>, query: &SearchQuery) -> Vec<String> {
+    if query.kinds.is_empty() {
+        return types;
+    }
+    types
+        .into_iter()
+        .filter(|t| query.kinds.contains(t))
+        .collect()
+}
+
 /// The search's facets: lists that are all required, of which any one
 /// item will do.
 fn facets(types: &[String], filter: &Filter, query: &SearchQuery) -> Vec<Vec<String>> {
@@ -816,16 +828,22 @@ impl Source for Modrinth {
 
     /// Pages are 20 projects, of the game definition's `project_types`,
     /// that suit the profile. Without a sort, text searches are by
-    /// relevance and the rest most downloaded first.
+    /// relevance and the rest most downloaded first. A project type is the
+    /// kind of mod a project is (see [`kind`]), so the query's kinds pick
+    /// which of the types to search.
     async fn search(&self, ctx: &SourceContext<'_>, query: &SearchQuery) -> Result<SearchPage> {
         let config = config(ctx)?;
         let filter = Filter::new(ctx, &config, None);
-        let types = config.project_types;
+        let types = search_types(config.project_types.clone(), query);
         let text = query.text();
         let sort = query.sort.unwrap_or(match text {
             Some(_) => SortBy::Relevance,
             None => SortBy::Downloads,
         });
+        if types.is_empty() {
+            // none of the kinds asked for are on Modrinth
+            return Ok(SearchPage::empty(sort));
+        }
         let mut params = vec![
             (
                 "facets",

@@ -80,6 +80,10 @@ pub struct SearchQuery {
     pub categories: Vec<String>,
     /// [`Category::id`]s; mods in any of them are left out.
     pub excluded_categories: Vec<String>,
+    /// Kinds of mod (the game's [`GameDef::kinds`](crate::game::GameDef::kinds)
+    /// ids, like `shader`); mods must be one of them. Empty for any kind.
+    /// Sources that can't tell kinds apart in a search ignore it.
+    pub kinds: Vec<String>,
     /// Zero-based. Sources choose their own page size.
     pub page: u32,
 }

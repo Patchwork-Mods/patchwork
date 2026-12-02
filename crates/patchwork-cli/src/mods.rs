@@ -275,6 +275,11 @@ pub(crate) struct Search {
     /// several.
     #[arg(short = 'x', long = "exclude")]
     excluded_categories: Vec<String>,
+    /// Only show this kind of mod, like `shader` (see `patchwork kind`);
+    /// repeat for any of several. Sources that can't tell kinds apart
+    /// show every kind.
+    #[arg(short, long = "kind")]
+    kinds: Vec<String>,
     #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..))]
     page: u32,
     /// List the categories and sorts instead of searching.
@@ -291,6 +296,7 @@ pub(crate) async fn search(pw: &Patchwork, explicit: &Option<String>, args: Sear
         sort,
         categories,
         excluded_categories,
+        kinds,
         page,
         list_categories,
     } = args;
@@ -320,6 +326,7 @@ pub(crate) async fn search(pw: &Patchwork, explicit: &Option<String>, args: Sear
         sort,
         categories,
         excluded_categories,
+        kinds,
         page: page - 1,
     };
     print_search(pw, &game, &source, &query).await?;

@@ -249,6 +249,7 @@ fn sides_are_left_out_of_search_filters() {
     let query = SearchQuery {
         categories: vec!["side:client".to_owned()],
         excluded_categories: vec!["side:server".to_owned(), "magic".to_owned()],
+        kinds: Vec::new(),
         ..Default::default()
     };
     let facets = facets(&["mod".to_owned()], &filter, &query);
@@ -362,6 +363,7 @@ fn searches_only_need_mods_to_run_on_the_loader() {
     let query = SearchQuery {
         categories: vec!["optimization".into(), "utility".into()],
         excluded_categories: vec!["cursed".into()],
+        kinds: Vec::new(),
         ..Default::default()
     };
     assert_eq!(
@@ -486,4 +488,23 @@ async fn resolves_sodium_for_fabric() {
         .unwrap()
         .unwrap();
     assert_eq!(summary.categories[0].name, "Client-side");
+}
+
+#[test]
+fn searches_only_the_project_types_of_the_kinds_asked_for() {
+    let types = || {
+        vec![
+            "mod".to_owned(),
+            "resourcepack".to_owned(),
+            "shader".to_owned(),
+        ]
+    };
+    let query = |kinds: &[&str]| SearchQuery {
+        kinds: kinds.iter().map(|k| k.to_string()).collect(),
+        ..Default::default()
+    };
+    assert_eq!(search_types(types(), &query(&[])), types());
+    assert_eq!(search_types(types(), &query(&["shader"])), ["shader"]);
+    // kinds Modrinth doesn't have leave nothing to search
+    assert!(search_types(types(), &query(&["instance"])).is_empty());
 }

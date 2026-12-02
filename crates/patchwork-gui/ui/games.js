@@ -10,6 +10,7 @@ import { openSettings, readSetting, settingField } from "./settings.js";
 import { applyTheme, renderGameTheme } from "./theme.js";
 import { renderGameAppearance, saveGameAppearance, setGameAppearance } from "./editgame.js";
 import { autosave } from "./autosave.js";
+import { leaveOverview, opensOnOverview, showOverview } from "./overview.js";
 
 function showScreen(screen) {
   if (screen !== "games" && document.body.dataset.screen === "games") trimOthers();
@@ -538,8 +539,9 @@ gameSearch.addEventListener("keydown", (e) => {
 });
 
 /**
- * Shows a game's profiles, opening `profile` if given, or else the one last
- * used for this game, or else its first one.
+ * Shows a game's profiles, opening `profile` if given. Otherwise a game
+ * whose profiles have folders of their own opens on its profile overview,
+ * and any other on the profile last used for it, or else its first one.
  */
 export async function openGame(id, profile = null) {
   state.game = id;
@@ -547,12 +549,15 @@ export async function openGame(id, profile = null) {
   // a profile opening forgets these too, but there may not be one
   state.search = null;
   state.filters = {};
+  leaveOverview();
   selectTab("mods");
+  const overview = !profile && opensOnOverview(id);
   const pick = opened(profilesOf(id), profile);
   // Load before showing the screen, so the last game's mods don't flash up
   // while this one's profile is fetched.
   try {
-    if (pick) await switchProfile(pick.id);
+    if (overview) showOverview();
+    else if (pick) await switchProfile(pick.id);
     else renderProfile();
   } finally {
     await applyTheme(id);

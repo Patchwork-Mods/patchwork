@@ -183,7 +183,6 @@ button:not(
     .remove,
     .theme-choice,
     #game-settings,
-    #profile-settings,
     :is(.menu-items, .card-update, .settings-menu, .tabs, #profiles) button
   ),
 .menu summary {
@@ -208,7 +207,6 @@ button:not(
     .remove,
     .theme-choice,
     #game-settings,
-    #profile-settings,
     :is(.menu-items, .card-update, .settings-menu, .tabs, #profiles) button
   ):hover:not(:disabled),
 .menu summary:hover,
@@ -219,14 +217,14 @@ button:not(
 }
 
 button.primary,
-#deploy.primary + .menu > summary {
+.split > button.primary + .menu > summary {
   background: linear-gradient(180deg, #6a4a20, #3e2a12);
   border-color: var(--bg3-gold-bright);
   color: #f6e6bd;
 }
 
 button.primary:hover:not(:disabled),
-#deploy.primary + .menu > summary:hover {
+.split > button.primary + .menu > summary:hover {
   background: linear-gradient(180deg, #7d5726, #4a3216);
   color: #fff4d6;
   box-shadow: 0 0 12px rgb(230 201 138 / 0.3);

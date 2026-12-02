@@ -121,6 +121,10 @@ pub(crate) async fn launch(pw: &Patchwork, explicit: &Option<String>, args: Laun
         eprintln!("warning: Steam doesn't look to be running, and the game may need it");
     }
     let started = launch.spawn(&pw.paths().launch_log(&loaded.game))?;
+    // only for the GUI's profile overview, so not worth failing over
+    if let Err(e) = pw.mark_played(&profile) {
+        eprintln!("warning: couldn't note when the game was played: {e}");
+    }
     if !started.added_overrides.is_empty() {
         println!(
             "told Wine in the game's prefix to load the game's own {}",

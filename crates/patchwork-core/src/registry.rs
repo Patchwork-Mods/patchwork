@@ -263,6 +263,12 @@ impl Registry {
         let value: GameDef = toml::Value::Table(merged.clone())
             .try_into()
             .map_err(|e| Error::parse(path, e))?;
+        if let Some(tab) = value.tabs.iter().find(|t| !value.kinds.contains_key(*t)) {
+            return Err(Error::parse(
+                path,
+                format!("`tabs` has `{tab}`, which isn't one of the game's `kinds`"),
+            ));
+        }
         let hash = hash_table(&merged, COSMETIC_GAME_FIELDS);
         self.games.insert(
             id.to_owned(),
@@ -384,6 +390,7 @@ const COSMETIC_GAME_FIELDS: &[&str] = &[
     "detect",
     "launch",
     "provided",
+    "tabs",
 ];
 
 /// Moves what game definitions used to have where it is now, so older

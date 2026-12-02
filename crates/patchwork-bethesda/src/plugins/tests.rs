@@ -78,6 +78,7 @@ impl Env {
             provided: Vec::new(),
             sources: Default::default(),
             kinds: Default::default(),
+            tabs: Vec::new(),
             deployer: DeployerSpec {
                 kind: KIND.to_owned(),
                 config: toml::from_str(CONFIG).unwrap(),

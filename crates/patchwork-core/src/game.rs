@@ -57,6 +57,15 @@ pub struct GameDef {
     /// ```
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub kinds: BTreeMap<String, KindDef>,
+    /// The kinds of mod that frontends list apart, each on a tab of its
+    /// own, in this order. Mods of other kinds, or none, go on the first.
+    /// Empty to list every mod together.
+    ///
+    /// ```toml
+    /// tabs = ["mod", "resourcepack", "shader"]
+    /// ```
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tabs: Vec<String>,
     pub deployer: DeployerSpec,
     /// How files get from the store into the game directory.
     #[serde(default)]
@@ -110,6 +119,19 @@ pub struct KindDef {
     /// A line on what it is or where it goes, if the name isn't enough.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// What more than one is called, like `Resource packs`, for its tab
+    /// (see [`GameDef::tabs`]); the name with an `s` if not given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plural: Option<String>,
+}
+
+impl KindDef {
+    /// What more than one is called; see [`KindDef::plural`].
+    pub fn plural(&self) -> String {
+        self.plural
+            .clone()
+            .unwrap_or_else(|| format!("{}s", self.name))
+    }
 }
 
 /// A `#rrggbb` or `#rgb` colour, such as a game's accent. Only hex, so it

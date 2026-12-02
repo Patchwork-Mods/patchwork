@@ -310,7 +310,6 @@ button:not(
     .remove,
     .theme-choice,
     #game-settings,
-    #profile-settings,
     :is(.menu-items, .card-update, .settings-menu, .tabs, #profiles) button
   ),
 .menu summary {
@@ -331,7 +330,6 @@ button:not(
     .remove,
     .theme-choice,
     #game-settings,
-    #profile-settings,
     :is(.menu-items, .card-update, .settings-menu, .tabs, #profiles) button
   ):hover:not(:disabled),
 .menu summary:hover,
@@ -340,13 +338,13 @@ button:not(
 }
 
 button.primary,
-#deploy.primary + .menu > summary {
+.split > button.primary + .menu > summary {
   background: var(--hk-blue);
   color: #fff;
 }
 
 button.primary:hover:not(:disabled),
-#deploy.primary + .menu > summary:hover {
+.split > button.primary + .menu > summary:hover {
   background: #4f6f9f;
 }
 
