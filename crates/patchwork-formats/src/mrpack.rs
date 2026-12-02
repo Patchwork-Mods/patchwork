@@ -171,14 +171,21 @@ impl ProfileFormat for Mrpack {
             ));
         }
 
-        // Each mod is named as its source has it, if it can say.
+        // Each mod is named as its source has it, if it can say, and pinned
+        // by version number rather than by the id its link has.
         let named: Vec<(ModSpec, String)> = stream::iter(specs)
-            .map(|(spec, fallback)| async move {
+            .map(|(mut spec, fallback)| async move {
                 let name = match ctx.source(&spec.source) {
                     Ok(Some((source, source_ctx))) => {
                         ctx.reporter.report(Event::Resolving {
                             name: fallback.clone(),
                         });
+                        if let Some(version) = &spec.version
+                            && let Ok(Some(number)) =
+                                source.version_number(&source_ctx, &spec.id, version).await
+                        {
+                            spec.version = Some(number);
+                        }
                         source
                             .summary(&source_ctx, &spec.id)
                             .await

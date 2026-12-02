@@ -1191,11 +1191,19 @@ impl Patchwork {
                 loaded.label()
             )));
         }
+        let version = match spec.version {
+            Some(version) => Some(
+                self.version_number(&loaded.game, &spec.source, &id, &version)
+                    .await
+                    .unwrap_or(version),
+            ),
+            None => None,
+        };
         let added = ProfileMod {
             name,
             source: spec.source,
             id,
-            version: spec.version,
+            version,
             enabled,
             priority: 0,
             game_versions: None,
@@ -1211,6 +1219,34 @@ impl Patchwork {
         loaded.mods.push(added.clone());
         self.save_profile(profile, &loaded)?;
         Ok(added)
+    }
+
+    /// The number `version` of a mod goes by, if the source says it's
+    /// spelled another way (see [`Source::version_number`]). A source that
+    /// can't be asked leaves it as it is.
+    async fn version_number(
+        &self,
+        game: &str,
+        source: &str,
+        id: &str,
+        version: &str,
+    ) -> Option<String> {
+        let registry = self.registry();
+        let def = &registry.game(game).ok()?.value;
+        let settings = self.settings();
+        let ctx = SourceContext {
+            game: def,
+            config: def.sources.get(source),
+            settings: settings.source(source),
+            env: None,
+            links: registry.links(),
+        };
+        self.source(source)
+            .ok()?
+            .version_number(&ctx, id, version)
+            .await
+            .ok()
+            .flatten()
     }
 
     pub fn remove_mod(&self, profile: &ProfileRef, name: &str) -> Result<()> {

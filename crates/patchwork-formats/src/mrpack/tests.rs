@@ -59,6 +59,16 @@ impl Source for FakeModrinth {
         }))
     }
 
+    /// Knows one version id's number, as if the other were unknown.
+    async fn version_number(
+        &self,
+        _: &SourceContext<'_>,
+        _: &str,
+        version: &str,
+    ) -> Result<Option<String>> {
+        Ok((version == "u1OEbNKx").then(|| "mc1.21.1-0.6.13-fabric".to_owned()))
+    }
+
     async fn summary(
         &self,
         _: &SourceContext<'_>,
@@ -204,7 +214,12 @@ async fn imports_a_modpack() {
     assert_eq!(
         mods,
         [
-            ("Name of AANobbMI", "modrinth", "AANobbMI", Some("u1OEbNKx")),
+            (
+                "Name of AANobbMI",
+                "modrinth",
+                "AANobbMI",
+                Some("mc1.21.1-0.6.13-fabric")
+            ),
             ("Name of gvQqBUqZ", "modrinth", "gvQqBUqZ", Some("abcdEFGH")),
             (
                 "elsewhere-1.2",

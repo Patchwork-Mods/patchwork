@@ -768,6 +768,17 @@ impl Source for Modrinth {
         Ok(Some(project_to_summary(project(id).await?)))
     }
 
+    /// Modrinth takes a version's id or its number in the same place.
+    async fn version_number(
+        &self,
+        _ctx: &SourceContext<'_>,
+        id: &str,
+        version: &str,
+    ) -> Result<Option<String>> {
+        let found: Version = get_json(&format!("{API}/project/{id}/version/{version}")).await?;
+        Ok((found.version_number != version).then_some(found.version_number))
+    }
+
     /// Each version's notes, for the versions that suit the profile, from
     /// `version` back.
     async fn changelog(

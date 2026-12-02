@@ -493,6 +493,19 @@ pub trait Source: Send + Sync {
         Ok(None)
     }
 
+    /// The number `version` of `id` goes by, when `version` names it some
+    /// other way (Modrinth's version ids, say, which links to a version and
+    /// modpacks use), so pins can be kept as numbers people know.
+    /// `Ok(None)` means it's already the number, or the source can't tell.
+    async fn version_number(
+        &self,
+        _ctx: &SourceContext<'_>,
+        _id: &str,
+        _version: &str,
+    ) -> Result<Option<String>> {
+        Ok(None)
+    }
+
     /// `id`'s changelog as of `version` (the newest if `None`), newest entry
     /// first. Empty means the source has none for it.
     async fn changelog(
