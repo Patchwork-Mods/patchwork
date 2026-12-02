@@ -44,8 +44,8 @@ use patchwork_core::compat::{EnvSupport, GameVersions};
 use patchwork_core::game::{EnvDefs, GameDef};
 use patchwork_core::search::{Category, ModSummary, SearchPage, SearchQuery, SortBy};
 use patchwork_core::source::{
-    ArtifactFormat, ArtifactLocation, Dependency, ModSpec, Need, ResolvedMod, SoftDependency,
-    Source, SourceContext, VersionReq, url_parts,
+    ArtifactFormat, ArtifactLocation, Dependency, ModSpec, Need, Pack, PackVersion, ResolvedMod,
+    SoftDependency, Source, SourceContext, VersionReq, url_parts,
 };
 use patchwork_core::versions::{Channel, VersionInfo, Versions};
 use serde::Deserialize;
@@ -112,6 +112,7 @@ struct Version {
     files: Vec<VersionFile>,
     #[serde(default)]
     dependencies: Vec<VersionDependency>,
+    date_published: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -337,6 +338,48 @@ fn channel(version_type: &str) -> Channel {
         "alpha" => Channel::Alpha,
         "beta" => Channel::Beta,
         _ => Channel::Release,
+    }
+}
+
+/// A modpack called `name` whose versions (newest first) are `versions`.
+/// Versions without a file are left out.
+fn to_pack(name: String, versions: Vec<Version>) -> Pack {
+    let default = pick(versions.clone(), None).map(|v| v.version_number);
+    let versions = versions
+        .into_iter()
+        .filter_map(|v| {
+            let file = v.files.iter().find(|f| f.primary).or(v.files.first())?;
+            Some(PackVersion {
+                number: v.version_number,
+                channel: channel(&v.version_type),
+                loaders: v
+                    .loaders
+                    .iter()
+                    .map(|l| loader_name(l).to_owned())
+                    .collect(),
+                game_versions: v.game_versions,
+                published: v.date_published,
+                artifact: ArtifactLocation::Url {
+                    url: file.url.clone(),
+                },
+            })
+        })
+        .collect();
+    Pack {
+        name,
+        versions,
+        default,
+    }
+}
+
+/// What people call one of Modrinth's loaders.
+fn loader_name(loader: &str) -> &str {
+    match loader {
+        "fabric" => "Fabric",
+        "quilt" => "Quilt",
+        "forge" => "Forge",
+        "neoforge" => "NeoForge",
+        other => other,
     }
 }
 
@@ -762,6 +805,18 @@ impl Source for Modrinth {
         let project = project(id).await?;
         let filter = Filter::new(ctx, &config, Some(&project.loaders));
         Ok(to_versions(project_versions(&project.id, &filter).await?))
+    }
+
+    /// Modpacks, whose files are `.mrpack`s. Every version is listed, since
+    /// it's the pack that picks the Minecraft version and the loader.
+    async fn pack(&self, _ctx: &SourceContext<'_>, id: &str) -> Result<Option<Pack>> {
+        let project = project(id).await?;
+        if project.project_type != "modpack" {
+            return Ok(None);
+        }
+        let versions: Vec<Version> =
+            get_json(&format!("{API}/project/{}/version", project.id)).await?;
+        Ok(Some(to_pack(project.title, versions)))
     }
 
     async fn summary(&self, _ctx: &SourceContext<'_>, id: &str) -> Result<Option<ModSummary>> {

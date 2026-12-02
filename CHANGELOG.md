@@ -33,6 +33,7 @@ dialog shows, so the heading has to match the version being released.
 ### Games
 - Added Minecraft support
   - Full support for mods, shader packs, texture packs, etc.
+  - Pasting a Modrinth modpack's link into New profile or Import opens a list of the pack's versions to pick from, filtered by game version, loader and channel
 - Added Beat Saber and BeatMods support
   - On a game version with no mods yet, Patchwork says so and which version to switch to in Steam
   - Sabers, notes, avatars and platforms from BeatMods' assets, each with the mod that loads it; paste an asset's page or one-click link to add it

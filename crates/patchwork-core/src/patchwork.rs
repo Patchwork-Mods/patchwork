@@ -46,7 +46,7 @@ use crate::search::{Category, ModSummary, SearchPage, SearchQuery, SortBy};
 use crate::settings::{Origin, SettingSpec, SettingState, Settings};
 use crate::share::{Bundled, FormatContext, ProfileFormat, SharedProfile, sanitize_name};
 use crate::source::{
-    ArtifactFormat, ArtifactLocation, Download, FileChoice, LinkedFile, ModSpec, Need,
+    ArtifactFormat, ArtifactLocation, Download, FileChoice, LinkedFile, ModSpec, Need, Pack,
     PendingDownload, ResolvedMod, SoftDependency, Source, SourceContext, SourceFile,
     is_archive_name,
 };
@@ -334,6 +334,42 @@ pub struct ImportOptions<'a> {
     /// imported before (matched by id), or else one with the same name. The
     /// existing profile keeps its name.
     pub replace: bool,
+    /// Which version to import, when the input is a link to a pack (see
+    /// [`Patchwork::find_pack`]): its version number. The version the link
+    /// pins if not given, or else the pack's default.
+    pub pack_version: Option<&'a str>,
+}
+
+/// A pack that a link is to; see [`Patchwork::find_pack`].
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FoundPack {
+    pub source: String,
+    pub id: String,
+    /// The version number the link pins, if it does.
+    pub pinned: Option<String>,
+    #[serde(flatten)]
+    pub pack: Pack,
+}
+
+impl FoundPack {
+    /// The version to import: `wanted`, or else the one the link pins, or
+    /// else the pack's default (or newest).
+    fn pick(&self, wanted: Option<&str>) -> Result<&crate::source::PackVersion> {
+        let versions = &self.pack.versions;
+        let find = |number: &str| versions.iter().find(|v| v.number == number);
+        if let Some(wanted) = wanted {
+            return find(wanted).ok_or_else(|| {
+                Error::invalid(format!("{} has no version {wanted}", self.pack.name))
+            });
+        }
+        self.pinned
+            .as_deref()
+            .and_then(find)
+            .or_else(|| self.pack.default.as_deref().and_then(find))
+            .or_else(|| versions.first())
+            .ok_or_else(|| Error::invalid(format!("{} has no versions", self.pack.name)))
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -3168,13 +3204,135 @@ impl Patchwork {
             .await
     }
 
+    /// The pack `text` is a link to, if it's one link to a source's pack
+    /// (see [`Source::pack`]), such as a Minecraft modpack's page, which is
+    /// imported as a profile of its own rather than as a mod.
+    pub async fn find_pack(&self, game: &str, text: &str) -> Result<Option<FoundPack>> {
+        let link = text.trim();
+        let one_link = (link.starts_with("https://") || link.starts_with("http://"))
+            && !link.contains(|c: char| c.is_whitespace() || c == ',');
+        if !one_link {
+            return Ok(None);
+        }
+        let Some(spec) = self.source_link(game, link)? else {
+            return Ok(None);
+        };
+        let registry = self.registry();
+        let def = &registry.game(game)?.value;
+        let settings = self.settings();
+        let ctx = SourceContext {
+            game: def,
+            config: def.sources.get(&spec.source),
+            settings: settings.source(&spec.source),
+            env: None,
+            links: registry.links(),
+        };
+        let source = self.source(&spec.source)?;
+        let Some(pack) = source.pack(&ctx, &spec.id).await? else {
+            return Ok(None);
+        };
+        // Links can pin a version some other way than its number.
+        let pinned = match spec.version {
+            Some(v) if !pack.versions.iter().any(|p| p.number == v) => source
+                .version_number(&ctx, &spec.id, &v)
+                .await
+                .ok()
+                .flatten()
+                .or(Some(v)),
+            other => other,
+        };
+        Ok(Some(FoundPack {
+            source: spec.source,
+            id: spec.id,
+            pinned,
+            pack,
+        }))
+    }
+
+    /// Downloads version `wanted` of `found` (see [`FoundPack::pick`]).
+    async fn download_pack(
+        &self,
+        game: &str,
+        found: &FoundPack,
+        wanted: Option<&str>,
+    ) -> Result<Vec<u8>> {
+        let version = found.pick(wanted)?;
+        let url = match &version.artifact {
+            ArtifactLocation::Url { url } => url.clone(),
+            ArtifactLocation::Source { file, .. } => {
+                let registry = self.registry();
+                let def = &registry.game(game)?.value;
+                let settings = self.settings();
+                let ctx = SourceContext {
+                    game: def,
+                    config: def.sources.get(&found.source),
+                    settings: settings.source(&found.source),
+                    env: None,
+                    links: registry.links(),
+                };
+                match self
+                    .source(&found.source)?
+                    .download(&ctx, &found.id, file)
+                    .await?
+                {
+                    Download::Url(url) => url,
+                    Download::NeedsUser { page } => {
+                        return Err(Error::invalid(format!(
+                            "{} has to be downloaded from {page} by hand, then imported from the file",
+                            found.pack.name
+                        )));
+                    }
+                }
+            }
+            other => {
+                return Err(Error::invalid(format!(
+                    "{} {} can't be downloaded from {other:?}",
+                    found.pack.name, version.number
+                )));
+            }
+        };
+        self.reporter.report(Event::Resolving {
+            name: format!("{} {}", found.pack.name, version.number),
+        });
+        let reqwest_error = |result| Error::Reqwest {
+            url: url.clone(),
+            result,
+        };
+        let response = crate::http_get(&url)
+            .await
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(reqwest_error)?;
+        if crate::is_web_page(&response) {
+            return Err(Error::invalid(format!(
+                "{url} sent a web page instead of {}",
+                found.pack.name
+            )));
+        }
+        Ok(response.bytes().await.map_err(reqwest_error)?.to_vec())
+    }
+
     /// Creates a profile from an export (or updates one; see
-    /// [`ImportOptions::replace`]). Nothing is fetched until it's locked.
+    /// [`ImportOptions::replace`]). Nothing is fetched until it's locked,
+    /// except a pack that `input` links to (see [`Patchwork::find_pack`]),
+    /// which is downloaded to be imported.
     pub async fn import_profile(
         &self,
         input: &[u8],
         options: &ImportOptions<'_>,
     ) -> Result<Imported> {
+        let pack;
+        let input = match (options.format, options.game, std::str::from_utf8(input)) {
+            (None, Some(game), Ok(text)) => match self.find_pack(game, text).await? {
+                Some(found) => {
+                    pack = self
+                        .download_pack(game, &found, options.pack_version)
+                        .await?;
+                    &pack[..]
+                }
+                None => input,
+            },
+            _ => input,
+        };
         let format = match options.format {
             Some(id) => self.format(id)?,
             None => self.formats().find(|f| f.detect(input)).ok_or_else(|| {

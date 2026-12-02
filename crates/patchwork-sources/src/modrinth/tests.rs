@@ -540,3 +540,32 @@ fn searches_only_the_project_types_of_the_kinds_asked_for() {
     // kinds Modrinth doesn't have leave nothing to search
     assert!(search_types(types(), &query(&["instance"])).is_empty());
 }
+
+#[test]
+fn modpack_versions_say_what_they_are_for() {
+    let mut beta = version("6.0.0-beta.1", "beta");
+    beta.game_versions = vec!["1.21.2".to_owned()];
+    beta.loaders = vec!["neoforge".to_owned()];
+    let mut release = version("5.9.0", "release");
+    release.game_versions = vec!["1.21.1".to_owned()];
+    release.loaders = vec!["fabric".to_owned()];
+    let mut empty = version("5.8.0", "release");
+    empty.files.clear();
+    let pack = to_pack("Pack".to_owned(), vec![beta, release, empty]);
+    assert_eq!(pack.default.as_deref(), Some("5.9.0"));
+    let numbers: Vec<&str> = pack.versions.iter().map(|v| v.number.as_str()).collect();
+    // ones with no file can't be imported
+    assert_eq!(numbers, ["6.0.0-beta.1", "5.9.0"]);
+    assert_eq!(pack.versions[0].channel, Channel::Beta);
+    assert_eq!(pack.versions[0].game_versions, ["1.21.2"]);
+    assert_eq!(pack.versions[0].loaders, ["NeoForge"]);
+    assert_eq!(pack.versions[1].loaders, ["Fabric"]);
+    assert_eq!(
+        pack.versions[1].published.as_deref(),
+        Some("2026-08-28T20:55:02.424329Z")
+    );
+    assert!(matches!(
+        &pack.versions[1].artifact,
+        ArtifactLocation::Url { url } if url.starts_with("https://")
+    ));
+}

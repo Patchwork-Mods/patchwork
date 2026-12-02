@@ -16,7 +16,7 @@ use crate::game::GameDef;
 use crate::links::Links;
 use crate::search::{Category, ModSummary, SearchPage, SearchQuery, SortBy};
 use crate::settings::SettingSpec;
-use crate::versions::Versions;
+use crate::versions::{Channel, Versions};
 
 /// Where the host should fetch an artifact from. Sources only describe this;
 /// the host does the fetching, hashing and storing.
@@ -198,6 +198,42 @@ pub struct FileChoice {
     /// to the mod in a shared folder. It can still be picked.
     #[serde(default)]
     pub not_mod: bool,
+}
+
+/// A pack: a whole profile that a source has as a download (a Minecraft
+/// modpack, say), rather than a mod to add to one; see [`Source::pack`].
+/// Each version's file is in one of the profile formats, and importing it
+/// starts a profile.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Pack {
+    pub name: String,
+    /// Newest first.
+    pub versions: Vec<PackVersion>,
+    /// The [`PackVersion::number`] to offer first: the newest release.
+    pub default: Option<String>,
+}
+
+/// One of a [`Pack`]'s versions.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PackVersion {
+    /// Its version number, which is how it's picked.
+    pub number: String,
+    pub channel: Channel,
+    /// The game versions it's for, as the source lists them, so a UI can
+    /// offer them as a filter.
+    #[serde(default)]
+    pub game_versions: Vec<String>,
+    /// The loaders it runs on, as people would say them (`Fabric`).
+    #[serde(default)]
+    pub loaders: Vec<String>,
+    /// When it came out (RFC 3339), if the source says.
+    #[serde(default)]
+    pub published: Option<String>,
+    /// Its file, which the host downloads ([`ArtifactLocation::Url`] or
+    /// [`ArtifactLocation::Source`]).
+    pub artifact: ArtifactLocation,
 }
 
 /// A request for a mod from a particular source.
@@ -484,6 +520,14 @@ pub trait Source: Send + Sync {
             source_id: self.id().to_owned(),
             message: "can't list versions".to_owned(),
         })
+    }
+
+    /// `id` as a [`Pack`], if it's one: a whole profile to import rather
+    /// than a mod to add. `Ok(None)` means it's a mod, which is all most
+    /// sources ever have. Every version is listed, whatever a profile picks,
+    /// since the pack is what picks it.
+    async fn pack(&self, _ctx: &SourceContext<'_>, _id: &str) -> Result<Option<Pack>> {
+        Ok(None)
     }
 
     /// What a search would show for `id` (its name, picture, summary, ...),

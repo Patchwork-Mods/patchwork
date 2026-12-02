@@ -49,6 +49,11 @@ pub(crate) enum ProfileCommand {
         /// Update the profile if it's already here, rather than failing.
         #[arg(long)]
         replace: bool,
+        /// For a link to a modpack (with `--game`): the version of it to
+        /// import. The one the link pins, or else the newest release, if
+        /// not given.
+        #[arg(long)]
+        pack_version: Option<String>,
     },
     /// List the formats profiles can be exported to and imported from.
     Formats,
@@ -117,6 +122,7 @@ pub(crate) async fn run(
             game,
             name,
             replace,
+            pack_version,
         } => {
             let bytes = if input == "-" {
                 let mut bytes = Vec::new();
@@ -132,6 +138,7 @@ pub(crate) async fn run(
                 game: game.as_deref(),
                 name: name.as_deref(),
                 replace,
+                pack_version: pack_version.as_deref(),
             };
             let imported = pw.import_profile(&bytes, &options).await?;
             pw.use_profile(&imported.profile)?;

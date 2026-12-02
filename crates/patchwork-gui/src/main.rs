@@ -1218,7 +1218,19 @@ enum ImportInput {
     Text(String),
 }
 
+/// The pack `text` links to, if it's one link to a modpack or the like,
+/// for picking which version of it to import.
+#[tauri::command]
+async fn find_pack(
+    app: State<'_, App>,
+    game: String,
+    text: String,
+) -> CmdResult<Option<patchwork_core::FoundPack>> {
+    app.pw.find_pack(&game, &text).await.map_err(msg)
+}
+
 /// Imports a profile for `game` and switches to it, returning its id.
+/// `pack_version` picks the version of a pack that `input` links to.
 #[tauri::command]
 async fn import_profile(
     app: State<'_, App>,
@@ -1226,6 +1238,7 @@ async fn import_profile(
     game: String,
     name: Option<String>,
     replace: bool,
+    pack_version: Option<String>,
 ) -> CmdResult<String> {
     let _work = app.work.start()?;
     let bytes = match input {
@@ -1239,6 +1252,7 @@ async fn import_profile(
         game: Some(&game),
         name: name.as_deref().filter(|n| !n.is_empty()),
         replace,
+        pack_version: pack_version.as_deref(),
     };
     let imported = app.pw.import_profile(&bytes, &options).await.map_err(msg)?;
     app.pw.use_profile(&imported.profile).map_err(msg)?;
@@ -3213,6 +3227,7 @@ fn main() {
             profile_formats,
             export_profile,
             import_profile,
+            find_pack,
             set_game_path,
             find_installs,
             accounts::account_groups,

@@ -26,7 +26,7 @@ import { renderPlay } from "./play.js";
 import { go } from "./nav.js";
 import { setupSummary } from "./setup.js";
 import { showGameVersions } from "./gameversions.js";
-import { profileStarter } from "./profilestart.js";
+import { askPackVersion, profileStarter } from "./profilestart.js";
 import { renderNotices } from "./requirements.js";
 import { gameArt } from "./games.js";
 import { leaveOverview, overviewShown, renderOverview, showOverview } from "./overview.js";
@@ -578,11 +578,15 @@ importForm.addEventListener("submit", async (e) => {
   error.hidden = true;
   let id;
   try {
+    // a link to a pack asks which of its versions to import
+    const packVersion = importFile ? null : await askPackVersion(state.game, text);
+    if (packVersion === false) return;
     id = await invoke("import_profile", {
       input: importFile ? { path: importFile } : { text },
       game: state.game,
       name: importForm.elements.name.value.trim() || null,
       replace: importForm.elements.replace.checked,
+      packVersion,
     });
   } catch (err) {
     error.textContent = String(err);

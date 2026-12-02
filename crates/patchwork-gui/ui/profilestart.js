@@ -4,9 +4,13 @@
 // makes an empty profile, a sync ticket joins a shared one, an r2modman
 // code or a list of mod links imports one. The button and the hint under
 // it say which, as it's typed, so a wrong guess shows before it's acted on.
+// A single link may be to a pack (a Minecraft modpack, say) rather than a
+// mod: Import asks first, and if it is, opens a dialog to pick which of its
+// versions to import (see packpick.js).
 
 import { invoke, run, state, status } from "./state.js";
 import { h } from "./dom.js";
+import { pickPackVersion } from "./packpick.js";
 import { openProfile, renderSidebar } from "./profile.js";
 import { joinTicket, showJoined } from "./sync.js";
 import { go } from "./nav.js";
@@ -66,7 +70,7 @@ export function classify(text, kinds = KINDS) {
  * its id, or null for a ticket that linked computers instead. Throws if it
  * can't, for the caller to show.
  */
-async function start(game, text, { kind }) {
+async function start(game, text, { kind }, packVersion = null) {
   const t = text.trim();
   switch (kind) {
     case "name":
@@ -74,7 +78,7 @@ async function start(game, text, { kind }) {
     case "code":
     case "links":
       status("Importing…");
-      return invoke("import_profile", { input: { text: t }, game, name: null, replace: false });
+      return invoke("import_profile", { input: { text: t }, game, name: null, replace: false, packVersion });
     case "ticket": {
       const joined = await joinTicket(t);
       // Joining opens the profile wherever it belongs, which may be another game.
@@ -166,7 +170,9 @@ export function profileStarter(game, options = {}) {
     error.hidden = true;
     let started;
     try {
-      started = await start(game, input.value, what);
+      const packVersion = what.kind === "links" ? await askPackVersion(game, input.value) : null;
+      if (packVersion === false) return;
+      started = await start(game, input.value, what, packVersion);
     } catch (err) {
       error.textContent = String(err);
       error.hidden = false;
@@ -182,6 +188,20 @@ export function profileStarter(game, options = {}) {
 
   render();
   return form;
+}
+
+/**
+ * If `text` is one link to a pack, asks which of its versions to import:
+ * resolves with its number, or false if the user cancels. Null if it isn't
+ * a link to a pack, for importing as usual.
+ */
+export async function askPackVersion(game, text) {
+  if (/[\s,]/.test(text.trim())) return null;
+  status("Looking at the link…");
+  const found = await invoke("find_pack", { game, text });
+  status("");
+  if (!found?.versions.length) return null;
+  return (await pickPackVersion(found)) ?? false;
 }
 
 /**

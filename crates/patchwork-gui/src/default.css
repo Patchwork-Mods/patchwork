@@ -4919,3 +4919,88 @@ dialog.settings.page .settings-saved {
   padding-left: 20px;
   font-size: 13px;
 }
+
+/* Picking which version of a pack to import; see packpick.js. Filters
+   above a list of every version, one row each. */
+#pack-version-dialog {
+  width: min(820px, 92vw);
+}
+
+#pack-version-filters {
+  align-items: end;
+  flex-wrap: wrap;
+}
+
+#pack-version-filters .field {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+#pack-version-filters .pack-version-search {
+  flex-basis: 160px;
+}
+
+#pack-version-list {
+  max-height: 50vh;
+  overflow-y: auto;
+  border: 1px solid var(--pw-border);
+  border-radius: var(--pw-radius);
+}
+
+#pack-version-list:empty {
+  display: none;
+}
+
+.pack-version {
+  display: grid;
+  grid-template-columns: auto minmax(8em, 1.2fr) minmax(0, 1.5fr) minmax(0, 0.8fr) 7.5em;
+  align-items: center;
+  gap: var(--pw-gap);
+  padding: 6px 10px;
+  cursor: pointer;
+}
+
+.pack-version[hidden] {
+  display: none;
+}
+
+.pack-version + .pack-version {
+  border-top: 1px solid var(--pw-border);
+}
+
+.pack-version:hover {
+  background: color-mix(in srgb, var(--pw-accent) 6%, transparent);
+}
+
+.pack-version:has(input:checked) {
+  background: color-mix(in srgb, var(--pw-accent) 14%, transparent);
+}
+
+.pack-version-number {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.pack-version-number .badge {
+  font-weight: normal;
+}
+
+.pack-version-games,
+.pack-version-loaders {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pack-version-date {
+  text-align: right;
+  font-size: 12px;
+}
+
+#pack-version-form > .row.end #pack-version-count {
+  margin-right: auto;
+}

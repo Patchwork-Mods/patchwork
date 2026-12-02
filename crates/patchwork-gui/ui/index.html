@@ -973,6 +973,44 @@
 			</form>
 		</dialog>
 
+		<!-- Picking which version of a pack (a Minecraft modpack, say) to import,
+		     when a link is to one; see packpick.js. The filters and rows come
+		     from the pack. -->
+		<dialog id="pack-version-dialog">
+			<form id="pack-version-form" class="stack">
+				<h2 id="pack-version-title">Import a pack</h2>
+				<div id="pack-version-filters" class="row">
+					<label class="field">
+						<span>Game version</span>
+						<select name="pack-game-version"></select>
+					</label>
+					<label class="field">
+						<span>Loader</span>
+						<select name="pack-loader"></select>
+					</label>
+					<label class="field">
+						<span>Channel</span>
+						<select name="pack-channel">
+							<option value="">Any</option>
+							<option value="beta">Releases and betas</option>
+							<option value="release">Releases only</option>
+						</select>
+					</label>
+					<label class="field pack-version-search">
+						<span>Version</span>
+						<input type="search" name="pack-search" autocomplete="off" spellcheck="false" placeholder="Search">
+					</label>
+				</div>
+				<div id="pack-version-list" role="radiogroup" aria-label="Versions"></div>
+				<p id="pack-version-empty" class="muted" hidden>No versions match these filters.</p>
+				<div class="row end">
+					<small id="pack-version-count" class="muted"></small>
+					<button type="button" value="cancel" formnovalidate>Cancel</button>
+					<button type="submit" class="primary">Import</button>
+				</div>
+			</form>
+		</dialog>
+
 		<!-- Sharing a profile with friends or for others to follow, joining one
 		     shared from elsewhere, and linking the user's own computers; see
 		     sync.js. -->
