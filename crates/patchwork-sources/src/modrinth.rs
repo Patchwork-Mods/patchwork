@@ -48,6 +48,7 @@ use patchwork_core::source::{
     ArtifactFormat, ArtifactLocation, Dependency, ModSpec, Need, ResolvedMod, SoftDependency,
     Source, SourceContext, VersionReq, compare_dotted, url_parts,
 };
+use patchwork_core::versions::{Channel, VersionInfo, Versions};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
@@ -314,6 +315,28 @@ fn pick(versions: Vec<Version>, wanted: Option<&str>) -> Option<Version> {
             let release = versions.iter().position(|v| v.version_type == "release");
             versions.into_iter().nth(release.unwrap_or(0))
         }
+    }
+}
+
+/// `versions` (newest first) with their channels, the default being the
+/// one [`pick`] takes when none is asked for.
+fn to_versions(versions: Vec<Version>) -> Versions {
+    let default = pick(versions.clone(), None).map(|v| v.version_number);
+    Versions::from_newest_first(
+        versions.into_iter().map(|v| VersionInfo {
+            channel: channel(&v.version_type),
+            number: v.version_number,
+        }),
+        default,
+    )
+}
+
+/// What Modrinth's `version_type` says of a version's stability.
+fn channel(version_type: &str) -> Channel {
+    match version_type {
+        "alpha" => Channel::Alpha,
+        "beta" => Channel::Beta,
+        _ => Channel::Release,
     }
 }
 
@@ -744,17 +767,11 @@ impl Source for Modrinth {
     }
 
     /// Only the versions that suit the profile.
-    async fn versions(&self, ctx: &SourceContext<'_>, id: &str) -> Result<Vec<String>> {
+    async fn versions(&self, ctx: &SourceContext<'_>, id: &str) -> Result<Versions> {
         let config = config(ctx)?;
         let project = project(id).await?;
         let filter = Filter::new(ctx, &config, Some(&project.loaders));
-        let mut numbers: Vec<String> = Vec::new();
-        for v in project_versions(&project.id, &filter).await? {
-            if !numbers.contains(&v.version_number) {
-                numbers.push(v.version_number);
-            }
-        }
-        Ok(numbers)
+        Ok(to_versions(project_versions(&project.id, &filter).await?))
     }
 
     async fn summary(&self, _ctx: &SourceContext<'_>, id: &str) -> Result<Option<ModSummary>> {

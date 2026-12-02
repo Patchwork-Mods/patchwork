@@ -41,6 +41,8 @@ const UNDOABLE = {
   set_mod_options: (a) => `the options of ${a.name}`,
   set_mod_edits: (a) => `the changes to ${a.name}`,
   set_mod_kind: (a) => `what kind of mod ${a.name} is`,
+  set_mod_channel: (a) => `${a.name}'s channel`,
+  set_profile_channel: () => "the profile's channel",
   set_config: "the config",
   set_hidden_tags: "the hidden tags",
   dismiss_update: (a) => `dismissing an update to ${a.name}`,

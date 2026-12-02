@@ -4,7 +4,9 @@
 // The fields come from the backend (`mod_fields`, see core's edits.rs), so
 // a field added there turns up here without changes; editfields.js builds
 // them. Games that have kinds of mod (Minecraft's resource packs, say) also
-// get a Kind picker, which says where the mod's files go.
+// get a Kind picker, which says where the mod's files go, and mods with
+// versions to pick from a Channel picker, which says whether betas and
+// alphas count as updates.
 
 import { gameInfo, invoke, state, status } from "./state.js";
 import { $, h } from "./dom.js";
@@ -30,10 +32,11 @@ export async function showEditMod(m) {
   }
   const shown = m.summary?.name ?? m.name;
   $("#edit-mod-title").textContent = `Edit ${shown}`;
-  open = { id, name: m.name, views: [], kind: null };
+  open = { id, name: m.name, views: [], kind: null, channel: null };
   open.views = fields.map((f) => fieldView(f, "edit-mod", updateResetAll));
   open.kind = kindView(m, gameInfo(state.profile.game)?.kinds ?? []);
-  fieldsEl.replaceChildren(...open.views.map((v) => v.el), open.kind?.el ?? "");
+  open.channel = m.versioned ? channelView(m, state.profile.channel ?? "release") : null;
+  fieldsEl.replaceChildren(...open.views.map((v) => v.el), open.kind?.el ?? "", open.channel?.el ?? "");
   errorEl.hidden = true;
   updateResetAll();
   dialog.showModal();
@@ -107,16 +110,80 @@ function kindView(m, kinds) {
   return { el, control, changed, reset, value, saved: m.kind ?? null };
 }
 
+/** What each channel lets a mod move to on its own. */
+export const CHANNELS = [
+  { id: "release", name: "Release", about: "only full releases" },
+  { id: "beta", name: "Beta", about: "betas and full releases" },
+  { id: "alpha", name: "Alpha", about: "alphas, betas and full releases" },
+];
+
+/**
+ * The Channel picker for mod `m`, whose profile is on `profileChannel`.
+ * Left at the profile's, it follows whatever the profile is set to.
+ */
+function channelView(m, profileChannel) {
+  const named = (id) => CHANNELS.find((c) => c.id === id);
+  const control = h(
+    "select",
+    { id: "edit-mod-channel", name: "channel" },
+    h("option", { value: "" }, `${named(profileChannel)?.name ?? profileChannel} (the profile's)`),
+    CHANNELS.map((c) => h("option", { value: c.id }, c.name)),
+  );
+  control.value = m.channel ?? "";
+  const help = h("small", { class: "muted" });
+  const badge = h("span", { class: "edit-mod-changed" }, "Changed");
+  const value = () => control.value || null;
+  const changed = () => value() !== null;
+  const resetButton = h(
+    "button",
+    {
+      type: "button",
+      class: "link edit-mod-reset",
+      title: "Follow the profile's channel",
+      onclick: () => {
+        reset();
+        control.focus();
+      },
+    },
+    "Reset",
+  );
+  const el = h(
+    "div",
+    { class: "field edit-mod-field edit-mod-channel", "data-field": "channel" },
+    h("div", { class: "edit-mod-label" }, h("label", { for: control.id }, "Channel"), badge, resetButton),
+    control,
+    help,
+  );
+  const update = () => {
+    const isChanged = changed();
+    el.classList.toggle("changed", isChanged);
+    badge.hidden = resetButton.hidden = !isChanged;
+    const picked = named(value() ?? profileChannel);
+    help.textContent = `Updates move it to ${picked?.about ?? "what its source picks"}. Mods only say if they're betas or alphas on some sites, like Modrinth and GitHub.`;
+    updateResetAll();
+  };
+  const reset = () => {
+    control.value = "";
+    update();
+  };
+  control.addEventListener("change", update);
+  update();
+  return { el, control, changed, reset, value, saved: m.channel ?? null };
+}
+
 /** Only offers to put every field back when some have changed. */
 function updateResetAll() {
-  const views = [...(open?.views ?? []), ...(open?.kind ? [open.kind] : [])];
+  const views = [...(open?.views ?? []), ...[open?.kind, open?.channel].filter(Boolean)];
   $("#edit-mod-reset").disabled = !views.some((v) => v.changed());
 }
 
 wireForm(dialog, form, errorEl, async () => {
-  const { id, name, views, kind } = open;
+  const { id, name, views, kind, channel } = open;
   if (kind && kind.value() !== kind.saved) {
     await invoke("set_mod_kind", { id, name, kind: kind.value() });
+  }
+  if (channel && channel.value() !== channel.saved) {
+    await invoke("set_mod_channel", { id, name, channel: channel.value() });
   }
   const profile = await invoke("set_mod_edits", { id, name, changes: changesOf(views) });
   dialog.close();
@@ -127,4 +194,5 @@ wireForm(dialog, form, errorEl, async () => {
 $("#edit-mod-reset").addEventListener("click", () => {
   resetAll(open?.views ?? []);
   open?.kind?.reset();
+  open?.channel?.reset();
 });

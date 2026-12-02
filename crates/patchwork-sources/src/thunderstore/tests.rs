@@ -313,8 +313,8 @@ async fn test_get_mod() {
         .versions(&ctx, "notnotnotswipez-MoreCompany")
         .await
         .unwrap();
-    assert_eq!(versions.first(), latest.version.as_ref());
-    assert!(versions.iter().any(|v| v == "1.11.0"));
+    assert_eq!(versions.default, latest.version);
+    assert!(versions.get("1.11.0").is_some());
 }
 
 #[tokio::test]

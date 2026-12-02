@@ -11,6 +11,7 @@ use patchwork_core::source::{
     ArtifactFormat, ArtifactLocation, Download, Handoff, ModSpec, ResolvedMod, Source,
     SourceContext, compare_dotted, is_archive_name, url_parts,
 };
+use patchwork_core::versions::{VersionInfo, Versions};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -500,39 +501,36 @@ fn fit(game: &GameDef, installed: Option<&str>, file: &NexusFile) -> u8 {
     }
 }
 
-/// The distinct versions among `files`, the one an update would install
-/// (what [`pick_file`] picks) first and the rest newest upload first, since
-/// Nexus versions are free text. For a `whole_mod`, optional and
-/// miscellaneous files are left out: their versions number add-ons and
-/// patches, not the mod, and asking for one would install that file.
-fn file_versions(
-    files: &[NexusFile],
-    whole_mod: bool,
-    fit: impl Fn(&NexusFile) -> u8,
-) -> Vec<String> {
+/// The distinct versions among `files`, newest upload first, since Nexus
+/// versions are free text. The default is the version of the file
+/// [`pick_file`] picks, which is what the mod gets when no version is asked
+/// for, though another may have been uploaded since. For a `whole_mod`,
+/// optional and miscellaneous files are left out (unless picked): their
+/// versions number add-ons and patches, not the mod, and asking for one
+/// would install that file.
+fn file_versions(files: &[NexusFile], whole_mod: bool, fit: impl Fn(&NexusFile) -> u8) -> Versions {
     let latest = pick_file(files, None, &fit);
-    let mut rest: Vec<&NexusFile> = files
+    let mut listed: Vec<&NexusFile> = files
         .iter()
         .filter(|f| {
             !whole_mod
+                || latest.is_some_and(|l| std::ptr::eq(l, *f))
                 || !matches!(
                     f.category_name,
                     Some(FileCategory::Optional | FileCategory::Miscellaneous)
                 )
         })
         .collect();
-    rest.sort_by_key(|f| std::cmp::Reverse(f.uploaded_timestamp));
-    let mut versions: Vec<String> = Vec::new();
-    for v in latest
-        .into_iter()
-        .chain(rest)
-        .filter_map(|f| f.version.as_deref())
-    {
-        if !v.is_empty() && !versions.iter().any(|known| known == v) {
-            versions.push(v.to_owned());
-        }
-    }
-    versions
+    listed.sort_by_key(|f| std::cmp::Reverse(f.uploaded_timestamp));
+    Versions::from_newest_first(
+        listed
+            .into_iter()
+            .filter_map(|f| f.version.as_deref())
+            .map(VersionInfo::release),
+        latest
+            .and_then(|f| f.version.clone())
+            .filter(|v| !v.is_empty()),
+    )
 }
 
 /// Turns a mod's changelogs into entries, newest first: by version number
@@ -720,7 +718,7 @@ impl Source for Nexus {
 
     /// The versions of the mod's files (or of the ones `id` picks), the one
     /// an update would install first; see [`file_versions`].
-    async fn versions(&self, ctx: &SourceContext<'_>, id: &str) -> Result<Vec<String>> {
+    async fn versions(&self, ctx: &SourceContext<'_>, id: &str) -> Result<Versions> {
         let nexus_id = NexusId::parse(id)?;
         let (base, api_key) = self.mod_api(ctx, nexus_id.mod_id)?;
         let mut files: NexusFiles = self

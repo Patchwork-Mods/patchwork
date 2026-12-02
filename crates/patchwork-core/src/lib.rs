@@ -61,6 +61,7 @@ pub mod store;
 pub mod sync;
 pub mod update;
 mod vdf;
+pub mod versions;
 
 mod builtin;
 mod patchwork;
@@ -74,7 +75,7 @@ pub use patchwork::{
     DeployStatus, Detected, Edit, GameInstall, HISTORY_LIMIT, HistoryEntry, ImportOptions,
     Imported, KnownSummary, KnownVersions, ListInfo, Lookup, ModOptionsInfo, ModOptionsView,
     Movable, MoveProgress, Patchwork, ProfileChange, ProfileRunner, Provisioned, SaveTo,
-    SharedSetting, StoreCleanup, SyncApplied, ToolRan, latest_version, newer_version,
+    SharedSetting, StoreCleanup, SyncApplied, ToolRan,
 };
 
 /// The HTTP client every request shares, so connections to a host are kept

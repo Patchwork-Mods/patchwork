@@ -335,6 +335,7 @@ fn from_r2z(format_id: &str, ctx: &FormatContext<'_>, input: &[u8]) -> Result<Sh
                 ext: Default::default(),
                 replaces: Vec::new(),
                 seen: None,
+                channel: None,
                 ignores: Vec::new(),
                 edits: Default::default(),
                 folder: None,

@@ -472,11 +472,15 @@ async fn searches() {
 #[test]
 fn lists_file_versions_newest_first() {
     let files: NexusFiles = serde_json::from_str(FILES).unwrap();
-    // the primary file's version leads, though "Something new" is newer
-    assert_eq!(
-        file_versions(&files.files, true, |_| 1),
-        ["5.2SE", "6.0", "5.1SE"]
-    );
+    // the primary file's version is the default, though "Something new" is
+    // newer
+    let versions = file_versions(&files.files, true, |_| 1);
+    assert_eq!(versions.default.as_deref(), Some("5.2SE"));
+    assert_eq!(numbers(&versions), ["6.0", "5.2SE", "5.1SE"]);
+}
+
+fn numbers(versions: &Versions) -> Vec<&str> {
+    versions.numbers_newest_first().collect()
 }
 
 /// SMIM (skyrimspecialedition/659): an optional file numbered on its own
@@ -525,14 +529,16 @@ const SMIM_FILES: &str = r#"{
 #[test]
 fn add_ons_dont_count_as_the_latest_version() {
     let files: NexusFiles = serde_json::from_str(SMIM_FILES).unwrap();
-    assert_eq!(file_versions(&files.files, true, |_| 1), ["2.08", "2.07"]);
+    let versions = file_versions(&files.files, true, |_| 1);
+    assert_eq!(versions.default.as_deref(), Some("2.08"));
+    assert_eq!(numbers(&versions), ["2.08", "2.07"]);
     // a mod added for the optional file lists that file's versions
     let patch: Vec<NexusFile> = files
         .files
         .into_iter()
         .filter(|f| picked(Some(FilePick::Named("Some patch")), f))
         .collect();
-    assert_eq!(file_versions(&patch, false, |_| 1), ["1.0"]);
+    assert_eq!(numbers(&file_versions(&patch, false, |_| 1)), ["1.0"]);
 }
 
 #[test]
@@ -541,9 +547,9 @@ fn the_latest_version_suits_the_installed_game() {
     let files: NexusFiles = serde_json::from_str(RUNTIME_FILES).unwrap();
     let mut files = files.files;
     files[1].version = Some("6".to_owned());
-    let versions = |installed| file_versions(&files, true, |f| fit(&game, installed, f));
-    assert_eq!(versions(Some("1.5.97")), ["6", "7"]);
-    assert_eq!(versions(Some("1.6.1170")), ["7", "6"]);
+    let default = |installed| file_versions(&files, true, |f| fit(&game, installed, f)).default;
+    assert_eq!(default(Some("1.5.97")).as_deref(), Some("6"));
+    assert_eq!(default(Some("1.6.1170")).as_deref(), Some("7"));
 }
 
 #[tokio::test]

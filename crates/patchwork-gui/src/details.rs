@@ -69,7 +69,7 @@ enum DetailsEvent {
     Versions {
         game: String,
         key: String,
-        versions: Vec<String>,
+        versions: Vec<crate::UiVersion>,
         /// What they mean for the mod; see `UiMod::update`.
         update: Option<String>,
     },
@@ -135,7 +135,7 @@ impl Details {
                             DetailsEvent::Versions {
                                 game,
                                 key,
-                                versions,
+                                versions: crate::ui_versions(&versions),
                                 update: known_update(pw, job),
                             },
                         );
@@ -196,7 +196,7 @@ fn known_update(pw: &Patchwork, job: &Job) -> Option<String> {
         .iter()
         .find(|m| mod_key(&m.source, &m.id) == job.key)?;
     let lock = pw.load_lock(&job.profile).ok().flatten();
-    pw.known_update(&job.lookup, m, lock.as_ref())
+    pw.known_update(&job.lookup, loaded.channel_of(m), m, lock.as_ref())
 }
 
 /// Starts fetching whatever's stale about `profile`'s mods, and stops any

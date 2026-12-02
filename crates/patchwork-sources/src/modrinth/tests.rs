@@ -342,6 +342,32 @@ fn picks_the_newest_release_unless_asked_for_another() {
 }
 
 #[test]
+fn versions_say_their_channel_and_the_default() {
+    // like ScalableLux: alphas newer than the newest release, which is the
+    // default
+    let versions = to_versions(vec![
+        version("0.3.0-alpha.7", "alpha"),
+        version("0.2.0-beta", "beta"),
+        version("0.1.0.1", "release"),
+        version("0.1.0", "release"),
+    ]);
+    assert_eq!(versions.default.as_deref(), Some("0.1.0.1"));
+    assert_eq!(
+        versions.get("0.3.0-alpha.7").map(|v| v.channel),
+        Some(Channel::Alpha)
+    );
+    assert_eq!(
+        versions.get("0.2.0-beta").map(|v| v.channel),
+        Some(Channel::Beta)
+    );
+    assert_eq!(versions.pick(Channel::Release), Some("0.1.0.1"));
+    assert_eq!(versions.pick(Channel::Beta), Some("0.2.0-beta"));
+    // betas are better than nothing
+    let betas = to_versions(vec![version("2.0-beta", "beta")]);
+    assert_eq!(betas.default.as_deref(), Some("2.0-beta"));
+}
+
+#[test]
 fn the_game_version_has_to_be_picked_first() {
     let game = minecraft();
     let unpicked = env(None, "fabric");

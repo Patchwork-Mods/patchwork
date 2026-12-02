@@ -37,6 +37,7 @@ use patchwork_core::source::{
     ArtifactFormat, ArtifactLocation, Dependency, Download, ModSpec, ResolvedMod, Source,
     SourceContext, VersionReq, compare_dotted, is_archive_name, url_parts,
 };
+use patchwork_core::versions::{VersionInfo, Versions};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
@@ -621,17 +622,17 @@ impl Source for ModIo {
     }
 
     /// Every file's version, newest first.
-    async fn versions(&self, ctx: &SourceContext<'_>, id: &str) -> Result<Vec<String>> {
+    /// Its files' versions; the default is the file the author made the
+    /// current one, which is what [`Source::resolve`] takes, and needn't be
+    /// the newest.
+    async fn versions(&self, ctx: &SourceContext<'_>, id: &str) -> Result<Versions> {
         let api = Api::new(ctx).await?;
         let m = api.mod_(id).await?;
-        let mut versions: Vec<String> = Vec::new();
-        for file in api.files(m.id).await? {
-            let version = file_version(&file);
-            if !versions.contains(&version) {
-                versions.push(version);
-            }
-        }
-        Ok(versions)
+        let files = api.files(m.id).await?;
+        Ok(Versions::from_newest_first(
+            files.iter().map(|f| VersionInfo::release(file_version(f))),
+            m.modfile.as_ref().map(file_version),
+        ))
     }
 
     async fn summary(&self, ctx: &SourceContext<'_>, id: &str) -> Result<Option<ModSummary>> {

@@ -45,6 +45,7 @@ use patchwork_core::source::{
     ArtifactFormat, ArtifactLocation, FileChoice, ModSpec, ResolvedMod, Source, SourceContext,
     compare_dotted, is_archive_name, url_parts,
 };
+use patchwork_core::versions::{Channel, VersionInfo, Versions};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
@@ -204,6 +205,24 @@ fn newest<'a>(releases: &'a [Release], pattern: Option<&str>) -> Option<&'a Rele
     let mut fitting = releases.iter().filter(|r| fits(r, pattern));
     let first = fitting.clone().next();
     fitting.find(|r| !r.prerelease).or(first)
+}
+
+/// The tags of the releases that fit `pattern`, prereleases as betas, the
+/// default being the [`newest`].
+fn tags(releases: &[Release], pattern: Option<&str>) -> Versions {
+    Versions::from_newest_first(
+        releases
+            .iter()
+            .filter(|r| fits(r, pattern))
+            .map(|r| VersionInfo {
+                number: r.tag_name.clone(),
+                channel: match r.prerelease {
+                    true => Channel::Beta,
+                    false => Channel::Release,
+                },
+            }),
+        newest(releases, pattern).map(|r| r.tag_name.clone()),
+    )
 }
 
 /// The release `version` asks for, or the [`newest`] if it doesn't.
@@ -602,15 +621,12 @@ impl Source for GitHub {
         true
     }
 
-    /// The tags of the releases with a file the pattern picks.
-    async fn versions(&self, ctx: &SourceContext<'_>, id: &str) -> Result<Vec<String>> {
+    /// The tags of the releases with a file the pattern picks (see
+    /// [`tags`]).
+    async fn versions(&self, ctx: &SourceContext<'_>, id: &str) -> Result<Versions> {
         let id = ModId::parse(id)?;
         let releases = releases(ctx, &id).await?;
-        Ok(releases
-            .iter()
-            .filter(|r| fits(r, id.pattern))
-            .map(|r| r.tag_name.clone())
-            .collect())
+        Ok(tags(&releases, id.pattern))
     }
 
     async fn summary(&self, ctx: &SourceContext<'_>, id: &str) -> Result<Option<ModSummary>> {

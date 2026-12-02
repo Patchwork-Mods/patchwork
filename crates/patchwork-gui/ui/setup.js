@@ -1,6 +1,7 @@
 // The open profile's Settings tab: renaming it and the like, then how its
 // game is set up to run: what it picks for the game's [env] axes (its mod
-// loader, say) and whether it's deployed to an instance of its own, and its
+// loader, say), its channel (whether betas count as updates), and whether
+// it's deployed to an instance of its own, and its
 // own settings for what starts it there (Java's memory, say). Like the
 // CLI's `env`, `instance` and `runner`. Each change is saved as it's made,
 // and can be undone (see autosave.js).
@@ -105,6 +106,7 @@ function instanceValue(p) {
 
 /** Fills the form in for profile `p`, as it's saved. */
 function fill(p) {
+  form.elements.channel.value = p.channel ?? "release";
   $("#profile-settings-env").hidden = !p.setup.env.length;
   $("#profile-settings-axes").replaceChildren(...p.setup.env.map(axisField));
   loadValues(p);
@@ -196,6 +198,9 @@ async function update(id, save) {
 const setInstance = (id, value) =>
   update(id, () => invoke("set_profile_instance", { id, on: value === "" ? null : value === "on" }));
 
+/** Sets profile `id`'s channel (`release`, `beta` or `alpha`). */
+const setChannel = (id, channel) => update(id, () => invoke("set_profile_channel", { id, channel }));
+
 /** Sets profile `id`'s own runner setting `key` to `value`, or null for the game's. */
 const setRunnerSetting = (id, key, value) =>
   update(id, () => invoke("set_profile_runner_setting", { id, key, value }));
@@ -221,6 +226,15 @@ form.addEventListener("input", (e) => {
 saving.watch(form, (field) => {
   const p = state.profile;
   const id = p.id;
+  if (field.name === "channel") {
+    return saving.change(saving.labelOf(field), async () => {
+      const before = state.profile.channel ?? "release";
+      const value = field.value;
+      if (value === before) return null;
+      await setChannel(id, value);
+      return { undo: () => setChannel(id, before), redo: () => setChannel(id, value) };
+    });
+  }
   if (field.name === "instance") {
     return saving.change(saving.labelOf(field), async () => {
       const before = instanceValue(state.profile);

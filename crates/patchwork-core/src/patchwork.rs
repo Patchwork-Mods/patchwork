@@ -52,6 +52,7 @@ use crate::source::{
 };
 use crate::store::Store;
 use crate::sync::dedupe_names;
+use crate::versions::{Channel, Versions};
 use crate::{Error, Result};
 use local::LOCAL;
 
@@ -109,8 +110,7 @@ impl GameInstall {
 pub struct KnownVersions {
     pub id: String,
     pub fetched: Timestamp,
-    /// Newest first.
-    pub versions: Vec<String>,
+    pub versions: Versions,
 }
 
 impl KnownVersions {
@@ -121,29 +121,6 @@ impl KnownVersions {
     pub fn is_stale(&self) -> bool {
         Timestamp::now().duration_since(self.fetched) > Self::TTL
     }
-
-    /// The version a mod that follows the latest one gets the next time
-    /// it's locked. Sources list it first.
-    pub fn latest(&self) -> Option<&str> {
-        latest_version(&self.versions)
-    }
-}
-
-/// The version a mod that follows the latest one gets the next time it's
-/// locked, going by `versions` as a source lists them.
-pub fn latest_version(versions: &[String]) -> Option<&str> {
-    versions.first().map(String::as_str)
-}
-
-/// The version a mod at `current` could move to, going by `versions` as a
-/// source lists them: the latest one, unless it's already at it. A mod at
-/// no version in particular has nothing to compare, so no update.
-///
-/// Every check for updates goes by this (the GUI's update notes, its Update
-/// button and update preview), so they can't disagree.
-pub fn newer_version<'a>(versions: &'a [String], current: Option<&str>) -> Option<&'a str> {
-    let current = current?;
-    latest_version(versions).filter(|latest| *latest != current)
 }
 
 /// How many mods locking resolves or downloads at once.
@@ -336,7 +313,7 @@ impl KnownSummary {
             .summary
             .as_ref()
             .and_then(|s| s.latest_version.as_ref());
-        match (latest, versions.latest()) {
+        match (latest, versions.versions.newest()) {
             (Some(latest), Some(newest)) => versions.fetched > self.fetched && latest != newest,
             _ => false,
         }
@@ -1216,6 +1193,7 @@ impl Patchwork {
             ext: Default::default(),
             replaces: Vec::new(),
             seen: None,
+            channel: None,
             ignores: Vec::new(),
             edits: Default::default(),
             folder: None,
@@ -1378,6 +1356,9 @@ impl Patchwork {
         let label = loaded.label();
         // a game the registry no longer has just has no versions known
         let lookup = self.lookup(&loaded).ok();
+        let channel = loaded
+            .find(name)
+            .map_or(loaded.channel, |m| loaded.channel_of(m));
         let m = loaded
             .find_mut(name)
             .ok_or_else(|| no_such_mod(&label, name))?;
@@ -1389,7 +1370,9 @@ impl Patchwork {
         }
         m.seen = version.as_ref().and_then(|version| {
             let known = self.known_versions(lookup.as_ref()?, &m.source, &m.id)?;
-            latest_version(&known.versions)
+            known
+                .versions
+                .pick(channel)
                 .filter(|latest| latest != version)
                 .map(str::to_owned)
         });
@@ -1411,6 +1394,33 @@ impl Patchwork {
             )));
         }
         m.seen = Some(version.to_owned());
+        self.save_profile(profile, &loaded)
+    }
+
+    /// Sets the least stable versions the profile's mods move to on their
+    /// own (see [`crate::versions`]). Mods already locked stay where they
+    /// are; the channel decides what counts as an update to them, and what
+    /// they get the next time they're updated or added.
+    pub fn set_profile_channel(&self, profile: &ProfileRef, channel: Channel) -> Result<()> {
+        let mut loaded = self.load_profile(profile)?;
+        loaded.channel = channel;
+        self.save_profile(profile, &loaded)
+    }
+
+    /// Like [`Patchwork::set_profile_channel`], for mod `name` alone; with
+    /// `None` it goes back to following the profile's.
+    pub fn set_mod_channel(
+        &self,
+        profile: &ProfileRef,
+        name: &str,
+        channel: Option<Channel>,
+    ) -> Result<()> {
+        let mut loaded = self.load_profile(profile)?;
+        let label = loaded.label();
+        let m = loaded
+            .find_mut(name)
+            .ok_or_else(|| no_such_mod(&label, name))?;
+        m.channel = channel;
         self.save_profile(profile, &loaded)
     }
 
@@ -1610,9 +1620,9 @@ impl Patchwork {
         Ok(self.source(source)?.lists_versions())
     }
 
-    /// Every version of a mod that can be pinned, newest first, fetched from
-    /// its source. The list is remembered for [`Patchwork::known_versions`].
-    pub async fn versions(&self, lookup: &Lookup, source: &str, id: &str) -> Result<Vec<String>> {
+    /// Every version of a mod that can be pinned, fetched from its source.
+    /// The list is remembered for [`Patchwork::known_versions`].
+    pub async fn versions(&self, lookup: &Lookup, source: &str, id: &str) -> Result<Versions> {
         self.versions_since(lookup, source, id, Timestamp::now())
             .await
     }
@@ -1626,7 +1636,7 @@ impl Patchwork {
         source: &str,
         id: &str,
         since: Timestamp,
-    ) -> Result<Vec<String>> {
+    ) -> Result<Versions> {
         let key = (lookup.cache_key(), source.to_owned(), id.to_owned());
         let lock = self
             .fetching_versions
@@ -1650,7 +1660,7 @@ impl Patchwork {
         result
     }
 
-    async fn fetch_versions(&self, lookup: &Lookup, source: &str, id: &str) -> Result<Vec<String>> {
+    async fn fetch_versions(&self, lookup: &Lookup, source: &str, id: &str) -> Result<Versions> {
         let registry = self.registry();
         let def = &registry.game(&lookup.game)?.value;
         let settings = self.settings();
@@ -1683,15 +1693,20 @@ impl Patchwork {
             .filter(|k| k.id == id)
     }
 
-    /// The version profile mod `m` could move to (see [`newer_version`]),
-    /// going by its versions as last fetched, from the one it's pinned to
-    /// or else the one `lock` has it at. `None` if it's at the latest, has
-    /// never been locked, or its versions have never been fetched, or if
-    /// it's pinned and the latest is the one the user has already seen
-    /// (see [`ProfileMod::seen`]).
+    /// The version profile mod `m` could move to on `channel` (its
+    /// [`Profile::channel_of`]; see [`Versions::newer`]), going by its
+    /// versions as last fetched, from the one it's pinned to or else the
+    /// one `lock` has it at. `None` if it's at the latest, has never been locked, or its
+    /// versions have never been fetched, or if it's pinned and the latest
+    /// is the one the user has already seen (see [`ProfileMod::seen`]).
+    ///
+    /// Every check for updates goes by this or [`Versions::newer`] (the
+    /// GUI's update notes, its Update button and update preview, the
+    /// daemon), and locking by [`Versions::pick`], so they can't disagree.
     pub fn known_update(
         &self,
         lookup: &Lookup,
+        channel: Channel,
         m: &ProfileMod,
         lock: Option<&Lockfile>,
     ) -> Option<String> {
@@ -1705,7 +1720,9 @@ impl Patchwork {
                 .as_deref()
         });
         let known = self.known_versions(lookup, &m.source, &m.id)?;
-        newer_version(&known.versions, current)
+        known
+            .versions
+            .newer(channel, current)
             .filter(|newest| m.version.is_none() || m.seen.as_deref() != Some(newest))
             .map(str::to_owned)
     }
@@ -2595,6 +2612,33 @@ impl Patchwork {
         Ok((mods, resolved_keys))
     }
 
+    /// The version to resolve the mod `key` at, when `spec` doesn't ask for
+    /// one: `None` leaves it to the source's default, which is what a mod
+    /// on the release channel gets (see [`Versions::pick`]). Versions are
+    /// only fetched for a mod on another channel, since only then can the
+    /// pick differ from the default.
+    async fn channel_pick(
+        &self,
+        loaded: &Profile,
+        spec: &ModSpec,
+        key: &str,
+    ) -> Result<Option<String>> {
+        let channel = loaded.channel_for(key);
+        if spec.version.is_some()
+            || channel.is_release()
+            || !self.source(&spec.source)?.lists_versions()
+        {
+            return Ok(None);
+        }
+        let versions = self
+            .versions(&self.lookup(loaded)?, &spec.source, &spec.id)
+            .await?;
+        Ok(versions
+            .pick(channel)
+            .filter(|pick| versions.default.as_deref() != Some(*pick))
+            .map(str::to_owned))
+    }
+
     /// Locks one mod for [`Patchwork::resolve_mods`]: keeps its entry from
     /// `previous` if that still fits, or resolves it again.
     async fn lock_mod(
@@ -2659,7 +2703,11 @@ impl Patchwork {
         self.reporter.report(Event::Resolving { name: label });
         // Only what replaces its dependencies changed, so it stays at the
         // version it's locked to.
-        let resolved = match unchanged.and_then(|old| old.version.clone()) {
+        let version = match unchanged.and_then(|old| old.version.clone()) {
+            Some(version) => Some(version),
+            None => self.channel_pick(loaded, &spec, &key).await?,
+        };
+        let resolved = match version {
             Some(version) => {
                 let spec = ModSpec {
                     version: Some(version),
@@ -3051,6 +3099,7 @@ impl Patchwork {
             ext: Some(loaded.ext),
             config: Some(loaded.config),
             env: Some(loaded.env),
+            channel: Some(loaded.channel),
             folders: Some(folders),
             ..Default::default()
         };
@@ -3315,6 +3364,9 @@ impl Patchwork {
         }
         if let Some(env) = shared.env {
             profile.env = env;
+        }
+        if let Some(channel) = shared.channel {
+            profile.channel = channel;
         }
         if let Some(ext) = shared.ext {
             profile.ext = ext;

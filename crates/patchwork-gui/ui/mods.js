@@ -749,7 +749,11 @@ function modMenu(m, el, { onRemove, onVersion }) {
       items: [
         { label: m.locked ? `Latest (${m.locked})` : "Latest", checked: !m.version, run: () => onVersion?.(null) },
         "-",
-        ...versions.map((v) => ({ label: v, checked: v === m.version, run: () => onVersion?.(v) })),
+        ...versions.map((v) => ({
+          label: versionLabel(v),
+          checked: v.number === m.version,
+          run: () => onVersion?.(v.number),
+        })),
       ],
     },
     "-",
@@ -1228,7 +1232,7 @@ function versionSelect(m, onVersion) {
   const select = h("select", {
     class: "mod-version",
     "aria-label": `Version of ${m.name}`,
-    title: "Auto follows the latest version; pick one to freeze the mod at it",
+    title: "Auto follows the latest version its channel allows; pick one to freeze the mod at it",
     onchange: async () => {
       select.disabled = true;
       try {
@@ -1255,15 +1259,23 @@ function versionSelect(m, onVersion) {
 /** Version dropdowns with every version in; see versionSelect(). */
 const filledSelects = new WeakSet();
 
+/** A version as lists show it: its number, and whether it's a beta or alpha. */
+export function versionLabel(v) {
+  return v.channel ? `${v.number} (${v.channel})` : v.number;
+}
+
 export function fillVersions(select, m) {
   // keep whatever's showing, which may be a choice that's still being saved
   const current = select.options.length ? select.value : (m.version ?? "");
   const versions = m.versions ?? [];
   const auto = !m.version && m.locked ? `Auto (${m.locked})` : "Auto";
-  const listed = filledSelects.has(select) ? versions : versions.filter((v) => v === current);
-  const options = [h("option", { value: "" }, auto), ...listed.map((v) => h("option", { value: v }, v))];
+  const listed = filledSelects.has(select) ? versions : versions.filter((v) => v.number === current);
+  const options = [
+    h("option", { value: "" }, auto),
+    ...listed.map((v) => h("option", { value: v.number }, versionLabel(v))),
+  ];
   // a pinned version that's since been taken down still shows
-  if (current && !versions.includes(current)) {
+  if (current && !versions.some((v) => v.number === current)) {
     options.push(h("option", { value: current }, m.versions ? `${current} (unavailable)` : current));
   }
   select.replaceChildren(...options);

@@ -7,7 +7,7 @@
 //! locked version:
 //!
 //! - `format`: [`SYNC_FORMAT`], so peers can tell they can't read each other
-//! - `profile`: its id, game, name, hidden tags and `env` picks
+//! - `profile`: its id, game, name, hidden tags, `env` picks and channel
 //! - `mod/<source>:<id>`: a [`ProfileMod`]
 //! - `order`: the mods' load order, as `<source>:<id>` keys. It's one entry,
 //!   so of two reorders made at once only one survives. Mods it doesn't
@@ -67,6 +67,7 @@ use crate::lock::{LOCK_SCHEMA, LockedGame, LockedMod, Lockfile};
 use crate::profile::{
     Folder, LEGACY_PLUGINS, PROFILE_SCHEMA, Profile, ProfileMod, upgrade_plugins,
 };
+use crate::versions::Channel;
 use crate::{Error, Result};
 
 /// The version of the entries' layout this build reads and writes. 2 moved
@@ -121,6 +122,8 @@ struct ProfileEntry {
     hidden_tags: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     env: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Channel::is_release")]
+    channel: Channel,
 }
 
 /// A profile and its lockfile, as they were synced.
@@ -146,6 +149,7 @@ pub fn to_entries(profile: &Profile, lock: Option<&Lockfile>) -> Entries {
         name: profile.name.clone(),
         hidden_tags: profile.hidden_tags.clone(),
         env: profile.env.clone(),
+        channel: profile.channel,
     };
     entries.insert(PROFILE.to_owned(), json(&meta));
     let order: Vec<String> = profile.mods.iter().map(key_of).collect();
@@ -245,6 +249,7 @@ pub fn from_entries(entries: &Entries) -> Result<Synced> {
         name: meta.name,
         hidden_tags: meta.hidden_tags,
         env: meta.env,
+        channel: meta.channel,
         folders: dedupe_folder_names(folders),
         // synced profiles can't include sets yet
         includes: Vec::new(),

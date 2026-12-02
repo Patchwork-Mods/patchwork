@@ -195,6 +195,22 @@ fn picks_releases() {
 }
 
 #[test]
+fn prereleases_are_betas() {
+    let releases = releases();
+    let all = tags(&releases, None);
+    // the newer prerelease isn't the default, but a beta channel takes it
+    assert_eq!(all.default.as_deref(), Some("v0.2.0"));
+    assert_eq!(
+        all.get("v0.3.0-rc1").map(|v| v.channel),
+        Some(Channel::Beta)
+    );
+    assert_eq!(all.pick(Channel::Beta), Some("v0.3.0-rc1"));
+    let rc = tags(&releases, Some("SomeMod-*-rc1.zip"));
+    assert_eq!(rc.default.as_deref(), Some("v0.3.0-rc1"));
+    assert!(tags(&releases, Some("Nothing.zip")).all.is_empty());
+}
+
+#[test]
 fn picks_files() {
     let releases = releases();
     let file = |tag: &str, pattern| {

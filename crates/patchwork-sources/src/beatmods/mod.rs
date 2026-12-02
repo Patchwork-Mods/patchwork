@@ -39,6 +39,7 @@ use patchwork_core::source::{
     ArtifactFormat, ArtifactLocation, Dependency, ModSpec, ResolvedMod, Source, SourceContext,
     VersionReq, compare_dotted, url_parts,
 };
+use patchwork_core::versions::{VersionInfo, Versions};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
@@ -764,19 +765,23 @@ impl Source for BeatMods {
         true
     }
 
-    async fn versions(&self, ctx: &SourceContext<'_>, id: &str) -> Result<Vec<String>> {
+    /// Its versions, newest first by semver; the default is the newest for
+    /// the installed game version, as [`Source::resolve`] picks it.
+    async fn versions(&self, ctx: &SourceContext<'_>, id: &str) -> Result<Versions> {
         let config = config(ctx)?;
         let page = find(&config, id).await?;
         let mut versions: Vec<&Version> =
             page.versions.iter().filter(|v| config.allows(v)).collect();
         versions.sort_by(|a, b| compare_semver(&b.semver, &a.semver).unwrap_or(Ordering::Equal));
-        let mut numbers: Vec<String> = Vec::new();
-        for v in versions {
-            if !numbers.contains(&v.semver) {
-                numbers.push(v.semver.clone());
-            }
-        }
-        Ok(numbers)
+        let default = pick(&config, &page, None, game_version(ctx), &ctx.game.name)
+            .ok()
+            .map(|v| v.semver.clone());
+        Ok(Versions::from_newest_first(
+            versions
+                .into_iter()
+                .map(|v| VersionInfo::release(&v.semver)),
+            default,
+        ))
     }
 
     async fn summary(&self, ctx: &SourceContext<'_>, id: &str) -> Result<Option<ModSummary>> {

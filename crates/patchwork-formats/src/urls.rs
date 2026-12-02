@@ -109,6 +109,7 @@ impl ProfileFormat for UrlList {
                 ext: Default::default(),
                 replaces: Vec::new(),
                 seen: None,
+                channel: None,
                 ignores: Vec::new(),
                 edits: Default::default(),
                 folder: None,

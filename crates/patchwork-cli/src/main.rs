@@ -85,8 +85,13 @@ enum Command {
     Follow { name: Option<String> },
     /// Stop getting notifications for a mod's new versions.
     Unfollow { name: String },
-    /// List the versions a mod can be pinned to, newest first.
+    /// List the versions a mod can be pinned to, newest first, marking the
+    /// one it gets when it isn't pinned and each beta or alpha.
     Versions { name: String },
+    /// Show or set the least stable versions mods move to on their own:
+    /// `release` (the default), `beta` or `alpha`. Sets the profile's, or
+    /// with `--mod` one mod's, e.g. `channel beta --mod Sodium`.
+    Channel(mods::ChannelArgs),
     /// Show which versions of the game a mod works with, or say so in place
     /// of what its source says, e.g. `supports EngineFixes 1.5.97 ">=1.6.640"`.
     Supports(deps::Supports),
@@ -488,6 +493,7 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Unfollow { name } => mods::follow(&pw, &cli.profile, Some(name), false)?,
         Command::Supports(args) => deps::supports(&pw, &cli.profile, args)?,
         Command::Kind(args) => deps::kind(&pw, &cli.profile, args)?,
+        Command::Channel(args) => mods::channel(&pw, &cli.profile, args)?,
         Command::Env(args) => options::env(&pw, &cli.profile, args).await?,
         Command::Instance { value, reset } => options::instance(&pw, &cli.profile, value, reset)?,
         Command::Runner { key, value, reset } => {

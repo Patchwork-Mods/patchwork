@@ -60,6 +60,7 @@ impl ProfileFormat for Archive {
             name: shared.name.clone().unwrap_or_default(),
             hidden_tags: shared.hidden_tags.clone().unwrap_or_default(),
             env: Default::default(),
+            channel: shared.channel.unwrap_or_default(),
             folders: shared.folders.clone().unwrap_or_default(),
             includes: Vec::new(),
             mods: shared.mods.clone(),
@@ -139,6 +140,7 @@ impl ProfileFormat for Archive {
             hidden_tags: Some(profile.hidden_tags),
             ext: Some(profile.ext),
             config: Some(profile.config),
+            channel: Some(profile.channel),
             folders: Some(profile.folders),
             lock,
             ..Default::default()

@@ -449,6 +449,20 @@
 							<button type="button" data-profile-action="#delete-profile" class="danger-text">Delete…</button>
 						</div>
 					</fieldset>
+					<fieldset id="profile-settings-updates" class="stack">
+						<legend>Updates</legend>
+						<label class="field">
+							<span>Channel</span>
+							<select name="channel" data-label="channel">
+								<option value="release">Release: only full releases</option>
+								<option value="beta">Beta: betas and full releases</option>
+								<option value="alpha">Alpha: alphas, betas and full releases</option>
+							</select>
+							<small class="muted">What mods move to when they're added or updated, unless a mod's own
+								Edit dialog says otherwise. Only some sites, like Modrinth and GitHub, say which
+								versions are betas.</small>
+						</label>
+					</fieldset>
 					<fieldset id="profile-settings-env" class="stack" hidden>
 						<legend>Game</legend>
 						<div id="profile-settings-axes" class="stack"></div>
@@ -580,16 +594,20 @@
 			</form>
 		</dialog>
 
-		<!-- A game's settings, in tabs. General is this machine's settings for
+		<!-- A game's settings, in tabs, as a page: shown over the game (or
+         the game picker) with Back to return, not as a modal dialog; see
+         autosave.js. General is this machine's settings for
          it, sent as a GameInstall (see patchwork-core; games.js).
          Appearance is how it's shown: its name, picture and color (see
          editgame.js) and its theme (see theme.js). Changes save as they're
          made, and can be undone (see autosave.js). -->
-		<dialog id="game-settings-dialog" class="settings">
+		<dialog id="game-settings-dialog" class="settings page">
 			<form id="game-settings-form" method="dialog" class="stack">
 				<header class="settings-header">
 					<div class="row settings-title">
+						<button type="button" value="cancel" class="back" title="Back (Esc)"><span aria-hidden="true">←</span> Back</button>
 						<h2 id="game-settings-title">Game settings</h2>
+						<small class="muted settings-saved"></small>
 					</div>
 					<div id="game-settings-tabs" class="tabs" role="tablist">
 						<button type="button" role="tab" data-tab="general" aria-selected="true">General</button>
@@ -666,10 +684,6 @@
 					<button type="button" id="game-settings-app" class="link">Settings</button>.
 				</p>
 				<p id="game-settings-error" class="error settings-error" hidden></p>
-				<div class="row end">
-					<small class="muted settings-saved"></small>
-					<button type="button" value="cancel" formnovalidate>Close</button>
-				</div>
 			</form>
 		</dialog>
 
@@ -677,12 +691,15 @@
          any (see settings.js), linking the user's own computers (see
          sync.js) and the sync daemon (see daemon.js), plus which program
          opens nxm:// links (see links.js), and the app's look (see theme.js). Every
-         change saves as it's made, and can be undone (see autosave.js). -->
-		<dialog id="settings-dialog" class="settings">
+         change saves as it's made, and can be undone (see autosave.js). A
+         page over the rest of the window, like game settings. -->
+		<dialog id="settings-dialog" class="settings page">
 			<form id="settings-form" method="dialog" class="stack">
 				<header class="settings-header">
 					<div class="row settings-title">
+						<button type="button" value="cancel" class="back" title="Back (Esc)"><span aria-hidden="true">←</span> Back</button>
 						<h2>Settings</h2>
+						<small class="muted settings-saved"></small>
 					</div>
 					<div id="settings-tabs" class="tabs" role="tablist">
 						<button type="button" role="tab" data-tab="accounts" aria-selected="true">Accounts</button>
@@ -826,10 +843,6 @@
 					<p id="appearance-problems" class="error" hidden></p>
 				</fieldset>
 				<p id="settings-error" class="error settings-error" hidden></p>
-				<div class="row end">
-					<small class="muted settings-saved"></small>
-					<button type="button" value="cancel" formnovalidate>Close</button>
-				</div>
 			</form>
 		</dialog>
 

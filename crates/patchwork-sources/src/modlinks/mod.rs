@@ -34,6 +34,7 @@ use patchwork_core::source::{
     ArtifactFormat, ArtifactLocation, Dependency, ResolvedMod, Source, SourceContext, VersionReq,
     compare_dotted, is_archive_name,
 };
+use patchwork_core::versions::Versions;
 
 const ID: &str = "modlinks";
 /// The modding API's id and kind.
@@ -448,8 +449,8 @@ impl Source for ModLinks {
     }
 
     /// Just the newest, which is all a catalog has.
-    async fn versions(&self, ctx: &SourceContext<'_>, id: &str) -> Result<Vec<String>> {
-        Ok(vec![find(ctx, id).await?.version])
+    async fn versions(&self, ctx: &SourceContext<'_>, id: &str) -> Result<Versions> {
+        Ok(Versions::newest_first([find(ctx, id).await?.version]))
     }
 
     async fn summary(&self, ctx: &SourceContext<'_>, id: &str) -> Result<Option<ModSummary>> {

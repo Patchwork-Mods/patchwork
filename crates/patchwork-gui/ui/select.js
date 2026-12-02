@@ -198,12 +198,14 @@ tab.addEventListener("mousedown", (e) => {
 
 document.addEventListener("keydown", (e) => {
   if (tab.hidden || !tab.offsetParent || e.target.closest?.("input, textarea, select, [contenteditable], dialog")) return;
-  if (e.key === "Escape" && selected.size && !document.querySelector(".context-menu")) {
+  // a settings page over the list (see autosave.js), with nothing in it focused
+  if (document.querySelector("dialog.page[open]")) return;
+  if (e.key === "Escape" && selected.size && !document.querySelector(".context-menu:not([hidden])")) {
     clearSelection();
   } else if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "a" && shownItems().length) {
     e.preventDefault();
     selectAll();
-  } else if (e.ctrlKey || e.metaKey || e.altKey || !selected.size || document.querySelector(".context-menu")) {
+  } else if (e.ctrlKey || e.metaKey || e.altKey || !selected.size || document.querySelector(".context-menu:not([hidden])")) {
     return;
   } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     const items = shownItems();

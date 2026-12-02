@@ -35,7 +35,7 @@ fn known_versions(newest: &str, fetched: &str) -> KnownVersions {
     KnownVersions {
         id: "a-b".to_owned(),
         fetched: fetched.parse().unwrap(),
-        versions: vec![newest.to_owned(), "1.0.0".to_owned()],
+        versions: Versions::newest_first([newest.to_owned(), "1.0.0".to_owned()]),
     }
 }
 
@@ -52,12 +52,16 @@ fn summary_is_behind_once_later_versions_have_a_newer_one() {
 
 #[test]
 fn updates_go_to_the_latest_version() {
-    let versions = ["2.08".to_owned(), "2.07".to_owned()];
-    assert_eq!(newer_version(&versions, Some("2.07")), Some("2.08"));
-    assert_eq!(newer_version(&versions, Some("2.08")), None);
+    let versions = Versions::newest_first(["2.08".to_owned(), "2.07".to_owned()]);
+    let newer = |current| versions.newer(Channel::Release, current);
+    assert_eq!(newer(Some("2.07")), Some("2.08"));
+    assert_eq!(newer(Some("2.08")), None);
     // a mod at no version in particular has nothing to compare
-    assert_eq!(newer_version(&versions, None), None);
-    assert_eq!(newer_version(&[], Some("2.08")), None);
+    assert_eq!(newer(None), None);
+    assert_eq!(
+        Versions::default().newer(Channel::Release, Some("2.08")),
+        None
+    );
 }
 
 /// Answers one HTTP request with `status` and `body`, returning its URL.
@@ -954,10 +958,10 @@ impl Source for SlowVersions {
         true
     }
 
-    async fn versions(&self, _: &SourceContext<'_>, _: &str) -> Result<Vec<String>> {
+    async fn versions(&self, _: &SourceContext<'_>, _: &str) -> Result<Versions> {
         self.0.fetch_add(1, SeqCst);
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        Ok(vec!["2.0".to_owned(), "1.0".to_owned()])
+        Ok(Versions::newest_first(["2.0".to_owned(), "1.0".to_owned()]))
     }
 }
 
@@ -983,8 +987,8 @@ impl Source for ListedVersions {
         true
     }
 
-    async fn versions(&self, _: &SourceContext<'_>, _: &str) -> Result<Vec<String>> {
-        Ok(self.0.lock().unwrap().clone())
+    async fn versions(&self, _: &SourceContext<'_>, _: &str) -> Result<Versions> {
+        Ok(Versions::newest_first(self.0.lock().unwrap().clone()))
     }
 }
 
@@ -1007,6 +1011,7 @@ async fn a_pinned_mod_is_told_only_about_versions_not_yet_seen() {
         id: "a".to_owned(),
         version: None,
         seen: None,
+        channel: None,
         enabled: true,
         priority: 0,
         game_versions: None,
@@ -1020,7 +1025,12 @@ async fn a_pinned_mod_is_told_only_about_versions_not_yet_seen() {
     let lookup = pw.lookup(&loaded).unwrap();
     let update = || {
         let loaded = pw.load_profile(&profile).unwrap();
-        pw.known_update(&lookup, &loaded.mods[0], None)
+        pw.known_update(
+            &lookup,
+            loaded.channel_of(&loaded.mods[0]),
+            &loaded.mods[0],
+            None,
+        )
     };
     pw.versions(&lookup, "listed", "a").await.unwrap();
 
@@ -1070,8 +1080,10 @@ async fn versions_being_fetched_are_waited_on_not_fetched_again() {
         pw.versions(&Lookup::game("my-game"), "slow", "a"),
     )
     .await;
-    assert_eq!(a.unwrap(), ["2.0", "1.0"]);
-    assert_eq!(b.unwrap(), ["2.0", "1.0"]);
+    let newest_first =
+        |v: Versions| -> Vec<String> { v.numbers_newest_first().map(str::to_owned).collect() };
+    assert_eq!(newest_first(a.unwrap()), ["2.0", "1.0"]);
+    assert_eq!(newest_first(b.unwrap()), ["2.0", "1.0"]);
     assert_eq!(fetches.load(SeqCst), 1);
 
     // ones fetched recently enough are used as they are
@@ -1676,6 +1688,7 @@ fn duplicating_a_profile_copies_its_mods_and_lockfile() {
         ext: Default::default(),
         replaces: Vec::new(),
         seen: None,
+        channel: None,
         ignores: Vec::new(),
         edits: Default::default(),
         folder: None,
@@ -1730,6 +1743,7 @@ fn priorities_change_the_load_order_but_not_the_list() {
             ext: Default::default(),
             replaces: Vec::new(),
             seen: None,
+            channel: None,
             ignores: Vec::new(),
             edits: Default::default(),
             folder: None,
@@ -1894,6 +1908,7 @@ async fn profiles_from_before_local_mod_ids_are_migrated() {
         ext: Default::default(),
         replaces: Vec::new(),
         seen: None,
+        channel: None,
         ignores: Vec::new(),
         edits: Default::default(),
         folder: None,
@@ -4823,6 +4838,7 @@ fn folders_keep_their_mods_together() {
             ext: Default::default(),
             replaces: Vec::new(),
             seen: None,
+            channel: None,
             ignores: Vec::new(),
             edits: Default::default(),
             folder: None,
@@ -6438,6 +6454,7 @@ fn checkpoints_undo_and_redo_any_change() {
             ext: Default::default(),
             replaces: Vec::new(),
             seen: None,
+            channel: None,
             ignores: Vec::new(),
             edits: Default::default(),
             folder: None,

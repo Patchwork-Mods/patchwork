@@ -28,6 +28,7 @@ dialog shows, so the heading has to match the version being released.
 - Ctrl+Z and Ctrl+Shift+Z undo and redo changes to the mod list: removing or adding mods, folders, moving, sorting, turning mods on or off and more
 - Added the concept of profile "Overviews", riffing on some of the UI for miencraft mod managers (like Prism) as we're supporting minecraft now
 - Major UI overhauls
+- Settings and game settings are now pages over the window instead of pop-ups
 
 ### Games
 - Added Minecraft support
@@ -40,6 +41,9 @@ dialog shows, so the heading has to match the version being released.
 - HELLDIVERS 2 mods now let you pick their options and mixes in the mod's settings
 - Ignored HD2ModManager and HD2 Arsenal in the Helldivers 2 mod list
 - Mods with variants but no manifest are pointed out on the mod list, saying which variant wins
+- Fixed Modrinth and GitHub mods whose newest version is an alpha, beta or prerelease always saying they had an update that Update never installed
+- Added update channels: a profile (in its settings) or a single mod (in its Edit dialog) can choose to get betas or alphas as updates
+  - Version lists now mark which versions are betas and alphas, where the site says (Modrinth, GitHub)
 
 ### Themes
 - Added a Baldur's Gate 3 theme

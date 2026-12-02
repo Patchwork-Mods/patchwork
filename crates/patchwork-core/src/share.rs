@@ -22,6 +22,7 @@ use crate::lock::Lockfile;
 use crate::profile::{Folder, ProfileMod};
 use crate::settings::Settings;
 use crate::source::{Source, SourceContext};
+use crate::versions::Channel;
 use crate::{Error, Result};
 
 /// A profile on its way to or from another machine. Formats fill in as much
@@ -45,6 +46,9 @@ pub struct SharedProfile {
     /// [`Profile::env`](crate::profile::Profile::env)), or `None` like
     /// `hidden_tags`.
     pub env: Option<BTreeMap<String, String>>,
+    /// The profile's [`Profile::channel`](crate::profile::Profile::channel),
+    /// or `None` like `hidden_tags`.
+    pub channel: Option<Channel>,
     /// The profile's [`Profile::config`](crate::profile::Profile::config),
     /// or `None` like `hidden_tags`.
     pub config: Option<BTreeMap<Dest, Edits>>,

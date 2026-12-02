@@ -12,6 +12,7 @@ use patchwork_core::order::{self, SortKey};
 use patchwork_core::profile::{Profile, ProfileMod};
 use patchwork_core::search::{SearchQuery, SortBy};
 use patchwork_core::source::{FileChoice, ModSpec};
+use patchwork_core::versions::Channel;
 
 use crate::common::{MoveTo, field_changes, print_fields, selected};
 
@@ -444,13 +445,76 @@ pub(crate) async fn versions(
         .iter()
         .find(|m| m.name == name)
         .ok_or_else(|| anyhow::anyhow!("{} has no mod named `{name}`", loaded.label()))?;
-    for v in pw.versions(&pw.lookup(&loaded)?, &m.source, &m.id).await? {
-        let mark = if m.version.as_ref() == Some(&v) {
-            " (pinned)"
-        } else {
-            ""
-        };
-        println!("{v}{mark}");
+    let versions = pw.versions(&pw.lookup(&loaded)?, &m.source, &m.id).await?;
+    let channel = loaded.channel_of(m);
+    let pick = versions.pick(channel);
+    for v in versions.all.iter().rev() {
+        let mut marks = Vec::new();
+        if !v.channel.is_release() {
+            marks.push(v.channel.to_string());
+        }
+        if m.version.as_ref() == Some(&v.number) {
+            marks.push("pinned".to_owned());
+        }
+        if pick == Some(v.number.as_str()) {
+            marks.push(format!("what {channel} gets"));
+        }
+        match marks.is_empty() {
+            true => println!("{}", v.number),
+            false => println!("{} ({})", v.number, marks.join(", ")),
+        }
+    }
+    Ok(())
+}
+
+#[derive(clap::Args)]
+pub(crate) struct ChannelArgs {
+    /// `release`, `beta` or `alpha`; without it, the channel is shown.
+    channel: Option<Channel>,
+    /// Set it for this mod alone, in place of the profile's.
+    #[arg(long = "mod", value_name = "NAME")]
+    name: Option<String>,
+    /// Have the mod follow the profile's channel again.
+    #[arg(long, requires = "name", conflicts_with = "channel")]
+    reset: bool,
+}
+
+/// `patchwork channel`.
+pub(crate) fn channel(pw: &Patchwork, explicit: &Option<String>, args: ChannelArgs) -> Result<()> {
+    let ChannelArgs {
+        channel,
+        name,
+        reset,
+    } = args;
+    let (profile, _) = selected(pw, explicit)?;
+    match &name {
+        Some(name) if reset || channel.is_some() => {
+            pw.set_mod_channel(&profile, name, channel)?;
+        }
+        None => {
+            if let Some(channel) = channel {
+                pw.set_profile_channel(&profile, channel)?;
+            }
+        }
+        Some(_) => {}
+    }
+    let loaded = pw.load_profile(&profile)?;
+    match name {
+        Some(name) => {
+            let m = loaded
+                .find(&name)
+                .ok_or_else(|| anyhow::anyhow!("{} has no mod named `{name}`", loaded.label()))?;
+            match m.channel {
+                Some(c) => println!("{name}: {c}, set for the mod"),
+                None => println!("{name}: {}, the profile's", loaded.channel),
+            }
+        }
+        None => println!("{}: {}", loaded.label(), loaded.channel),
+    }
+    if channel.is_some() || reset {
+        println!(
+            "mods already locked stay where they are; `patchwork lock --update` (or `--update-mod <name>`) moves them to what the channel allows"
+        );
     }
     Ok(())
 }

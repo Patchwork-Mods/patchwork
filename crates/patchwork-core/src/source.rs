@@ -16,6 +16,7 @@ use crate::game::GameDef;
 use crate::links::Links;
 use crate::search::{Category, ModSummary, SearchPage, SearchQuery, SortBy};
 use crate::settings::SettingSpec;
+use crate::versions::Versions;
 
 /// Where the host should fetch an artifact from. Sources only describe this;
 /// the host does the fetching, hashing and storing.
@@ -492,8 +493,10 @@ pub trait Source: Send + Sync {
         false
     }
 
-    /// Every version of `id` that can be asked for, newest first.
-    async fn versions(&self, _ctx: &SourceContext<'_>, _id: &str) -> Result<Vec<String>> {
+    /// Every version of `id` that can be asked for, and which of them
+    /// [`Source::resolve`] picks when it isn't asked for one (see
+    /// [`crate::versions`]).
+    async fn versions(&self, _ctx: &SourceContext<'_>, _id: &str) -> Result<Versions> {
         Err(crate::Error::Source {
             source_id: self.id().to_owned(),
             message: "can't list versions".to_owned(),

@@ -88,7 +88,10 @@ export const back = () => step(backStack, forwardStack);
 export const forward = () => step(forwardStack, backStack);
 
 /** A dialog or menu is in the way, so moving would happen behind it. */
-const blocked = () => !!document.querySelector("dialog[open]");
+const blocked = () => !!document.querySelector("dialog[open]:not(.page)");
+
+/** A settings page that's open, which Back closes (see autosave.js). */
+const page = () => document.querySelector("dialog.page[open]");
 
 // Mouse buttons 3 and 4 are back and forward. Their default is cancelled so
 // the webview doesn't try to navigate the page itself.
@@ -102,7 +105,10 @@ document.addEventListener("mouseup", (e) => {
   const move = NAV_BUTTONS[e.button];
   if (!move) return;
   e.preventDefault();
-  if (!blocked()) move();
+  if (blocked()) return;
+  if (page()) {
+    if (move === back) page().close();
+  } else move();
 });
 
 document.addEventListener("keydown", (e) => {
@@ -110,5 +116,8 @@ document.addEventListener("keydown", (e) => {
   const move = e.key === "ArrowLeft" ? back : e.key === "ArrowRight" ? forward : null;
   if (!move) return;
   e.preventDefault();
-  if (!blocked()) move();
+  if (blocked()) return;
+  if (page()) {
+    if (move === back) page().close();
+  } else move();
 });

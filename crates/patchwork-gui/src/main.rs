@@ -50,6 +50,7 @@ use patchwork_core::search::{Category, HiddenMods, ModSummary, SearchPage, Searc
 use patchwork_core::set::{FolderSource, OtherFolder};
 use patchwork_core::settings::{Origin, SettingState};
 use patchwork_core::source::{FileChoice, ModSpec, SourceFile};
+use patchwork_core::versions::{Channel, Versions};
 use patchwork_core::{
     ConfigFileInfo, ConfigView, DeployStatus, GameInstall, HistoryEntry, ImportOptions, ListInfo,
     ModOptionsInfo, ModOptionsView, Patchwork, SaveTo,
@@ -291,6 +292,9 @@ struct ProfileDetail {
     dependencies: Vec<UiDependency>,
     /// Mods with any of these tags go in the Mods tab's hidden section.
     hidden_tags: Vec<String>,
+    /// The least stable versions its mods move to, unless a mod says
+    /// otherwise; see [`patchwork_core::versions`].
+    channel: Channel,
     /// Groups of mods, the profile's own then the linked folders of the
     /// shared sets it includes; each mod's `folder` says which it's in.
     folders: Vec<UiFolder>,
@@ -366,6 +370,28 @@ struct UiFolder {
     synced_in: Vec<String>,
 }
 
+/// One of a mod's versions, as dropdowns list them.
+#[derive(Clone, Serialize)]
+pub struct UiVersion {
+    number: String,
+    /// Left out for releases.
+    #[serde(skip_serializing_if = "Channel::is_release")]
+    channel: Channel,
+}
+
+/// `versions` newest first, as dropdowns list them.
+pub fn ui_versions(versions: &Versions) -> Vec<UiVersion> {
+    versions
+        .all
+        .iter()
+        .rev()
+        .map(|v| UiVersion {
+            number: v.number.clone(),
+            channel: v.channel,
+        })
+        .collect()
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct UiMod {
@@ -387,7 +413,9 @@ struct UiMod {
     versioned: bool,
     /// Its versions as last fetched, newest first, if they ever have been.
     /// `refresh_details` fetches them again once they're stale.
-    versions: Option<Vec<String>>,
+    versions: Option<Vec<UiVersion>>,
+    /// The channel it follows: its own `channel`, or else the profile's.
+    effective_channel: Channel,
     /// What a search would show for it (picture, summary, ...), as last
     /// fetched. The same goes for it as for `versions`.
     summary: Option<ModSummary>,
@@ -788,7 +816,10 @@ fn known_updates(pw: &Patchwork, loaded: &Profile, lock: Option<&Lockfile>) -> u
         .mods
         .iter()
         .filter(|m| m.version.is_none() && pw.lists_versions(&m.source).unwrap_or(false))
-        .filter(|m| pw.known_update(&lookup, m, lock).is_some())
+        .filter(|m| {
+            pw.known_update(&lookup, loaded.channel_of(m), m, lock)
+                .is_some()
+        })
         .count()
 }
 
@@ -903,6 +934,7 @@ fn profile_detail(pw: &Patchwork, id: String) -> CmdResult<ProfileDetail> {
     let lookup = pw.lookup(&loaded).map_err(msg)?;
     let name = loaded.name.clone();
     let hidden_tags = std::mem::take(&mut loaded.hidden_tags);
+    let channel = loaded.channel;
     let mut includers = if loaded.includes.is_empty() {
         HashMap::new()
     } else {
@@ -967,13 +999,14 @@ fn profile_detail(pw: &Patchwork, id: String) -> CmdResult<ProfileDetail> {
             let summary = shown_summary(&m, pw.mod_summary(&loaded.game, &m));
             let locked = lock.iter().flat_map(|l| &l.mods).find(|l| l.has_key(&key));
             let update = versioned
-                .then(|| pw.known_update(&lookup, &m, lock.as_ref()))
+                .then(|| pw.known_update(&lookup, m.channel.unwrap_or(channel), &m, lock.as_ref()))
                 .flatten();
             UiMod {
                 update,
                 followed: follows.mods.contains(&key),
                 shown_id: pw.display_id(lock.as_ref(), &m),
-                versions: known.map(|k| k.versions),
+                versions: known.map(|k| ui_versions(&k.versions)),
+                effective_channel: m.channel.unwrap_or(channel),
                 summary,
                 versioned,
                 locked: locked.and_then(|l| l.version.clone()),
@@ -1008,6 +1041,7 @@ fn profile_detail(pw: &Patchwork, id: String) -> CmdResult<ProfileDetail> {
         mods,
         dependencies,
         hidden_tags,
+        channel,
         folders,
         lists,
         has_config,
@@ -2019,6 +2053,35 @@ fn set_game_versions(
         .map_err(msg)?;
     app.pw
         .set_game_versions(&profile_ref(&id)?, &name, versions)
+        .map_err(msg)?;
+    profile_detail(&app.pw, id)
+}
+
+/// Sets the least stable versions the profile's mods move to on their own
+/// (`release`, `beta` or `alpha`).
+#[tauri::command]
+fn set_profile_channel(
+    app: State<'_, App>,
+    id: String,
+    channel: Channel,
+) -> CmdResult<ProfileDetail> {
+    app.pw
+        .set_profile_channel(&profile_ref(&id)?, channel)
+        .map_err(msg)?;
+    profile_detail(&app.pw, id)
+}
+
+/// Sets the least stable versions mod `name` moves to on its own; with
+/// `None`, it follows the profile's again.
+#[tauri::command]
+fn set_mod_channel(
+    app: State<'_, App>,
+    id: String,
+    name: String,
+    channel: Option<Channel>,
+) -> CmdResult<ProfileDetail> {
+    app.pw
+        .set_mod_channel(&profile_ref(&id)?, &name, channel)
         .map_err(msg)?;
     profile_detail(&app.pw, id)
 }
@@ -3243,6 +3306,8 @@ fn main() {
             set_replaces,
             set_game_versions,
             set_mod_kind,
+            set_profile_channel,
+            set_mod_channel,
             set_ignored,
             dismiss_update,
             changelog::preview_updates,

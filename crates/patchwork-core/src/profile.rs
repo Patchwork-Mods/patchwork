@@ -12,6 +12,7 @@ use crate::deploy::Dest;
 use crate::edits::ModEdits;
 use crate::ext::ExtTables;
 use crate::list::ListEntry;
+use crate::versions::Channel;
 
 /// Schema 2 added `id` and `name`; profiles used to be identified by their
 /// directory, `<game>/<name>`. Schema 3 moved the plugin load order
@@ -61,6 +62,11 @@ pub struct Profile {
     /// get the game's default.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub env: BTreeMap<String, String>,
+    /// The least stable versions its mods move to on their own, unless a
+    /// mod says otherwise ([`ProfileMod::channel`]). See
+    /// [`crate::versions`].
+    #[serde(default, skip_serializing_if = "Channel::is_release")]
+    pub channel: Channel,
     /// Groups of mods, for showing them together and turning them on or
     /// off at once; a mod's [`ProfileMod::folder`] says which it's in. Each
     /// folder's mods are kept next to each other in `mods` (see
@@ -101,6 +107,7 @@ impl Profile {
             name: name.to_owned(),
             hidden_tags: Vec::new(),
             env: BTreeMap::new(),
+            channel: Channel::Release,
             folders: Vec::new(),
             includes: Vec::new(),
             mods: Vec::new(),
@@ -125,6 +132,21 @@ impl Profile {
 
     pub fn find_mut(&mut self, name: &str) -> Option<&mut ProfileMod> {
         self.mods.iter_mut().find(|m| m.name == name)
+    }
+
+    /// The channel mod `m` follows: its own, or else the profile's.
+    pub fn channel_of(&self, m: &ProfileMod) -> Channel {
+        m.channel.unwrap_or(self.channel)
+    }
+
+    /// The channel the mod `key` (`<source>:<id>`) follows: the profile
+    /// mod's (see [`Profile::channel_of`]), or the profile's for a
+    /// dependency that isn't one.
+    pub fn channel_for(&self, key: &str) -> Channel {
+        self.mods
+            .iter()
+            .find(|m| crate::lock::mod_key(&m.source, &m.id) == key)
+            .map_or(self.channel, |m| self.channel_of(m))
     }
 
     /// The schema the profile is saved as: [`PROFILE_SCHEMA`] if it has
@@ -265,6 +287,8 @@ struct ProfileFile {
     hidden_tags: Vec<String>,
     #[serde(default)]
     env: BTreeMap<String, String>,
+    #[serde(default)]
+    channel: Channel,
     #[serde(default, rename = "folder")]
     folders: Vec<Folder>,
     #[serde(default, rename = "include")]
@@ -291,6 +315,7 @@ impl From<ProfileFile> for Profile {
             name: file.name,
             hidden_tags: file.hidden_tags,
             env: file.env,
+            channel: file.channel,
             folders: file.folders,
             includes: file.includes,
             mods: file.mods,
@@ -436,6 +461,10 @@ pub struct ProfileMod {
     /// [`crate::Patchwork::known_update`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seen: Option<String>,
+    /// The least stable versions it moves to on its own, in place of the
+    /// profile's [`Profile::channel`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<Channel>,
     #[serde(default = "enabled_by_default")]
     pub enabled: bool,
     /// Mods with a higher priority load later, so they win over ones with a
@@ -493,6 +522,8 @@ struct ProfileModFile {
     version: Option<String>,
     #[serde(default)]
     seen: Option<String>,
+    #[serde(default)]
+    channel: Option<Channel>,
     #[serde(default = "enabled_by_default")]
     enabled: bool,
     #[serde(default)]
@@ -535,6 +566,7 @@ impl From<ProfileModFile> for ProfileMod {
             id: file.id,
             version: file.version,
             seen: file.seen,
+            channel: file.channel,
             enabled: file.enabled,
             priority: file.priority,
             game_versions: file.game_versions,

@@ -191,6 +191,9 @@ fix here, not a special case to add to the GUI.
 - **Kind tabs, not one list with a kind filter** (2026-12-01).
 - **The overview is the landing view for heavy profiles only**; light
   ones open the last profile as before (2026-12-01).
+- **No details panel beside the list** (2026-12-02): tried, and mod
+  details stay in the row and card instead. The "Details panel" section
+  and the panel column of "Where things live" are superseded by this.
 
 ## Open questions
 
@@ -254,7 +257,17 @@ fix here, not a special case to add to the GUI.
    `[ui] primary` idea is dropped; a user setting for the main button
    is the fallback if the mark proves too easy to miss.*
 5. Details panel, moving the per-mod dialogs into it one at a time.
+   *Dropped (2026-12-02): a panel beside the list was built and the user
+   didn't like it. Mod details stay in the row and card as they are; the
+   per-mod dialogs stay dialogs for now.*
 6. The remaining dialog → page moves.
+   *Started (2026-12-02) with `settings-dialog` and
+   `game-settings-dialog`: still `<dialog>`s (their ids are theme API),
+   but with `class="settings page"` autosave.js shows them without being
+   modal, over everything but the status bar, with the rest made inert.
+   ← Back at the top replaces Close at the bottom, and "Saved ✓" moves
+   by the undo buttons; Escape and the mouse's back button (nav.js)
+   close them. Not seen running yet.*
 
 Each step is usable on its own. `ui/index.html` ids are public API for
 themes, so where one goes away its replacement is noted in the changelog.

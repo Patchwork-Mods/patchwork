@@ -8,9 +8,9 @@
 
 use futures_util::{StreamExt, stream};
 use jiff::{SignedDuration, Timestamp};
+use patchwork_core::Patchwork;
 use patchwork_core::changelog::ChangelogEntry;
 use patchwork_core::lock::mod_key;
-use patchwork_core::{Patchwork, newer_version};
 use pulldown_cmark::{CowStr, Event, Options, Parser, Tag, TagEnd, html};
 use serde::Serialize;
 use tauri::State;
@@ -83,7 +83,7 @@ pub async fn preview_updates(
     let r = profile_ref(&id)?;
     let loaded = pw.load_profile(&r).map_err(msg)?;
     let lookup = pw.lookup(&loaded).map_err(msg)?;
-    let game = loaded.game;
+    let game = loaded.game.clone();
     let Some(lock) = pw.load_lock(&r).map_err(msg)? else {
         return Ok(UpdatePreview {
             updates: Vec::new(),
@@ -99,13 +99,14 @@ pub async fn preview_updates(
         .collect();
     let checked: Vec<Result<Option<PendingUpdate>, String>> = stream::iter(candidates)
         .map(|m| {
-            let (game, lookup) = (&game, &lookup);
+            let (game, lookup, loaded) = (&game, &lookup, &loaded);
             async move {
                 let versions = pw
                     .versions_since(lookup, &m.source, &m.id, since)
                     .await
                     .map_err(|e| format!("{}: {e}", m.name))?;
-                let Some(newest) = newer_version(&versions, m.version.as_deref()) else {
+                let channel = loaded.channel_for(&m.key());
+                let Some(newest) = versions.newer(channel, m.version.as_deref()) else {
                     return Ok(None);
                 };
                 let newest = newest.to_owned();

@@ -11,6 +11,7 @@ use patchwork_core::source::{
     ArtifactFormat, ArtifactLocation, Dependency, ModSpec, Need, ResolvedMod, SoftDependency,
     Source, SourceContext, VersionReq, compare_dotted, url_parts,
 };
+use patchwork_core::versions::Versions;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -337,11 +338,13 @@ impl Source for Thunderstore {
         true
     }
 
-    async fn versions(&self, _ctx: &SourceContext<'_>, id: &str) -> Result<Vec<String>> {
+    /// Its versions; the newest is the default, as Thunderstore has no
+    /// betas.
+    async fn versions(&self, _ctx: &SourceContext<'_>, id: &str) -> Result<Versions> {
         let (namespace, name) = split_id(id)?;
         let versions: Vec<ListedVersion> =
             get_json(format!("{CYBERSTORM}/package/{namespace}/{name}/versions/")).await?;
-        Ok(sort_versions(versions))
+        Ok(Versions::newest_first(sort_versions(versions)))
     }
 
     /// The package's `CHANGELOG.md`, split up by version. Each version has

@@ -4299,6 +4299,58 @@ dialog.settings .other-tab {
   gap: 2px;
 }
 
+/* Settings pages (Settings, a game's settings; see autosave.js): shown
+   over the game picker or the game, in place of everything but the
+   status bar, rather than as a box in the middle. They're dialogs shown
+   without being modal, so themes' dialog frames and shadows are undone
+   here. */
+dialog.settings.page[open] {
+  position: relative;
+  inset: auto;
+  /* the collapsed sidebar's, and after it, so over it; under menus */
+  z-index: 9;
+  grid-row: 1;
+  grid-column: 1 / -1;
+  width: auto;
+  max-width: none;
+  height: auto;
+  max-height: none;
+  margin: 0;
+  padding: 0 16px 24px;
+  overflow-y: auto;
+  border: none;
+  border-image: none;
+  border-radius: 0;
+  outline: none;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: var(--pw-bg);
+}
+
+dialog.settings.page > form {
+  max-width: 48rem;
+  margin: 0 auto;
+}
+
+dialog.settings.page .settings-header {
+  background: var(--pw-bg);
+}
+
+dialog.settings.page .settings-title {
+  justify-content: flex-start;
+  gap: 12px;
+}
+
+dialog.settings.page .settings-title h2 {
+  font-size: 18px;
+}
+
+/* "Saved ✓" sits by the undo buttons, at the end of the title row. */
+dialog.settings.page .settings-saved {
+  margin: 0 0 0 auto;
+}
+
 /* A profile's Settings tab (see setup.js): a settings dialog's form, as a
    tab of the profile. Its header scrolls with it, as the tab's own
    header is above it already. */

@@ -211,7 +211,7 @@ async fn check(pw: &Patchwork) -> Result<Found> {
                 found.failed.push(format!("{} in {label}: {e}", m.name));
                 continue;
             }
-            if let Some(newer) = pw.known_update(&lookup, m, lock.as_ref()) {
+            if let Some(newer) = pw.known_update(&lookup, loaded.channel_of(m), m, lock.as_ref()) {
                 let current = m.version.clone().or_else(|| {
                     let key = patchwork_core::lock::mod_key(&m.source, &m.id);
                     lock.as_ref()?
