@@ -1,5 +1,6 @@
 use super::*;
-use crate::source::{Need, SoftDependency, compare_dotted};
+use crate::source::{Need, SoftDependency};
+use crate::version;
 
 fn locked(id: &str, version: &str, requested: bool, requires: &[(&str, &str)]) -> LockedMod {
     LockedMod {
@@ -46,7 +47,7 @@ fn finds_unmet_requirements() {
         locked("Picky", "1.0.0", false, &[("thunderstore:Lib", "=1.0")]),
         locked("Lib", "1.5", true, &[]),
     ]);
-    let unmet = lock.unmet_requirements(|_, a, b| compare_dotted(a, b));
+    let unmet = lock.unmet_requirements(|_, a, b| version::compare(a, b));
     let names: Vec<_> = unmet.iter().map(|u| u.name.as_str()).collect();
     assert_eq!(names, ["New", "Picky"]);
     assert_eq!(unmet[0].dependency_key, "thunderstore:Lib");
@@ -63,7 +64,7 @@ fn undecidable_requirements_are_assumed_met() {
         locked("Lib", "1.0beta", false, &[]),
     ]);
     assert!(
-        lock.unmet_requirements(|_, a, b| compare_dotted(a, b))
+        lock.unmet_requirements(|_, a, b| version::compare(a, b))
             .is_empty()
     );
 }

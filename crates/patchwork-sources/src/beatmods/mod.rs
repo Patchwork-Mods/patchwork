@@ -37,8 +37,9 @@ use patchwork_core::compat::GameVersions;
 use patchwork_core::search::{Category, ModSummary, SearchPage, SearchQuery, SortBy};
 use patchwork_core::source::{
     ArtifactFormat, ArtifactLocation, Dependency, ModSpec, ResolvedMod, Source, SourceContext,
-    VersionReq, compare_dotted, url_parts,
+    VersionReq, url_parts,
 };
+use patchwork_core::version;
 use patchwork_core::versions::{VersionInfo, Versions};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -194,7 +195,7 @@ impl Version {
             .iter()
             .map(|v| v.version.as_str())
             .collect();
-        versions.sort_by(|a, b| compare_dotted(a, b).unwrap_or_else(|| a.cmp(b)));
+        versions.sort_by(|a, b| version::compare(a, b).unwrap_or_else(|| a.cmp(b)));
         versions.dedup();
         versions
     }
@@ -223,7 +224,8 @@ fn compare_semver(a: &str, b: &str) -> Option<Ordering> {
         }
     };
     let ((a_core, a_pre), (b_core, b_pre)) = (split(a), split(b));
-    match compare_dotted(&a_core, &b_core)? {
+    // the cores have no pre-release, so only their numbers count
+    match version::parse(&a_core)?.cmp(&version::parse(&b_core)?) {
         Ordering::Equal => {}
         ord => return Some(ord),
     }
@@ -266,7 +268,8 @@ fn version_req(range: &str) -> VersionReq {
     // Only plain versions, not `1.x` or `1.0.0 - 2.0.0`.
     let version = |v: &str| {
         let v = v.trim();
-        compare_semver(v, v).is_some().then(|| v.to_owned())
+        let plain = !v.contains(char::is_whitespace);
+        (plain && compare_semver(v, v).is_some()).then(|| v.to_owned())
     };
     if let Some(min) = ["^", "~", ">="]
         .iter()
@@ -500,7 +503,7 @@ fn moddable(config: &Config<'_>, entries: &[Entry]) -> Option<(String, usize)> {
     counts
         .into_iter()
         .filter(|&(_, n)| n * 2 >= most)
-        .max_by(|(a, _), (b, _)| compare_dotted(a, b).unwrap_or_else(|| a.cmp(b)))
+        .max_by(|(a, _), (b, _)| version::compare(a, b).unwrap_or_else(|| a.cmp(b)))
         .map(|(version, n)| (version.to_owned(), n))
 }
 
@@ -779,7 +782,7 @@ impl Source for BeatMods {
         Ok(Versions::from_newest_first(
             versions
                 .into_iter()
-                .map(|v| VersionInfo::release(&v.semver)),
+                .map(|v| VersionInfo::release(&v.semver).for_game(v.game_versions())),
             default,
         ))
     }

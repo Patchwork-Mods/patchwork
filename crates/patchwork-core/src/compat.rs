@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::environment::GameEnv;
 use crate::game::GameDef;
 use crate::relpath::RelPath;
-use crate::source::compare_dotted;
+use crate::version;
 
 /// The versions of a game a mod works with: any version that one of its
 /// ranges allows. Written as a string or a list of them, e.g.
@@ -84,10 +84,10 @@ impl Range {
 
 impl Bound {
     fn matches(&self, version: &str) -> Option<bool> {
-        let cmp = |v: &str| compare_dotted(version, v);
+        let cmp = |v: &str| version::compare(version, v);
         match self {
             Bound::Any => Some(true),
-            // versions that aren't numbers, like `26.2-rc-1`, can still be
+            // versions that can't be ordered, like `24w14a`, can still be
             // the same
             Bound::Exact(v) => cmp(v)
                 .map(Ordering::is_eq)
@@ -97,17 +97,8 @@ impl Bound {
             Bound::AtMost(v) => cmp(v).map(Ordering::is_le),
             Bound::Below(v) => cmp(v).map(Ordering::is_lt),
             Bound::Prefix(prefix) => {
-                let numbers = |v: &str| {
-                    v.split('.')
-                        .map(|part| part.parse::<u64>().ok())
-                        .collect::<Option<Vec<_>>>()
-                };
-                let (have, want) = (numbers(version)?, numbers(prefix)?);
-                Some(
-                    want.iter()
-                        .enumerate()
-                        .all(|(i, n)| have.get(i).unwrap_or(&0) == n),
-                )
+                let want = version::parse(prefix)?;
+                Some(version::parse(version)?.starts_with(&want.numbers))
             }
         }
     }
@@ -220,6 +211,31 @@ impl TryFrom<OneOrMany> for GameVersions {
 impl From<GameVersions> for Vec<String> {
     fn from(versions: GameVersions) -> Self {
         versions.0.iter().map(Range::to_string).collect()
+    }
+}
+
+/// How well something suits the installed version of the game, going by
+/// the game versions it says it works with. Ordered worst to best, so the
+/// best fit is the greatest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Fit {
+    /// It says it's for other versions.
+    DoesNot,
+    /// There's no telling: it doesn't say, or the installed version isn't
+    /// known, or the two can't be compared.
+    Unknown,
+    /// It says it works with this version.
+    Fits,
+}
+
+impl Fit {
+    /// How well something that works with `supports` suits `installed`.
+    pub fn of(supports: Option<&GameVersions>, installed: Option<&str>) -> Fit {
+        match installed.and_then(|v| supports?.matches(v)) {
+            Some(true) => Fit::Fits,
+            Some(false) => Fit::DoesNot,
+            None => Fit::Unknown,
+        }
     }
 }
 

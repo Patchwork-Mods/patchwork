@@ -22,7 +22,6 @@
 //! platform = "windows"  # whose files to get, for games with a file per platform
 //! ```
 
-use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
@@ -35,7 +34,7 @@ use patchwork_core::search::{Category, ModSummary, SearchPage, SearchQuery, Sort
 use patchwork_core::settings::{SettingKind, SettingSpec};
 use patchwork_core::source::{
     ArtifactFormat, ArtifactLocation, Dependency, Download, ModSpec, ResolvedMod, Source,
-    SourceContext, VersionReq, compare_dotted, is_archive_name, url_parts,
+    SourceContext, VersionReq, is_archive_name, url_parts,
 };
 use patchwork_core::versions::{VersionInfo, Versions};
 use serde::Deserialize;
@@ -602,19 +601,6 @@ impl Source for ModIo {
             .download
             .ok_or_else(|| error(format!("mod.io gave no download link for {id}")))?;
         Ok(Download::Url(download.binary_url))
-    }
-
-    /// Versions are free text, so only ones that are numbers can be put in
-    /// order.
-    fn compare_versions(&self, a: &str, b: &str) -> Option<Ordering> {
-        if a == b {
-            return Some(Ordering::Equal);
-        }
-        let plain = |v: &str| {
-            let v = v.trim();
-            v.strip_prefix(['v', 'V']).unwrap_or(v).to_owned()
-        };
-        compare_dotted(&plain(a), &plain(b))
     }
 
     fn lists_versions(&self) -> bool {

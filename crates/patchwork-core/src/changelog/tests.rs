@@ -1,5 +1,5 @@
 use super::*;
-use crate::source::compare_dotted;
+use crate::version;
 
 fn entry(version: Option<&str>, notes: &str) -> ChangelogEntry {
     ChangelogEntry {
@@ -145,12 +145,12 @@ fn between_takes_versions_after_from_up_to_to() {
         entry(None, "unreleased-ish"),
         entry(Some("1.0.0"), "first"),
     ];
-    let picked = between(&entries, Some("1.0.0"), Some("1.2.0"), compare_dotted);
+    let picked = between(&entries, Some("1.0.0"), Some("1.2.0"), version::compare);
     assert_eq!(versions(&picked), [Some("1.2.0"), Some("1.1.0")]);
     // a new mod gets everything up to its version
-    let picked = between(&entries, None, Some("1.1.0"), compare_dotted);
+    let picked = between(&entries, None, Some("1.1.0"), version::compare);
     assert_eq!(versions(&picked), [Some("1.1.0"), Some("1.0.0")]);
-    let picked = between(&entries, Some("v1.2.0"), None, compare_dotted);
+    let picked = between(&entries, Some("v1.2.0"), None, version::compare);
     assert_eq!(versions(&picked), [Some("1.3.0")]);
 }
 
@@ -161,10 +161,10 @@ fn between_falls_back_to_order_for_free_text_versions() {
         entry(Some("5.2SE"), "b"),
         entry(Some("5.1SE"), "a"),
     ];
-    let picked = between(&entries, Some("5.1SE"), Some("5.2SE"), compare_dotted);
+    let picked = between(&entries, Some("5.1SE"), Some("5.2SE"), version::compare);
     assert_eq!(versions(&picked), [Some("5.2SE")]);
     // a version that isn't in the changelog doesn't cut anything off
-    let picked = between(&entries, Some("4.0SE"), None, compare_dotted);
+    let picked = between(&entries, Some("4.0SE"), None, version::compare);
     assert_eq!(picked.len(), 3);
 }
 
@@ -172,7 +172,7 @@ fn between_falls_back_to_order_for_free_text_versions() {
 fn between_keeps_unversioned_changelogs() {
     let entries = [entry(None, "everything")];
     assert_eq!(
-        between(&entries, Some("1.0"), Some("2.0"), compare_dotted),
+        between(&entries, Some("1.0"), Some("2.0"), version::compare),
         entries
     );
 }

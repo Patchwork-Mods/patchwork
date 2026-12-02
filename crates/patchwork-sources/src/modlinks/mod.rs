@@ -22,7 +22,6 @@
 //! The profile's `platform` (`windows`, `linux` or `mac`, from the game's
 //! `[env]`) picks, or else the system patchwork is running on.
 
-use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
@@ -32,7 +31,7 @@ use patchwork_core::Result;
 use patchwork_core::search::{Category, ModSummary, SearchPage, SearchQuery, SortBy};
 use patchwork_core::source::{
     ArtifactFormat, ArtifactLocation, Dependency, ResolvedMod, Source, SourceContext, VersionReq,
-    compare_dotted, is_archive_name,
+    is_archive_name,
 };
 use patchwork_core::versions::Versions;
 
@@ -437,11 +436,6 @@ impl Source for ModLinks {
             )));
         }
         to_resolved(&manifest, platform(ctx), config(ctx)?.api.is_some())
-    }
-
-    /// Mods' versions are four numbers, and the API's one.
-    fn compare_versions(&self, a: &str, b: &str) -> Option<Ordering> {
-        compare_dotted(a, b)
     }
 
     fn lists_versions(&self) -> bool {

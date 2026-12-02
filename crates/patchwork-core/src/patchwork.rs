@@ -26,7 +26,7 @@ use crate::event::{Event, Reporter, Silent};
 use crate::ext::{Extension, Hook, Registered};
 use crate::fix::Fix;
 use crate::fsutil::{self, StateLock};
-use crate::game::{GAME_SCHEMA, GameDef, LinkMethod, validate_game_id};
+use crate::game::{EnvDefs, GAME_SCHEMA, GameDef, LinkMethod, validate_game_id};
 use crate::hash::ContentHash;
 use crate::issue::{Issue, IssueKind, Severity};
 use crate::launch::{self, Launch, LaunchOption};
@@ -939,9 +939,19 @@ impl Patchwork {
     pub fn lookup(&self, loaded: &Profile) -> Result<Lookup> {
         let registry = self.registry();
         let game = &registry.game(&loaded.game)?.value;
+        let mut env = game.env.picks(&loaded.env);
+        // Which version is installed, unless the profile picks one, so
+        // sources list versions for it as they resolve them, and an update
+        // to the game fetches them again. A game that can't be found just
+        // goes without.
+        if !env.contains_key(EnvDefs::VERSION)
+            && let Some(version) = self.env_of(loaded).ok().flatten().and_then(|e| e.version)
+        {
+            env.insert(EnvDefs::VERSION.to_owned(), version);
+        }
         Ok(Lookup {
             game: loaded.game.clone(),
-            env: game.env.picks(&loaded.env),
+            env,
         })
     }
 

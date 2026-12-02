@@ -555,7 +555,7 @@ function modRow(m, { movable, onToggle, onRemove, onVersion }) {
     ),
     m.versioned
       ? versionSelect(m, onVersion)
-      : h("span", { class: "mod-version muted" }, m.version ?? m.locked ?? "No versions"),
+      : h("span", { class: "mod-version muted", title: m.version ?? m.locked ?? "" }, shownVersion(m, m.version ?? m.locked) ?? "No versions"),
     arrow,
     details,
   );
@@ -742,12 +742,12 @@ function modMenu(m, el, { onRemove, onVersion }) {
       label: m.enabled ? "Disable" : "Enable",
       run: () => el.querySelector('input[role="switch"]')?.click(),
     },
-    m.update && !m.version && { label: `Update to ${m.update}`, run: () => updateMod(m) },
-    m.update && m.version && { label: `Pin to ${m.update}`, run: () => onVersion?.(m.update) },
+    m.update && !m.version && { label: `Update to ${shownVersion(m, m.update)}`, run: () => updateMod(m) },
+    m.update && m.version && { label: `Pin to ${shownVersion(m, m.update)}`, run: () => onVersion?.(m.update) },
     versions.length > 0 && {
       label: "Version",
       items: [
-        { label: m.locked ? `Latest (${m.locked})` : "Latest", checked: !m.version, run: () => onVersion?.(null) },
+        { label: m.locked ? `Latest (${shownVersion(m, m.locked)})` : "Latest", checked: !m.version, run: () => onVersion?.(null) },
         "-",
         ...versions.map((v) => ({
           label: versionLabel(v),
@@ -1030,7 +1030,7 @@ function modCard(m, { movable, onToggle, onRemove, onVersion }) {
       h("div", { class: "card-footer-end" }, tags, priorityInput(m)),
       m.versioned
         ? versionSelect(m, onVersion)
-        : h("span", { class: "mod-version muted" }, m.version ?? m.locked ?? "No versions"),
+        : h("span", { class: "mod-version muted", title: m.version ?? m.locked ?? "" }, shownVersion(m, m.version ?? m.locked) ?? "No versions"),
     ),
   );
   const card = h(
@@ -1115,8 +1115,8 @@ function cardMore(m, item, settings) {
  * leaves out versions the user has seen; see `seen` in profile.rs).
  */
 export function fillUpdate(el, m, onVersion) {
-  const newest = m.update;
-  const current = m.version ?? m.locked;
+  const newest = shownVersion(m, m.update);
+  const current = shownVersion(m, m.version ?? m.locked);
   el.classList.toggle("pinned", !!m.version);
   if (!newest) {
     el.replaceChildren();
@@ -1133,7 +1133,7 @@ export function fillUpdate(el, m, onVersion) {
         onclick: async () => {
           dismiss.disabled = true;
           try {
-            const profile = await run("dismiss_update", { id: state.profile.id, name: m.name, version: newest });
+            const profile = await run("dismiss_update", { id: state.profile.id, name: m.name, version: m.update });
             Object.assign(m, profile.mods.find((n) => n.key === m.key));
             fillUpdate(el, m, onVersion);
           } catch {
@@ -1149,7 +1149,7 @@ export function fillUpdate(el, m, onVersion) {
         {
           type: "button",
           title: `Pinned to ${current}; click to pin to ${newest} instead`,
-          onclick: () => onVersion?.(newest),
+          onclick: () => onVersion?.(m.update),
         },
         `${newest} available`,
       ),
@@ -1259,20 +1259,32 @@ function versionSelect(m, onVersion) {
 /** Version dropdowns with every version in; see versionSelect(). */
 const filledSelects = new WeakSet();
 
-/** A version as lists show it: its number, and whether it's a beta or alpha. */
+/**
+ * A version as lists show it: the mod's own version (`short`, without the game
+ * version or loader the profile has anyway), then what else it says it's for
+ * and whether it's a beta or alpha.
+ */
 export function versionLabel(v) {
-  return v.channel ? `${v.number} (${v.channel})` : v.number;
+  const extra = [...(v.notes ?? []), v.channel].filter(Boolean);
+  const shown = v.short ?? v.number;
+  return extra.length ? `${shown} (${extra.join(", ")})` : shown;
+}
+
+/** Version `number` of mod `m` as it's shown, shortened if its list says how. */
+export function shownVersion(m, number) {
+  if (number == null) return number;
+  return m.versions?.find((v) => v.number === number)?.short ?? number;
 }
 
 export function fillVersions(select, m) {
   // keep whatever's showing, which may be a choice that's still being saved
   const current = select.options.length ? select.value : (m.version ?? "");
   const versions = m.versions ?? [];
-  const auto = !m.version && m.locked ? `Auto (${m.locked})` : "Auto";
+  const auto = !m.version && m.locked ? `Auto (${shownVersion(m, m.locked)})` : "Auto";
   const listed = filledSelects.has(select) ? versions : versions.filter((v) => v.number === current);
   const options = [
     h("option", { value: "" }, auto),
-    ...listed.map((v) => h("option", { value: v.number }, versionLabel(v))),
+    ...listed.map((v) => h("option", { value: v.number, title: v.short ? v.number : null }, versionLabel(v))),
   ];
   // a pinned version that's since been taken down still shows
   if (current && !versions.some((v) => v.number === current)) {

@@ -33,7 +33,6 @@
 //! quilt = ["quilt", "fabric"]
 //! ```
 
-use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{LazyLock, Mutex};
 
@@ -46,7 +45,7 @@ use patchwork_core::game::{EnvDefs, GameDef};
 use patchwork_core::search::{Category, ModSummary, SearchPage, SearchQuery, SortBy};
 use patchwork_core::source::{
     ArtifactFormat, ArtifactLocation, Dependency, ModSpec, Need, ResolvedMod, SoftDependency,
-    Source, SourceContext, VersionReq, compare_dotted, url_parts,
+    Source, SourceContext, VersionReq, url_parts,
 };
 use patchwork_core::versions::{Channel, VersionInfo, Versions};
 use serde::Deserialize;
@@ -325,6 +324,7 @@ fn to_versions(versions: Vec<Version>) -> Versions {
     Versions::from_newest_first(
         versions.into_iter().map(|v| VersionInfo {
             channel: channel(&v.version_type),
+            game_versions: GameVersions::try_from(v.game_versions).ok(),
             number: v.version_number,
         }),
         default,
@@ -750,16 +750,6 @@ impl Source for Modrinth {
         let mut resolved = to_resolved(ctx.game, &config, &project, chosen, &numbers)?;
         name_soft_dependencies(&mut resolved).await;
         Ok(resolved)
-    }
-
-    /// Version numbers are free-form, and only ones that are numbers can
-    /// be put in order.
-    fn compare_versions(&self, a: &str, b: &str) -> Option<Ordering> {
-        if a == b {
-            return Some(Ordering::Equal);
-        }
-        let plain = |v: &'_ str| v.strip_prefix('v').unwrap_or(v).to_owned();
-        compare_dotted(&plain(a), &plain(b))
     }
 
     fn lists_versions(&self) -> bool {

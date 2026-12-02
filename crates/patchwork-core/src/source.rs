@@ -350,25 +350,6 @@ impl SoftDependency {
     }
 }
 
-/// Orders dotted numeric versions like `5.4.2100`, treating missing parts as
-/// zero so `1.2` and `1.2.0` are equal. `None` if either has a part that
-/// isn't a number.
-pub fn compare_dotted(a: &str, b: &str) -> Option<Ordering> {
-    let parse = |v: &str| {
-        v.split('.')
-            .map(|part| part.parse::<u64>().ok())
-            .collect::<Option<Vec<_>>>()
-    };
-    let (a, b) = (parse(a)?, parse(b)?);
-    for i in 0..a.len().max(b.len()) {
-        let ord = a.get(i).unwrap_or(&0).cmp(b.get(i).unwrap_or(&0));
-        if ord.is_ne() {
-            return Some(ord);
-        }
-    }
-    Some(Ordering::Equal)
-}
-
 #[derive(Debug, Clone)]
 pub struct ResolvedMod {
     /// The canonical id, which is what gets stored in profiles and lockfiles.
@@ -482,9 +463,11 @@ pub trait Source: Send + Sync {
     }
 
     /// Orders two of this source's versions, which is how dependency
-    /// requirements get checked. `None` means they can't be compared.
+    /// requirements get checked. `None` means they can't be compared. The
+    /// default, [`crate::version::compare`], is what every source uses
+    /// unless its versions are something other than version numbers.
     fn compare_versions(&self, a: &str, b: &str) -> Option<Ordering> {
-        compare_dotted(a, b)
+        crate::version::compare(a, b)
     }
 
     /// Whether [`Source::versions`] can list this source's versions, so UIs

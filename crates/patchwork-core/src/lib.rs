@@ -61,6 +61,7 @@ pub mod store;
 pub mod sync;
 pub mod update;
 mod vdf;
+pub mod version;
 pub mod versions;
 
 mod builtin;

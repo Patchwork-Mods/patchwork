@@ -1,3 +1,5 @@
+use std::cmp::Ordering;
+
 use std::collections::BTreeMap;
 
 use patchwork_core::environment::GameEnv;
@@ -441,14 +443,18 @@ fn recognizes_project_urls() {
 }
 
 #[test]
-fn compares_numbered_versions_only() {
+fn compares_versions_with_game_versions_in() {
     let m = Modrinth;
     assert_eq!(m.compare_versions("v1.2", "1.10"), Some(Ordering::Less));
     assert_eq!(
         m.compare_versions("mc1.21-0.8", "mc1.21-0.8"),
         Some(Ordering::Equal)
     );
-    assert_eq!(m.compare_versions("mc1.21-0.8", "mc1.21-0.9"), None);
+    assert_eq!(
+        m.compare_versions("mc1.21-0.8", "mc1.21-0.9"),
+        Some(Ordering::Less)
+    );
+    assert_eq!(m.compare_versions("5.2SE", "5.3SE"), None);
 }
 
 #[test]

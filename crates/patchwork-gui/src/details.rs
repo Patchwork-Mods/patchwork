@@ -135,7 +135,10 @@ impl Details {
                             DetailsEvent::Versions {
                                 game,
                                 key,
-                                versions: crate::ui_versions(&versions),
+                                versions: crate::ui_versions(
+                                    &versions,
+                                    &crate::VersionLabels::new(pw, &job.lookup),
+                                ),
                                 update: known_update(pw, job),
                             },
                         );

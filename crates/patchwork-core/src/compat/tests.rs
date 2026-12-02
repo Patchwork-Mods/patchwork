@@ -100,3 +100,13 @@ fn exact_versions_that_arent_numbers_match_themselves() {
     assert_eq!(v.matches("26.3-rc-1"), Some(false));
     assert_eq!(v.matches("1.21.1"), Some(true));
 }
+
+#[test]
+fn fit_goes_by_what_a_mod_says_it_supports() {
+    let supports = versions(&["1.6.*"]);
+    assert_eq!(Fit::of(Some(&supports), Some("1.6.1170")), Fit::Fits);
+    assert_eq!(Fit::of(Some(&supports), Some("1.5.97")), Fit::DoesNot);
+    assert_eq!(Fit::of(Some(&supports), None), Fit::Unknown);
+    assert_eq!(Fit::of(None, Some("1.6.1170")), Fit::Unknown);
+    assert!(Fit::Fits > Fit::Unknown && Fit::Unknown > Fit::DoesNot);
+}

@@ -43,8 +43,9 @@ use patchwork_core::search::{ModSummary, SearchPage, SearchQuery, SortBy};
 use patchwork_core::settings::{SettingKind, SettingSpec};
 use patchwork_core::source::{
     ArtifactFormat, ArtifactLocation, FileChoice, ModSpec, ResolvedMod, Source, SourceContext,
-    compare_dotted, is_archive_name, url_parts,
+    is_archive_name, url_parts,
 };
+use patchwork_core::version;
 use patchwork_core::versions::{Channel, VersionInfo, Versions};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -220,6 +221,7 @@ fn tags(releases: &[Release], pattern: Option<&str>) -> Versions {
                     true => Channel::Beta,
                     false => Channel::Release,
                 },
+                game_versions: None,
             }),
         newest(releases, pattern).map(|r| r.tag_name.clone()),
     )
@@ -614,7 +616,7 @@ impl Source for GitHub {
         if a == b {
             return Some(Ordering::Equal);
         }
-        compare_dotted(pattern::tag_version(a)?, pattern::tag_version(b)?)
+        version::compare(pattern::tag_version(a)?, pattern::tag_version(b)?)
     }
 
     fn lists_versions(&self) -> bool {

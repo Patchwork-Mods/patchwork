@@ -14,6 +14,7 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 
 use crate::Error;
+use crate::compat::GameVersions;
 
 /// How stable a version is, as its source labels it. Sources with no such
 /// labels call every version a release.
@@ -80,6 +81,11 @@ pub struct VersionInfo {
     pub number: String,
     #[serde(default, skip_serializing_if = "Channel::is_release")]
     pub channel: Channel,
+    /// The versions of the game it works with, if the source says. Also
+    /// what tells which numbers in [`VersionInfo::number`] are game versions
+    /// (see [`crate::version::split`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game_versions: Option<GameVersions>,
 }
 
 impl VersionInfo {
@@ -87,7 +93,14 @@ impl VersionInfo {
         Self {
             number: number.into(),
             channel: Channel::Release,
+            game_versions: None,
         }
+    }
+
+    /// This, saying it works with `versions` of the game.
+    pub fn for_game(mut self, versions: Option<GameVersions>) -> Self {
+        self.game_versions = versions;
+        self
     }
 }
 
@@ -180,6 +193,7 @@ mod tests {
         VersionInfo {
             number: number.to_owned(),
             channel,
+            game_versions: None,
         }
     }
 

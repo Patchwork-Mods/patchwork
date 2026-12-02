@@ -1,3 +1,5 @@
+use std::cmp::Ordering;
+
 use patchwork_core::game::GameDef;
 
 use super::*;

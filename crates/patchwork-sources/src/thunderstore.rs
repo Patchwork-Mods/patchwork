@@ -9,8 +9,9 @@ use patchwork_core::changelog::{ChangelogEntry, split_markdown};
 use patchwork_core::search::{Category, ModSummary, SearchPage, SearchQuery, SortBy};
 use patchwork_core::source::{
     ArtifactFormat, ArtifactLocation, Dependency, ModSpec, Need, ResolvedMod, SoftDependency,
-    Source, SourceContext, VersionReq, compare_dotted, url_parts,
+    Source, SourceContext, VersionReq, url_parts,
 };
+use patchwork_core::version;
 use patchwork_core::versions::Versions;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -290,7 +291,7 @@ fn detail_to_summary(community: &str, mut detail: ListedPackageDetail) -> ModSum
 /// particular order, and requires them to be `major.minor.patch`.
 fn sort_versions(mut versions: Vec<ListedVersion>) -> Vec<String> {
     versions.sort_by(|a, b| {
-        compare_dotted(&b.version_number, &a.version_number)
+        version::compare(&b.version_number, &a.version_number)
             .unwrap_or_else(|| b.datetime_created.cmp(&a.datetime_created))
     });
     versions.into_iter().map(|v| v.version_number).collect()

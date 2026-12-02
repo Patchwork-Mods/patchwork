@@ -132,7 +132,7 @@ fn urls_round_trip() {
 #[test]
 fn picks_files() {
     let files: NexusFiles = serde_json::from_str(FILES).unwrap();
-    let pick = |v| pick_file(&files.files, v, |_| 1).map(|f| f.file_id);
+    let pick = |v| pick_file(&files.files, v, |_| Fit::Unknown).map(|f| f.file_id);
     assert_eq!(pick(None), Some(2000));
     assert_eq!(pick(Some("5.2SE")), Some(2000));
     assert_eq!(pick(Some("5.1SE")), Some(1000));
@@ -474,7 +474,7 @@ fn lists_file_versions_newest_first() {
     let files: NexusFiles = serde_json::from_str(FILES).unwrap();
     // the primary file's version is the default, though "Something new" is
     // newer
-    let versions = file_versions(&files.files, true, |_| 1);
+    let versions = file_versions(&files.files, true, None, |_| None);
     assert_eq!(versions.default.as_deref(), Some("5.2SE"));
     assert_eq!(numbers(&versions), ["6.0", "5.2SE", "5.1SE"]);
 }
@@ -529,7 +529,7 @@ const SMIM_FILES: &str = r#"{
 #[test]
 fn add_ons_dont_count_as_the_latest_version() {
     let files: NexusFiles = serde_json::from_str(SMIM_FILES).unwrap();
-    let versions = file_versions(&files.files, true, |_| 1);
+    let versions = file_versions(&files.files, true, None, |_| None);
     assert_eq!(versions.default.as_deref(), Some("2.08"));
     assert_eq!(numbers(&versions), ["2.08", "2.07"]);
     // a mod added for the optional file lists that file's versions
@@ -538,7 +538,10 @@ fn add_ons_dont_count_as_the_latest_version() {
         .into_iter()
         .filter(|f| picked(Some(FilePick::Named("Some patch")), f))
         .collect();
-    assert_eq!(numbers(&file_versions(&patch, false, |_| 1)), ["1.0"]);
+    assert_eq!(
+        numbers(&file_versions(&patch, false, None, |_| None)),
+        ["1.0"]
+    );
 }
 
 #[test]
@@ -547,7 +550,8 @@ fn the_latest_version_suits_the_installed_game() {
     let files: NexusFiles = serde_json::from_str(RUNTIME_FILES).unwrap();
     let mut files = files.files;
     files[1].version = Some("6".to_owned());
-    let default = |installed| file_versions(&files, true, |f| fit(&game, installed, f)).default;
+    let default =
+        |installed| file_versions(&files, true, installed, |f| game_versions(&game, f)).default;
     assert_eq!(default(Some("1.5.97")).as_deref(), Some("6"));
     assert_eq!(default(Some("1.6.1170")).as_deref(), Some("7"));
 }
@@ -769,7 +773,7 @@ fn parses_ids() {
 fn offers_each_main_file() {
     let files: NexusFiles = serde_json::from_str(SPLIT_FILES).unwrap();
     let id = NexusId::parse("17230").unwrap();
-    let choices = file_choices(&id, &files.files, |_| 1);
+    let choices = file_choices(&id, &files.files, |_| Fit::Unknown);
     let ids: Vec<&str> = choices.iter().map(|c| c.id.as_str()).collect();
     // primary first; the preloader uploaded twice is one choice; the
     // optional and old files aren't offered
@@ -786,7 +790,7 @@ fn offers_each_main_file() {
 
     // once picked, there's nothing left to choose
     let picked_id = NexusId::parse(ids[1]).unwrap();
-    assert!(file_choices(&picked_id, &files.files, |_| 1).is_empty());
+    assert!(file_choices(&picked_id, &files.files, |_| Fit::Unknown).is_empty());
 
     // and each picks its own file, the newest upload of it
     let pick = |id: &str, version| {
@@ -794,7 +798,7 @@ fn offers_each_main_file() {
         pick_file(
             files.files.iter().filter(|f| picked(pick, f)),
             version,
-            |_| 1,
+            |_| Fit::Unknown,
         )
         .map(|f| f.file_id)
     };
@@ -822,7 +826,12 @@ fn offers_no_choice_between_runtimes() {
     assert_eq!(choices(None), 2);
 
     let single: NexusFiles = serde_json::from_str(FILES).unwrap();
-    assert!(file_choices(&NexusId::parse("12604").unwrap(), &single.files, |_| 1).is_empty());
+    assert!(
+        file_choices(&NexusId::parse("12604").unwrap(), &single.files, |_| {
+            Fit::Unknown
+        })
+        .is_empty()
+    );
 }
 
 #[test]
@@ -858,11 +867,15 @@ fn links_to_one_file() {
 
     // which `choices` turns into the file's name
     let files: NexusFiles = serde_json::from_str(SPLIT_FILES).unwrap();
-    let choices = file_choices(&NexusId::parse("17230/@11").unwrap(), &files.files, |_| 1);
+    let choices = file_choices(&NexusId::parse("17230/@11").unwrap(), &files.files, |_| {
+        Fit::Unknown
+    });
     let ids: Vec<&str> = choices.iter().map(|c| c.id.as_str()).collect();
     assert_eq!(ids, ["17230/Engine Fixes * - Main File"]);
     // even an optional file
-    let choices = file_choices(&NexusId::parse("17230/@14").unwrap(), &files.files, |_| 1);
+    let choices = file_choices(&NexusId::parse("17230/@14").unwrap(), &files.files, |_| {
+        Fit::Unknown
+    });
     assert_eq!(choices[0].id, "17230/Some Patch");
 }
 

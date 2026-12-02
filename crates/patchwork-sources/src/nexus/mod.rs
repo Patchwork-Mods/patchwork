@@ -2,15 +2,16 @@ use crate::pattern;
 use async_trait::async_trait;
 use patchwork_core::Result;
 use patchwork_core::changelog::ChangelogEntry;
-use patchwork_core::compat::{self, GameVersions};
+use patchwork_core::compat::{self, Fit, GameVersions};
 use patchwork_core::game::GameDef;
 use patchwork_core::search::{Category, ModSummary, SearchPage, SearchQuery, SortBy};
 use patchwork_core::settings::{SettingKind, SettingSpec};
 use patchwork_core::source::FileChoice;
 use patchwork_core::source::{
     ArtifactFormat, ArtifactLocation, Download, Handoff, ModSpec, ResolvedMod, Source,
-    SourceContext, compare_dotted, is_archive_name, url_parts,
+    SourceContext, is_archive_name, url_parts,
 };
+use patchwork_core::version;
 use patchwork_core::versions::{VersionInfo, Versions};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -350,7 +351,7 @@ fn parse_nxm_path(link: &str) -> Option<(&str, &str, &str)> {
 fn file_choices(
     id: &NexusId<'_>,
     files: &[NexusFile],
-    fit: impl Fn(&NexusFile) -> u8,
+    fit: impl Fn(&NexusFile) -> Fit,
 ) -> Vec<FileChoice> {
     let choice = |file: &NexusFile, pattern: String| {
         let version = file
@@ -387,8 +388,8 @@ fn file_choices(
         .collect();
     // files for other versions of the game aren't a choice; pick_file
     // leaves them out by itself
-    if main.iter().any(|f| fit(f) > 0) {
-        main.retain(|f| fit(f) > 0);
+    if main.iter().any(|f| fit(f) != Fit::DoesNot) {
+        main.retain(|f| fit(f) != Fit::DoesNot);
     }
     main.sort_by_key(|f| {
         (
@@ -454,7 +455,7 @@ fn download_page(domain: &str, id: &str, file: &str) -> String {
 fn pick_file<'a>(
     files: impl IntoIterator<Item = &'a NexusFile>,
     version: Option<&str>,
-    fit: impl Fn(&NexusFile) -> u8,
+    fit: impl Fn(&NexusFile) -> Fit,
 ) -> Option<&'a NexusFile> {
     let rank = |f: &NexusFile| match f.category_name {
         Some(FileCategory::Main) => 3,
@@ -469,7 +470,11 @@ fn pick_file<'a>(
             None => current(f),
         })
         .max_by_key(|f| {
-            let fit = if version.is_some() { 0 } else { fit(f) };
+            let fit = if version.is_some() {
+                Fit::Unknown
+            } else {
+                fit(f)
+            };
             (
                 fit,
                 f.is_primary.unwrap_or(false),
@@ -490,15 +495,9 @@ fn game_versions(game: &GameDef, file: &NexusFile) -> Option<GameVersions> {
     compat::guess(game, texts.into_iter().flatten())
 }
 
-/// How well `file` suits the installed game: 2 if it says it's for this
-/// version, 0 if it says it's for others, and 1 if it can't be told.
-fn fit(game: &GameDef, installed: Option<&str>, file: &NexusFile) -> u8 {
-    let matches = installed.and_then(|v| game_versions(game, file)?.matches(v));
-    match matches {
-        Some(true) => 2,
-        None => 1,
-        Some(false) => 0,
-    }
+/// How well `file` suits the installed game.
+fn fit(game: &GameDef, installed: Option<&str>, file: &NexusFile) -> Fit {
+    Fit::of(game_versions(game, file).as_ref(), installed)
 }
 
 /// The distinct versions among `files`, newest upload first, since Nexus
@@ -507,9 +506,16 @@ fn fit(game: &GameDef, installed: Option<&str>, file: &NexusFile) -> u8 {
 /// for, though another may have been uploaded since. For a `whole_mod`,
 /// optional and miscellaneous files are left out (unless picked): their
 /// versions number add-ons and patches, not the mod, and asking for one
-/// would install that file.
-fn file_versions(files: &[NexusFile], whole_mod: bool, fit: impl Fn(&NexusFile) -> u8) -> Versions {
-    let latest = pick_file(files, None, &fit);
+/// would install that file. Each says which game versions its file is
+/// for (`supports`), and the default goes by how well they suit
+/// `installed`.
+fn file_versions(
+    files: &[NexusFile],
+    whole_mod: bool,
+    installed: Option<&str>,
+    supports: impl Fn(&NexusFile) -> Option<GameVersions>,
+) -> Versions {
+    let latest = pick_file(files, None, |f| Fit::of(supports(f).as_ref(), installed));
     let mut listed: Vec<&NexusFile> = files
         .iter()
         .filter(|f| {
@@ -523,10 +529,9 @@ fn file_versions(files: &[NexusFile], whole_mod: bool, fit: impl Fn(&NexusFile) 
         .collect();
     listed.sort_by_key(|f| std::cmp::Reverse(f.uploaded_timestamp));
     Versions::from_newest_first(
-        listed
-            .into_iter()
-            .filter_map(|f| f.version.as_deref())
-            .map(VersionInfo::release),
+        listed.into_iter().filter_map(|f| {
+            Some(VersionInfo::release(f.version.as_deref()?).for_game(supports(f)))
+        }),
         latest
             .and_then(|f| f.version.clone())
             .filter(|v| !v.is_empty()),
@@ -540,9 +545,9 @@ fn changelog_entries(changelogs: NexusChangelogs) -> Vec<ChangelogEntry> {
     let mut versions = changelogs.0;
     let numbered = versions
         .iter()
-        .all(|(v, _)| compare_dotted(v, "0").is_some());
+        .all(|(v, _)| version::compare(v, "0").is_some());
     if numbered {
-        versions.sort_by(|(a, _), (b, _)| compare_dotted(b, a).unwrap());
+        versions.sort_by(|(a, _), (b, _)| version::compare(b, a).unwrap());
     } else {
         versions.reverse();
     }
@@ -726,9 +731,12 @@ impl Source for Nexus {
             .await?;
         files.files.retain(|f| picked(nexus_id.file, f));
         let installed = ctx.env.and_then(|env| env.version.as_deref());
-        Ok(file_versions(&files.files, nexus_id.file.is_none(), |f| {
-            fit(ctx.game, installed, f)
-        }))
+        Ok(file_versions(
+            &files.files,
+            nexus_id.file.is_none(),
+            installed,
+            |f| game_versions(ctx.game, f),
+        ))
     }
 
     /// The mod's main files, when it has more than one that suits the

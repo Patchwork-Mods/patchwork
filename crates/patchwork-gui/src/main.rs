@@ -17,6 +17,7 @@ mod theme_options;
 mod theme_watch;
 mod themes;
 mod undo;
+mod versions;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Display;
@@ -50,7 +51,7 @@ use patchwork_core::search::{Category, HiddenMods, ModSummary, SearchPage, Searc
 use patchwork_core::set::{FolderSource, OtherFolder};
 use patchwork_core::settings::{Origin, SettingState};
 use patchwork_core::source::{FileChoice, ModSpec, SourceFile};
-use patchwork_core::versions::{Channel, Versions};
+use patchwork_core::versions::Channel;
 use patchwork_core::{
     ConfigFileInfo, ConfigView, DeployStatus, GameInstall, HistoryEntry, ImportOptions, ListInfo,
     ModOptionsInfo, ModOptionsView, Patchwork, SaveTo,
@@ -370,27 +371,7 @@ struct UiFolder {
     synced_in: Vec<String>,
 }
 
-/// One of a mod's versions, as dropdowns list them.
-#[derive(Clone, Serialize)]
-pub struct UiVersion {
-    number: String,
-    /// Left out for releases.
-    #[serde(skip_serializing_if = "Channel::is_release")]
-    channel: Channel,
-}
-
-/// `versions` newest first, as dropdowns list them.
-pub fn ui_versions(versions: &Versions) -> Vec<UiVersion> {
-    versions
-        .all
-        .iter()
-        .rev()
-        .map(|v| UiVersion {
-            number: v.number.clone(),
-            channel: v.channel,
-        })
-        .collect()
-}
+pub use versions::{UiVersion, VersionLabels, ui_versions};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -932,6 +913,7 @@ fn profile_detail(pw: &Patchwork, id: String) -> CmdResult<ProfileDetail> {
     let setup = setup::profile_setup(pw, &loaded)?;
     let label = loaded.label();
     let lookup = pw.lookup(&loaded).map_err(msg)?;
+    let version_labels = VersionLabels::new(pw, &lookup);
     let name = loaded.name.clone();
     let hidden_tags = std::mem::take(&mut loaded.hidden_tags);
     let channel = loaded.channel;
@@ -1005,7 +987,7 @@ fn profile_detail(pw: &Patchwork, id: String) -> CmdResult<ProfileDetail> {
                 update,
                 followed: follows.mods.contains(&key),
                 shown_id: pw.display_id(lock.as_ref(), &m),
-                versions: known.map(|k| ui_versions(&k.versions)),
+                versions: known.map(|k| ui_versions(&k.versions, &version_labels)),
                 effective_channel: m.channel.unwrap_or(channel),
                 summary,
                 versioned,
