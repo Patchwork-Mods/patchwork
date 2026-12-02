@@ -206,6 +206,60 @@ fn kinds_are_project_types() {
 }
 
 #[test]
+fn mods_say_which_side_they_run_on() {
+    let side = |project_type: &str, client: &str, server: &str| {
+        side(project_type, Some(client), Some(server)).map(|c| c.name)
+    };
+    let client = Some("Client-side".to_owned());
+    let server = Some("Server-side".to_owned());
+    assert_eq!(side("mod", "required", "unsupported"), client);
+    assert_eq!(side("mod", "optional", "unsupported"), client);
+    assert_eq!(side("mod", "required", "optional"), client);
+    assert_eq!(side("mod", "unsupported", "required"), server);
+    assert_eq!(side("mod", "optional", "required"), server);
+    assert_eq!(
+        side("mod", "required", "required").as_deref(),
+        Some("Client and server")
+    );
+    // works on either alone
+    assert_eq!(side("mod", "optional", "optional"), None);
+    assert_eq!(side("mod", "unknown", "required"), None);
+    // resource packs are always the client's
+    assert_eq!(side("resourcepack", "required", "unsupported"), None);
+}
+
+#[test]
+fn project_summaries_start_with_the_side() {
+    let mut project: Project = serde_json::from_str(PROJECT).unwrap();
+    project.client_side = Some("required".to_owned());
+    project.server_side = Some("unsupported".to_owned());
+    let names: Vec<String> = project_to_summary(project)
+        .categories
+        .into_iter()
+        .map(|c| c.name)
+        .collect();
+    assert_eq!(names, ["Client-side", "Optimization"]);
+}
+
+#[test]
+fn sides_are_left_out_of_search_filters() {
+    let game = minecraft();
+    let config = config(&ctx(&game, None)).unwrap();
+    let filter = Filter::new(&ctx(&game, None), &config, None);
+    let query = SearchQuery {
+        categories: vec!["side:client".to_owned()],
+        excluded_categories: vec!["side:server".to_owned(), "magic".to_owned()],
+        ..Default::default()
+    };
+    let facets = facets(&["mod".to_owned()], &filter, &query);
+    assert!(
+        !facets.iter().flatten().any(|f| f.contains("side")),
+        "{facets:?}"
+    );
+    assert!(facets.contains(&vec!["categories!=magic".to_owned()]));
+}
+
+#[test]
 fn only_the_games_mod_loaders_count() {
     let game = minecraft();
     let mut project: Project = serde_json::from_str(PROJECT).unwrap();
@@ -380,6 +434,8 @@ fn search_hits_leave_loaders_out_of_categories() {
             "project_type": "mod",
             "author": "jellysquid3",
             "categories": ["fabric", "game-mechanics", "quilt"],
+            "client_side": "required",
+            "server_side": "required",
             "downloads": 10,
             "follows": 2,
             "icon_url": null,
@@ -394,10 +450,16 @@ fn search_hits_leave_loaders_out_of_categories() {
     );
     assert_eq!(
         summary.categories,
-        vec![Category {
-            id: "game-mechanics".into(),
-            name: "Game mechanics".into(),
-        }]
+        vec![
+            Category {
+                id: "side:both".into(),
+                name: "Client and server".into(),
+            },
+            Category {
+                id: "game-mechanics".into(),
+                name: "Game mechanics".into(),
+            }
+        ]
     );
 }
 
@@ -418,4 +480,10 @@ async fn resolves_sodium_for_fabric() {
         .await
         .unwrap_err();
     assert!(err.to_string().contains("with forge"), "{err}");
+    let summary = Modrinth
+        .summary(&ctx(&game, None), "sodium")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(summary.categories[0].name, "Client-side");
 }

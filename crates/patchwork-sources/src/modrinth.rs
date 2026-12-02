@@ -16,6 +16,11 @@
 //! `datapack`, ...), which deployer rules can match with `kinds`, since a
 //! resource pack and a shader pack are both just a zip.
 //!
+//! A mod project's first category says which side it runs on (see
+//! `side`), from its `client_side` and `server_side`, so it shows with the
+//! mod's tags. Nothing else comes of it: every mod is installed whatever
+//! its side, since singleplayer runs a server too.
+//!
 //! ```toml
 //! [sources.modrinth]
 //! # What searches find: any of `mod`, `resourcepack`, `shader`, `datapack`
@@ -83,6 +88,13 @@ struct Project {
     categories: Vec<String>,
     #[serde(default)]
     loaders: Vec<String>,
+    /// Whether it's needed in the game being played: `required`,
+    /// `optional`, `unsupported` or `unknown`.
+    #[serde(default)]
+    client_side: Option<String>,
+    /// The same, for servers (including the one inside singleplayer).
+    #[serde(default)]
+    server_side: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -132,6 +144,10 @@ struct Hit {
     author: Option<String>,
     #[serde(default)]
     categories: Vec<String>,
+    #[serde(default)]
+    client_side: Option<String>,
+    #[serde(default)]
+    server_side: Option<String>,
     downloads: Option<u64>,
     follows: Option<u64>,
     icon_url: Option<String>,
@@ -396,6 +412,34 @@ fn to_resolved(
     })
 }
 
+/// Which side a project of `project_type` runs on, as a category, going
+/// by its `client_side` and `server_side` (each `required`, `optional`,
+/// `unsupported` or `unknown`): client-side if it's only needed in the
+/// game being played, so a server someone joins doesn't need it;
+/// server-side if it's only needed where the world runs (a server, or
+/// singleplayer's own); or both. `None` for mods that work on either
+/// alone, ones that don't say, and anything that isn't a mod, since
+/// resource packs and shaders are always the client's.
+fn side(project_type: &str, client: Option<&str>, server: Option<&str>) -> Option<Category> {
+    if project_type != "mod" {
+        return None;
+    }
+    let (id, name) = match (client?, server?) {
+        ("required" | "optional", "unsupported") | ("required", "optional") => {
+            ("side:client", "Client-side")
+        }
+        ("unsupported", "required" | "optional") | ("optional", "required") => {
+            ("side:server", "Server-side")
+        }
+        ("required", "required") => ("side:both", "Client and server"),
+        _ => return None,
+    };
+    Some(Category {
+        id: id.to_owned(),
+        name: name.to_owned(),
+    })
+}
+
 /// Gives `resolved`'s soft dependencies, which Modrinth only names by
 /// project id, their projects' titles and pages. They're only shown, so
 /// they go without if Modrinth can't be asked.
@@ -459,6 +503,11 @@ fn check_version_picked(ctx: &SourceContext<'_>) -> Result<()> {
 
 fn hit_to_summary(game: &GameDef, hit: Hit) -> ModSummary {
     let loaders = mod_loaders(game, &hit.categories);
+    let side = side(
+        &hit.project_type,
+        hit.client_side.as_deref(),
+        hit.server_side.as_deref(),
+    );
     ModSummary {
         source: ID.to_owned(),
         id: hit.project_id,
@@ -474,16 +523,24 @@ fn hit_to_summary(game: &GameDef, hit: Hit) -> ModSummary {
         latest_version: None,
         // loaders are in there too, but they aren't what it's about
         file: None,
-        categories: hit
-            .categories
+        categories: side
             .into_iter()
-            .filter(|c| !loaders.contains(c))
-            .map(category)
+            .chain(
+                hit.categories
+                    .into_iter()
+                    .filter(|c| !loaders.contains(c))
+                    .map(category),
+            )
             .collect(),
     }
 }
 
 fn project_to_summary(project: Project) -> ModSummary {
+    let side = side(
+        &project.project_type,
+        project.client_side.as_deref(),
+        project.server_side.as_deref(),
+    );
     ModSummary {
         source: ID.to_owned(),
         url: Some(format!("{SITE}/{}/{}", project.project_type, project.slug)),
@@ -498,7 +555,10 @@ fn project_to_summary(project: Project) -> ModSummary {
         updated: project.updated,
         latest_version: None,
         file: None,
-        categories: project.categories.into_iter().map(category).collect(),
+        categories: side
+            .into_iter()
+            .chain(project.categories.into_iter().map(category))
+            .collect(),
     }
 }
 
@@ -548,16 +608,15 @@ fn facets(types: &[String], filter: &Filter, query: &SearchQuery) -> Vec<Vec<Str
         );
         facets.push(any);
     }
-    if !query.categories.is_empty() {
-        facets.push(
-            query
-                .categories
-                .iter()
-                .map(|c| format!("categories:{c}"))
-                .collect(),
-        );
+    // sides aren't categories on Modrinth, and aren't offered to filter by
+    let modrinths = |c: &&String| !c.starts_with("side:");
+    let only: Vec<String> = (query.categories.iter().filter(modrinths))
+        .map(|c| format!("categories:{c}"))
+        .collect();
+    if !only.is_empty() {
+        facets.push(only);
     }
-    for c in &query.excluded_categories {
+    for c in query.excluded_categories.iter().filter(modrinths) {
         facets.push(vec![format!("categories!={c}")]);
     }
     facets

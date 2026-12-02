@@ -71,6 +71,10 @@ pub(crate) async fn print_search(
         {
             println!("    {summary}");
         }
+        if !item.categories.is_empty() {
+            let tags: Vec<&str> = item.categories.iter().map(|c| c.name.as_str()).collect();
+            println!("    tags: {}", tags.join(", "));
+        }
     }
     let shown = query.page + 1;
     let total = page
