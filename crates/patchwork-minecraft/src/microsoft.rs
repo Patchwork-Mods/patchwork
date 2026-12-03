@@ -50,6 +50,9 @@ const EXPIRES: &str = "expires";
 /// Tokens this close to running out are refreshed before a launch, so one
 /// doesn't run out as the game starts.
 const MARGIN: SignedDuration = SignedDuration::from_mins(10);
+/// How many times in a row asking whether the user's signed in yet can
+/// fail to reach Microsoft before signing in gives up.
+const MAX_POLL_FAILURES: u32 = 5;
 
 /// The `minecraft.microsoft` kind of account.
 pub struct Microsoft {
@@ -340,6 +343,9 @@ impl Microsoft {
         expires: Timestamp,
         cancel: &Cancel,
     ) -> Result<(String, Option<String>)> {
+        // Asking again is harmless, so a dropped connection or a moment
+        // offline only ends signing in if it keeps happening.
+        let mut failures = 0;
         loop {
             cancel
                 .guard(async {
@@ -350,18 +356,31 @@ impl Microsoft {
             if Timestamp::now() > expires {
                 return Err(fail(expired()));
             }
-            let response = patchwork_core::http()
-                .post(TOKEN_URL)
-                .form(&[
-                    ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
-                    ("client_id", &self.client_id),
-                    ("device_code", device_code),
-                ])
-                .send()
-                .await
-                .map_err(|e| net(TOKEN_URL, e))?;
-            let status = response.status();
-            let body = response.text().await.map_err(|e| net(TOKEN_URL, e))?;
+            let answer = async {
+                let response = patchwork_core::http()
+                    .post(TOKEN_URL)
+                    .form(&[
+                        ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
+                        ("client_id", &self.client_id),
+                        ("device_code", device_code),
+                    ])
+                    .send()
+                    .await?;
+                let status = response.status();
+                Ok::<_, reqwest::Error>((status, response.text().await?))
+            }
+            .await;
+            let (status, body) = match answer {
+                Ok(answer) => {
+                    failures = 0;
+                    answer
+                }
+                Err(_) if failures < MAX_POLL_FAILURES => {
+                    failures += 1;
+                    continue;
+                }
+                Err(e) => return Err(net(TOKEN_URL, e)),
+            };
             match poll_answer(status, &body) {
                 Poll::Pending => {}
                 Poll::SlowDown => interval += 5,

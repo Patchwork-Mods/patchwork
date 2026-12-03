@@ -144,6 +144,39 @@ impl Patchwork {
         hook.hook.env_values(&ctx, axis).await
     }
 
+    /// What the provisioner that's on for `game` sets it up with for the
+    /// `[env]` axes `loaded` leaves unpicked (and that have no choices of
+    /// their own), for the ones it can say.
+    pub(super) async fn env_defaults(
+        &self,
+        game: &GameDef,
+        loaded: &Profile,
+    ) -> Result<BTreeMap<String, String>> {
+        let mut defaults = BTreeMap::new();
+        let Some((_, hook)) = self.provisioner_on(game) else {
+            return Ok(defaults);
+        };
+        let picks = game.env.picks(&loaded.env);
+        let env = GameEnv::from_picks(&picks);
+        let empty = toml::Table::new();
+        let ctx = ProvisionContext {
+            game,
+            config: game.hook_config(hook.ext, hook.name).unwrap_or(&empty),
+            env: &env,
+            os: crate::deploy::Os::current(),
+            arch: std::env::consts::ARCH,
+        };
+        for (axis, def) in game.env.iter() {
+            if picks.contains_key(axis) || !def.choices.is_empty() {
+                continue;
+            }
+            if let Some(value) = hook.hook.default_value(&ctx, axis).await? {
+                defaults.insert(axis.to_owned(), value);
+            }
+        }
+        Ok(defaults)
+    }
+
     /// Sets up what `profile`'s game needs to run as the profile picks for
     /// its `[env]`, downloading whatever isn't already there. Only for
     /// profiles that use an instance of their own: the game's folder is

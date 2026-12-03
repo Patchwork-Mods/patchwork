@@ -1003,3 +1003,50 @@ fn java_only_runs_games_patchwork_set_up() {
     let err = plan(&game(""), None, &setup).unwrap_err();
     assert!(err.to_string().contains("set up itself"), "{err}");
 }
+
+#[test]
+fn crash_reports_say_what_went_wrong_and_which_mod() {
+    let log = "\
+[21:56:06] [main/INFO]: Loading Minecraft 1.21.1 with Fabric Loader 0.16.14
+[21:56:08] [Render thread/ERROR]: Failed to load a texture that doesn't matter
+---- Minecraft Crash Report ----
+// Who set us up the TNT?
+
+Time: 2026-12-03 21:57:01
+Description: Rendering overlay
+
+java.lang.NullPointerException: Cannot invoke \"Object.hashCode()\" because \"key\" is null
+\tat java.base/java.util.HashMap.hash(HashMap.java:338)
+\tat net.minecraft.client.Minecraft.run(Minecraft.java:820)
+
+A detailed walkthrough of the error, its code path and all known details is as follows:
+---------------------------------------------------------------------------------------
+
+-- Head --
+Thread: Render thread
+Suspected Mods:
+\tFancy Menus (fancymenu), Version: 3.1.0
+\t\tat TRANSFORMER/fancymenu@3.1.0/de.keksuccino.Thing.render(Thing.java:12)
+\tIssue tracker URL: https://example.com/issues
+
+#@!@# Game crashed! Crash report saved to: #@!@# /home/me/.minecraft/crash-reports/crash-2026-12-03_21.57.01-client.txt
+";
+    assert_eq!(
+        log_excerpt(log),
+        [
+            "Description: Rendering overlay",
+            "java.lang.NullPointerException: Cannot invoke \"Object.hashCode()\" because \"key\" is null",
+            "Suspected Mods:",
+            "\tFancy Menus (fancymenu), Version: 3.1.0",
+            "\tIssue tracker URL: https://example.com/issues",
+        ]
+    );
+    assert_eq!(
+        crash_report_path(log),
+        Some(PathBuf::from(
+            "/home/me/.minecraft/crash-reports/crash-2026-12-03_21.57.01-client.txt"
+        ))
+    );
+    assert_eq!(crash_report_path("Crash report saved to: crash.txt"), None);
+    assert_eq!(crash_report_path("nothing to see"), None);
+}

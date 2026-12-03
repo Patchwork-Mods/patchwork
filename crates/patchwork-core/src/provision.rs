@@ -56,6 +56,18 @@ pub trait Provisioner: Send + Sync {
         let _ = (ctx, axis);
         Ok(None)
     }
+
+    /// What it sets up for the `[env]` axis `axis` when the profile leaves
+    /// it unpicked, given what `ctx.env` picks for the others: the newest
+    /// stable mod loader, say. `None` if it can't say, or picks nothing.
+    async fn default_value(
+        &self,
+        ctx: &ProvisionContext<'_>,
+        axis: &str,
+    ) -> Result<Option<String>> {
+        let _ = (ctx, axis);
+        Ok(None)
+    }
 }
 
 /// A value an `[env]` axis can be given, from [`Provisioner::env_values`].

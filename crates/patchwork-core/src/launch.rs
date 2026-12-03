@@ -651,7 +651,57 @@ fn steam_command(os: Os, client: Option<&Path>) -> Result<(PathBuf, Vec<String>)
 /// How long [`Launch::spawn`] watches a game start for it failing.
 pub const SETTLE: Duration = Duration::from_secs(3);
 
-/// The lines of a game's log that say why it failed: from the first one
+/// What the last crash report in a log (as Minecraft prints when it
+/// crashes, from `---- Minecraft Crash Report ----`) says went wrong: its
+/// description and the error, without its stack trace, then the mods it
+/// suspects, which Fabric and Forge add. `None` if there's no report.
+fn crash_report_excerpt<'a>(
+    lines: &[&'a str],
+    frame: impl Fn(&str) -> bool,
+) -> Option<Vec<&'a str>> {
+    let start = lines.iter().rposition(|l| {
+        let l = l.trim();
+        l.starts_with("---- ") && l.ends_with("Crash Report ----")
+    })?;
+    let report = &lines[start..];
+    let mut excerpt = Vec::new();
+    if let Some(at) = report.iter().position(|l| l.starts_with("Description:")) {
+        excerpt.push(report[at]);
+        excerpt.extend(
+            report[at + 1..]
+                .iter()
+                .skip_while(|l| l.trim().is_empty())
+                .take_while(|l| !l.trim().is_empty() && !frame(l)),
+        );
+    }
+    if let Some(at) = report
+        .iter()
+        .position(|l| l.trim_start().starts_with("Suspected Mod"))
+    {
+        excerpt.extend(
+            report[at..]
+                .iter()
+                .take_while(|l| !l.trim().is_empty())
+                .filter(|l| !frame(l)),
+        );
+    }
+    (!excerpt.is_empty()).then_some(excerpt)
+}
+
+/// Where the game said it saved a crash report, the last time it said, as
+/// Minecraft does (`#@!@# Game crashed! Crash report saved to: #@!@#
+/// <path>`). Only a full path counts: a relative one is the game's, which
+/// isn't known here.
+pub fn crash_report_path(log: &str) -> Option<PathBuf> {
+    log.lines().rev().find_map(|l| {
+        let (_, rest) = l.split_once("Crash report saved to:")?;
+        let path = PathBuf::from(rest.trim().trim_start_matches("#@!@#").trim());
+        path.is_absolute().then_some(path)
+    })
+}
+
+/// The lines of a game's log that say why it failed: what its last crash
+/// report says (see [`crash_report_excerpt`]), or else from the first line
 /// that reports an error up to the stack trace after it, or failing that,
 /// the last lines. Long lines are cut short.
 pub fn log_excerpt(log: &str) -> Vec<String> {
@@ -678,6 +728,9 @@ pub fn log_excerpt(log: &str) -> Vec<String> {
         .iter()
         .any(|m| l.contains(m))
     };
+    if let Some(report) = crash_report_excerpt(&lines, frame) {
+        return report.into_iter().take(MOST).map(cut).collect();
+    }
     if let Some(first) = lines.iter().position(|l| error(l)) {
         return lines[first..]
             .iter()

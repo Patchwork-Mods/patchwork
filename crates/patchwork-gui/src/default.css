@@ -233,14 +233,21 @@ textarea:focus-visible,
   outline: none;
 }
 
-/* Revert: just its icon, sized to sit level with Update and Deploy. */
-#revert {
+/* Revert and Update: just their icons, sized to sit level with Deploy. */
+#revert,
+#update {
   display: inline-flex;
   align-items: center;
+  gap: 4px;
   padding: 5px 7px;
 }
 
-#revert svg {
+#update-count:empty {
+  display: none;
+}
+
+#revert svg,
+#update svg {
   width: 16px;
   height: 16px;
   fill: none;
@@ -251,7 +258,7 @@ textarea:focus-visible,
 }
 
 /* Update, while mods set to Auto have a newer version: outlined in the
-   accent colour, with how many after it. */
+   accent colour, with how many after its icon. */
 #update.has-updates {
   border-color: var(--pw-accent);
   color: var(--pw-accent);
@@ -626,29 +633,6 @@ button.link {
   border-radius: 999px;
   border: 1px solid var(--pw-border);
   color: var(--pw-muted);
-}
-
-/* The not-deployed mark, which deploys when clicked (games with Play). */
-button#deploy-mark {
-  font-size: 11px;
-  line-height: inherit;
-  padding: 1px 6px;
-  border-radius: 999px;
-  color: var(--pw-muted);
-  background: transparent;
-}
-
-button#deploy-mark:not(:disabled):hover {
-  color: var(--pw-text);
-  border-color: var(--pw-accent);
-}
-
-.deploy-mark-action {
-  margin-left: 6px;
-  padding-left: 6px;
-  border-left: 1px solid var(--pw-border);
-  color: var(--pw-accent);
-  font-weight: 600;
 }
 
 /* Sidebar */

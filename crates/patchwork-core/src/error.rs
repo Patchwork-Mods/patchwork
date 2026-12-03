@@ -1,3 +1,4 @@
+use std::error::Error as _;
 use std::path::{Path, PathBuf};
 
 use crate::fix::{Blocker, Fix};
@@ -27,7 +28,7 @@ pub enum Error {
         found: u32,
         supported: u32,
     },
-    #[error("reqwest error {url}: {result}")]
+    #[error("{url}: {}", reqwest_cause(result))]
     Reqwest {
         url: String,
         #[source]
@@ -200,6 +201,25 @@ impl ArtifactChanged {
             pinned: locked.requested.is_some(),
         }
     }
+}
+
+/// What went wrong with a request, with its causes: reqwest's own message
+/// ("error sending request") leaves out why, like the connection being
+/// reset or the name not resolving. The URL's left out, being shown already.
+fn reqwest_cause(e: &reqwest::Error) -> String {
+    let mut message = e.to_string();
+    if let Some(url) = e.url() {
+        message = message.replace(&format!(" for url ({url})"), "");
+    }
+    let mut source = e.source();
+    while let Some(cause) = source {
+        let text = cause.to_string();
+        if !message.ends_with(&text) {
+            message = format!("{message}: {text}");
+        }
+        source = cause.source();
+    }
+    message
 }
 
 fn changed_message(changed: &[ArtifactChanged]) -> String {

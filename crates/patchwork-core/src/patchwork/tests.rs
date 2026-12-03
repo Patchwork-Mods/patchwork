@@ -6862,3 +6862,114 @@ async fn the_profile_can_say_what_kind_a_mod_is() {
     pw.apply(&pw.plan_deploy(&profile).await.unwrap()).unwrap();
     assert!(game_dir.join("none/Thing.txt").is_file());
 }
+
+/// Has files reading `known` as version 1.0 of `k`, at `file`, and
+/// files reading `moved` too, but resolves those somewhere else.
+struct Identifies {
+    file: PathBuf,
+}
+
+#[async_trait::async_trait]
+impl Source for Identifies {
+    fn id(&self) -> &str {
+        "known"
+    }
+
+    async fn resolve(
+        &self,
+        _: &SourceContext<'_>,
+        id: &str,
+        version: Option<&str>,
+    ) -> Result<crate::source::ResolvedMod> {
+        let path = match id {
+            "k" => self.file.clone(),
+            _ => self.file.with_extension("other"),
+        };
+        Ok(crate::source::ResolvedMod {
+            id: id.to_owned(),
+            name: format!("Known {id}"),
+            version: version.map(str::to_owned),
+            artifact: ArtifactLocation::Path { path },
+            format: ArtifactFormat::File,
+            dependencies: Vec::new(),
+            soft_dependencies: Vec::new(),
+            incompatible: Default::default(),
+            game_versions: None,
+            env: Default::default(),
+            kind: None,
+        })
+    }
+
+    async fn identify(
+        &self,
+        _: &SourceContext<'_>,
+        path: &Path,
+    ) -> Result<Option<crate::source::Identified>> {
+        let id = match fs::read_to_string(path).unwrap().as_str() {
+            "known" => "k",
+            "moved" => "m",
+            _ => return Ok(None),
+        };
+        Ok(Some(crate::source::Identified {
+            spec: ModSpec {
+                source: "known".to_owned(),
+                id: id.to_owned(),
+                version: Some("1.0".to_owned()),
+            },
+            artifact: ArtifactLocation::Path {
+                path: self.file.clone(),
+            },
+        }))
+    }
+}
+
+#[tokio::test]
+async fn local_files_a_source_has_are_added_from_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let file = tmp.path().join("k.jar");
+    fs::write(&file, "known").unwrap();
+    let pw = Patchwork::builder(Paths::rooted(tmp.path()))
+        .source(Identifies { file: file.clone() })
+        .source(LocalFiles)
+        .deployer(NoDeployer)
+        .open()
+        .unwrap();
+    let mut game = new_game("my-game", "none");
+    game.sources.insert("known".to_owned(), toml::Table::new());
+    pw.add_game(game).unwrap();
+    set_up_game(&pw, tmp.path());
+    let profile = pw.create_profile("my-game", "default").unwrap();
+
+    let mine = tmp.path().join("downloaded.jar");
+    fs::write(&mine, "known").unwrap();
+    let added = pw
+        .add_mod(&profile, local_spec(&mine), None, true)
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            added.source.as_str(),
+            added.id.as_str(),
+            added.version.as_deref()
+        ),
+        ("known", "k", Some("1.0"))
+    );
+    assert_eq!(added.name, "Known k");
+
+    // resolving it gives another file, so it isn't the same one
+    let moved = tmp.path().join("moved.jar");
+    fs::write(&moved, "moved").unwrap();
+    let added = pw
+        .add_mod(&profile, local_spec(&moved), None, true)
+        .await
+        .unwrap();
+    assert_eq!(added.source, "local");
+
+    let other = tmp.path().join("other.jar");
+    fs::write(&other, "other").unwrap();
+    let added = pw
+        .add_mod(&profile, local_spec(&other), None, true)
+        .await
+        .unwrap();
+    assert_eq!(added.source, "local");
+}

@@ -236,6 +236,16 @@ pub struct PackVersion {
     pub artifact: ArtifactLocation,
 }
 
+/// A local file a source has, from [`Source::identify`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Identified {
+    /// The mod, pinned to the version the file is.
+    pub spec: ModSpec,
+    /// Where the source has the file. It's only the same file if resolving
+    /// `spec` gives this.
+    pub artifact: ArtifactLocation,
+}
+
 /// A request for a mod from a particular source.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ModSpec {
@@ -547,6 +557,15 @@ pub trait Source: Send + Sync {
         _id: &str,
         _version: &str,
     ) -> Result<Option<String>> {
+        Ok(None)
+    }
+
+    /// The mod and version the local file at `path` is, if the source has
+    /// that very file (by its hash, say), so a file someone downloaded
+    /// themselves can be added from the source instead, and get its
+    /// updates and dependencies. `Ok(None)` means it isn't one of the
+    /// source's, or the source can't tell.
+    async fn identify(&self, _ctx: &SourceContext<'_>, _path: &Path) -> Result<Option<Identified>> {
         Ok(None)
     }
 

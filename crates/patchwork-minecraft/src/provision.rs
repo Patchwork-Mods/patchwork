@@ -145,6 +145,30 @@ impl Provisioner for Provision {
         Ok(Some(loader_values(&versions)))
     }
 
+    async fn default_value(
+        &self,
+        ctx: &ProvisionContext<'_>,
+        axis: &str,
+    ) -> Result<Option<String>> {
+        let config = config(ctx)?;
+        if axis != LOADER_VERSION {
+            return Ok(None);
+        }
+        let (Some(version), Some(loader)) = (&ctx.env.version, ctx.env.axes.get(LOADER)) else {
+            return Ok(None);
+        };
+        // vanilla, or a loader it can't set up
+        let Some(def) = config.loaders.get(loader) else {
+            return Ok(None);
+        };
+        Ok(Some(match def {
+            LoaderDef::Meta { meta } => {
+                newest_loader(loader, meta.trim_end_matches('/'), version).await?
+            }
+            LoaderDef::Installer { installer } => installer.default_version(version).await?,
+        }))
+    }
+
     async fn plan(&self, ctx: &ProvisionContext<'_>) -> Result<Setup> {
         let config = config(ctx)?;
         let Some(version) = &ctx.env.version else {

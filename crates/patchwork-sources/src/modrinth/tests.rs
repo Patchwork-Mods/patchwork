@@ -569,3 +569,27 @@ fn modpack_versions_say_what_they_are_for() {
         ArtifactLocation::Url { url } if url.starts_with("https://")
     ));
 }
+
+#[test]
+fn files_are_identified_only_as_a_versions_main_file() {
+    let mut version: Version = serde_json::from_str(VERSION).unwrap();
+    version.files[0].hashes.sha1 = Some("aaa".to_owned());
+    version.files[1].hashes.sha1 = Some("bbb".to_owned());
+    let found = identified(version.clone(), "bbb").unwrap();
+    assert_eq!(
+        found.spec,
+        ModSpec {
+            source: ID.to_owned(),
+            id: "AANobbMI".to_owned(),
+            version: Some("mc1.21.1-0.8.13-fabric".to_owned()),
+        }
+    );
+    assert_eq!(
+        found.artifact,
+        ArtifactLocation::Url {
+            url: version.files[1].url.clone()
+        }
+    );
+    // its sources jar isn't what resolving it downloads
+    assert_eq!(identified(version, "aaa"), None);
+}

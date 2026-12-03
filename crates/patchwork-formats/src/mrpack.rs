@@ -4,13 +4,20 @@
 //! Minecraft and mod loader it's for, alongside `overrides/` (and
 //! `client-overrides/`), files copied into the instance as they are.
 //!
-//! Importing only. Files on Modrinth's CDN become Modrinth mods pinned to
-//! the version the pack has; others become mods from their links. The
+//! On import, files on Modrinth's CDN become Modrinth mods pinned to the
+//! version the pack has; others become mods from their links. The
 //! overrides come along as one local mod of the game's `instance` kind,
 //! which goes into the instance as it is.
+//!
+//! On export, the pack holds what deploying the profile would put in the
+//! instance. A mod whose one file goes in as it was downloaded is listed
+//! with its link; everything else (local mods, archives that are
+//! unpacked, instance files) is copied into `overrides/`. The mod loader's
+//! version is the one patchwork sets the instance up with, if the profile
+//! doesn't pick one.
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{self, Cursor, Read, Seek};
+use std::io::{self, Cursor, Read, Seek, Write};
 use std::path::Path;
 
 use async_trait::async_trait;
@@ -18,12 +25,16 @@ use futures_util::{StreamExt, stream};
 use patchwork_core::Result;
 use patchwork_core::event::Event;
 use patchwork_core::game::{EnvDefs, GameDef};
+use patchwork_core::hash::ContentHash;
 use patchwork_core::profile::ProfileMod;
 use patchwork_core::relpath::RelPath;
-use patchwork_core::share::{Bundled, FormatContext, ProfileFormat, SharedProfile};
-use patchwork_core::source::{ArtifactFormat, ModSpec};
+use patchwork_core::share::{Bundled, FormatContext, Placed, ProfileFormat, SharedProfile};
+use patchwork_core::source::{ArtifactFormat, ArtifactLocation, ModSpec};
 use patchwork_core::store;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use sha1::{Digest, Sha1};
+use sha2::Sha512;
+use zip::write::SimpleFileOptions;
 
 use crate::{read_zip_entry, zip_contains};
 
@@ -50,6 +61,8 @@ const LOOKUPS: usize = 8;
 /// The folders of files copied into the instance as they are, the ones
 /// later in the list winning.
 const OVERRIDES: &[&str] = &["overrides/", "client-overrides/"];
+/// Where exports put the files copied in as they are.
+const EXPORT_OVERRIDES: &str = "overrides/";
 /// The game's kind of mod (see `GameDef::kinds`) that goes into the
 /// instance as it is.
 const INSTANCE_KIND: &str = "instance";
@@ -89,6 +102,33 @@ struct FileEnv {
     client: String,
 }
 
+/// `modrinth.index.json` as exports write it.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ExportIndex {
+    format_version: u32,
+    game: &'static str,
+    version_id: String,
+    name: String,
+    files: Vec<ExportFile>,
+    dependencies: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ExportFile {
+    path: String,
+    hashes: FileHashes,
+    downloads: Vec<String>,
+    file_size: u64,
+}
+
+#[derive(Debug, Serialize)]
+struct FileHashes {
+    sha1: String,
+    sha512: String,
+}
+
 /// A Modrinth modpack (`.mrpack`).
 pub struct Mrpack;
 
@@ -99,7 +139,7 @@ impl ProfileFormat for Mrpack {
     }
 
     fn description(&self) -> &str {
-        "a Modrinth modpack (.mrpack), for Minecraft; import only"
+        "a Modrinth modpack (.mrpack), for Minecraft"
     }
 
     fn extension(&self) -> Option<&str> {
@@ -112,16 +152,95 @@ impl ProfileFormat for Mrpack {
             && game.env.get(LOADER).is_some()
     }
 
-    fn exports(&self) -> bool {
-        false
+    fn needs_instance(&self) -> bool {
+        true
     }
 
     fn detect(&self, input: &[u8]) -> bool {
         zip_contains(input, INDEX)
     }
 
-    async fn export(&self, _: &FormatContext<'_>, _: &SharedProfile) -> Result<Vec<u8>> {
-        Err(error("profiles can't be exported as modpacks yet"))
+    async fn export(&self, ctx: &FormatContext<'_>, shared: &SharedProfile) -> Result<Vec<u8>> {
+        let lock = shared
+            .lock
+            .as_ref()
+            .ok_or_else(|| error("the profile has to be locked to export it"))?;
+        let dependencies = export_dependencies(ctx.game()?, shared)?;
+        if shared.config.as_ref().is_some_and(|c| !c.is_empty()) {
+            ctx.warn(
+                "the settings the profile changes on the Config tab aren't in the pack; \
+                 deploy it and copy the instance's config folder in to keep them",
+            );
+        }
+
+        // the file that ends up at each place in the instance: the last
+        // one placed there
+        let mut winners: BTreeMap<&RelPath, &Placed> = BTreeMap::new();
+        for p in &shared.placed {
+            if p.dst.root.is_game() {
+                winners.insert(&p.dst.path, p);
+            } else {
+                ctx.warn(format!(
+                    "left out {}, which goes outside the instance",
+                    p.dst
+                ));
+            }
+        }
+        let mut by_mod: BTreeMap<ContentHash, Vec<(&RelPath, &Placed)>> = BTreeMap::new();
+        for (path, p) in &winners {
+            by_mod.entry(p.hash).or_default().push((path, p));
+        }
+
+        let mut files = Vec::new();
+        let mut overrides: Vec<(&RelPath, &Placed)> = Vec::new();
+        for m in &lock.mods {
+            let Some(placed) = by_mod.remove(&m.hash) else {
+                continue;
+            };
+            match (&m.artifact, m.format, placed.as_slice()) {
+                // its one file, as it was downloaded
+                (ArtifactLocation::Url { url }, ArtifactFormat::File, [(path, p)]) => {
+                    let (hashes, file_size) = file_hashes(&p.src)?;
+                    files.push(ExportFile {
+                        path: path.to_string(),
+                        hashes,
+                        downloads: vec![url.clone()],
+                        file_size,
+                    });
+                }
+                _ => overrides.extend(placed),
+            }
+        }
+        // mods that share a hash with one already handled
+        overrides.extend(by_mod.into_values().flatten());
+        overrides.sort_by_key(|(path, _)| *path);
+
+        let index = ExportIndex {
+            format_version: 1,
+            game: "minecraft",
+            version_id: jiff::Zoned::now().strftime("%Y.%m.%d").to_string(),
+            name: shared
+                .name
+                .clone()
+                .unwrap_or_else(|| "Patchwork profile".to_owned()),
+            files,
+            dependencies,
+        };
+        let zip_error = |e: zip::result::ZipError| error(e.to_string());
+        let write_error = |e: io::Error| error(e.to_string());
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let options = SimpleFileOptions::default().large_file(true);
+        let text = serde_json::to_string_pretty(&index).map_err(|e| error(e.to_string()))?;
+        zip.start_file(INDEX, options).map_err(zip_error)?;
+        zip.write_all(text.as_bytes()).map_err(write_error)?;
+        for (path, p) in overrides {
+            zip.start_file(format!("{EXPORT_OVERRIDES}{path}"), options)
+                .map_err(zip_error)?;
+            let mut file =
+                fs::File::open(&p.src).map_err(|e| error(format!("{}: {e}", p.src.display())))?;
+            io::copy(&mut file, &mut zip).map_err(write_error)?;
+        }
+        Ok(zip.finish().map_err(zip_error)?.into_inner())
     }
 
     async fn import(&self, ctx: &FormatContext<'_>, input: &[u8]) -> Result<SharedProfile> {
@@ -345,6 +464,50 @@ fn pack_env(dependencies: &BTreeMap<String, String>) -> Result<BTreeMap<String, 
         )));
     }
     Ok(env)
+}
+
+/// The pack's `dependencies`: the Minecraft and mod loader `shared` is
+/// for, with the loader's version the instance would be set up with if
+/// the profile doesn't pick one.
+fn export_dependencies(game: &GameDef, shared: &SharedProfile) -> Result<BTreeMap<String, String>> {
+    let mut picks = game
+        .env
+        .picks(shared.env.as_ref().unwrap_or(&BTreeMap::new()));
+    for (axis, value) in &shared.env_defaults {
+        picks.entry(axis.clone()).or_insert_with(|| value.clone());
+    }
+    let mut dependencies = BTreeMap::new();
+    let minecraft = picks.get(EnvDefs::VERSION).ok_or_else(|| {
+        error("pick a Minecraft version for the profile first; a modpack has to say which it's for")
+    })?;
+    dependencies.insert("minecraft".to_owned(), minecraft.clone());
+    match picks.get(LOADER).map(String::as_str) {
+        None | Some("vanilla") => {}
+        Some(loader) => {
+            let (dep, _) = LOADERS
+                .iter()
+                .find(|(_, l)| *l == loader)
+                .ok_or_else(|| error(format!("modpacks can't say they need {loader}")))?;
+            let version = picks.get(LOADER_VERSION).ok_or_else(|| {
+                error(format!(
+                    "couldn't tell which version of {loader} to put in the pack; pick one for \
+                     the profile"
+                ))
+            })?;
+            dependencies.insert((*dep).to_owned(), version.clone());
+        }
+    }
+    Ok(dependencies)
+}
+
+/// `path`'s sha1 and sha512, in hex, and its size.
+fn file_hashes(path: &Path) -> Result<(FileHashes, u64)> {
+    let bytes = fs::read(path).map_err(|e| error(format!("{}: {e}", path.display())))?;
+    let hashes = FileHashes {
+        sha1: format!("{:x}", Sha1::digest(&bytes)),
+        sha512: format!("{:x}", Sha512::digest(&bytes)),
+    };
+    Ok((hashes, bytes.len() as u64))
 }
 
 /// The mod `file` is: whichever source recognizes one of its links (for

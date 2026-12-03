@@ -21,7 +21,7 @@ import { loadModConfigs } from "./config.js";
 import { modSearch } from "./toolbar.js";
 import { renderTabs } from "./browse.js";
 import { clearLink } from "./addlink.js";
-import { deploysOnPlay, markUpdates } from "./deploy.js";
+import { markUpdates } from "./deploy.js";
 import { renderPlay } from "./play.js";
 import { go } from "./nav.js";
 import { setupSummary } from "./setup.js";
@@ -149,11 +149,6 @@ export function showProfile(profile, { keepMods = false, keepSearch = false } = 
  * (`state.job`), the button that started it is Cancel and the rest wait.
  */
 export function renderDeploy(p) {
-  const onPlay = deploysOnPlay(p);
-  $("#deploy-split").hidden = onPlay;
-  // back from Play's menu (see renderPlay() in play.js)
-  if (!onPlay) $("#deploy-menu .menu-items").append(...deployItems());
-  renderDeployMark(p, onPlay);
   const deploy = $("#deploy");
   const busy = state.job?.button === "#deploy";
   deploy.textContent = busy ? (state.job.cancelled ? "Cancelling…" : "Cancel") : "Deploy";
@@ -220,29 +215,6 @@ export function renderProfile({ keepMods = false } = {}) {
     ),
   );
   renderTabs();
-}
-
-/** The items of Deploy's menu, wherever they are: there, or in Play's. */
-export const deployItems = () => ["#verify-deploy", "#capture", "#history", "#undeploy"].map((s) => $(s));
-
-/**
- * For games that deploy as part of Play, says by the profile's name when
- * what's deployed isn't the profile as it is now, as the Deploy button
- * standing out says it for the others. It's a button that deploys, for
- * people who start the game outside patchwork; it's only there when
- * there's something to deploy, so it costs no room otherwise.
- */
-function renderDeployMark(p, onPlay) {
-  const mark = $("#deploy-mark");
-  const status = p?.deployStatus;
-  mark.hidden = !onPlay || !p.install || status === "deployed";
-  if (mark.hidden) return;
-  mark.disabled = !!state.job;
-  mark.replaceChildren(
-    status === "stale" ? "Changes not deployed" : "Not deployed",
-    h("span", { class: "deploy-mark-action" }, "Deploy"),
-  );
-  mark.title = "Deploy without playing (Play deploys first anyway)";
 }
 
 /** Says which Steam beta branch the game is on, if it's on one. */

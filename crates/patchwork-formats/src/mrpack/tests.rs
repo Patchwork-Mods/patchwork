@@ -351,3 +351,192 @@ async fn overrides_come_along_as_a_mod_for_the_instance() {
         "{warnings:?}"
     );
 }
+
+/// A profile with a Modrinth mod, a local one, a zip unpacked into its
+/// files and instance files, as an export gets it.
+fn exported_profile(dir: &Path) -> SharedProfile {
+    let write = |name: &str, bytes: &[u8]| {
+        let path = dir.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, bytes).unwrap();
+        path
+    };
+    let sodium = ContentHash::of(b"sodium");
+    let mine = ContentHash::of(b"mine");
+    let pack = ContentHash::of(b"pack");
+    let files = ContentHash::of(b"files");
+    let lock: patchwork_core::lock::Lockfile = toml::from_str(&format!(
+        r#"
+        schema = 1
+        [game]
+        id = "minecraft"
+
+        [[mod]]
+        name = "Sodium"
+        source = "modrinth"
+        id = "AANobbMI"
+        version = "mc1.21.1-0.6.13-fabric"
+        hash = "{sodium}"
+        format = "file"
+        artifact = {{ type = "url", url = "https://cdn.modrinth.com/data/AANobbMI/versions/u1OEbNKx/sodium.jar" }}
+
+        [[mod]]
+        name = "mine"
+        source = "local"
+        id = "{mine}"
+        hash = "{mine}"
+        format = "file"
+        artifact = {{ type = "local", name = "mine.jar" }}
+
+        [[mod]]
+        name = "Some pack"
+        source = "url"
+        id = "https://example.com/pack.zip"
+        hash = "{pack}"
+        format = "zip"
+        artifact = {{ type = "url", url = "https://example.com/pack.zip" }}
+
+        [[mod]]
+        name = "Cozy Pack files"
+        source = "local"
+        id = "{files}"
+        hash = "{files}"
+        format = "dir"
+        artifact = {{ type = "local", name = "overrides" }}
+        "#
+    ))
+    .unwrap();
+    let placed = |hash, dst: &str, src| Placed {
+        dst: patchwork_core::deploy::Dest::game(RelPath::new(dst).unwrap()),
+        src,
+        hash,
+    };
+    SharedProfile {
+        name: Some("Cozy Pack".to_owned()),
+        env: Some(BTreeMap::from([
+            ("version".to_owned(), "1.21.1".to_owned()),
+            ("loader".to_owned(), "fabric".to_owned()),
+        ])),
+        env_defaults: BTreeMap::from([("loader-version".to_owned(), "0.16.14".to_owned())]),
+        placed: vec![
+            placed(sodium, "mods/sodium.jar", write("s/sodium.jar", b"sodium")),
+            placed(mine, "mods/mine.jar", write("m/mine.jar", b"mine")),
+            placed(
+                pack,
+                "resourcepacks/pack/pack.mcmeta",
+                write("p/pack.mcmeta", b"{}"),
+            ),
+            placed(files, "options.txt", write("f/options.txt", b"fov:90")),
+        ],
+        lock: Some(lock),
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn exports_links_for_downloads_and_the_rest_as_overrides() {
+    let mut game = minecraft();
+    game.kinds.insert(
+        INSTANCE_KIND.to_owned(),
+        patchwork_core::game::KindDef {
+            name: "Instance files".to_owned(),
+            description: None,
+            plural: None,
+        },
+    );
+    let mut sources: BTreeMap<String, Arc<dyn Source>> = BTreeMap::new();
+    sources.insert(MODRINTH.to_owned(), Arc::new(FakeModrinth));
+    sources.insert(FALLBACK.to_owned(), Arc::new(Urls));
+    let dir = tempfile::tempdir().unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    let warnings = Warnings::default();
+    let ctx = FormatContext {
+        game: Some(&game),
+        sources: &sources,
+        settings: Default::default(),
+        links: Default::default(),
+        reporter: &warnings,
+        scratch: scratch.path(),
+    };
+
+    let bytes = Mrpack
+        .export(&ctx, &exported_profile(dir.path()))
+        .await
+        .unwrap();
+    assert!(Mrpack.detect(&bytes));
+    let mut zip = zip::ZipArchive::new(Cursor::new(bytes.as_slice())).unwrap();
+    let index: serde_json::Value =
+        serde_json::from_str(&read_zip_entry(&mut zip, INDEX).unwrap().unwrap()).unwrap();
+    assert_eq!(index["formatVersion"], 1);
+    assert_eq!(index["name"], "Cozy Pack");
+    assert_eq!(
+        index["dependencies"],
+        serde_json::json!({ "minecraft": "1.21.1", "fabric-loader": "0.16.14" })
+    );
+    let files = index["files"].as_array().unwrap();
+    assert_eq!(files.len(), 1, "{files:?}");
+    assert_eq!(files[0]["path"], "mods/sodium.jar");
+    assert_eq!(
+        files[0]["hashes"]["sha1"],
+        format!("{:x}", Sha1::digest(b"sodium"))
+    );
+    assert_eq!(files[0]["fileSize"], 6);
+    let mut names: Vec<String> = zip.file_names().map(|n| n.unwrap().into_owned()).collect();
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            INDEX,
+            "overrides/mods/mine.jar",
+            "overrides/options.txt",
+            "overrides/resourcepacks/pack/pack.mcmeta",
+        ]
+    );
+
+    // and it comes back in
+    let shared = Mrpack.import(&ctx, &bytes).await.unwrap();
+    assert_eq!(shared.env.as_ref().unwrap()["loader-version"], "0.16.14");
+    let mods: Vec<(&str, &str)> = shared
+        .mods
+        .iter()
+        .map(|m| (m.source.as_str(), m.name.as_str()))
+        .collect();
+    assert_eq!(
+        mods,
+        [
+            ("modrinth", "Name of AANobbMI"),
+            ("local", "Cozy Pack files")
+        ]
+    );
+    let hash: ContentHash = shared.mods[1].id.parse().unwrap();
+    let back = &shared.bundled[&hash].path;
+    assert_eq!(fs::read(back.join("mods/mine.jar")).unwrap(), b"mine");
+}
+
+#[tokio::test]
+async fn a_loader_version_is_needed_to_export() {
+    let game = minecraft();
+    let sources = BTreeMap::new();
+    let dir = tempfile::tempdir().unwrap();
+    let warnings = Warnings::default();
+    let ctx = FormatContext {
+        game: Some(&game),
+        sources: &sources,
+        settings: Default::default(),
+        links: Default::default(),
+        reporter: &warnings,
+        scratch: dir.path(),
+    };
+    let mut shared = exported_profile(dir.path());
+    shared.env_defaults.clear();
+    let e = Mrpack.export(&ctx, &shared).await.unwrap_err();
+    assert!(e.to_string().contains("which version of fabric"), "{e}");
+
+    // vanilla needs none
+    shared
+        .env
+        .as_mut()
+        .unwrap()
+        .insert("loader".to_owned(), "vanilla".to_owned());
+    Mrpack.export(&ctx, &shared).await.unwrap();
+}

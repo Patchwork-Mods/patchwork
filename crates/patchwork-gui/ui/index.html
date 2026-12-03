@@ -140,10 +140,6 @@
 						<h2 id="profile-title">No profile yet</h2>
 						<!-- The Steam beta branch the game is on, if any; see profile.js. -->
 						<span id="steam-branch" class="badge" hidden></span>
-						<!-- For games with Play: that what's deployed isn't this profile as
-						     it is now, which Play deploys first; clicking it deploys
-						     without playing. See profile.js. -->
-						<button type="button" id="deploy-mark" class="badge" hidden></button>
 					</div>
 					<p id="profile-meta" class="muted"></p>
 				</div>
@@ -156,11 +152,14 @@
 				<button id="revert" title="Revert changes made since the last deploy" aria-label="Revert changes" hidden>
 					<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8M3 3v5h5"/></svg>
 				</button>
-				<button id="update" title="Update all mods that are set to Auto" disabled>Update</button>
+				<!-- Just an icon, with how many mods have updates after it; see
+				     markUpdates() in deploy.js. -->
+				<button id="update" title="Update all mods that are set to Auto" aria-label="Update all mods that are set to Auto" disabled>
+					<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8M21 3v5h-5"/></svg>
+					<span id="update-count"></span>
+				</button>
 				<!-- Deploy, with the less common things to do in a menu joined on
              its right; see deploy.js. -->
-				<!-- Hidden for games with Play, whose menu then has these items, as
-				     Play deploys first; see renderDeploy() in profile.js. -->
 				<div class="split" id="deploy-split">
 					<button id="deploy" disabled>Deploy</button>
 					<details id="deploy-menu" class="menu">
@@ -193,7 +192,7 @@
 					<!-- Play, with the other ways to start the game in a menu joined on
 					     its right; see play.js. Hidden until the game's folder is known. -->
 					<div class="split" id="play-split" hidden>
-						<button id="play" class="primary">Play</button>
+						<button id="play">Play</button>
 						<details id="play-menu" class="menu">
 							<summary title="Launch options" aria-label="Launch options"></summary>
 							<div id="play-options" class="menu-items" role="menu"></div>
@@ -1411,6 +1410,7 @@
 				</details>
 				<div class="row end">
 					<button type="button" id="game-log-copy">Copy</button>
+					<button type="button" id="game-log-crash" hidden>Open crash report</button>
 					<button type="button" id="game-log-open">Open log file</button>
 					<button value="close" class="primary">Close</button>
 				</div>

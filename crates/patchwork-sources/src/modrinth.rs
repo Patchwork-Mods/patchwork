@@ -34,6 +34,7 @@
 //! ```
 
 use std::collections::{BTreeMap, HashMap};
+use std::path::Path;
 use std::sync::{LazyLock, Mutex};
 
 use async_trait::async_trait;
@@ -44,12 +45,13 @@ use patchwork_core::compat::{EnvSupport, GameVersions};
 use patchwork_core::game::{EnvDefs, GameDef};
 use patchwork_core::search::{Category, ModSummary, SearchPage, SearchQuery, SortBy};
 use patchwork_core::source::{
-    ArtifactFormat, ArtifactLocation, Dependency, ModSpec, Need, Pack, PackVersion, ResolvedMod,
-    SoftDependency, Source, SourceContext, VersionReq, url_parts,
+    ArtifactFormat, ArtifactLocation, Dependency, Identified, ModSpec, Need, Pack, PackVersion,
+    ResolvedMod, SoftDependency, Source, SourceContext, VersionReq, url_parts,
 };
 use patchwork_core::versions::{Channel, VersionInfo, Versions};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use sha1::{Digest, Sha1};
 
 const ID: &str = "modrinth";
 const API: &str = "https://api.modrinth.com/v2";
@@ -119,6 +121,14 @@ struct Version {
 struct VersionFile {
     url: String,
     primary: bool,
+    #[serde(default)]
+    hashes: FileHashes,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+struct FileHashes {
+    #[serde(default)]
+    sha1: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -370,6 +380,28 @@ fn to_pack(name: String, versions: Vec<Version>) -> Pack {
         versions,
         default,
     }
+}
+
+/// The mod a file whose sha1 is `sha1` is, if it's `version`'s main file.
+fn identified(version: Version, sha1: &str) -> Option<Identified> {
+    let file = version
+        .files
+        .iter()
+        .find(|f| f.primary)
+        .or(version.files.first())?;
+    if file.hashes.sha1.as_deref() != Some(sha1) {
+        return None;
+    }
+    Some(Identified {
+        artifact: ArtifactLocation::Url {
+            url: file.url.clone(),
+        },
+        spec: ModSpec {
+            source: ID.to_owned(),
+            id: version.project_id,
+            version: Some(version.version_number),
+        },
+    })
 }
 
 /// What people call one of Modrinth's loaders.
@@ -824,6 +856,20 @@ impl Source for Modrinth {
     }
 
     /// Modrinth takes a version's id or its number in the same place.
+    /// Looks the file up by its sha1. Only a version's main file counts,
+    /// as that's the one resolving the version downloads.
+    async fn identify(&self, _ctx: &SourceContext<'_>, path: &Path) -> Result<Option<Identified>> {
+        let bytes = std::fs::read(path).map_err(|e| error(format!("{}: {e}", path.display())))?;
+        let sha1 = format!("{:x}", Sha1::digest(&bytes));
+        let url = format!("{API}/version_file/{sha1}?algorithm=sha1");
+        let response = send(&url).await?;
+        if response.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        let version: Version = read_json(&url, response).await?;
+        Ok(identified(version, &sha1))
+    }
+
     async fn version_number(
         &self,
         _ctx: &SourceContext<'_>,

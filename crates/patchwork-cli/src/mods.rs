@@ -251,8 +251,21 @@ pub(crate) async fn add(pw: &Patchwork, explicit: &Option<String>, args: Add) ->
             break;
         }
     }
+    let was_local = spec.source == "local";
     let added = pw.add_mod(&profile, spec, name, !disabled).await?;
-    println!("added {} to {}", added.name, loaded.label());
+    if was_local && added.source != "local" {
+        // it's pinned to the version the file is, so it's the same file
+        println!(
+            "added {0} to {1} from {2}, pinned to {3}, the version that file is; \
+             `patchwork unpin {0}` lets it update",
+            added.name,
+            loaded.label(),
+            added.source,
+            added.version.as_deref().unwrap_or("?")
+        );
+    } else {
+        println!("added {} to {}", added.name, loaded.label());
+    }
     Ok(())
 }
 

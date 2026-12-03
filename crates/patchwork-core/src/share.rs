@@ -62,6 +62,26 @@ pub struct SharedProfile {
     /// Artifacts that can't be fetched again elsewhere (local mods), keyed by
     /// the hash they're locked at.
     pub bundled: BTreeMap<ContentHash, Bundled>,
+    /// Every file deploying the profile places, in order (a later one at
+    /// the same place wins). Only present on export when the format asks
+    /// for it with [`ProfileFormat::needs_instance`].
+    pub placed: Vec<Placed>,
+    /// What the game is set up with for the `[env]` axes `env` leaves
+    /// unpicked, as its provisioner would pick (the newest stable mod
+    /// loader, say). Filled like `placed`; axes it can't say are left out.
+    pub env_defaults: BTreeMap<String, String>,
+}
+
+/// A file deploying a profile places, for formats that have to say what
+/// ends up in the game's folder; see [`SharedProfile::placed`].
+#[derive(Debug, Clone)]
+pub struct Placed {
+    /// Where it goes.
+    pub dst: Dest,
+    /// The file, in the store.
+    pub src: PathBuf,
+    /// The locked mod it's from, by the hash it's locked at.
+    pub hash: ContentHash,
 }
 
 /// An artifact that travels with a profile.
@@ -144,6 +164,14 @@ pub trait ProfileFormat: Send + Sync {
     /// Whether the profile has to be locked before it's exported, which
     /// fills in [`SharedProfile::lock`] and [`SharedProfile::bundled`].
     fn needs_lock(&self) -> bool {
+        false
+    }
+
+    /// Whether the format says what goes in the game's folder itself, file
+    /// by file, as a launcher's modpack does. Exporting then locks the
+    /// profile too (as [`ProfileFormat::needs_lock`]), and fills in
+    /// [`SharedProfile::placed`] and [`SharedProfile::env_defaults`].
+    fn needs_instance(&self) -> bool {
         false
     }
 

@@ -15,7 +15,7 @@ use crate::conflicts::{self, Conflicts};
 use crate::deploy::{
     self, BuildContext, Check, DeployContext, DeployPlan, DeployState, DeployTarget, Deployer,
     DesiredState, Folders, GameFiles, InstalledMod, Os, Resolved, ResolvedRoots, RootId, RootSetup,
-    Roots,
+    Roots, Src,
 };
 use crate::downloads::{self, DownloadFor, DownloadRecord};
 use crate::edits::game::{UserGameFile, game_field};
@@ -44,7 +44,7 @@ use crate::provided::Provided;
 use crate::registry::Registry;
 use crate::search::{Category, ModSummary, SearchPage, SearchQuery, SortBy};
 use crate::settings::{Origin, SettingSpec, SettingState, Settings};
-use crate::share::{Bundled, FormatContext, ProfileFormat, SharedProfile, sanitize_name};
+use crate::share::{Bundled, FormatContext, Placed, ProfileFormat, SharedProfile, sanitize_name};
 use crate::source::{
     ArtifactFormat, ArtifactLocation, Download, FileChoice, LinkedFile, ModSpec, Need, Pack,
     PendingDownload, ResolvedMod, SoftDependency, Source, SourceContext, SourceFile,
@@ -1195,7 +1195,14 @@ impl Patchwork {
         enabled: bool,
     ) -> Result<ProfileMod> {
         let mut loaded = self.load_profile(profile)?;
-        let resolved = self.resolve(&loaded, &spec).await?;
+        let mut resolved = self.resolve(&loaded, &spec).await?;
+        let mut spec = spec;
+        if spec.source == LOCAL
+            && let Some((found, from_source)) = self.identify_local(&loaded, &resolved).await
+        {
+            spec = found;
+            resolved = from_source;
+        }
         let id = if spec.source == LOCAL {
             self.add_local(&resolved)?
         } else {
@@ -1255,6 +1262,56 @@ impl Patchwork {
         loaded.mods.push(added.clone());
         self.save_profile(profile, &loaded)?;
         Ok(added)
+    }
+
+    /// The mod one of the game's sources has as the very file a local mod,
+    /// `resolved`, is (see [`Source::identify`]), with what resolving it
+    /// gives. Anything going wrong (being offline, say) leaves it a local
+    /// mod, as does the source resolving it to some other file.
+    async fn identify_local(
+        &self,
+        loaded: &Profile,
+        resolved: &crate::source::ResolvedMod,
+    ) -> Option<(ModSpec, crate::source::ResolvedMod)> {
+        let ArtifactLocation::Path { path } = &resolved.artifact else {
+            return None;
+        };
+        if !path.is_file() {
+            return None;
+        }
+        let ids: Vec<String> = {
+            let registry = self.registry();
+            let game = &registry.game(&loaded.game).ok()?.value;
+            game.sources
+                .keys()
+                .filter(|id| *id != LOCAL && *id != "url" && self.sources.contains_key(*id))
+                .cloned()
+                .collect()
+        };
+        for id in ids {
+            let found = {
+                let registry = self.registry();
+                let game = &registry.game(&loaded.game).ok()?.value;
+                let settings = self.settings();
+                let ctx = SourceContext {
+                    game,
+                    config: game.sources.get(&id),
+                    settings: settings.source(&id),
+                    env: None,
+                    links: registry.links(),
+                };
+                self.sources[&id].identify(&ctx, path).await
+            };
+            let Ok(Some(found)) = found else {
+                continue;
+            };
+            if let Ok(from_source) = self.resolve(loaded, &found.spec).await
+                && from_source.artifact == found.artifact
+            {
+                return Some((found.spec, from_source));
+            }
+        }
+        None
     }
 
     /// The number `version` of a mod goes by, if the source says it's
@@ -3185,8 +3242,42 @@ impl Patchwork {
             folders: Some(folders),
             ..Default::default()
         };
-        if format.needs_lock() {
+        if format.needs_lock() || format.needs_instance() {
             let lock = self.lock(profile, false).await?;
+            if format.needs_instance() {
+                // what deploying would place, worked out as `conflicts` does,
+                // without the game's folder
+                let reloaded = self.load_profile(profile)?;
+                let deployer = self.deployer(&game.deployer.kind)?;
+                let (config, _, _) = self.deploy_config(game)?;
+                let ctx = DeployContext {
+                    game,
+                    config: &config,
+                    registry: &registry,
+                };
+                let (mods, _) =
+                    self.installed(&reloaded, game, None, &deploy_order(&reloaded, &lock))?;
+                let desired = deployer.plan(&ctx, &mods)?;
+                for p in desired.placements {
+                    let Src::Mod { hash, rel } = p.src else {
+                        continue;
+                    };
+                    let Some(file) = mods
+                        .iter()
+                        .filter(|m| m.hash == hash)
+                        .flat_map(|m| &m.files)
+                        .find(|f| f.rel == rel)
+                    else {
+                        continue;
+                    };
+                    shared.placed.push(Placed {
+                        dst: p.dst,
+                        src: file.src.clone(),
+                        hash,
+                    });
+                }
+                shared.env_defaults = self.env_defaults(game, &reloaded).await?;
+            }
             for m in &lock.mods {
                 if let ArtifactLocation::Path { .. } | ArtifactLocation::Local { .. } = m.artifact {
                     let bundled = Bundled {

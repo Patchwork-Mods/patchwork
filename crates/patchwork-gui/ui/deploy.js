@@ -20,21 +20,10 @@ import { renderEntries } from "./changelog.js";
 // deploy in History, takes it back. While one runs, the button that started
 // it (Deploy, or Play deploying first) turns into Cancel, which stops it
 // before the next file.
-//
-// For games patchwork can start, deploying is part of Play: the Deploy
-// button is hidden, and its menu's items (and Deploy itself) are in Play's
-// menu instead; see renderDeploy() in profile.js and renderPlay() in play.js.
 
-/** Whether profile `p`'s game deploys as part of Play, having launch options. */
-export const deploysOnPlay = (p) => (p?.launchOptions?.length ?? 0) > 0;
-
-/** The button that shows Cancel while the open profile deploys or undeploys. */
-export const jobButton = () => (deploysOnPlay(state.profile) ? "#play" : "#deploy");
-
-/** Closes the menu the deploy items are in, whichever it is. */
+/** Closes Deploy's menu. */
 export function closeDeployMenus() {
   $("#deploy-menu").open = false;
-  $("#play-menu").open = false;
 }
 
 /**
@@ -44,7 +33,7 @@ export function closeDeployMenus() {
  * Resolves to whether it deployed; it says how it went in the status bar
  * either way.
  */
-export async function deployProfile(id, { verify = false, button = jobButton(), message } = {}) {
+export async function deployProfile(id, { verify = false, button = "#deploy", message } = {}) {
   status(message ?? (verify ? "Checking deployed files…" : "Working out what to deploy…"));
   const outcome = await job(button, () => run("deploy", { id, verify }), id);
   if (outcome.outcome === "cancelled") {
@@ -112,12 +101,6 @@ $("#deploy").addEventListener("click", () => {
   deployProfile(state.profile.id).catch(() => {});
 });
 
-// The not-deployed mark by the profile's name (see renderDeployMark() in
-// profile.js), for games whose Deploy button is in Play's menu.
-$("#deploy-mark").addEventListener("click", () => {
-  if (!state.job) deployProfile(state.profile.id).catch(() => {});
-});
-
 $("#verify-deploy").addEventListener("click", () => {
   closeDeployMenus();
   deployProfile(state.profile.id, { verify: true }).catch(() => {});
@@ -154,7 +137,7 @@ $("#plan-dialog").addEventListener("close", async () => {
   if ($("#plan-dialog").returnValue !== "apply") return;
   const name = gameInfo(state.game).name;
   status("Undeploying…");
-  const outcome = await job(jobButton(), () => run("apply_plan"), state.profile?.id);
+  const outcome = await job("#deploy", () => run("apply_plan"), state.profile?.id);
   if (outcome.outcome === "cancelled") {
     status("Undeploy stopped partway; undeploy again to finish it");
   } else {
@@ -354,14 +337,19 @@ function confirmUpdates(updates, failures) {
 const canUpdate = (m) => !m.version && !!m.update;
 
 /**
- * Has the Update button stand out, as "Update (N)", while any mod that
- * follows the latest version has a newer one it could move to.
+ * Has the Update button (an icon) stand out, with the count after it, while
+ * any mod that follows the latest version has a newer one it could move to.
  */
 export function markUpdates() {
   const count = state.profile?.mods.filter(canUpdate).length ?? 0;
   const button = $("#update");
   button.classList.toggle("has-updates", count > 0);
-  button.textContent = count ? `Update (${count})` : "Update";
+  $("#update-count").textContent = count || "";
+  const label = count
+    ? `Update ${count} mod${count === 1 ? "" : "s"} set to Auto`
+    : "Update all mods that are set to Auto";
+  button.title = label;
+  button.setAttribute("aria-label", label);
 }
 
 // Progress from long-running commands (adding, locking, deploying).

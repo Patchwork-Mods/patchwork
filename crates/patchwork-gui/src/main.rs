@@ -2659,6 +2659,9 @@ struct LaunchLog {
     text: String,
     /// Whether `text` leaves the start out.
     cut: bool,
+    /// The crash report the game says it saved, if it's there (see
+    /// `launch::crash_report_path`).
+    crash_report: Option<String>,
 }
 
 /// The log of the last time `game` was started, if it has been.
@@ -2685,11 +2688,15 @@ async fn launch_log(app: State<'_, App>, game: String) -> CmdResult<Option<Launc
         } else {
             all.clone().into_owned()
         };
+        let crash_report = launch::crash_report_path(&all)
+            .filter(|p| p.is_file())
+            .map(|p| p.display().to_string());
         Ok(Some(LaunchLog {
             path: path.display().to_string(),
             excerpt: launch::log_excerpt(&all),
             text,
             cut,
+            crash_report,
         }))
     })
     .await
@@ -2704,6 +2711,19 @@ fn open_launch_log(app: State<'_, App>, game: String) -> CmdResult<()> {
         return Err(msg(format!("{} isn't there", path.display())));
     }
     tauri_plugin_opener::open_path(&path, None::<&str>).map_err(msg)
+}
+
+/// Opens the crash report `game`'s launch log says it saved, in whatever
+/// opens text files. Worked out from the log again, so the window can't
+/// open just any file.
+#[tauri::command]
+fn open_crash_report(app: State<'_, App>, game: String) -> CmdResult<()> {
+    let log = app.pw.paths().launch_log(&game);
+    let text = std::fs::read(&log).map_err(|e| msg(format!("{}: {e}", log.display())))?;
+    let report = launch::crash_report_path(&String::from_utf8_lossy(&text))
+        .filter(|p| p.is_file())
+        .ok_or_else(|| msg("the game's log doesn't name a crash report that's there"))?;
+    tauri_plugin_opener::open_path(&report, None::<&str>).map_err(msg)
 }
 
 // Downloads the user has to start themselves (see `patchwork://pending`).
@@ -3323,6 +3343,7 @@ fn main() {
             launch_game,
             launch_log,
             open_launch_log,
+            open_crash_report,
             set_launch_option,
             lock_profile,
             provide_download,

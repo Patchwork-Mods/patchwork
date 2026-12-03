@@ -6034,11 +6034,14 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "futures-util",
+ "jiff",
  "patchwork-core",
  "reqwest",
  "serde",
  "serde_json",
  "serde_norway",
+ "sha1",
+ "sha2 0.10.9",
  "tempfile",
  "tokio",
  "toml 1.1.6+spec-1.1.0",
@@ -6146,9 +6149,11 @@ dependencies = [
  "roxmltree",
  "serde",
  "serde_json",
+ "sha1",
  "tempfile",
  "tokio",
  "toml 1.1.6+spec-1.1.0",
+ "zip",
 ]
 
 [[package]]

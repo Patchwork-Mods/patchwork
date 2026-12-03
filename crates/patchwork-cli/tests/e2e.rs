@@ -600,6 +600,52 @@ fn r2modman_profiles_are_imported() {
 }
 
 #[test]
+fn minecraft_profiles_export_as_modpacks() {
+    let alice = Env::new();
+    let jar = alice.path("cozy.jar");
+    fs::write(&jar, "cozy").unwrap();
+    let pack = alice.path("Faithful");
+    fs::create_dir_all(&pack).unwrap();
+    fs::write(pack.join("pack.mcmeta"), "{}").unwrap();
+
+    alice.run(&["profile", "new", "minecraft/cozy"]);
+    alice.run(&["env", "version", "1.21.1"]);
+    alice.run(&["env", "loader", "vanilla"]);
+    alice.run(&["add", jar.to_str().unwrap()]);
+    alice.run(&["add", pack.to_str().unwrap()]);
+    alice.run(&["kind", "Faithful", "resourcepack"]);
+    let export = alice.path("cozy.mrpack");
+    alice.run(&[
+        "profile",
+        "export",
+        "--format",
+        "mrpack",
+        "-o",
+        export.to_str().unwrap(),
+    ]);
+
+    let mut zip = zip::ZipArchive::new(File::open(&export).unwrap()).unwrap();
+    let mut names: Vec<String> = zip.file_names().map(|n| n.unwrap().into_owned()).collect();
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "modrinth.index.json",
+            "overrides/mods/cozy.jar",
+            "overrides/resourcepacks/Faithful/pack.mcmeta",
+        ]
+    );
+    let mut index = String::new();
+    std::io::Read::read_to_string(&mut zip.by_name("modrinth.index.json").unwrap(), &mut index)
+        .unwrap();
+    assert!(index.contains(r#""minecraft": "1.21.1""#), "{index}");
+
+    let bob = Env::new();
+    let out = bob.run(&["profile", "import", export.to_str().unwrap()]);
+    assert!(out.contains("imported minecraft/cozy"), "{out}");
+}
+
+#[test]
 fn mods_can_be_moved_and_sorted() {
     let env = Env::new();
     env.run(&["profile", "new", "lethal-company/main"]);
