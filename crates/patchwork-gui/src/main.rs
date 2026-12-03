@@ -2221,6 +2221,8 @@ async fn add_mod(
     source: String,
     mod_id: String,
     version: Option<String>,
+    enabled: Option<bool>,
+    channel: Option<Channel>,
 ) -> CmdResult<Added> {
     let _work = app.work.start()?;
     let spec = ModSpec {
@@ -2228,11 +2230,17 @@ async fn add_mod(
         id: mod_id,
         version,
     };
+    let profile = profile_ref(&id)?;
     let added = app
         .pw
-        .add_mod(&profile_ref(&id)?, spec, None, true)
+        .add_mod(&profile, spec, None, enabled.unwrap_or(true))
         .await
         .map_err(msg)?;
+    if channel.is_some() {
+        app.pw
+            .set_mod_channel(&profile, &added.name, channel)
+            .map_err(msg)?;
+    }
     Ok(Added {
         name: added.name,
         profile: profile_detail(&app.pw, id)?,
@@ -2290,6 +2298,29 @@ async fn file_choices(
         .file_choices(&profile_ref(&id)?, &spec)
         .await
         .map_err(msg)
+}
+
+/// The versions mod `mod_id` from `source` could be added to profile `id`
+/// at, newest first, for the Add mods tab's options; none when the source
+/// doesn't list versions.
+#[tauri::command]
+async fn mod_versions(
+    app: State<'_, App>,
+    id: String,
+    source: String,
+    mod_id: String,
+) -> CmdResult<Option<Vec<UiVersion>>> {
+    let pw = &app.pw;
+    if !pw.lists_versions(&source).map_err(msg)? {
+        return Ok(None);
+    }
+    let loaded = pw.load_profile(&profile_ref(&id)?).map_err(msg)?;
+    let lookup = pw.lookup(&loaded).map_err(msg)?;
+    let versions = pw.versions(&lookup, &source, &mod_id).await.map_err(msg)?;
+    Ok(Some(ui_versions(
+        &versions,
+        &VersionLabels::new(pw, &lookup),
+    )))
 }
 
 /// A search of one source, from the Add mods tab.
@@ -3332,6 +3363,7 @@ fn main() {
             update_mods,
             add_mod,
             file_choices,
+            mod_versions,
             parse_link,
             link_source,
             search,

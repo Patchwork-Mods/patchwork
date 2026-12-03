@@ -2221,8 +2221,62 @@ a.quiet-link:hover,
   color: var(--pw-muted);
 }
 
-.result .add {
+/* A search result's Add button, with the arrow that opens its options
+   (see browse.js) beside it. */
+.result-actions {
+  display: flex;
+  gap: 4px;
   margin: 0 10px 10px;
+}
+
+.result-actions .add {
+  flex: 1;
+}
+
+.result-actions .add-options {
+  display: grid;
+  place-items: center;
+  padding: 0 6px;
+}
+
+.result-actions .add-options svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.15s;
+}
+
+.result-actions .add-options[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+/* What to add a search result as: its file, version, update channel and
+   whether it's turned on. */
+.result-options {
+  gap: 6px;
+  margin: 0 10px 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--pw-border);
+  font-size: 13px;
+}
+
+.result-options .field {
+  gap: 2px;
+}
+
+.result-options select {
+  width: 100%;
+  min-width: 0;
+}
+
+/* A search result the profile has already, as a dependency of its mods. */
+.result-note {
+  margin: -4px 10px 8px;
+  font-size: 12px;
 }
 
 /* A search result's files to add, in place of its Add button, when it has

@@ -10,10 +10,11 @@
 // eye by the Filter menu shows them all again, to unhide one.
 
 import { gameInfo, invoke, run, sourceName, state, status } from "./state.js";
-import { $, copyString, eyeIcon, eyeOffIcon, h, ms, nextFrame, openExternal } from "./dom.js";
+import { $, chevronIcon, copyString, eyeIcon, eyeOffIcon, h, ms, nextFrame, openExternal } from "./dom.js";
 import { onContext } from "./menu.js";
 import { renderProfile } from "./profile.js";
-import { cardMain, renderModsSoon } from "./mods.js";
+import { cardMain, renderModsSoon, versionLabel } from "./mods.js";
+import { CHANNELS } from "./editmod.js";
 import { refreshDetails } from "./details.js";
 import { go } from "./nav.js";
 import { listOf, listTab, openList } from "./list.js";
@@ -161,7 +162,10 @@ function showSearch() {
   renderSorts();
   renderFilterCount();
   if (!list.length) return renderResults(null);
-  if (state.search) renderResults(state.search);
+  // The search shown already is only brought up to date, as after adding
+  // one of its mods, so the cards (and where it's scrolled to) stay.
+  if (state.search && state.search === shownSearch) renderAddStates();
+  else if (state.search) renderResults(state.search);
   // the tab opens on the sources' home pages, which is a search with no text
   if (!current(state.search) && !asLink(box.value)) searchNow();
 }
@@ -437,9 +441,14 @@ async function loadMore() {
   status(`${totalOf(found) ?? found.items.length} mods · showing ${found.items.length}`);
 }
 
+/** The search whose results #results shows. */
+let shownSearch = null;
+
 /** Shows a search's results, or nothing without one. */
 function renderResults(found) {
   const errors = $("#search-errors");
+  const fresh = found !== shownSearch;
+  shownSearch = found;
   if (!found) {
     $("#results").replaceChildren();
     $("#more").hidden = true;
@@ -463,7 +472,8 @@ function renderResults(found) {
       `Couldn't search ${sourceName(s)}: ${err}`,
     ]),
   );
-  $("#tab-browse").scrollTop = 0;
+  // a new search starts at the top; the same one redrawn stays where it was
+  if (fresh) $("#tab-browse").scrollTop = 0;
   showMore(found);
 }
 
@@ -478,12 +488,23 @@ export const addedMods = () => new Set((state.profile?.mods ?? []).map(key));
 const fileAdded = (item, added) => [...added].some((k) => k.startsWith(`${key(item)}/`));
 
 /**
+ * The open profile's dependency that search result `item` is, if it's only
+ * there because other mods need it (not one another mod stands in for).
+ */
+const dependencyOf = (item) =>
+  (state.profile?.dependencies ?? []).find((d) => d.key === key(item) && !d.inProfile && !d.replacedBy);
+
+/** Search results by their cards, so the cards can be brought up to date. */
+const cardItems = new WeakMap();
+
+/**
  * A search result, with a button to add it unless it's in `added` (see
- * addedMods()). With `labelled`, it says which source it's from, for
- * results from several.
+ * addedMods()), and one to pick how to add it (a version, say) first. A
+ * dependency the profile already has says so, and adds it to the list.
+ * With `labelled`, it says which source it's from, for results from
+ * several.
  */
 export function resultCard(item, added, { labelled = false } = {}) {
-  const isAdded = added.has(key(item));
   const card = h(
     "li",
     { class: item.hidden ? "result hidden-mod" : "result", "data-key": key(item) },
@@ -500,24 +521,35 @@ export function resultCard(item, added, { labelled = false } = {}) {
       },
       item.hidden ? eyeIcon() : eyeOffIcon(),
     ),
+    h("small", { class: "result-note muted", hidden: true }),
     h(
-      "button",
-      {
-        class: "add",
-        disabled: isAdded,
-        title: !isAdded && fileAdded(item, added) ? "Add another of its files" : null,
-        onclick: (e) => addResult(item, card, e.target),
-      },
-      isAdded ? "Added" : "Add",
+      "div",
+      { class: "result-actions" },
+      h("button", { type: "button", class: "add", onclick: () => addResult(item, card) }),
+      h(
+        "button",
+        {
+          type: "button",
+          class: "add-options",
+          "aria-expanded": "false",
+          title: "Pick a version and more before adding it",
+          "aria-label": `Options for adding ${item.name}`,
+          onclick: () => toggleOptions(item, card),
+        },
+        chevronIcon(),
+      ),
     ),
   );
+  cardItems.set(card, item);
+  renderAddState(card, item, added);
   onContext(card, () => {
     const add = card.querySelector("button.add");
+    const options = card.querySelector("button.add-options");
     return [
-      {
-        label: add.disabled ? "Added" : fileAdded(item, added) ? "Add another of its files" : "Add",
-        disabled: add.disabled,
-        run: () => add.click(),
+      { label: add.textContent, disabled: add.disabled || add.hidden, run: () => add.click() },
+      !options.hidden && {
+        label: card.querySelector(".result-options") ? "Hide add options" : "Add with options…",
+        run: () => options.click(),
       },
       {
         label: item.hidden ? "Unhide" : "Hide from searches",
@@ -530,6 +562,236 @@ export function resultCard(item, added, { labelled = false } = {}) {
     ];
   });
   return card;
+}
+
+/**
+ * Sets `card`'s Add button and note from whether its mod is in the profile:
+ * Added, already there as a dependency (Add to list), or not yet.
+ */
+function renderAddState(card, item, added = addedMods()) {
+  const add = card.querySelector("button.add");
+  const options = card.querySelector("button.add-options");
+  const note = card.querySelector(".result-note");
+  const isAdded = added.has(key(item));
+  const dep = !isAdded && dependencyOf(item);
+  card.classList.toggle("is-added", isAdded);
+  card.classList.toggle("is-dependency", !!dep);
+  add.disabled = isAdded;
+  add.textContent = isAdded ? "Added" : dep ? "Add to list" : "Add";
+  add.title = dep
+    ? "It's installed already, because other mods need it. Add it to the main list, so you can pick its version or turn it off"
+    : !isAdded && fileAdded(item, added)
+      ? "Add another of its files"
+      : "";
+  options.hidden = isAdded;
+  note.hidden = !dep;
+  note.textContent = dep
+    ? `Installed${dep.version ? ` (${dep.version})` : ""}, needed by ${dep.neededBy.join(", ") || "nothing any more"}`
+    : "";
+  if (isAdded) closeOptions(card);
+}
+
+/**
+ * Brings the shown cards' Add buttons up to date with the profile, as after
+ * adding a mod, without drawing them again: that would lose the scroll and
+ * any card that's part way through adding.
+ */
+function renderAddStates() {
+  const added = addedMods();
+  for (const card of $("#results").children) {
+    const item = cardItems.get(card);
+    if (item && !card.querySelector(".result-files")) renderAddState(card, item, added);
+  }
+}
+
+/** Makes sure there's a profile to add to, asking for one in `card`; says whether there is. */
+async function haveProfile(card) {
+  if (state.profile) return true;
+  return !!(await askForProfile(card));
+}
+
+/** Adds mod `modId` of search result `item`, with `options`; returns whether it was. */
+async function addFile(item, modId, { version = null, enabled = true, channel = null } = {}) {
+  const p = state.profile;
+  status(`Adding ${item.name}…`);
+  const added = await run("add_mod", { id: p.id, source: item.source, modId, version, enabled, channel }).catch(
+    () => null,
+  );
+  if (!added) return false;
+  status(enabled ? `Added ${added.name}` : `Added ${added.name}, turned off`);
+  if (state.profile?.id === p.id) {
+    state.profile = added.profile;
+    renderProfile();
+    refreshDetails();
+  }
+  return true;
+}
+
+/**
+ * The card's Add button: adds the mod as the options under it say, if
+ * they're open. Otherwise it adds the latest version, or when the mod has
+ * several files to choose between (a Nexus mod with a plugin and a
+ * preloader, say) lists them in the card, where each can be added in turn.
+ */
+async function addResult(item, card) {
+  const button = card.querySelector("button.add");
+  button.disabled = true;
+  if (!state.profile) {
+    if (!(await haveProfile(card))) {
+      button.disabled = false;
+      return;
+    }
+    // Opening the new profile may have redrawn the results, so carry on in the new card.
+    const fresh = $("#results").querySelector(`[data-key="${CSS.escape(key(item))}"]`);
+    if (fresh && fresh !== card) return fresh.querySelector("button.add").click();
+  }
+  const panel = card.querySelector(".result-options");
+  if (panel) {
+    const done = await addFile(item, panel.fileId(), panel.picked());
+    if (done) renderAddState(card, item);
+    else button.disabled = false;
+    return;
+  }
+  status(`Looking up ${item.name}…`);
+  const choices = await fileChoices(item);
+  if (!choices) {
+    button.disabled = false;
+    return;
+  }
+  if (choices.length < 2) {
+    if (await addFile(item, choices[0]?.id ?? item.id)) renderAddState(card, item);
+    else button.disabled = false;
+    return;
+  }
+  status("Pick the files to add");
+  const added = addedMods();
+  const files = h(
+    "div",
+    { class: "result-files stack" },
+    h("small", { class: "muted" }, "Which files?"),
+    ...choices.map((c) => {
+      const isAdded = added.has(`${item.source}:${c.id}`);
+      return h(
+        "button",
+        {
+          type: "button",
+          disabled: isAdded,
+          title: c.description ?? null,
+          onclick: async (e) => {
+            const b = e.currentTarget;
+            b.disabled = true;
+            if (await addFile(item, c.id)) b.classList.add("added");
+            else b.disabled = false;
+          },
+        },
+        c.name,
+      );
+    }),
+  );
+  files.querySelectorAll("button:disabled").forEach((b) => b.classList.add("added"));
+  card.querySelector(".result-actions").replaceWith(files);
+  files.querySelector("button:enabled")?.focus();
+}
+
+/** The files `item` could be added as (see file_choices), or null if that failed. */
+const fileChoices = (item) =>
+  run("file_choices", { id: state.profile.id, source: item.source, modId: item.id }).catch(() => null);
+
+function closeOptions(card) {
+  card.querySelector(".result-options")?.remove();
+  card.querySelector("button.add-options")?.setAttribute("aria-expanded", "false");
+}
+
+/**
+ * Opens or closes the options for adding `item`, above its card's Add
+ * button: which file, for a mod with several; which version, for sources
+ * that list them, and the update channel it then follows; and whether it's
+ * turned on once it's added.
+ */
+async function toggleOptions(item, card) {
+  const toggle = card.querySelector("button.add-options");
+  if (card.querySelector(".result-options")) return closeOptions(card);
+  if (!state.profile) {
+    if (!(await haveProfile(card))) return;
+    // Opening the new profile may have redrawn the results, so carry on in the new card.
+    const fresh = $("#results").querySelector(`[data-key="${CSS.escape(key(item))}"]`);
+    if (fresh && fresh !== card) return fresh.querySelector("button.add-options").click();
+  }
+  toggle.setAttribute("aria-expanded", "true");
+  const panel = h("div", { class: "result-options stack" }, h("small", { class: "muted" }, "Loading…"));
+  card.querySelector(".result-actions").before(panel);
+  const choices = await fileChoices(item);
+  if (!panel.isConnected) return;
+  if (!choices) return closeOptions(card);
+
+  const added = addedMods();
+  const field = (label, control) => h("label", { class: "field" }, h("span", {}, label), control);
+  const files = choices.length > 1
+    ? h(
+        "select",
+        { name: "file" },
+        choices.map((c) =>
+          h(
+            "option",
+            { value: c.id, title: c.description ?? null, disabled: added.has(`${item.source}:${c.id}`) },
+            added.has(`${item.source}:${c.id}`) ? `${c.name} (added)` : c.name,
+          ),
+        ),
+      )
+    : null;
+  if (files) files.value = choices.find((c) => !added.has(`${item.source}:${c.id}`))?.id ?? choices[0].id;
+  const version = h("select", { name: "version" }, h("option", { value: "" }, "Loading versions…"));
+  const versionField = field("Version", version);
+  const profileChannel = state.profile.channel ?? "release";
+  const named = (id) => CHANNELS.find((c) => c.id === id)?.name ?? id;
+  const channel = h(
+    "select",
+    { name: "channel", title: "Which new versions it updates to, unless a version's picked above" },
+    h("option", { value: "" }, `${named(profileChannel)} (the profile's)`),
+    CHANNELS.map((c) => h("option", { value: c.id }, c.name)),
+  );
+  const channelField = field("Updates", channel);
+  const enabled = h("input", { type: "checkbox", name: "enabled", checked: true });
+
+  panel.fileId = () => files?.value ?? choices[0]?.id ?? item.id;
+  panel.picked = () => ({
+    version: version.value || null,
+    channel: channelField.hidden ? null : channel.value || null,
+    enabled: enabled.checked,
+  });
+
+  /** Lists the versions of the file picked, once they're in. */
+  let asked = 0;
+  const loadVersions = async () => {
+    const seq = ++asked;
+    version.disabled = true;
+    version.replaceChildren(h("option", { value: "" }, "Loading versions…"));
+    const versions = await run("mod_versions", {
+      id: state.profile.id,
+      source: item.source,
+      modId: panel.fileId(),
+    }).catch(() => null);
+    if (seq !== asked || !panel.isConnected) return;
+    // a source that doesn't list versions only has the latest
+    versionField.hidden = channelField.hidden = versions === null || !versions?.length;
+    version.disabled = false;
+    version.replaceChildren(
+      h("option", { value: "" }, versions?.length ? `Latest (${versionLabel(versions[0])})` : "Latest"),
+      ...(versions ?? []).map((v) => h("option", { value: v.number, title: v.short ? v.number : null }, versionLabel(v))),
+    );
+  };
+  files?.addEventListener("change", loadVersions);
+  // a pinned version doesn't update, so the channel only matters for Latest
+  version.addEventListener("change", () => (channel.disabled = !!version.value));
+
+  panel.replaceChildren(
+    files ? field("File", files) : "",
+    versionField,
+    channelField,
+    h("label", { class: "row" }, enabled, h("span", {}, "Turn it on")),
+  );
+  loadVersions();
+  (files ?? version).focus();
 }
 
 // Hiding mods. Each search page says which of its items are hidden, and
@@ -571,9 +833,7 @@ $("#show-hidden").addEventListener("click", () => {
   } catch {
     // only lasts until patchwork closes, then
   }
-  const top = $("#tab-browse").scrollTop;
   if (state.search) renderResults(state.search);
-  $("#tab-browse").scrollTop = top;
   renderHiddenToggle();
 });
 
@@ -596,82 +856,6 @@ async function setHidden(item, card, hidden) {
     fresh.querySelector(".hide-toggle").focus({ preventScroll: true });
   }
   if (state.tab === ADD_TAB) renderHiddenToggle();
-}
-
-/** Adds mod `modId` of search result `item`, returning whether it was. */
-async function addFile(item, modId) {
-  const p = state.profile;
-  status(`Adding ${item.name}…`);
-  const added = await run("add_mod", { id: p.id, source: item.source, modId }).catch(() => null);
-  if (!added) return false;
-  status(`Added ${added.name}`);
-  if (state.profile?.id === p.id) {
-    state.profile = added.profile;
-    renderProfile();
-    refreshDetails();
-  }
-  return true;
-}
-
-/**
- * The Add button of `item`'s card: adds the mod, or when it has several
- * files to choose between (a Nexus mod with a plugin and a preloader, say)
- * lists them in the card, where each can be added in turn.
- */
-async function addResult(item, card, button) {
-  button.disabled = true;
-  if (!state.profile) {
-    if (!(await askForProfile(card))) {
-      button.disabled = false;
-      return;
-    }
-    // Opening the new profile redrew the results, so carry on in the new card.
-    const fresh = $("#results").querySelector(`[data-key="${CSS.escape(key(item))}"] .add`);
-    if (fresh && fresh !== button) return fresh.click();
-  }
-  status(`Looking up ${item.name}…`);
-  const choices = await run("file_choices", {
-    id: state.profile.id,
-    source: item.source,
-    modId: item.id,
-  }).catch(() => null);
-  if (!choices) {
-    button.disabled = false;
-    return;
-  }
-  if (choices.length < 2) {
-    if (await addFile(item, choices[0]?.id ?? item.id)) button.textContent = "Added";
-    else button.disabled = false;
-    return;
-  }
-  status("Pick the files to add");
-  const added = addedMods();
-  const files = h(
-    "div",
-    { class: "result-files stack" },
-    h("small", { class: "muted" }, "Which files?"),
-    ...choices.map((c) => {
-      const isAdded = added.has(`${item.source}:${c.id}`);
-      return h(
-        "button",
-        {
-          type: "button",
-          disabled: isAdded,
-          title: c.description ?? null,
-          onclick: async (e) => {
-            const b = e.currentTarget;
-            b.disabled = true;
-            if (await addFile(item, c.id)) b.classList.add("added");
-            else b.disabled = false;
-          },
-        },
-        c.name,
-      );
-    }),
-  );
-  files.querySelectorAll("button:disabled").forEach((b) => b.classList.add("added"));
-  button.replaceWith(files);
-  files.querySelector("button:enabled")?.focus();
 }
 
 // #more sits under the results while there are more pages, and loads the
