@@ -4394,6 +4394,14 @@ textarea {
   pointer-events: none;
 }
 
+/* The Filter menu sits at the row's right end (the sort's margin pushes it
+   there), so it opens leftwards to stay in the window. */
+#source-filter .menu-items {
+  left: auto;
+  right: 0;
+  max-width: calc(100vw - 16px);
+}
+
 /* A source's name over its categories in the Filter menu. */
 .menu-items .category-source {
   margin-top: 6px;
