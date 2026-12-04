@@ -16,7 +16,7 @@ use crate::fsutil;
 use crate::lock::Lockfile;
 use crate::personal::{self, Personal};
 use crate::profile::{
-    Include, PROFILE_SCHEMA, Profile, ProfileRef, SCHEMA_WITHOUT_INCLUDES, validate_name,
+    Include, PROFILE_SCHEMA, Profile, ProfileRef, SCHEMA_WITHOUT_INCLUDES, profile_name,
 };
 use crate::set;
 use crate::{Error, Result};
@@ -84,7 +84,7 @@ impl Patchwork {
     /// Creates `<game>/<name>`, which must not already exist.
     pub fn create_profile(&self, game: &str, name: &str) -> Result<ProfileRef> {
         self.registry().game(game)?;
-        let profile = Profile::new(game, name);
+        let profile = Profile::new(game, &profile_name(name)?);
         self.check_new_name(&profile)?;
         let profile_ref = profile.reference();
         self.save_profile(&profile_ref, &profile)?;
@@ -94,11 +94,12 @@ impl Patchwork {
     /// Renames a profile within its game. Everything else refers to it by
     /// id, so nothing else has to change.
     pub fn rename_profile(&self, profile: &ProfileRef, name: &str) -> Result<()> {
+        let name = profile_name(name)?;
         let mut loaded = self.load_profile(profile)?;
         if loaded.name == name {
             return Ok(());
         }
-        loaded.name = name.to_owned();
+        loaded.name = name;
         self.check_new_name(&loaded)?;
         self.save_profile(profile, &loaded)
     }
@@ -111,7 +112,7 @@ impl Patchwork {
         // the copy isn't synced, so its personal mods are its own
         super::personal::fold_personal(&mut copy, profile.uuid);
         copy.id = Uuid::new_v4();
-        copy.name = name.to_owned();
+        copy.name = profile_name(name)?;
         self.check_new_name(&copy)?;
         let copy_ref = copy.reference();
         let lock = self.load_lock(profile)?;
@@ -123,18 +124,17 @@ impl Patchwork {
         Ok(copy_ref)
     }
 
-    /// Fails unless `profile`'s name is valid and no other profile for its
-    /// game already has it.
+    /// Fails if another profile for `profile`'s game already has its name,
+    /// ignoring case. The name itself has been through [`profile_name`].
     pub(super) fn check_new_name(&self, profile: &Profile) -> Result<()> {
-        validate_name(&profile.name)?;
-        if self
+        if let Some((_, taken)) = self
             .profiles()?
-            .iter()
-            .any(|(r, p)| r.uuid != profile.id && p.label() == profile.label())
+            .into_iter()
+            .find(|(r, p)| r.uuid != profile.id && p.is_named(&profile.game, &profile.name))
         {
             return Err(Error::invalid(format!(
                 "profile {} already exists",
-                profile.label()
+                taken.label()
             )));
         }
         Ok(())

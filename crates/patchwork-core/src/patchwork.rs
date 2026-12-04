@@ -39,12 +39,14 @@ use crate::matching::{self, ModText};
 use crate::options::{ModOptions, ModTransform};
 use crate::order::{self, ModFacts, Position, SortKey};
 use crate::paths::Paths;
-use crate::profile::{Folder, Profile, ProfileMod, ProfileRef, no_such_mod, validate_name};
+use crate::profile::{
+    Folder, Profile, ProfileMod, ProfileRef, no_such_mod, profile_name, profile_name_from,
+};
 use crate::provided::Provided;
 use crate::registry::Registry;
 use crate::search::{Category, ModSummary, SearchPage, SearchQuery, SortBy};
 use crate::settings::{Origin, SettingSpec, SettingState, Settings};
-use crate::share::{Bundled, FormatContext, Placed, ProfileFormat, SharedProfile, sanitize_name};
+use crate::share::{Bundled, FormatContext, Placed, ProfileFormat, SharedProfile};
 use crate::source::{
     ArtifactFormat, ArtifactLocation, Download, FileChoice, LinkedFile, ModSpec, Need, Pack,
     PendingDownload, ResolvedMod, SoftDependency, Source, SourceContext, SourceFile,
@@ -3515,16 +3517,14 @@ impl Patchwork {
         }
 
         let name = match options.name {
-            Some(name) => name.to_owned(),
-            None => sanitize_name(shared.name.as_deref().unwrap_or("imported")),
+            Some(name) => profile_name(name)?,
+            None => profile_name_from(shared.name.as_deref().unwrap_or("imported")),
         };
-        validate_name(&name)?;
-        let label = format!("{game}/{name}");
         let profiles = self.profiles()?;
         let same_id = shared
             .id
             .and_then(|id| profiles.iter().find(|(r, _)| r.uuid == id));
-        let same_label = profiles.iter().find(|(_, p)| p.label() == label);
+        let same_label = profiles.iter().find(|(_, p)| p.is_named(&game, &name));
         let target = if options.replace {
             same_id.or(same_label)
         } else if let Some((_, existing)) = same_label {

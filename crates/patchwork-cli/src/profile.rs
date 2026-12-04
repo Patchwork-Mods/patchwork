@@ -11,7 +11,8 @@ use crate::common::selected;
 
 #[derive(Subcommand)]
 pub(crate) enum ProfileCommand {
-    /// Create a profile (as <game>/<name>) and switch to it.
+    /// Create a profile (as <game>/<name>, quoted if the name has spaces) and
+    /// switch to it.
     New { profile: String },
     /// List profiles.
     List,
@@ -71,7 +72,8 @@ pub(crate) async fn run(
             };
             let created = pw.create_profile(game, name)?;
             pw.use_profile(&created)?;
-            println!("created {profile} and switched to it");
+            let label = pw.load_profile(&created)?.label();
+            println!("created {label} and switched to it");
         }
         ProfileCommand::List => {
             let current = pw.current_profile()?;
@@ -104,8 +106,9 @@ pub(crate) async fn run(
         ProfileCommand::Export { format, output } => {
             let (profile, loaded) = selected(pw, explicit)?;
             let extension = pw.format(&format)?.extension();
-            let output = output
-                .or_else(|| extension.map(|ext| PathBuf::from(format!("{}.{ext}", loaded.name))));
+            let output = output.or_else(|| {
+                extension.map(|ext| PathBuf::from(format!("{}.{ext}", file_stem(&loaded.name))))
+            });
             let bytes = pw.export_profile(&profile, &format).await?;
             match output {
                 Some(path) if path != Path::new("-") => {
@@ -159,4 +162,20 @@ pub(crate) async fn run(
         }
     }
     Ok(())
+}
+
+/// `name` as a file name that works everywhere: profile names can have
+/// characters Windows doesn't allow in one.
+fn file_stem(name: &str) -> String {
+    name.chars()
+        .map(|c| {
+            if matches!(c, '<' | '>' | ':' | '"' | '\\' | '|' | '?' | '*') {
+                '-'
+            } else {
+                c
+            }
+        })
+        .collect::<String>()
+        .trim_end_matches(['.', ' '])
+        .to_owned()
 }

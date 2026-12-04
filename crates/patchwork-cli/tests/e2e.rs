@@ -356,8 +356,20 @@ fn profiles_are_found_by_name() {
     );
     assert!(
         env.fails(&["profile", "new", "lethal-company/a/b"])
-            .contains("isn't a valid")
+            .contains("has a `/`")
     );
+    // names can have spaces, and are told apart ignoring case
+    assert!(
+        env.run(&["profile", "new", "lethal-company/With  Friends "])
+            .contains("created lethal-company/With Friends")
+    );
+    env.run(&["profile", "use", "lethal-company/With Friends"]);
+    assert!(
+        env.fails(&["profile", "new", "lethal-company/MAIN"])
+            .contains("lethal-company/main already exists")
+    );
+    env.run(&["profile", "remove", "lethal-company/With Friends"]);
+    env.run(&["profile", "use", "lethal-company/other"]);
 
     let list = env.run(&["profile", "list"]);
     assert!(list.contains("  lethal-company/main"), "{list}");
@@ -583,7 +595,7 @@ fn r2modman_profiles_are_imported() {
         "lethal-company",
     ]);
     assert!(
-        out.contains("imported lethal-company/Friends-Pack (2 mods, from r2modman)"),
+        out.contains("imported lethal-company/Friends Pack (2 mods, from r2modman)"),
         "{out}"
     );
     let list = env.run(&["list"]);

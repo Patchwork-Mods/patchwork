@@ -126,6 +126,11 @@ impl Profile {
         format!("{}/{}", self.game, self.name)
     }
 
+    /// Whether this is `game`'s profile called `name` (see [`same_name`]).
+    pub fn is_named(&self, game: &str, name: &str) -> bool {
+        self.game == game && same_name(&self.name, name)
+    }
+
     pub fn find(&self, name: &str) -> Option<&ProfileMod> {
         self.mods.iter().find(|m| m.name == name)
     }
@@ -606,20 +611,61 @@ impl FromStr for ProfileRef {
     }
 }
 
-/// Checks a game id or profile name, which must not contain `/` so that
-/// `<game>/<name>` is unambiguous.
-pub fn validate_name(name: &str) -> Result<(), Error> {
-    let valid = !name.is_empty()
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
-    if valid {
-        Ok(())
-    } else {
-        Err(Error::invalid(format!(
-            "`{name}` isn't a valid profile name; use letters, digits, `-`, `_` or `.`"
-        )))
+/// The longest a profile name can be, in characters.
+pub const MAX_NAME: usize = 64;
+
+/// Collapses each run of whitespace in `name` to one space and trims it.
+fn squash_spaces(name: &str) -> String {
+    name.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Tidies up a profile name as typed, then checks it. It's trimmed and its
+/// runs of whitespace become one space. It can't be empty, longer than
+/// [`MAX_NAME`] or have control characters, and it can't contain `/`, so that
+/// `<game>/<name>` is unambiguous. Names are only labels (profiles are kept
+/// by id), so anything else goes.
+pub fn profile_name(name: &str) -> Result<String, Error> {
+    let name = squash_spaces(name);
+    if name.is_empty() {
+        return Err(Error::invalid("a profile needs a name"));
     }
+    if name.contains('/') {
+        return Err(Error::invalid(format!(
+            "`{name}` can't be a profile name, because it has a `/`"
+        )));
+    }
+    if name.chars().any(char::is_control) {
+        return Err(Error::invalid(
+            "a profile name can't have control characters",
+        ));
+    }
+    if name.chars().count() > MAX_NAME {
+        return Err(Error::invalid(format!(
+            "a profile name can't be longer than {MAX_NAME} characters"
+        )));
+    }
+    Ok(name)
+}
+
+/// Makes a profile name out of one from elsewhere (an imported pack's,
+/// say), leaving out what [`profile_name`] wouldn't take. It's never
+/// empty: if nothing's left, it's `imported`.
+pub fn profile_name_from(name: &str) -> String {
+    let kept: String = name
+        .chars()
+        .map(|c| if c == '/' || c.is_control() { ' ' } else { c })
+        .collect();
+    let name: String = squash_spaces(&kept).chars().take(MAX_NAME).collect();
+    match name.trim_end() {
+        "" => "imported".to_owned(),
+        name => name.to_owned(),
+    }
+}
+
+/// Whether two profile names are the same as far as telling profiles apart
+/// goes: ignoring case, so there can't be both `Default` and `default`.
+pub fn same_name(a: &str, b: &str) -> bool {
+    a.to_lowercase() == b.to_lowercase()
 }
 
 pub(crate) fn no_such_mod(profile: &str, name: &str) -> Error {
@@ -633,6 +679,35 @@ pub(crate) fn no_such_folder(profile: &str, name: &str) -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn profile_names_can_be_almost_anything() {
+        assert_eq!(profile_name("  My   Mods ").unwrap(), "My Mods");
+        assert_eq!(profile_name("Café (2.0)!").unwrap(), "Café (2.0)!");
+        assert_eq!(profile_name(&"x".repeat(MAX_NAME)).unwrap().len(), MAX_NAME);
+        for bad in ["", "   ", "a/b", "a\u{7}b", &"x".repeat(MAX_NAME + 1)] {
+            assert!(profile_name(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn names_from_elsewhere_are_made_valid() {
+        assert_eq!(profile_name_from("My Cool Pack!"), "My Cool Pack!");
+        assert_eq!(profile_name_from("  a  /  b "), "a b");
+        assert_eq!(profile_name_from("a\nb"), "a b");
+        assert_eq!(profile_name_from(" / "), "imported");
+        let long = profile_name_from(&format!("{} tail", "x".repeat(MAX_NAME - 1)));
+        assert_eq!(long, "x".repeat(MAX_NAME - 1));
+        for name in ["My Cool Pack!", "a/b", &"y".repeat(100)] {
+            profile_name(&profile_name_from(name)).unwrap();
+        }
+    }
+
+    #[test]
+    fn names_differing_only_in_case_are_the_same() {
+        assert!(same_name("Default", "default"));
+        assert!(!same_name("Default", "Default 2"));
+    }
 
     #[test]
     fn schema_2s_fomod_picks_move_into_the_fomod_extension() {

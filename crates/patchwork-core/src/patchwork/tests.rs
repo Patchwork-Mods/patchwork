@@ -1602,7 +1602,22 @@ fn renaming_a_profile_keeps_its_id_and_checks_the_name() {
 
     let taken = pw.rename_profile(&profile, "taken").unwrap_err();
     assert!(taken.to_string().contains("already exists"), "{taken}");
-    assert!(pw.rename_profile(&profile, "has spaces").is_err());
+    // names differing only in case would be too easy to mix up
+    let taken = pw.rename_profile(&profile, "Taken").unwrap_err();
+    assert!(
+        taken.to_string().contains("my-game/taken already exists"),
+        "{taken}"
+    );
+    assert!(pw.create_profile("my-game", "TAKEN").is_err());
+    // but a profile can change its own name's case
+    pw.rename_profile(&profile, "Renamed").unwrap();
+
+    // names are tidied up, and can have spaces but not `/`
+    pw.rename_profile(&profile, "  My   Mods ").unwrap();
+    assert_eq!(pw.load_profile(&profile).unwrap().name, "My Mods");
+    assert_eq!(pw.find_profile("my-game/My Mods").unwrap(), profile);
+    assert!(pw.rename_profile(&profile, "a/b").is_err());
+    assert!(pw.rename_profile(&profile, "   ").is_err());
 }
 
 /// Local files, like the real `local` source.
