@@ -3281,6 +3281,29 @@ body.mod-settings-shown .mod-row .mod-settings[hidden] {
   cursor: pointer;
 }
 
+/* Every profile's problems: one group per profile, each with Open. */
+.activity-all {
+  margin-left: auto;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--pw-muted);
+}
+
+.activity-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.activity-group + .activity-group {
+  margin-top: 12px;
+}
+
+.activity-group-header {
+  align-items: baseline;
+  gap: 8px;
+}
+
 .activity-recent-header h3 {
   margin-right: auto;
 }

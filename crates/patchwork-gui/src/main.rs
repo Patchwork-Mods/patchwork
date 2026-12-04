@@ -856,6 +856,55 @@ async fn profile_cards(app: State<'_, App>, game: String) -> CmdResult<Vec<Profi
         .collect()
 }
 
+/// One profile's problems, for Activity's view of every profile's (see
+/// activity.js and docs/design/activity.md, step 5).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProfileProblems {
+    id: String,
+    game: String,
+    issues: Vec<Issue>,
+    /// Why its issues couldn't be worked out, if they couldn't.
+    error: Option<String>,
+}
+
+/// Every profile's issues, from what's already known (see
+/// [`Patchwork::issues`]: it doesn't lock or go online), for those with
+/// any. Profiles of hidden games are left out, as they are from the game
+/// list. Profiles of `game` only, if given.
+#[tauri::command]
+async fn all_problems(
+    app: State<'_, App>,
+    game: Option<String>,
+) -> CmdResult<Vec<ProfileProblems>> {
+    let pw = &app.pw;
+    let hidden: BTreeSet<String> = pw
+        .registry()
+        .games()
+        .filter(|entry| entry.value.hidden)
+        .map(|entry| entry.value.id.clone())
+        .collect();
+    Ok(pw
+        .profiles()
+        .map_err(msg)?
+        .into_iter()
+        .filter(|(_, p)| !hidden.contains(&p.game))
+        .filter(|(_, p)| game.as_ref().is_none_or(|g| *g == p.game))
+        .filter_map(|(r, p)| {
+            let (issues, error) = match pw.issues(&r) {
+                Ok(issues) => (issues, None),
+                Err(e) => (Vec::new(), Some(format!("{e:#}"))),
+            };
+            (!issues.is_empty() || error.is_some()).then(|| ProfileProblems {
+                id: r.to_string(),
+                game: p.game,
+                issues,
+                error,
+            })
+        })
+        .collect())
+}
+
 #[tauri::command]
 async fn profile(app: State<'_, App>, id: String) -> CmdResult<ProfileDetail> {
     profile_detail(&app.pw, id)
@@ -3257,6 +3306,7 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             profile_cards,
+            all_problems,
             blockers::apply_fix,
             blockers::preview_undeploy,
             undo::begin_change,

@@ -41,6 +41,15 @@
 // state.js. Only the open profile's are shown (and the app's own), errors
 // first. A mod's ⚠ opens the page at its problems.
 //
+// Elsewhere, every profile's are (an experiment: see step 5 of the design):
+// from the game list, every game's; from a game's overview, that game's;
+// and inside a profile, with "Show all profiles" (#activity-all-profiles,
+// remembered on this computer). Other profiles' issues come from
+// all_problems in main.rs, asked again whenever that changes, when the page
+// opens and after one of their fixes; they're grouped by profile, each
+// group (li.activity-group, its profile as data-profile) with Open. The
+// button's `⚠ n` counts what the page would show.
+//
 // The button shows `⚠ n` while there are problems (.error if one is an
 // error), how many events are news until the page is opened, and `↓ n`
 // while downloads run or wait on the user; just "Activity" with none of
@@ -49,11 +58,11 @@
 // another, so the same news doesn't come twice. The latest events are kept
 // across restarts in localStorage.
 
-import { activity, state } from "./state.js";
+import { activity, errorText, invoke, state } from "./state.js";
 import { $, ago, h } from "./dom.js";
 import { openPage } from "./page.js";
 import { openGame } from "./games.js";
-import { openProfile } from "./profile.js";
+import { issueAction, openProfile } from "./profile.js";
 import { go } from "./nav.js";
 import { revealMod } from "./mods.js";
 
@@ -153,10 +162,8 @@ function record(e) {
   if ($("#activity-dialog").open) renderEvents();
 }
 
-// From now on events come straight here; any from before this loaded first.
-activity.event = record;
-for (const e of activity.early.splice(0)) record(e);
 activity.changed = () => {
+  if (scopeKey(scope()) !== asked) fetchEveryone();
   renderButton();
   if ($("#activity-dialog").open) {
     renderProblems();
@@ -190,13 +197,91 @@ function sourced() {
 
 const RANK = { error: 0, warning: 1, notice: 2 };
 
-/** The problems to show: the open profile's and the app's, errors first. */
+const ALL_KEY = "patchwork.activityAllProfiles";
+/** Whether a profile's Activity shows every profile's problems. */
+let showAll = (() => {
+  try {
+    return localStorage.getItem(ALL_KEY) === "1";
+  } catch {
+    return false;
+  }
+})();
+
+/** Whose problems show: null for the open profile's (and the app's), or
+ * every profile's, `{ game }` for one game's only. */
+function scope() {
+  if (state.profile && !showAll) return null;
+  return { game: state.profile ? null : (state.game ?? null) };
+}
+/** Says what `scope()` covers, for whether all_problems needs asking again:
+ * the open profile is in it, since its problems are left out of what that
+ * gives (profile.js keeps them up to date). */
+const scopeKey = (s) => (s ? `${s.game ?? ""}\0${state.profile?.id ?? ""}` : null);
+
+/** Every profile's issues, as all_problems last gave them: each
+ * `{ id, game, issues, error }`. */
+let everyone = [];
+/** The scope they were last asked for, and how many times they have been,
+ * so only the latest answer counts. */
+let asked = null;
+let asks = 0;
+
+/** Asks main.rs for every profile's problems again, if they're shown. */
+async function fetchEveryone() {
+  const s = scope();
+  asked = scopeKey(s);
+  if (!s) return;
+  const ask = ++asks;
+  let list;
+  try {
+    list = await invoke("all_problems", { game: s.game });
+  } catch (e) {
+    list = [{ id: null, game: null, issues: [], error: errorText(e) }];
+  }
+  if (ask !== asks) return;
+  everyone = list;
+  activity.changed();
+}
+
+/** Profile `pp`'s issue `i` (from all_problems) as a problem. */
+const issueProblem = (pp, i) => ({
+  severity: i.severity,
+  message: i.message,
+  kind: i.kind.type,
+  profile: pp.id,
+  mods: i.mods,
+  buttons: () => issueAction({ id: pp.id }, i, { done: fetchEveryone }),
+});
+
+/** The problems to show (see `scope()`), errors first. */
 function problems() {
   const open = state.profile?.id ?? null;
-  return Object.values(activity.problemSources)
-    .flat()
-    .filter((p) => !p.profile || p.profile === open)
-    .sort((a, b) => (RANK[a.severity] ?? 1) - (RANK[b.severity] ?? 1));
+  const s = scope();
+  // profile.js's are the open profile's, even once it's been left
+  const live = Object.entries(activity.problemSources).flatMap(([name, list]) =>
+    name === "issues" ? list.filter((p) => p.profile === open) : list,
+  );
+  const inScope = (id) => !s.game || profileNamed(id)?.game === s.game;
+  const shown = s
+    ? [
+        ...live.filter((p) => !p.profile || p.profile === open || inScope(p.profile)),
+        ...everyone
+          .filter((pp) => pp.id !== open && (!pp.id || inScope(pp.id)))
+          .flatMap((pp) =>
+            pp.error
+              ? [
+                  {
+                    severity: "warning",
+                    kind: "unchecked",
+                    profile: pp.id,
+                    message: pp.id ? `Couldn't check for problems: ${pp.error}` : pp.error,
+                  },
+                ]
+              : pp.issues.map((i) => issueProblem(pp, i)),
+          ),
+      ]
+    : live.filter((p) => !p.profile || p.profile === open);
+  return shown.sort((a, b) => (RANK[a.severity] ?? 1) - (RANK[b.severity] ?? 1));
 }
 
 /** Everything in Recent, newest first. */
@@ -252,6 +337,7 @@ $("#status-activity").addEventListener("click", () => {
 export function openActivity({ mod } = {}) {
   const dialog = $("#activity-dialog");
   if (!dialog.open) shownSince = seenAt;
+  fetchEveryone();
   renderProblems();
   renderEvents();
   openPage(dialog);
@@ -264,7 +350,10 @@ export function openActivity({ mod } = {}) {
 
 /** Scrolls to mod `name`'s problems and marks them for a moment. */
 function showProblemsOf(name) {
-  const rows = [...$("#activity-problems").children].filter((li) => problemMods.get(li)?.includes(name));
+  const open = state.profile?.id ?? "";
+  const rows = [...$("#activity-problems").querySelectorAll(".activity-problem")].filter(
+    (li) => (li.dataset.profile ?? "") === open && problemMods.get(li)?.includes(name),
+  );
   rows[0]?.scrollIntoView({ block: "center" });
   for (const li of rows) {
     li.classList.remove("revealed");
@@ -405,6 +494,8 @@ function goToMod(name) {
 
 function problemRow(p) {
   const mods = p.mods ?? [];
+  // only the open profile's mods are in the list to go to
+  const here = !p.profile || p.profile === state.profile?.id;
   const dismiss =
     p.dismiss &&
     h(
@@ -420,7 +511,7 @@ function problemRow(p) {
     );
   const li = h(
     "li",
-    { class: `activity-problem ${p.severity}`, "data-kind": p.kind ?? "" },
+    { class: `activity-problem ${p.severity}`, "data-kind": p.kind ?? "", "data-profile": p.profile ?? "" },
     h(
       "div",
       { class: "row activity-line" },
@@ -434,11 +525,13 @@ function problemRow(p) {
           { class: "activity-mods" },
           ...mods.flatMap((name, i) => [
             i ? ", " : "",
-            h(
-              "button",
-              { type: "button", class: "link", title: `Show ${name} in the list`, onclick: () => goToMod(name) },
-              name,
-            ),
+            !here
+              ? name
+              : h(
+                  "button",
+                  { type: "button", class: "link", title: `Show ${name} in the list`, onclick: () => goToMod(name) },
+                  name,
+                ),
           ]),
         )
       : null,
@@ -447,11 +540,78 @@ function problemRow(p) {
   return li;
 }
 
+/** Problems `list` by profile, for every profile's: the app's first, then
+ * the open profile's, then the rest by game and name. */
+function groups(list) {
+  const open = state.profile?.id;
+  const byProfile = new Map();
+  for (const p of list) {
+    const id = p.profile ?? null;
+    if (!byProfile.has(id)) byProfile.set(id, []);
+    byProfile.get(id).push(p);
+  }
+  const order = (id) => {
+    if (!id) return ["0"];
+    if (id === open) return ["1"];
+    const profile = profileNamed(id);
+    return ["2", gameNamed(profile?.game)?.name ?? "", profile?.name ?? ""];
+  };
+  const compare = (a, b) => {
+    const [x, y] = [order(a), order(b)];
+    for (let i = 0; i < Math.max(x.length, y.length); i++) {
+      const c = (x[i] ?? "").localeCompare(y[i] ?? "");
+      if (c) return c;
+    }
+    return 0;
+  };
+  return [...byProfile].sort(([a], [b]) => compare(a, b));
+}
+
+/** One profile's problems, for every profile's, with Open to go to it. */
+function groupRow([id, list]) {
+  const profile = id && profileNamed(id);
+  const game = profile && gameNamed(profile.game);
+  const name = !id ? "Patchwork" : profile ? profile.name : "A profile that's gone";
+  const open =
+    profile &&
+    id !== state.profile?.id &&
+    h(
+      "button",
+      { type: "button", class: "link", title: `Go to ${profile.name}`, onclick: () => openAbout({ profile: id }) },
+      "Open",
+    );
+  return h(
+    "li",
+    { class: "activity-group", "data-profile": id ?? "" },
+    h(
+      "div",
+      { class: "row activity-group-header" },
+      h("h4", {}, name),
+      game && state.game !== game.id ? h("small", { class: "muted" }, game.name) : null,
+      open,
+    ),
+    h("ul", { class: "activity-problems-list" }, ...list.map(problemRow)),
+  );
+}
+
 function renderProblems() {
   const list = problems();
-  $("#activity-problems").replaceChildren(...list.map(problemRow));
+  $("#activity-problems").replaceChildren(...(scope() ? groups(list).map(groupRow) : list.map(problemRow)));
   $("#activity-needs").hidden = !list.length && $("#downloads-waiting").hidden;
+  const all = $("#activity-all");
+  all.hidden = !state.profile;
+  $("#activity-all-profiles").checked = showAll;
 }
+
+$("#activity-all-profiles").addEventListener("change", (e) => {
+  showAll = e.target.checked;
+  try {
+    localStorage.setItem(ALL_KEY, showAll ? "1" : "0");
+  } catch {
+    // only means it's off again next time
+  }
+  activity.changed();
+});
 
 // Recent.
 
@@ -495,4 +655,7 @@ $("#activity-clear").addEventListener("click", async () => {
   }
 });
 
+// From now on events come straight here; any from before this loaded first.
+activity.event = record;
+for (const e of activity.early.splice(0)) record(e);
 renderButton();

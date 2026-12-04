@@ -236,8 +236,13 @@ function renderSteamBranch(p) {
     : "";
 }
 
-/** Buttons to deal with issue `i`, for the issues that have any: one per fix. */
-function issueAction(p, i) {
+/**
+ * Buttons to deal with issue `i` of profile `p` (`{ id, mods }`), for the
+ * issues that have any: one per fix. `done()` runs after a fix, whether it
+ * worked or not; the open profile is shown again anyway. Also used by
+ * activity.js for other profiles' issues, whose `mods` it doesn't have.
+ */
+export function issueAction(p, i, { done } = {}) {
   if (i.fix) {
     const button = (fix) => {
       const onclick = async (e) => {
@@ -255,6 +260,7 @@ function issueAction(p, i) {
           status(errorText(err), true);
         } finally {
           if (state.profile?.id === p.id) await openProfile(p.id).catch(() => {});
+          await done?.();
         }
       };
       return h("button", { type: "button", class: "issue-action", onclick }, fix.label);
@@ -262,7 +268,7 @@ function issueAction(p, i) {
     return [i.fix, ...(i.otherFixes ?? [])].map(button);
   }
   if (i.kind.type !== "incompatibleGame") return null;
-  const m = p.mods.find((m) => m.name === i.mods[0]);
+  const m = p.mods?.find((m) => m.name === i.mods[0]);
   if (!m) return null;
   const onclick = () => showGameVersions(m);
   const title = `Say which versions of the game ${m.name} works with`;

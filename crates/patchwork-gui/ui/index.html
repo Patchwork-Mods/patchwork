@@ -530,7 +530,9 @@
 		<!-- Activity; see activity.js. A page (see page.js). What needs the
 		     user (#activity-needs): problems (#activity-problems, each an
 		     li.activity-problem with its severity, .error, .warning or
-		     .notice, as a class and its kind as data-kind) and what they have
+		     .notice, as a class and its kind as data-kind; for every
+		     profile's, from the game list or with #activity-all-profiles,
+		     grouped in an li.activity-group per profile) and what they have
 		     to download from the browser (#downloads-waiting,
 		     #downloads-list); what's downloading now (#downloads-active), both
 		     from downloads.js; and what's happened lately, newest first
@@ -544,6 +546,7 @@
 					<div class="row settings-title">
 						<button type="button" value="cancel" class="back" title="Back (Esc)"><span aria-hidden="true">←</span> Back</button>
 						<h2>Activity</h2>
+						<label id="activity-all" class="row activity-all" title="Show every profile's problems, not just this one's" hidden><input type="checkbox" id="activity-all-profiles"> Show all profiles</label>
 					</div>
 				</header>
 				<p id="downloads-status" hidden></p>

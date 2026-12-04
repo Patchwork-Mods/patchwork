@@ -1,7 +1,7 @@
 # Activity: one place for what needs attention
 
-Status (2026-12-03): agreed; steps 1 to 4 are built (see their notes
-under "Order of work"), step 5 isn't yet. It settles the "To decide:
+Status (2026-12-03): agreed; steps 1 to 5 are built (see their notes
+under "Order of work"); step 5 is an experiment still to be judged. It settles the "To decide:
 `warnings-dialog`" left in [ux.md](ux.md). The open questions were
 answered on 2026-12-03; see "Decided" at the end.
 
@@ -230,6 +230,23 @@ Each step can ship on its own.
    Rust. Start with what's cheap (`changed-files.json`,
    `blocked-downloads.json`, failed downloads) and see whether a full
    `issues()` per profile is affordable.
+   *Built: `all_problems` in main.rs gives every profile's full
+   `issues()` (those with any; hidden games' left out; one game's if
+   asked), since `profile_cards` already works them out for every card.
+   The scope follows where you are: the game list shows every game's
+   profiles, a game's overview that game's, and a profile its own, or
+   everyone's with "Show all profiles" (`#activity-all-profiles` in the
+   page's header, remembered in localStorage). The button's `⚠ n` counts
+   what the page would show. Every-profile problems are grouped per
+   profile (`li.activity-group`), the app's first, then the open
+   profile's (live from profile.js), then the rest by game and name, each
+   with Open. Other profiles' issues keep their fix buttons
+   (`issueAction`, now exported from profile.js), and are asked for again
+   after a fix, when the page opens, and whenever the scope changes;
+   their mod names are plain text, since they aren't in the list. Failed
+   downloads already covered every profile. Still to judge: whether it's
+   useful, and whether asking on every profile switch while "Show all
+   profiles" is on is too slow with many profiles.*
 
 Step 1 of "Still to do" in CLAUDE.md (moving `NeedsDownload` onto
 blockers) lines up with step 2 here. Doing them together would make
