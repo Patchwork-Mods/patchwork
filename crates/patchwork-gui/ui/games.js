@@ -42,6 +42,17 @@ export async function showGames() {
     .catch(() => {});
 }
 
+// Signing in (or out) can move a game between installed and not (see
+// renderGames), so the picker's brought up to date.
+window.addEventListener("pw-accounts-changed", () => {
+  invoke("overview")
+    .then((overview) => {
+      state.overview = overview;
+      if (document.body.dataset.screen === "games") renderGames();
+    })
+    .catch(() => {});
+});
+
 const gameSearch = $("#game-search");
 const gameQuery = () => gameSearch.value.trim();
 let renders = 0;
@@ -123,8 +134,9 @@ let lastQuery = "";
 
 /**
  * Lays out the games matching the search: the favorites, then the ones
- * with an install folder set, then the rest, with adding a game at the very
- * end, each section in #game-sort's order (see sortGames).
+ * with an install folder set (or signed in to, see GameInfo::signed_in),
+ * then the rest, with adding a game at the very end, each section in
+ * #game-sort's order (see sortGames).
  */
 async function renderGames() {
   const render = ++renders;
@@ -145,9 +157,11 @@ async function renderGames() {
   const shown = sortGames(found, profiles, !!query);
   const card = (g) => cardFor(g, profiles.get(g.id) ?? [], favorites.has(g.id));
   const rest = shown.filter((g) => !favorites.has(g.id));
-  // a game whose folder has gone shows as not installed, but keeps its settings
-  const installed = rest.filter((g) => g.install && !g.missing);
-  othersAll = rest.filter((g) => !g.install || g.missing);
+  // a game whose folder has gone shows as not installed, but keeps its
+  // settings; one patchwork sets up itself (Minecraft) counts once signed in
+  const has = (g) => (g.install && !g.missing) || g.signedIn;
+  const installed = rest.filter(has);
+  othersAll = rest.filter((g) => !has(g));
   fillSection($("#favorite-games"), shown.filter((g) => favorites.has(g.id)).map(card));
   fillSection($("#installed-games"), installed.map(card));
   fillOthers(card, query);

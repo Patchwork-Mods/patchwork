@@ -224,6 +224,10 @@ struct GameInfo {
     /// Whether `install` is set but isn't a folder any more, as when the
     /// game's been uninstalled or is on a drive that isn't plugged in.
     missing: bool,
+    /// Whether the user's signed in to an account for it, for games
+    /// patchwork sets up and starts itself (Minecraft), which have no
+    /// install folder to find: signing in counts as having the game.
+    signed_in: bool,
     /// Whether new profiles get folders of their own (instances), so the
     /// game's folder isn't needed to start one.
     own_folders: bool,
@@ -498,6 +502,11 @@ async fn overview(app: State<'_, App>) -> CmdResult<Overview> {
                 id: game.id.clone(),
                 name: game.name.clone(),
                 missing: install.as_ref().is_some_and(|p| !p.is_dir()),
+                // an unreadable accounts file shows up when signing in
+                signed_in: pw
+                    .sign_in_ext(game)
+                    .and_then(|ext| pw.accounts(ext).ok())
+                    .is_some_and(|accounts| !accounts.is_empty()),
                 install: install.map(|p| p.display().to_string()),
                 own_folders: game.instances.as_ref().is_some_and(|i| i.default),
                 origin: entry.origins(),
