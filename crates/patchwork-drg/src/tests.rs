@@ -98,6 +98,7 @@ fn builds_from_the_real_game() {
     let warnings = integrate_mods(
         Path::new(&base),
         &mods,
+        &meta(&[]),
         BufWriter::new(File::create(&out).unwrap()),
         &|step| eprintln!("{step}"),
     )
@@ -126,4 +127,109 @@ fn builds_from_the_real_game() {
     let registry = pak.get(ASSET_REGISTRY, &mut reader).unwrap();
     AssetRegistry::read(&mut Cursor::new(registry)).unwrap();
     assert!(files.iter().any(|f| f.contains("MI_SpawnMods")));
+    assert_eq!(pak.get(META, &mut reader).unwrap(), meta(&[]));
+}
+
+fn spawn_mods_size(asset: &Asset<Cursor<&Vec<u8>>>) -> i32 {
+    use unreal_asset::exports::{Export, ExportBaseTrait as _};
+    asset
+        .asset_data
+        .exports
+        .iter()
+        .find_map(|e| match e {
+            Export::FunctionExport(f)
+                if f.get_base_export()
+                    .object_name
+                    .get_content(|n| n == "SpawnMods") =>
+            {
+                Some(f.struct_export.script_bytecode_size)
+            }
+            _ => None,
+        })
+        .unwrap()
+}
+
+/// From mintfixed: the patched `SpawnMods` round-trips with the same memory
+/// size (so every jump still lands on its statement), queries
+/// `GetInitActors` once, and loops back to the statement after that query.
+#[test]
+fn spawn_mods_queries_the_mods_once() {
+    use unreal_asset::kismet::KismetExpression;
+    let raw = spawn_mods();
+    let mut asset = raw.parse(SPAWN_MODS).unwrap();
+    let before = spawn_mods_size(&asset);
+    integrate::patch_spawn_mods(&mut asset).unwrap();
+
+    let mut uasset = Cursor::new(Vec::new());
+    let mut uexp = Cursor::new(Vec::new());
+    asset.write_data(&mut uasset, Some(&mut uexp)).unwrap();
+    let written = RawAsset {
+        uasset: Some(uasset.into_inner()),
+        uexp: Some(uexp.into_inner()),
+    };
+    let mut again = written.parse(SPAWN_MODS).unwrap();
+    assert_eq!(spawn_mods_size(&again), before);
+    let code = integrate::spawn_mods_code(&mut again).unwrap();
+    assert_eq!(integrate::init_actor_queries(code).len(), 1);
+    let jumps_to = |offset| {
+        code.iter()
+            .any(|ex| matches!(ex, KismetExpression::ExJump(j) if j.code_offset == offset))
+    };
+    assert!(jumps_to(362));
+    assert!(!jumps_to(111));
+}
+
+/// `meta` as mintfixed's hook decodes it: postcard, a string's length
+/// then its bytes, and an enum as its variant's index.
+#[test]
+fn writes_meta_for_the_hook() {
+    use patchwork_core::hash::ContentHash;
+    let installed = |name: &str, source: &str, id: &str, version: Option<&str>| InstalledMod {
+        name: name.to_owned(),
+        source: source.to_owned(),
+        id: id.to_owned(),
+        version: version.map(str::to_owned),
+        hash: ContentHash::of(name.as_bytes()),
+        files: Vec::new(),
+        kind: None,
+        ext: Default::default(),
+    };
+    let a = installed("A", "modio", "a-mod", Some("1.2"));
+    let b = installed("B", "file", "b.pak", None);
+    let meta = meta(&[&a, &b]);
+
+    let version = format!("patchwork {}", env!("CARGO_PKG_VERSION"));
+    let mut expected = vec![version.len() as u8];
+    expected.extend(version.as_bytes());
+    expected.push(2); // mods
+    let url = b"https://mod.io/g/drg/m/a-mod";
+    expected.extend([1, b'A', 3, b'1', b'.', b'2', url.len() as u8]);
+    expected.extend(url);
+    expected.extend([0, 2, 0]); // no author, Sandbox, not required
+    expected.extend([1, b'B', 0, 1, b'B', 0, 2, 0]);
+    assert_eq!(meta, expected);
+}
+
+/// The hook is the one `hook/build.sh` last built, and a Windows DLL.
+#[test]
+fn ships_the_hook() {
+    use sha2::Digest as _;
+    let mut dll = Vec::new();
+    flate2::read::GzDecoder::new(HOOK)
+        .read_to_end(&mut dll)
+        .unwrap();
+    assert!(dll.starts_with(b"MZ"));
+    let recorded = include_str!("../assets/hook/hook.dll.sha256");
+    let recorded = recorded.split_whitespace().next().unwrap();
+    let hash: String = sha2::Sha256::digest(&dll)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    assert_eq!(hash, recorded, "run crates/patchwork-drg/hook/build.sh");
+}
+
+#[test]
+fn deploys_the_hook_next_to_the_exe() {
+    assert_eq!(GAME_PAKS.len(), HOOKS.len());
+    assert!(HOOKS[0].ends_with("/Win64/x3daudio1_7.dll"));
 }

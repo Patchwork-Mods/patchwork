@@ -42,6 +42,8 @@ dialog shows, so the heading has to match the version being released.
 - Fixed Modrinth and GitHub mods whose newest version is an alpha, beta or prerelease always saying they had an update that Update never installed
 - Added update channels: a profile (in its settings) or a single mod (in its Edit dialog) can choose to get betas or alphas as updates
   - Version lists now mark which versions are betas and alphas, where the site says (Modrinth, GitHub)
+- Deep Rock Galactic now installs mint's hook (from mintfixed) alongside the mods, like mint does
+  - Fixed some mods never starting in big profiles
 
 ### Themes
 - Added a Baldur's Gate 3 theme

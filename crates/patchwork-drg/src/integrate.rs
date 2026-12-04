@@ -1,7 +1,8 @@
 //! Changes to the game's own blueprints so that mods packed into
-//! `mods_P.pak` get started, copied from mint's `src/integrate.rs` (commit
-//! `57aa964`, MIT, by Truman Kilen and contributors; see
-//! `assets/LICENSE-mint`) with only error handling changed.
+//! `mods_P.pak` get started, copied from mintfixed (mint's fork,
+//! `src/integrate/patches`, commit `b8cc604`, MIT, by Truman Kilen and
+//! contributors; see `assets/LICENSE-mint`) with only error handling
+//! changed.
 //!
 //! - [`hook_pcb`] makes `BP_PlayerControllerBase` spawn
 //!   `MI_SpawnMods` (from `assets/integration`) as it begins play, which
@@ -11,6 +12,8 @@
 //!   false.
 //! - [`patch_modding_tab`], [`patch_modding_tab_item`] and
 //!   [`patch_server_list_entry`] swap in mint's menus.
+//! - [`patch_spawn_mods`] (from mintfixed) makes `MI_SpawnMods` find every
+//!   mod's `InitSpacerig` and `InitCave`.
 
 use std::io::{Read, Seek};
 
@@ -620,5 +623,78 @@ pub(crate) fn patch_server_list_entry<C: Seek + Read>(asset: &mut Asset<C>) -> R
         asset.imports[(-package_index.index - 1) as usize].object_name = new_package;
     }
 
+    Ok(())
+}
+
+// The rest is from mintfixed's `src/integrate/patches/spawn_mods.rs`.
+//
+// MI_SpawnMods.SpawnMods spawns every mod's InitSpacerig / InitCave with a
+// ForEach over the pure GetInitActors: an AssetRegistry
+// GetAssetsByClass("BlueprintGeneratedClass") filtered by name. The compiled
+// ForEach calls it again at the loop head and in the body, so the list is
+// re-queried on every iteration. UE lists in-memory classes before on-disk
+// rows, and each init the loop loads moves from one part to the other, so
+// the list reorders under the index and some inits are never visited.
+//
+// The patch keeps the first query. The loop's back-edge jumps past the
+// head's re-query, and the body's re-query becomes no-ops of the same memory
+// size, so no other jump offset moves.
+
+/// Memory offsets in the bundled `MI_SpawnMods`: the loop head the back-edge
+/// jumps to, the statement right after the head's `GetInitActors` query, and
+/// the memory size of the body's query statement. Pinned to the bundled
+/// asset; the tests fail if it's ever replaced.
+const LOOP_HEAD: u32 = 111;
+const AFTER_QUERY: u32 = 362;
+const QUERY_SIZE: usize = 85;
+
+pub(crate) fn spawn_mods_code<C: Read + Seek>(
+    asset: &mut Asset<C>,
+) -> Option<&mut Vec<KismetExpression>> {
+    use unreal_asset::exports::Export;
+    asset.asset_data.exports.iter_mut().find_map(|e| match e {
+        Export::FunctionExport(f)
+            if f.get_base_export()
+                .object_name
+                .get_content(|n| n == "SpawnMods") =>
+        {
+            f.struct_export.script_bytecode.as_mut()
+        }
+        _ => None,
+    })
+}
+
+pub(crate) fn init_actor_queries(code: &[KismetExpression]) -> Vec<usize> {
+    let is_query = |ex: &KismetExpression| {
+        matches!(ex, KismetExpression::ExLet(l)
+            if matches!(&*l.expression, KismetExpression::ExLocalVirtualFunction(f)
+                if f.virtual_function_name.get_content(|n| n == "GetInitActors")))
+    };
+    (0..code.len()).filter(|&i| is_query(&code[i])).collect()
+}
+
+/// Makes `MI_SpawnMods` query the mods to start once, so that none are
+/// missed (see above).
+pub(crate) fn patch_spawn_mods<C: Read + Seek>(asset: &mut Asset<C>) -> Result<(), String> {
+    use unreal_asset::kismet::{ExJump, ExNothing};
+    let fail = |what: &str| format!("its SpawnMods isn't the bundled one: {what}");
+    let code = spawn_mods_code(asset).ok_or_else(|| fail("no SpawnMods bytecode"))?;
+    let &[_, body] = init_actor_queries(code).as_slice() else {
+        return Err(fail("expected two GetInitActors queries"));
+    };
+    let back_edge = code
+        .iter()
+        .rposition(|ex| matches!(ex, KismetExpression::ExJump(j) if j.code_offset == LOOP_HEAD))
+        .ok_or_else(|| fail("no back-edge to the loop head"))?;
+
+    code[back_edge] = ExJump {
+        token: EExprToken::ExJump,
+        code_offset: AFTER_QUERY,
+    }
+    .into();
+    code.splice(
+        body..=body,
+        std::iter::repeat_with(|| ExNothing::default().into()).take(QUERY_SIZE),
+    );
     Ok(())
 }

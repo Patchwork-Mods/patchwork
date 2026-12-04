@@ -128,6 +128,33 @@
               };
           };
         }
+        // pkgs.lib.optionalAttrs (system == "x86_64-linux") {
+          # For building mintfixed's hook DLL for Deep Rock Galactic; see
+          # crates/patchwork-drg/hook/build.sh.
+          drg-hook =
+            let
+              fenix = inputs.fenix.packages.${system};
+              mingw = pkgs.pkgsCross.mingwW64;
+              cc = mingw.buildPackages.gcc;
+            in
+            pkgs.mkShell {
+              packages = [
+                (fenix.combine [
+                  fenix.stable.cargo
+                  fenix.stable.rustc
+                  fenix.targets.x86_64-pc-windows-gnu.stable.rust-std
+                ])
+                cc
+                pkgs.git
+              ];
+              env = {
+                CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER = "${cc}/bin/${cc.targetPrefix}cc";
+                CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS = "-L ${mingw.windows.pthreads}/lib";
+                CC_x86_64_pc_windows_gnu = "${cc}/bin/${cc.targetPrefix}cc";
+                AR_x86_64_pc_windows_gnu = "${cc}/bin/${cc.targetPrefix}ar";
+              };
+            };
+        }
       );
 
       formatter = forEachSupportedSystem ({ pkgs, ... }: pkgs.nixfmt);

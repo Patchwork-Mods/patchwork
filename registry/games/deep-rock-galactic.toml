@@ -1,7 +1,7 @@
 schema = 1
 id = "deep-rock-galactic"
 name = "Deep Rock Galactic"
-description = "Takes .pak mods, from mod.io (with a mod.io access token in Settings) or as files and links. Like mint, deploying packs every mod into one mods_P.pak that starts them itself, so the in-game mod browser isn't needed: turn off mods subscribed to there, or they load as well."
+description = "Takes .pak mods, from mod.io (with a mod.io access token in Settings) or as files and links. Like mint, deploying packs every mod into one mods_P.pak that starts them itself, and adds mint's hook, which turns off the in-game mod browser's mods and lists yours in game and in the server list."
 # The built pak is the size of every mod together, often hundreds of
 # megabytes, so it's linked rather than copied into the game folder
 # (falling back to a copy across drives).
@@ -16,6 +16,13 @@ id = 2475
 
 [deployer]
 kind = "drg"
+
+# The deployer puts mintfixed's hook next to FSD-Win64-Shipping.exe as
+# x3daudio1_7.dll. Under Proton it only loads in place of Wine's own when
+# Wine is told to prefer it; Patchwork writes that into the Proton prefix,
+# so starting the game from Steam afterwards loads it too.
+[launch.game]
+dll_overrides = ["x3daudio1_7"]
 
 [detect]
 steam = [548430]

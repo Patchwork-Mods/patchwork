@@ -15,16 +15,20 @@
 //! - a few of the game's blueprints, changed to start mods (see
 //!   [`integrate`]), and mint's own blueprints that do it, from
 //!   `assets/integration`.
+//! - `meta`, the list of mods for the hook (below), as mint writes it.
+//!
+//! It also puts mintfixed's hook DLL (`assets/hook`, built by
+//! `hook/build.sh`) next to the game's exe, as mint does. The game loads it
+//! in place of a system DLL, and it turns off the game's own mod.io
+//! integration (so mods subscribed to in game don't load as well), shows the
+//! mods in game and in the server list, and keeps mods' save games on the
+//! Microsoft Store version. Under Proton it needs a Wine DLL override,
+//! which the game's definition asks for.
 //!
 //! ```toml
 //! [deployer]
 //! kind = "drg"
 //! ```
-//!
-//! Not done (mint does these with a DLL it puts next to the game's exe):
-//! turning off the game's own mod.io integration, so mods subscribed to in
-//! game also load; showing the mods in game and in the server list; and
-//! saving mods' save games on the Microsoft Store version.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File};
@@ -73,6 +77,22 @@ const PAKS: &str = "FSD/Content/Paks";
 /// The game's own pak: Steam's, then the Microsoft Store's.
 const GAME_PAKS: [&str; 2] = ["FSD-WindowsNoEditor.pak", "FSD-WinGDK.pak"];
 
+/// Where the hook goes, for each of [`GAME_PAKS`]: next to the exe, named
+/// for a DLL the game loads.
+const HOOKS: [&str; 2] = [
+    "FSD/Binaries/Win64/x3daudio1_7.dll",
+    "FSD/Binaries/WinGDK/d3d9.dll",
+];
+
+/// mintfixed's hook, gzipped.
+static HOOK: &[u8] = include_bytes!("../assets/hook/hook.dll.gz");
+
+/// The hook as it's built, before it's placed.
+const BUILT_HOOK: &str = "hook.dll";
+
+/// The entry in the built pak the hook reads the mods from.
+const META: &str = "meta";
+
 /// The pak that's built, in the build's output and in [`PAKS`]. It's the
 /// name mint uses, so deploying replaces a pak mint made rather than
 /// loading both.
@@ -103,6 +123,10 @@ const ESCAPE_MENU: &str = "FSD/Content/UI/Menu_EscapeMenu/MENU_EscapeMenu";
 const MODDING_TAB: &str = "FSD/Content/UI/Menu_EscapeMenu/Modding/MENU_Modding";
 const SERVER_LIST_ENTRY: &str = "FSD/Content/UI/Menu_ServerList/ITM_ServerList_Entry";
 
+/// mint's blueprint that starts mods, which [`integrate::patch_spawn_mods`]
+/// changes as it's packed.
+const SPAWN_MODS: &str = "FSD/Content/_AssemblyStorm/ModIntegration/MI_SpawnMods";
+
 /// mint's blueprints, packed into every build.
 static INTEGRATION: IncludedDir<'_> = include_dir!("$CARGO_MANIFEST_DIR/assets/integration");
 
@@ -115,12 +139,13 @@ impl DrgDeployer {
     }
 }
 
-/// The game's own pak: where it is in the game's folder, and the file.
-fn locate(game: &GameFiles<'_>) -> Option<(RelPath, std::path::PathBuf)> {
-    GAME_PAKS.iter().find_map(|name| {
+/// The game's own pak: which of [`GAME_PAKS`] it is, where it is in the
+/// game's folder, and the file.
+fn locate(game: &GameFiles<'_>) -> Option<(usize, RelPath, std::path::PathBuf)> {
+    GAME_PAKS.iter().enumerate().find_map(|(i, name)| {
         let rel = RelPath::new(&format!("{PAKS}/{name}")).unwrap();
         let path = game.original(&rel)?;
-        Some((rel, path))
+        Some((i, rel, path))
     })
 }
 
@@ -158,6 +183,7 @@ impl Deployer for DrgDeployer {
     ) -> Result<DesiredState> {
         let mut desired = DesiredState::default();
         let mut paks = Vec::new();
+        let mut packed = Vec::new();
         for m in mods {
             let mut found: Vec<&Path> = m
                 .files
@@ -176,12 +202,15 @@ impl Deployer for DrgDeployer {
                 ));
             }
             found.sort();
+            if !found.is_empty() {
+                packed.push(m);
+            }
             paks.extend(found.into_iter().map(|p| (m.name.as_str(), p)));
         }
         if paks.is_empty() {
             return Ok(desired);
         }
-        let (_, base) = locate(&build.game).ok_or_else(|| {
+        let (store, _, base) = locate(&build.game).ok_or_else(|| {
             self.error(format!(
                 "the game's pak wasn't found (looked for {} in {PAKS})",
                 GAME_PAKS.join(" and ")
@@ -189,7 +218,8 @@ impl Deployer for DrgDeployer {
         })?;
         let out = build.out.join(BUILT);
         let file = File::create(&out).at(&out)?;
-        let warnings = integrate_mods(&base, &paks, BufWriter::new(file), &|step| {
+        let meta = meta(&packed);
+        let warnings = integrate_mods(&base, &paks, &meta, BufWriter::new(file), &|step| {
             build.reporter.report(Event::Building {
                 step: step.to_owned(),
             })
@@ -199,6 +229,15 @@ impl Deployer for DrgDeployer {
         desired.placements.push(Placement {
             dst: Dest::game(RelPath::new(&format!("{PAKS}/{BUILT}")).unwrap()),
             src: Src::Built(RelPath::new(BUILT).unwrap()),
+            mod_name: BUILT_BY.to_owned(),
+        });
+
+        let hook = build.out.join(BUILT_HOOK);
+        let mut file = File::create(&hook).at(&hook)?;
+        std::io::copy(&mut flate2::read::GzDecoder::new(HOOK), &mut file).at(&hook)?;
+        desired.placements.push(Placement {
+            dst: Dest::game(RelPath::new(HOOKS[store]).unwrap()),
+            src: Src::Built(RelPath::new(BUILT_HOOK).unwrap()),
             mod_name: BUILT_BY.to_owned(),
         });
         Ok(desired)
@@ -211,7 +250,7 @@ impl Deployer for DrgDeployer {
         _: &DeployContext<'_>,
         game: &GameFiles<'_>,
     ) -> Result<Option<ContentHash>> {
-        let Some((rel, path)) = locate(game) else {
+        let Some((_, rel, path)) = locate(game) else {
             return Ok(None);
         };
         let key = format!("{rel} {}", stamp(&path)?);
@@ -241,11 +280,12 @@ impl RawAsset {
 }
 
 /// Packs `paks` (by mod name, in load order) into a pak written to `out`,
-/// with the game's pak at `base` as described in the crate's docs. Returns
-/// warnings.
+/// with the game's pak at `base` and the hook's `meta` as described in the
+/// crate's docs. Returns warnings.
 fn integrate_mods<W: Write + Seek>(
     base: &Path,
     paks: &[(&str, &Path)],
+    meta: &[u8],
     out: W,
     report: &dyn Fn(&str),
 ) -> std::result::Result<Vec<String>, String> {
@@ -385,8 +425,21 @@ fn integrate_mods<W: Write + Seek>(
     let mut integration = Vec::new();
     included_files(&INTEGRATION, &mut integration);
     for (path, data) in integration {
+        if path
+            .strip_suffix(".uasset")
+            .or_else(|| path.strip_suffix(".uexp"))
+            == Some(SPAWN_MODS)
+        {
+            continue;
+        }
         writer.write_file(data, &path)?;
     }
+    let spawn_mods = spawn_mods();
+    let mut asset = spawn_mods.parse(SPAWN_MODS)?;
+    integrate::patch_spawn_mods(&mut asset)
+        .map_err(|e| format!("couldn't change mint's {SPAWN_MODS}: {e}"))?;
+    writer.write_asset(asset, SPAWN_MODS)?;
+    writer.write_file(meta, META)?;
 
     report("writing the asset registry");
     let mut bytes = Vec::new();
@@ -396,6 +449,81 @@ fn integrate_mods<W: Write + Seek>(
     writer.write_file(&bytes, ASSET_REGISTRY)?;
     writer.finish()?;
     Ok(warnings)
+}
+
+/// What the hook reads from the built pak: mintfixed's `Meta` (in
+/// `mint_lib/src/mod_info.rs`), encoded with postcard. postcard isn't
+/// self-describing, so these have to have the same fields in the same
+/// order, and [`Approval`] the same variants.
+#[derive(serde::Serialize)]
+struct Meta<'a> {
+    /// Shown in game, and to other players in the server list.
+    version: String,
+    mods: Vec<MetaMod<'a>>,
+    config: MetaConfig,
+}
+
+/// mintfixed's settings in it are all for the app, not the hook, so none
+/// are written.
+#[derive(serde::Serialize)]
+struct MetaConfig {}
+
+#[derive(serde::Serialize)]
+struct MetaMod<'a> {
+    name: &'a str,
+    version: &'a str,
+    url: String,
+    author: &'a str,
+    approval: Approval,
+    required: bool,
+}
+
+/// mod.io's approval of a mod for DRG. Patchwork doesn't keep mod.io's tags
+/// for a mod, so it's always [`Approval::Sandbox`], as mint does for a mod
+/// that isn't from mod.io.
+#[derive(serde::Serialize)]
+#[allow(dead_code)] // The variants' order is how they're written.
+enum Approval {
+    Verified,
+    Approved,
+    Sandbox,
+}
+
+/// `meta`, for `mods` (the ones that have a pak) in load order.
+fn meta(mods: &[&InstalledMod]) -> Vec<u8> {
+    let meta = Meta {
+        version: format!("patchwork {}", env!("CARGO_PKG_VERSION")),
+        mods: mods
+            .iter()
+            .map(|m| MetaMod {
+                name: &m.name,
+                version: m.version.as_deref().unwrap_or_default(),
+                url: match m.source.as_str() {
+                    "modio" => format!("https://mod.io/g/drg/m/{}", m.id),
+                    _ if m.id.starts_with("https://") => m.id.clone(),
+                    _ => m.name.clone(),
+                },
+                author: "",
+                approval: Approval::Sandbox,
+                required: false,
+            })
+            .collect(),
+        config: MetaConfig {},
+    };
+    postcard::to_allocvec(&meta).expect("meta serializes")
+}
+
+/// mint's `MI_SpawnMods`, as it's packed.
+fn spawn_mods() -> RawAsset {
+    let file = |ext| {
+        INTEGRATION
+            .get_file(format!("{SPAWN_MODS}.{ext}"))
+            .map(|f| f.contents().to_vec())
+    };
+    RawAsset {
+        uasset: file("uasset"),
+        uexp: file("uexp"),
+    }
 }
 
 /// A file's path in a pak mounted at `mount`.

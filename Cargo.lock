@@ -6019,9 +6019,13 @@ dependencies = [
 name = "patchwork-drg"
 version = "0.3.1"
 dependencies = [
+ "flate2",
  "include_dir",
  "patchwork-core",
+ "postcard",
  "repak",
+ "serde",
+ "sha2 0.10.9",
  "tempfile",
  "uasset_utils",
  "unreal_asset",
