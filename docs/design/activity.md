@@ -1,7 +1,7 @@
 # Activity: one place for what needs attention
 
-Status (2026-12-03): agreed; steps 1 to 3 are built (see their notes
-under "Order of work"), the rest isn't yet. It settles the "To decide:
+Status (2026-12-03): agreed; steps 1 to 4 are built (see their notes
+under "Order of work"), step 5 isn't yet. It settles the "To decide:
 `warnings-dialog`" left in [ux.md](ux.md). The open questions were
 answered on 2026-12-03; see "Decided" at the end.
 
@@ -217,6 +217,13 @@ Each step can ship on its own.
    Dependencies for a dependency.*
 4. **While closed.** `daemon_missed` becomes events, and
    `#missed-dialog` goes.
+   *Built: `recordMissed` in daemon.js keeps each profile background
+   sync touched as a `sync` event, news, at the time it happened (events
+   can carry their own `time`, and `profileName` for one the game list
+   doesn't have yet), its warnings as details; one that only warned is
+   `failed`. The status text says how many profiles it brought up to
+   date; the page doesn't open by itself. `#missed-dialog`, `#missed-list`
+   and `.missed-list` are gone.*
 5. **Every profile's problems**, as an experiment: the overall view
    from the game list and the "Show all profiles" toggle. This needs an
    `all_problems` command in main.rs, and is the only step that touches

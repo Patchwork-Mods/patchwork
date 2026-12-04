@@ -2,14 +2,13 @@
 // synced profiles in step) while Patchwork is closed (see daemon.rs): the
 // Background tab in Settings, for installing it, turning its tasks on and
 // off, and seeing how it's doing; offering it once something's shared or
-// linked; and showing what it synced while Patchwork was closed. While
-// Patchwork's open the daemon is paused, and Patchwork does these itself.
+// linked; and putting what it synced while Patchwork was closed in
+// Activity. While Patchwork's open the daemon is paused, and Patchwork does
+// these itself.
 
-import { invoke, run, state, status } from "./state.js";
+import { activity, invoke, run, status } from "./state.js";
 import { $, ago, h } from "./dom.js";
-import { openProfile, refresh, renderSidebar } from "./profile.js";
-import { openGame } from "./games.js";
-import { go } from "./nav.js";
+import { refresh } from "./profile.js";
 import { autosave } from "./autosave.js";
 
 /** Settings, where the Background tab is, for undoing its changes. */
@@ -366,43 +365,36 @@ export async function offerDaemonAfterJoining(label) {
   if (await offerDaemon($("#daemon-offer-slot"), close)) dialog.showModal();
 }
 
-// What background sync did while Patchwork was closed, shown when it opens.
+// What background sync did while Patchwork was closed, kept in Activity as
+// news when it opens (as sync events, like the ones sync.js keeps while it's
+// open), at the time it happened.
 
-/** Shows what background sync changed since Patchwork was last open, if anything. */
-export async function showMissed() {
+/** Keeps what background sync did since Patchwork was last open in Activity. */
+export async function recordMissed() {
   const missed = await invoke("daemon_missed");
   if (!missed.length) return;
   // they may be new, or have new mods
   await refresh().catch(() => {});
-  const dialog = $("#missed-dialog");
-  $("#missed-list").replaceChildren(
-    ...missed.map((m) => {
-      const what = m.created
-        ? "Arrived from another computer"
+  for (const m of missed) {
+    activity.event({
+      kind: "sync",
+      profile: m.id,
+      profileName: m.label,
+      time: m.at,
+      message: m.created
+        ? "Arrived from another computer while Patchwork was closed"
         : m.changed
-          ? "Changed on another computer"
-          : "Couldn't be synced fully";
-      const open = h("button", { type: "button" }, "Open");
-      open.addEventListener("click", async () => {
-        dialog.close();
-        const profile = state.overview.profiles.find((p) => p.id === m.id);
-        if (!profile) return;
-        await go(() => (profile.game === state.game ? openProfile(m.id) : openGame(profile.game, m.id)));
-        renderSidebar();
-      });
-      return h(
-        "li",
-        {},
-        h(
-          "div",
-          {},
-          h("p", {}, h("b", {}, m.label)),
-          h("p", { class: "muted", title: new Date(m.at).toLocaleString() }, `${what}, ${ago(m.at)}`),
-          ...m.warnings.map((w) => h("p", { class: "error" }, w)),
-        ),
-        open,
-      );
-    }),
-  );
-  dialog.showModal();
+          ? "Updated by another computer while Patchwork was closed; deploy to apply the changes"
+          : "Couldn't be synced fully while Patchwork was closed",
+      details: m.warnings,
+      failed: !m.created && !m.changed,
+      unseen: true,
+    });
+  }
+  const changed = missed.filter((m) => m.created || m.changed).length;
+  if (changed) {
+    status(
+      `Background sync brought ${changed === 1 ? "a profile" : `${changed} profiles`} up to date while Patchwork was closed`,
+    );
+  }
 }

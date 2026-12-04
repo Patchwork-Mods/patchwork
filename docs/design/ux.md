@@ -140,12 +140,11 @@ How today's dialogs sort out (first pass):
 - **Stay dialogs**: `plan-dialog`, `update-dialog`, `revert-dialog`,
   `remove-dialog`, `delete-profile-dialog`, `profile-name-dialog`,
   `folder-name-dialog`, `sign-in-dialog`, `blocker-dialog`,
-  `self-update-dialog`, `daemon-offer-dialog`, `missed-dialog`,
+  `self-update-dialog`, `daemon-offer-dialog`,
   `store-clean-dialog`, `data-move-dialog`, `join-dialog`,
   `other-folders-dialog`, `capture-dialog`, `game-dialog`.
-- **To decide**: `warnings-dialog` (an issues panel the warnings stay
-  in, maybe). Proposed in [activity.md](activity.md): it, `missed-dialog`
-  and `downloads-dialog` become one Activity page.
+- **Decided**: `warnings-dialog`, `missed-dialog` and `downloads-dialog`
+  became one Activity page; see [activity.md](activity.md).
 
 ## Verbs
 

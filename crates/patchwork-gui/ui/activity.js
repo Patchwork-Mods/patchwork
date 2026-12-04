@@ -20,6 +20,11 @@
 //                 has details: a deploy you just did isn't news)
 //     game, profile   what it's about, by id (optional; by default the
 //                 open profile, or for a profile, its game)
+//     profileName what that profile's called (optional; by default its
+//                 name in the game list)
+//     time        when it happened (optional; by default now), for news
+//                 from before Patchwork opened, like what background
+//                 sync did while it was closed (see daemon.js)
 //     action }    a button for it, `{ type, ... }`, whose type names one of
 //                 `activity.actions` (optional)
 //
@@ -121,12 +126,12 @@ function record(e) {
   const details = e.details ?? [];
   const failed = !!e.failed;
   const event = {
-    time: new Date().toISOString(),
+    time: new Date(e.time ?? Date.now()).toISOString(),
     kind: e.kind,
     game: e.game ?? profile?.game ?? ("profile" in e && !e.profile && e.kind === "sync" ? null : state.game),
     profile: profileId ?? null,
     // as it was called then, in case it's renamed or deleted since
-    profileName: profile?.name ?? null,
+    profileName: profile?.name ?? e.profileName ?? null,
     message: e.message,
     details,
     failed,
@@ -140,6 +145,8 @@ function record(e) {
     event.unseen = last.unseen;
   }
   events.unshift(event);
+  // one from earlier goes in its place
+  events.sort((a, b) => Date.parse(b.time) - Date.parse(a.time));
   events.length = Math.min(events.length, KEPT);
   save();
   renderButton();
@@ -171,7 +178,7 @@ function sourced() {
         ...e,
         game: e.game ?? profile?.game ?? null,
         profile: e.profile ?? null,
-        profileName: profile?.name ?? null,
+        profileName: profile?.name ?? e.profileName ?? null,
         details: e.details ?? [],
         failed: !!e.failed,
         unseen: !!e.failed && time > (open ? shownSince : seenAt),

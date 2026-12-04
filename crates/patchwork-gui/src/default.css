@@ -4562,33 +4562,6 @@ dialog.settings.page .settings-saved {
   margin: 0;
 }
 
-/* Profiles background sync changed while patchwork was closed. */
-.missed-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  max-height: 50vh;
-  overflow-y: auto;
-}
-
-.missed-list li {
-  display: flex;
-  align-items: center;
-  gap: var(--pw-gap);
-}
-
-.missed-list li>div {
-  flex: 1;
-  min-width: 0;
-}
-
-.missed-list p {
-  margin: 0;
-}
-
 /* The Background tab in Settings: its paragraphs sit by the tab's own
    gaps, ruled off around whether it's installed. */
 #daemon p {

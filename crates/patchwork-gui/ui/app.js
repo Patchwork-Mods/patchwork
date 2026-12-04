@@ -8,7 +8,7 @@
 
 import { modsView, setModsView } from "./mods.js";
 import { refresh } from "./profile.js";
-import { showMissed } from "./daemon.js";
+import { recordMissed } from "./daemon.js";
 import { invoke } from "./state.js";
 import { detectGames } from "./games.js";
 // these only wire up their parts of the page
@@ -113,7 +113,7 @@ const shown = refresh()
   .then(() => invoke("ready"))
   .catch(() => {});
 
-shown.then(showMissed).catch(() => {});
+shown.then(recordMissed).catch(() => {});
 // Games installed or moved since last time; quiet unless it finds any.
 shown.then(() => detectGames({ quiet: true })).catch(() => {});
 import "./zzbench.js";
