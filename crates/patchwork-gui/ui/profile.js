@@ -198,13 +198,18 @@ export function renderProfile({ keepMods = false } = {}) {
     return;
   }
 
-  // The game is in the sidebar, its folder is in its settings, and whether
-  // it's deployed is on the Deploy button, so this is just the profile.
+  // The game is in the sidebar and its folder is in its settings, so this
+  // is just the profile, and where it stands against what's deployed.
   $("#profile-title").textContent = p.name;
   const enabled = p.mods.filter((m) => m.enabled).length;
   const setup = setupSummary(p);
-  $("#profile-meta").textContent =
-    `${enabled} of ${p.mods.length} mods enabled` + (setup ? ` · ${setup}` : "");
+  const deployed = deployText(p);
+  $("#profile-meta").replaceChildren(
+    `${enabled} of ${p.mods.length} mods enabled` + (setup ? ` · ${setup}` : ""),
+    ...(deployed
+      ? [" · ", h("span", { class: `deploy-state ${deployed.state}`, title: deployed.title }, deployed.text)]
+      : []),
+  );
   renderGamePath(!!p.install);
 
   if (!keepMods) renderMods(p.mods);
@@ -223,6 +228,34 @@ export function renderProfile({ keepMods = false } = {}) {
     })),
   );
   renderTabs();
+}
+
+/**
+ * Where profile `p` stands against what's deployed, as `{ state, text,
+ * title }` for the end of its details, or null while there's nowhere to
+ * deploy it (the game's folder isn't known yet).
+ */
+function deployText(p) {
+  if (!p.install) return null;
+  const play = p.launchOptions?.length ? "; Play deploys it first" : "";
+  switch (p.deployStatus) {
+    case "deployed":
+      return p.hasChanges
+        ? { state: "stale", text: "Changed since deployed", title: `Deploy to bring the game up to date${play}` }
+        : { state: "deployed", text: "Deployed", title: "What's in the game is this profile as it is now" };
+    case "stale":
+      return { state: "stale", text: "Changed since deployed", title: `Deploy to bring the game up to date${play}` };
+    case "otherProfile": {
+      const other = state.overview.profiles.find((o) => o.id === p.deployedProfile)?.name;
+      return {
+        state: "other",
+        text: other ? `${other} is deployed` : "Another profile is deployed",
+        title: `Deploying this one takes the other's mods out first${play}`,
+      };
+    }
+    default:
+      return { state: "", text: "Not deployed", title: `Nothing of this profile's is in the game yet${play}` };
+  }
 }
 
 /** Says which Steam beta branch the game is on, if it's on one. */

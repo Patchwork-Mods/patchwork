@@ -333,6 +333,9 @@ struct ProfileDetail {
     game_files: usize,
     /// Whether deploying would change anything, so the button can say so.
     deploy_status: DeployStatus,
+    /// The id of the profile deployed to this one's target instead of it,
+    /// if another is, so the header can name it.
+    deployed_profile: Option<String>,
     /// Whether the profile has changed since it was last deployed, so it
     /// can be reverted.
     has_changes: bool,
@@ -933,6 +936,7 @@ fn profile_detail(pw: &Patchwork, id: String) -> CmdResult<ProfileDetail> {
     let deployed_files =
         (state.profile.as_deref() == Some(id.as_str())).then_some(state.files.len());
     let game_files = state.files.len();
+    let deployed_profile = state.profile.clone().filter(|p| *p != id);
     let deploy_status = pw.deploy_status(&r).map_err(msg)?;
     let has_changes = pw.has_changes(&r).map_err(msg)?;
     let steam_branch = pw
@@ -1095,6 +1099,7 @@ fn profile_detail(pw: &Patchwork, id: String) -> CmdResult<ProfileDetail> {
         deployed_files,
         game_files,
         deploy_status,
+        deployed_profile,
         has_changes,
         steam_branch,
         launch_options,

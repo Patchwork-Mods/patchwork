@@ -875,12 +875,36 @@ body[data-sidebar="collapsed"] #sidebar:not([data-open]) {
   min-height: 0;
 }
 
+/* The profile's name and what it can do on top, and its tabs on a row of
+   their own along the bottom edge, so games with many tabs (Minecraft's
+   kinds of mod) don't squeeze the name and its status. */
 #profile-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--pw-gap);
-  padding: var(--pw-gap) calc(var(--pw-gap) * 1.5);
+  padding: var(--pw-gap) calc(var(--pw-gap) * 1.5) 0;
   border-bottom: 1px solid var(--pw-border);
+}
+
+#tabs {
+  order: 1;
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  /* the first tab's label lines up with the profile's name */
+  margin-left: -10px;
+}
+
+/* Settings is about the profile rather than its mods, so it sits apart. */
+#tabs [data-tab="settings"] {
+  margin-left: auto;
+}
+
+/* The deploy status at the end of the profile's details; see
+   deployText() in profile.js. */
+#profile-meta .deploy-state.stale {
+  color: var(--pw-warning);
 }
 
 #profile-header>div:first-child {
