@@ -183,6 +183,10 @@ select {
   background-size: 5px 5px;
   background-repeat: no-repeat;
   cursor: pointer;
+  /* The webview cuts a long option off where the box ends, but still
+     counts its full width in what scrolls, so a fixed-width one (like a
+     mod's version) can make the page scroll sideways without this. */
+  overflow: hidden;
 }
 
 option {
@@ -4500,6 +4504,20 @@ legend {
 #tab-settings fieldset {
   padding: 12px var(--pw-gap) var(--pw-gap);
   background: var(--pw-bg);
+}
+
+/* Sections are as wide as the page, not as their widest dropdown (a
+   fieldset's default minimum): a long option, like a Java's path,
+   is cut off in the dropdown rather than pushing it off the screen. */
+#settings-dialog fieldset,
+#game-settings-dialog fieldset,
+#tab-settings fieldset {
+  min-inline-size: 0;
+}
+
+:is(#settings-dialog, #game-settings-dialog, #tab-settings) fieldset select {
+  max-width: 100%;
+  text-overflow: ellipsis;
 }
 
 #settings-dialog legend,

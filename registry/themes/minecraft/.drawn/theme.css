@@ -1,0 +1,1009 @@
+/*
+ * @theme
+ * name = "Minecraft"
+ * game = "minecraft"
+ * modes = ["dark"]
+ *
+ * The game's own menus. Everything sits on darkened dirt, with obsidian
+ * along the top and bottom where the world list has its header and footer.
+ * What you click is the game's grey button: a speckled stone face with a
+ * light edge above and a dark one below, outlined in black, that turns
+ * blue with yellow text under the pointer. Deploy and Play are the
+ * launcher's green. Menus, dialogs and mod cards are inventory panels:
+ * light grey with bevelled edges and dark text, and pictures sit in sunken
+ * item slots. The mod list is the world list, rows on darker dirt that get
+ * a white edge when picked, and a mod's on/off switch is a small button
+ * reading ON or OFF, like the game's option buttons. Text fields are the
+ * speckled dark grey of the game's sliders with a grey edge, and text is
+ * in Monocraft, a pixel font made after the game's, with the game's drop
+ * shadow. Settings pages' headers and New
+ * profile are stone. The obsidian, the dirt, the stone and the speckles
+ * are drawn for this theme; Monocraft is by Idrees Hassan, under the SIL
+ * Open Font Licence (fonts/OFL.txt).
+ *
+ * [[option]]
+ * id = "font"
+ * label = "Pixel font"
+ * description = "Monocraft for everything, or just for headings and buttons."
+ * type = "choice"
+ * choices = [
+ *   { value = "everywhere", label = "Everywhere" },
+ *   { value = "titles", label = "Headings and buttons" },
+ * ]
+ *
+ * [[option]]
+ * id = "dirt"
+ * label = "Background"
+ * description = "How dark the dirt behind everything is."
+ * type = "range"
+ * var = "--mc-dirt-shade"
+ * min = 40
+ * max = 90
+ * default = 72
+ * unit = "%"
+ */
+
+@font-face {
+  font-family: "Monocraft";
+  font-weight: 400;
+  src: url("fonts/monocraft-regular.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Monocraft";
+  font-weight: 700;
+  src: url("fonts/monocraft-bold.woff2") format("woff2");
+}
+
+:root {
+  color-scheme: dark;
+
+  --mc-font: "Monocraft", ui-monospace, monospace;
+  --mc-dirt: url("img/dirt.png");
+  --mc-dirt-size: 48px;
+  --mc-stone: url("img/stone.png");
+  /* The dark speckled grey of the game's sliders, behind text boxes too. */
+  --mc-field: #2c2c2c url("img/field.png") 0 0 / 32px repeat;
+  --mc-obsidian: url("img/obsidian.png");
+  /* How much of the dirt is darkened: the main area and the list's well. */
+  --mc-dirt-shade: 72%;
+  --mc-shade: rgb(0 0 0 / var(--mc-dirt-shade));
+  --mc-shade-deep: rgb(0 0 0 / calc(var(--mc-dirt-shade) + 12%));
+
+  /* A button: face, the light edge above and the dark one below. */
+  --mc-face: #6f6f6f;
+  --mc-hi: #a8a8a8;
+  --mc-lo: #484848;
+  --mc-label: #ffffff;
+  /* Under the pointer. */
+  --mc-face-hover: #7b84be;
+  --mc-hi-hover: #b8bff0;
+  --mc-lo-hover: #4f568c;
+  --mc-label-hover: #ffffa0;
+  /* The launcher's Play green. */
+  --mc-green: #3c8527;
+  --mc-green-hi: #6fbf4a;
+  --mc-green-lo: #275a19;
+  --mc-red: #a3302a;
+  --mc-red-hi: #d9645b;
+  --mc-red-lo: #661a16;
+
+  /* An inventory panel and an item slot in it. */
+  --mc-panel: #c6c6c6;
+  --mc-panel-hi: #ffffff;
+  --mc-panel-lo: #555555;
+  --mc-panel-text: #3f3f3f;
+  --mc-panel-muted: #5e5e5e;
+  --mc-slot: #8b8b8b;
+  --mc-slot-hi: #ffffff;
+  --mc-slot-lo: #373737;
+
+  --mc-bevel: inset 2px 2px 0 var(--mc-hi), inset -2px -2px 0 var(--mc-lo);
+  --mc-bevel-hover: inset 2px 2px 0 var(--mc-hi-hover), inset -2px -2px 0 var(--mc-lo-hover);
+  --mc-panel-bevel: inset 2px 2px 0 var(--mc-panel-hi), inset -2px -2px 0 var(--mc-panel-lo);
+  --mc-slot-bevel: inset 2px 2px 0 var(--mc-slot-lo), inset -2px -2px 0 var(--mc-slot-hi);
+  /* The game's text shadow: the text's own colour at a quarter, one pixel
+     down and right. */
+  --mc-shadow: 1px 1px 0 #3f3f3f;
+  --mc-shadow-yellow: 1px 1px 0 #3f3f28;
+  --mc-shadow-green: 1px 1px 0 #153f15;
+
+  --pw-font: var(--mc-font);
+  --pw-radius: 0px;
+
+  --pw-bg: #1d150f;
+  --pw-surface: #2b2b2b;
+  --pw-sidebar: #17110c;
+  --pw-text: #ffffff;
+  --pw-muted: #c0c0c0;
+  --pw-border: #5a5a5a;
+  --pw-accent: #55ff55;
+  --pw-accent-text: #102a0a;
+  --pw-danger: #ff5555;
+  --pw-danger-text: #ffffff;
+  --pw-warning: #ffff55;
+  --pw-success: #55ff55;
+  --pw-favorite: #ffff55;
+  --pw-link: #55ffff;
+  --pw-focus: #ffffff;
+  --pw-hover: rgb(255 255 255 / 0.08);
+  --pw-selection: rgb(85 85 255 / 0.55);
+  --pw-shadow-color: #000000;
+  --pw-backdrop: rgb(0 0 0 / 0.6);
+  --pw-progress: #55ff55;
+  --pw-progress-track: rgb(0 0 0 / 0.6);
+  --pw-progress-height: 3px;
+}
+
+:root[data-opt-font="titles"] {
+  --pw-font: system-ui, sans-serif;
+}
+
+/* ---- Behind everything: dirt ---- */
+
+body {
+  background: linear-gradient(var(--mc-shade), var(--mc-shade)), var(--mc-dirt) 0 0 / var(--mc-dirt-size)
+    repeat;
+  background-color: var(--pw-bg);
+  image-rendering: pixelated;
+  text-shadow: var(--mc-shadow);
+}
+
+/* Pictures from mods keep their smoothing; only the theme's tiles are
+   pixel art. */
+img {
+  image-rendering: auto;
+}
+
+#main,
+#sidebar,
+#games-screen {
+  background: none;
+}
+
+#sidebar {
+  background: linear-gradient(var(--mc-shade-deep), var(--mc-shade-deep)), var(--mc-dirt) 0 0 /
+    var(--mc-dirt-size) repeat;
+  border-right: 2px solid #000;
+}
+
+/* The header and footer of the game's lists, in obsidian rather than
+   lighter dirt so the text on them stands out, with a shadow falling onto
+   what's between them. */
+#profile-header {
+  --pw-muted: #d0d0d0;
+  background: var(--mc-obsidian) 0 0 / var(--mc-dirt-size) repeat;
+  background-color: #0b0714;
+  border-bottom: 2px solid #000;
+  box-shadow: 0 4px 6px rgb(0 0 0 / 0.55);
+  position: relative;
+  z-index: 1;
+}
+
+#statusbar {
+  background: var(--mc-obsidian) 0 0 / var(--mc-dirt-size) repeat;
+  background-color: #0b0714;
+  border-top: 2px solid #000;
+  box-shadow: 0 -4px 6px rgb(0 0 0 / 0.55);
+}
+
+/* ---- Text ---- */
+
+h1,
+h2,
+h3,
+legend,
+.brand,
+button,
+select,
+.tag,
+.badge,
+.menu summary,
+.game-name,
+.mod-name,
+.profile-card-name {
+  font-family: var(--mc-font);
+}
+
+h1,
+h2,
+h3,
+legend,
+.brand {
+  font-weight: 400;
+  letter-spacing: 0.02em;
+}
+
+.brand {
+  color: #ffff55;
+  text-shadow: 2px 2px 0 #3f3f15;
+}
+
+.muted {
+  color: var(--pw-muted);
+}
+
+a {
+  color: var(--pw-link);
+}
+
+#status.error,
+.error {
+  color: var(--pw-danger);
+}
+
+/* ---- Buttons: the game's grey ones ---- */
+
+/* Every button that draws a box; the ones the built-in look leaves bare
+   (icons, links, rows in menus) stay bare. The :where() keeps the list's
+   id from outranking .primary and .danger below. */
+button:where(:not(
+    .link,
+    .expand,
+    .drag-handle,
+    .dismiss,
+    .config-open,
+    .back,
+    .mod-priority,
+    .mod-settings,
+    .remove,
+    .theme-choice,
+    .favorite,
+    .edit-game,
+    .game-card,
+    .profile-card-name,
+    #game-settings,
+    #play-as,
+    :is(.menu-items, .card-update, .settings-menu, .context-menu) button
+  )),
+.menu summary,
+select {
+  background-color: var(--mc-face);
+  background-image: url("img/grain.png");
+  background-size: 32px;
+  border: 2px solid #000;
+  border-radius: 0;
+  box-shadow: var(--mc-bevel);
+  color: var(--mc-label);
+  text-shadow: var(--mc-shadow);
+  image-rendering: pixelated;
+}
+
+button:where(:not(
+    .link,
+    .expand,
+    .drag-handle,
+    .dismiss,
+    .config-open,
+    .back,
+    .mod-priority,
+    .mod-settings,
+    .remove,
+    .theme-choice,
+    .favorite,
+    .edit-game,
+    .game-card,
+    .profile-card-name,
+    #game-settings,
+    #play-as,
+    :is(.menu-items, .card-update, .settings-menu, .context-menu) button
+  )):hover:not(:disabled),
+.menu summary:hover,
+.menu[open] > summary,
+select:hover:not(:disabled) {
+  background-color: var(--mc-face-hover);
+  box-shadow: var(--mc-bevel-hover);
+  color: var(--mc-label-hover);
+  text-shadow: var(--mc-shadow-yellow);
+}
+
+/* Drop-downs keep the built-in arrow, drawn over the grain. */
+select {
+  background-image:
+    linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%), url("img/grain.png");
+  background-position:
+    right 14px center,
+    right 9px center,
+    0 0;
+  background-size:
+    5px 5px,
+    5px 5px,
+    32px;
+  background-repeat: no-repeat, no-repeat, repeat;
+}
+
+/* A card's version reads as text until it's hovered, as in the built-in
+   look. */
+.card-footer select.mod-version {
+  background-color: transparent;
+  background-image:
+    linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--pw-muted);
+  text-shadow: none;
+}
+
+.card-footer select.mod-version:hover {
+  background-color: var(--mc-face);
+  border-color: #000;
+  box-shadow: var(--mc-bevel);
+  color: var(--mc-label);
+  text-shadow: var(--mc-shadow);
+}
+
+option {
+  background: #000;
+  color: #fff;
+}
+
+/* Greyed out, as the game draws a button it won't let you press. */
+button:disabled:not(.link, .expand, .favorite, .edit-game, .game-card),
+select:disabled {
+  opacity: 1;
+  background-color: #2c2c2c;
+  background-image: none;
+  box-shadow: none;
+  color: #8a8a8a;
+  text-shadow: none;
+}
+
+/* Deploy and Play in the launcher's green. */
+button.primary,
+.split > button.primary + .menu > summary {
+  background-color: var(--mc-green);
+  box-shadow:
+    inset 2px 2px 0 var(--mc-green-hi),
+    inset -2px -2px 0 var(--mc-green-lo);
+  color: #fff;
+}
+
+button.primary:hover:not(:disabled),
+.split > button.primary + .menu > summary:hover,
+.split > button.primary + .menu[open] > summary {
+  background-color: #4a9d31;
+  box-shadow:
+    inset 2px 2px 0 #8ad862,
+    inset -2px -2px 0 var(--mc-green-lo);
+  color: var(--mc-label-hover);
+}
+
+/* Deploy can't be pressed yet: its menu's half goes grey with it. */
+.split > button.primary:disabled + .menu > summary {
+  background-color: var(--mc-face);
+  box-shadow: var(--mc-bevel);
+  color: var(--mc-label);
+}
+
+#play-as {
+  color: var(--pw-muted);
+  text-shadow: var(--mc-shadow);
+}
+
+#play-as.signed-out {
+  color: var(--pw-warning);
+}
+
+button.danger {
+  background-color: var(--mc-red);
+  box-shadow:
+    inset 2px 2px 0 var(--mc-red-hi),
+    inset -2px -2px 0 var(--mc-red-lo);
+  color: #fff;
+}
+
+button.danger:hover:not(:disabled) {
+  background-color: #bd3b33;
+  box-shadow:
+    inset 2px 2px 0 #ec7c72,
+    inset -2px -2px 0 var(--mc-red-lo);
+  color: var(--mc-label-hover);
+}
+
+#update.has-updates {
+  color: #55ff55;
+}
+
+/* The picked one of a set: a white edge, as the game marks what's chosen. */
+.segmented button[aria-pressed="true"],
+.tabs button[aria-selected="true"],
+#profiles button[aria-current="true"] {
+  border-color: #fff;
+  color: #fff;
+  position: relative;
+  z-index: 1;
+}
+
+.segmented {
+  gap: 4px;
+  border: none;
+  background: none;
+}
+
+.segmented button + button {
+  border-left: 2px solid #000;
+}
+
+/* Tabs: a row of buttons, the open one edged in white. */
+.tabs {
+  display: flex;
+  gap: 4px;
+}
+
+#tabs {
+  margin-left: 0;
+  padding-bottom: 8px;
+}
+
+#settings-tabs,
+#game-settings-tabs {
+  border-bottom: none;
+  flex-wrap: wrap;
+}
+
+.tabs button {
+  padding: 4px 14px;
+}
+
+.tabs button[aria-selected="true"],
+#profiles button[aria-current="true"] {
+  background-color: #8b8b8b;
+  box-shadow: inset 2px 2px 0 #c6c6c6, inset -2px -2px 0 #555;
+}
+
+/* Profiles: a column of buttons, like the pause menu. */
+#profiles {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+#profiles button {
+  padding: 7px 10px;
+}
+
+/* Focus: the white edge the game puts on what the keyboard is on. */
+:where(:root:not([data-pointer])) :is(button, select, .menu summary, .switch input):focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 0;
+}
+
+/* ---- Fields: text boxes on the slider's dark grey ---- */
+
+input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]),
+textarea {
+  background: var(--mc-field);
+  image-rendering: pixelated;
+  border: 2px solid #a0a0a0;
+  border-radius: 0;
+  color: #e0e0e0;
+  text-shadow: none;
+  caret-color: #e0e0e0;
+}
+
+input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]):focus-visible,
+textarea:focus-visible {
+  border-color: #fff;
+  outline: none;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: #707070;
+}
+
+/* Checkboxes and radios: a small button with a tick in it. */
+input[type="checkbox"]:not(.switch input),
+input[type="radio"] {
+  appearance: none;
+  flex: none;
+  display: inline-grid;
+  place-content: center;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  padding: 0;
+  border: 2px solid #000;
+  border-radius: 0;
+  background: var(--mc-face);
+  box-shadow: var(--mc-bevel);
+  cursor: pointer;
+}
+
+input[type="checkbox"]:not(.switch input)::before,
+input[type="radio"]::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  opacity: 0;
+  background: #fff;
+}
+
+input[type="checkbox"]:not(.switch input)::before {
+  /* A blocky tick. */
+  clip-path: polygon(0 50%, 20% 50%, 20% 70%, 40% 70%, 40% 50%, 60% 50%, 60% 30%, 80% 30%, 80% 10%,
+      100% 10%, 100% 30%, 80% 30%, 80% 50%, 60% 50%, 60% 70%, 40% 70%, 40% 90%, 20% 90%, 20% 70%, 0 70%);
+}
+
+input[type="checkbox"]:not(.switch input):checked::before,
+input[type="radio"]:checked::before {
+  opacity: 1;
+}
+
+input[type="checkbox"]:not(.switch input):hover:not(:disabled),
+input[type="radio"]:hover:not(:disabled) {
+  background: var(--mc-face-hover);
+  box-shadow: var(--mc-bevel-hover);
+}
+
+input[type="checkbox"]:not(.switch input):hover:checked::before,
+input[type="radio"]:hover:checked::before {
+  background: var(--mc-label-hover);
+}
+
+/* Mods' on/off switches: a small grey button reading ON or OFF, like the
+   game's option buttons ("Cape: ON") without the name. ON is in the game's
+   green. */
+.switch input,
+.switch input:checked,
+.switch input:indeterminate {
+  display: inline-grid;
+  place-content: center;
+  width: 40px;
+  height: 20px;
+  border: 2px solid #000;
+  border-radius: 0;
+  background-color: var(--mc-face);
+  background-image: url("img/grain.png");
+  background-size: 32px;
+  box-shadow: var(--mc-bevel);
+  transition: none;
+}
+
+.switch input::before,
+.switch input:checked::before,
+.switch input:indeterminate::before {
+  content: "OFF";
+  position: static;
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  transform: none;
+  transition: none;
+  font: 400 11px/1 var(--mc-font);
+  color: var(--mc-label);
+  text-shadow: var(--mc-shadow);
+}
+
+.switch input:checked::before {
+  content: "ON";
+  color: #55ff55;
+  text-shadow: var(--mc-shadow-green);
+}
+
+/* A folder with some of its mods on. */
+.switch input:indeterminate::before {
+  content: "SOME";
+  color: #ffff55;
+  text-shadow: var(--mc-shadow-yellow);
+}
+
+.switch:hover input:not(:disabled) {
+  background-color: var(--mc-face-hover);
+  box-shadow: var(--mc-bevel-hover);
+}
+
+.switch:hover input:not(:disabled)::before {
+  color: var(--mc-label-hover);
+  text-shadow: var(--mc-shadow-yellow);
+}
+
+.switch input:disabled {
+  background-color: #2c2c2c;
+  background-image: none;
+  box-shadow: none;
+}
+
+.switch input:disabled::before {
+  color: #a0a0a0;
+  text-shadow: none;
+}
+
+/* Sliders: the game's slider, a dark bar with a narrow button to drag. */
+input[type="range"] {
+  appearance: none;
+  height: 20px;
+  background: var(--mc-field);
+  image-rendering: pixelated;
+  border: 2px solid #000;
+  box-shadow: inset 2px 2px 0 #000;
+  border-radius: 0;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 10px;
+  height: 20px;
+  background: var(--mc-face);
+  border: 2px solid #000;
+  border-radius: 0;
+  box-shadow:
+    inset 1px 1px 0 var(--mc-hi),
+    inset -1px -1px 0 var(--mc-lo);
+  cursor: pointer;
+}
+
+input[type="range"]:hover::-webkit-slider-thumb {
+  background: var(--mc-face-hover);
+}
+
+/* ---- Inventory panels: menus, dialogs and cards ---- */
+
+dialog,
+.menu-items,
+.settings-menu,
+.context-menu,
+.priority-popover,
+.ties-popup,
+.result,
+.profile-card,
+.game-card {
+  --pw-text: var(--mc-panel-text);
+  --pw-muted: var(--mc-panel-muted);
+  --pw-border: #8b8b8b;
+  --pw-hover: rgb(255 255 255 / 0.35);
+  --pw-link: #2a4fb8;
+  --pw-danger: #b02020;
+  --pw-warning: #8a6a00;
+  --pw-accent: #2f7a1c;
+  --pw-success: #1f6312;
+  background: var(--mc-panel);
+  border: 2px solid #000;
+  border-radius: 0;
+  box-shadow: var(--mc-panel-bevel);
+  color: var(--pw-text);
+  text-shadow: none;
+}
+
+dialog {
+  box-shadow:
+    var(--mc-panel-bevel),
+    0 12px 40px rgb(0 0 0 / 0.7);
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.55);
+}
+
+dialog h2:first-child,
+dialog form > h2:first-child {
+  color: var(--mc-panel-text);
+}
+
+fieldset {
+  border: 2px solid #8b8b8b;
+  border-radius: 0;
+}
+
+/* Settings pages (Settings, a game's settings, Activity) fill the window
+   in place of the game, so they're the game's options screen rather than
+   a panel: dirt behind white text, the header on darkened stone, and
+   each section a sunken well like the world list. The dirt is fixed so
+   the sticky header's lines up with what scrolls under it. */
+dialog.settings.page[open] {
+  --pw-text: #ffffff;
+  --pw-muted: #c0c0c0;
+  --pw-border: #5a5a5a;
+  --pw-hover: rgb(255 255 255 / 0.08);
+  --pw-link: #55ffff;
+  --pw-danger: #ff5555;
+  --pw-warning: #ffff55;
+  --pw-accent: #55ff55;
+  background: linear-gradient(var(--mc-shade), var(--mc-shade)), var(--mc-dirt) 0 0 /
+    var(--mc-dirt-size) repeat fixed;
+  background-color: var(--pw-bg);
+  border: none;
+  box-shadow: none;
+  color: var(--pw-text);
+  text-shadow: var(--mc-shadow);
+}
+
+dialog.settings.page .settings-header {
+  background: linear-gradient(rgb(0 0 0 / 0.5), rgb(0 0 0 / 0.5)), var(--mc-stone) 0 0 /
+    var(--mc-dirt-size) repeat fixed;
+  background-color: var(--pw-bg);
+  margin: 0 -16px;
+  padding: 1em 16px 8px;
+  border-bottom: 2px solid #000;
+  box-shadow: 0 4px 6px rgb(0 0 0 / 0.55);
+}
+
+dialog.settings.page h2:first-child,
+dialog.settings.page form > h2:first-child,
+dialog.settings.page .settings-title h2 {
+  color: #fff;
+}
+
+#settings-dialog fieldset,
+#game-settings-dialog fieldset,
+#tab-settings fieldset {
+  background: rgb(0 0 0 / 0.35);
+  border: 2px solid #000;
+  box-shadow: inset 2px 2px 0 rgb(0 0 0 / 0.4);
+}
+
+#settings-dialog legend,
+#game-settings-dialog legend,
+#tab-settings legend {
+  color: #fff;
+  text-shadow: 2px 2px 0 #3f3f3f;
+}
+
+/* Tags on a settings page sit on dirt, not in a panel. */
+dialog.settings.page :is(.tag, .badge) {
+  background: rgb(0 0 0 / 0.35);
+  color: var(--pw-muted);
+  border-color: #000;
+}
+
+/* Rows of a menu: bare, lighting up like a hovered slot. */
+.menu-items button,
+.menu-items label,
+.settings-menu button,
+.context-menu button {
+  color: var(--mc-panel-text);
+  border-radius: 0;
+}
+
+.menu-items button:hover,
+.menu-items button:focus-visible,
+.menu-items label:hover,
+.menu-items label:focus-within,
+.settings-menu button:hover,
+.settings-menu button:focus-visible,
+.context-menu button:hover,
+.context-menu button:focus-visible {
+  background: rgb(255 255 255 / 0.5);
+  color: #000;
+}
+
+.menu-items hr {
+  border-top-color: #8b8b8b;
+}
+
+/* Text boxes inside panels keep their dark grey and light text. */
+:is(dialog, .menu-items, .settings-menu, .result, .priority-popover)
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]),
+:is(dialog, .menu-items, .settings-menu, .result, .priority-popover) textarea {
+  color: #e0e0e0;
+}
+
+/* The game's grey buttons keep their own white text in a panel. */
+:is(dialog, .result, .profile-card, .priority-popover)
+  :is(
+    button:not(
+        .link,
+        .expand,
+        .dismiss,
+        .remove,
+        .mod-priority,
+        :is(.menu-items, .settings-menu, .context-menu) button
+      ),
+    select
+  ) {
+  text-shadow: var(--mc-shadow);
+}
+
+/* ---- Games and profiles ---- */
+
+.game-card {
+  padding-bottom: 8px;
+}
+
+.game-card:hover {
+  background: #d6d6d6;
+  border-color: #fff;
+}
+
+/* A game's picture in a sunken slot. */
+.game-card .game-art {
+  width: calc(100% - 12px);
+  margin: 6px 6px 4px;
+  border: 2px solid transparent;
+  background: var(--mc-slot);
+  box-shadow: var(--mc-slot-bevel);
+  color: var(--mc-panel-text);
+  text-shadow: none;
+}
+
+.game-card .game-art img {
+  inset: 2px;
+  width: calc(100% - 4px);
+  height: calc(100% - 4px);
+}
+
+.game-updates {
+  border-radius: 0;
+  color: #fff;
+  background: var(--mc-green);
+}
+
+.profile-card:hover {
+  background: #d6d6d6;
+  border-color: #fff;
+}
+
+.profile-card-name {
+  color: var(--mc-panel-text);
+  font-size: 19px;
+  font-weight: 400;
+  text-decoration: underline 2px;
+  text-underline-offset: 4px;
+}
+
+.profile-card-name:hover {
+  color: #000;
+}
+
+/* New profile: one big grey button rather than a panel. */
+.profile-card.add,
+.profile-card.add:hover {
+  padding: 0;
+  background: none;
+  border: none;
+  box-shadow: none;
+}
+
+.new-profile-card {
+  --pw-muted: #d8d8d8;
+  background: linear-gradient(rgb(0 0 0 / 0.25), rgb(0 0 0 / 0.25)), var(--mc-stone) 0 0 / 48px
+    repeat;
+  color: var(--mc-label);
+}
+
+/* Under the pointer the stone goes the hovered button's blue. */
+.new-profile-card:hover {
+  --pw-muted: #e6e6b0;
+  background: linear-gradient(rgb(70 80 170 / 0.45), rgb(70 80 170 / 0.45)), var(--mc-stone) 0 0 /
+    48px repeat;
+}
+
+#overview-art {
+  border-radius: 0;
+  border: 2px solid #000;
+}
+
+/* ---- Mods ---- */
+
+/* Cards as inventory panels, their pictures in slots. */
+.result:hover {
+  background: #d6d6d6;
+  border-color: #fff;
+}
+
+.result img,
+.result .no-icon {
+  background: var(--mc-slot);
+  box-shadow: var(--mc-slot-bevel);
+  border-radius: 0;
+}
+
+.result h3,
+.result h3 a {
+  color: #202020;
+}
+
+.result.disabled {
+  background: #9e9e9e;
+}
+
+.card-sheet {
+  background: var(--mc-panel);
+  color: var(--mc-panel-text);
+}
+
+.card-sheet::before {
+  border-radius: 0;
+  background: #8b8b8b;
+}
+
+/* The list as the world list: rows on darker dirt, the picked one edged in
+   white. */
+.mod-list {
+  background: rgb(0 0 0 / 0.35);
+  border: 2px solid #000;
+  border-radius: 0;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mod-row,
+.mod-row + .mod-row {
+  border: 2px solid transparent;
+  border-radius: 0;
+}
+
+.mod-row:hover {
+  background: rgb(255 255 255 / 0.06);
+  border-color: #808080;
+}
+
+.mod-row.expanded,
+.mod-row.selected {
+  background: rgb(0 0 0 / 0.5);
+  border-color: #fff;
+}
+
+.mod-row.disabled .mod-name {
+  color: #a0a0a0;
+}
+
+.mod-row img,
+.mod-row .no-icon {
+  border-radius: 0;
+  image-rendering: auto;
+}
+
+.mod-list > li.dragging {
+  background: rgb(0 0 0 / 0.7);
+  border-color: #ffff55;
+}
+
+/* Tags as small sunken labels. */
+.tag,
+.badge {
+  border-radius: 0;
+  border: 1px solid #000;
+  background: rgb(0 0 0 / 0.35);
+  color: var(--pw-muted);
+  text-shadow: none;
+}
+
+:is(.result, .profile-card, .game-card, dialog) :is(.tag, .badge) {
+  background: var(--mc-slot);
+  color: #fff;
+  border-color: var(--mc-slot-lo);
+}
+
+.mod-priority {
+  border-radius: 0;
+}
+
+.mod-priority.set {
+  color: #ffff55;
+  border-color: #ffff55;
+}
+
+/* ---- Scrollbars: a slider button in a black slot ---- */
+
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+  background: rgb(0 0 0 / 0.6);
+}
+
+::-webkit-scrollbar-thumb {
+  background: #c0c0c0;
+  border-right: 2px solid #808080;
+  border-bottom: 2px solid #808080;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #e0e0e0;
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* ---- Motion ---- */
+
+:root[data-motion="reduced"] .switch input::before {
+  transition: none;
+}

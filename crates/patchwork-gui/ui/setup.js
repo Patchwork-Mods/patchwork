@@ -220,7 +220,7 @@ form.addEventListener("input", (e) => {
   if (picked) field.dispatchEvent(new Event("change", { bubbles: true }));
 });
 
-// Where it's deployed saves as it changes, which can be refused (while it's
+// Deploy location saves as it changes, which can be refused (while it's
 // deployed); so do the picks, which can take a while, as relocking for
 // them can mean downloading.
 saving.watch(form, (field) => {

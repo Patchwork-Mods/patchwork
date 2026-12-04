@@ -47,6 +47,7 @@ dialog shows, so the heading has to match the version being released.
 
 ### Themes
 - Added a Baldur's Gate 3 theme
+- Added a Minecraft theme
 
 ## 0.3.1
 
