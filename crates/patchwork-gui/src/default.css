@@ -1795,15 +1795,34 @@ select.mod-version {
   padding-right: 22px;
 }
 
-#mod-problems li,
 #list-problems li {
   padding: 6px 8px;
 }
 
+/* Opens Activity at the mod's problems. */
 .mod-issue {
   margin-left: 6px;
+  padding: 0 2px;
+  background: none;
+  border: none;
   color: var(--pw-danger);
-  cursor: help;
+  cursor: pointer;
+}
+
+/* Shown for a moment when Activity's link to a mod brings it into view. */
+.mod-row.revealed,
+.mod-card.revealed {
+  animation: pw-revealed 1.6s ease-out;
+}
+
+@keyframes pw-revealed {
+  from {
+    box-shadow: inset 0 0 0 2px var(--pw-accent);
+  }
+}
+
+:root[data-motion="reduced"] :is(.mod-row, .mod-card).revealed {
+  animation: none;
 }
 
 /* A bell that follows a mod, to be told about its new versions (see
@@ -2046,43 +2065,9 @@ a.quiet-link:hover,
   overflow-y: auto;
 }
 
-/* Empty, they'd still take a gap each in the tab's column. */
-#mod-notices:empty,
-#mod-problems:empty,
 /* An empty list view would show just its frame, as a stray line. */
 #mods:empty {
   display: none;
-}
-
-/* Things worth knowing that aren't problems, like what a new mod may need;
-   each stays until dismissed. */
-#mod-notices {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-#mod-notices li {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 6px 8px;
-  margin-bottom: 4px;
-  border-left: 3px solid var(--pw-warning);
-  background: var(--pw-surface);
-  border-radius: var(--pw-radius);
-}
-
-#mod-notices li>span {
-  flex: 1;
-}
-
-#mod-notices .dismiss {
-  padding: 0 6px;
-  background: none;
-  border: none;
-  color: var(--pw-muted);
-  cursor: pointer;
 }
 
 #conflicts-body {
@@ -3185,6 +3170,9 @@ body.mod-settings-shown .mod-row .mod-settings[hidden] {
    more so when something went wrong. */
 #status-activity {
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 #status-activity.unseen {
@@ -3192,18 +3180,17 @@ body.mod-settings-shown .mod-row .mod-settings[hidden] {
   color: var(--pw-warning);
 }
 
-#status-activity.failed {
+#status-activity.failed,
+#status-activity.error {
   border-color: var(--pw-danger);
   color: var(--pw-danger);
 }
 
 .activity-downloads {
-  margin-left: 6px;
   font-variant-numeric: tabular-nums;
 }
 
 .activity-count {
-  margin-left: 4px;
   padding: 0 6px;
   border-radius: 999px;
   font-size: 11px;
@@ -3218,14 +3205,80 @@ body.mod-settings-shown .mod-row .mod-settings[hidden] {
   background: var(--pw-danger);
 }
 
+.activity-problems {
+  font-variant-numeric: tabular-nums;
+  color: var(--pw-warning);
+}
+
+#status-activity.error .activity-problems {
+  color: var(--pw-danger);
+}
+
 /* The Activity page: downloads waiting and running, then what's happened,
    newest first. The page scrolls, not each list. */
 #activity-dialog .downloads {
   max-height: none;
 }
 
-.activity-section h3 {
+.activity-section h3,
+.activity-section h4 {
   margin: 0;
+}
+
+/* Needs you: what's wrong now, coloured by how much it matters. */
+.activity-problems-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.activity-problems-list:empty {
+  display: none;
+}
+
+.activity-problem {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--pw-warning);
+  border-bottom: 1px solid var(--pw-border);
+}
+
+.activity-problem.error {
+  border-left-color: var(--pw-danger);
+}
+
+.activity-problem.error .activity-message {
+  color: var(--pw-danger);
+}
+
+.activity-problem.notice {
+  border-left-color: var(--pw-accent);
+}
+
+/* Brought into view from a mod's ⚠. */
+.activity-problem.revealed {
+  animation: pw-revealed 1.6s ease-out;
+}
+
+:root[data-motion="reduced"] .activity-problem.revealed {
+  animation: none;
+}
+
+.activity-mods {
+  font-size: 12px;
+  color: var(--pw-muted);
+}
+
+.activity-problem .dismiss {
+  padding: 0 6px;
+  background: none;
+  border: none;
+  color: var(--pw-muted);
+  cursor: pointer;
 }
 
 .activity-recent-header h3 {
@@ -4626,12 +4679,6 @@ dialog.settings.page .settings-saved {
 .error {
   color: var(--pw-danger);
   margin: 0;
-}
-
-/* A button on an issue that deals with it, like saying a mod works with
-   the installed version of the game. */
-#mod-problems .issue-action {
-  margin-left: 8px;
 }
 
 /* What a mod's settings button opens when it has more than one thing to

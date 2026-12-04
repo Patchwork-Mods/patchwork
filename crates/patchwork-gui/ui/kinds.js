@@ -65,7 +65,7 @@ export function tabCounts(kinds) {
 export const kindOf = (m) => m.kind ?? m.sourceKind ?? null;
 
 /** The key of the kind tab mod `m` is on, of `tabs`. */
-function tabOf(m, tabs) {
+export function tabOf(m, tabs = kindTabs()) {
   const kind = kindOf(m);
   return tabs.find((t, i) => i > 0 && t.kind === kind)?.key ?? MODS_TAB;
 }

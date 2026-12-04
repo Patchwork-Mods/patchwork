@@ -86,13 +86,24 @@ export const state = {
  * entry is shaped like an event, with its `time`, and `clear()` forgets
  * them when Activity's Clear is clicked. `downloading(count)` says how many
  * downloads are running or waiting on the user, for the button's `↓ n`.
- * `open()` opens the page.
+ *
+ * Problems (what needs the user, true until it's dealt with) come from
+ * `problems(name, list)`, again whenever they change, each
+ * `{ severity, message, profile, mods, kind, buttons?(), dismiss?() }`:
+ * severity "error", "warning" or "notice"; the profile it's about by id
+ * (null for the app's); the names of the mods it's about; its kind, as
+ * data-kind; `buttons()` making the buttons that deal with it; and
+ * `dismiss()` if it can be put aside. Only the open profile's are shown.
+ *
+ * `open({ mod })` opens the page, at mod `mod`'s problems if given.
  */
 export const activity = {
   early: [],
   actions: {},
   /** Entries for Recent kept elsewhere, by who gave them: `{ entries, clear }`. */
   sources: {},
+  /** Problems, by who gave them. */
+  problemSources: {},
   /** How many downloads are running or waiting on the user. */
   busy: 0,
   event(e) {
@@ -104,6 +115,10 @@ export const activity = {
   },
   downloading(count) {
     this.busy = count;
+    this.changed();
+  },
+  problems(name, list) {
+    this.problemSources[name] = list;
     this.changed();
   },
   /** Put here by activity.js, to show what's changed. */

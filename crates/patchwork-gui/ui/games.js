@@ -1,6 +1,6 @@
 // The game picker, adding a game, and a game's settings.
 
-import { gameInfo, invoke, invokeResolving, profilesOf, run, state, status } from "./state.js";
+import { activity, gameInfo, invoke, invokeResolving, profilesOf, run, state, status } from "./state.js";
 import { $, copyString, h, initials, pickFolder } from "./dom.js";
 import { onContext } from "./menu.js";
 import { refresh, renderProfile, renderSidebar, switchProfile } from "./profile.js";
@@ -23,6 +23,8 @@ function showScreen(screen) {
 export async function showGames() {
   state.game = null;
   state.profile = null;
+  // problems are the open profile's
+  activity.changed();
   // Theme first, so the menu doesn't show for a frame in the game's look.
   // It's cached after the first time, so this doesn't wait on main.rs.
   await applyTheme(null);

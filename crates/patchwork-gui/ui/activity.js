@@ -29,8 +29,17 @@
 // (#downloads-active, #downloads-waiting). Those entries are news if they
 // failed since the page was last open.
 //
-// The button shows how many events are news until the page is opened, and
-// `↓ n` while downloads run or wait on the user. A newer event just like the last one of its kind about the same thing (a
+// Above them all is Needs you: problems, true until they're dealt with,
+// like the open profile's issues (see Patchwork::issues) with their fixes,
+// what a new mod may need, failed downloads, and what has to be downloaded
+// from the browser. Modules give them through `activity.problems()` in
+// state.js. Only the open profile's are shown (and the app's own), errors
+// first. A mod's ⚠ opens the page at its problems.
+//
+// The button shows `⚠ n` while there are problems (.error if one is an
+// error), how many events are news until the page is opened, and `↓ n`
+// while downloads run or wait on the user; just "Activity" with none of
+// those. A newer event just like the last one of its kind about the same thing (a
 // sync warning the same again, say) moves that one up rather than adding
 // another, so the same news doesn't come twice. The latest events are kept
 // across restarts in localStorage.
@@ -41,6 +50,7 @@ import { openPage } from "./page.js";
 import { openGame } from "./games.js";
 import { openProfile } from "./profile.js";
 import { go } from "./nav.js";
+import { revealMod } from "./mods.js";
 
 /** How many events are kept. */
 const KEPT = 100;
@@ -141,9 +151,12 @@ activity.event = record;
 for (const e of activity.early.splice(0)) record(e);
 activity.changed = () => {
   renderButton();
-  if ($("#activity-dialog").open) renderEvents();
+  if ($("#activity-dialog").open) {
+    renderProblems();
+    renderEvents();
+  }
 };
-activity.open = () => openActivity();
+activity.open = (options) => openActivity(options);
 
 /** The entries other modules gave Recent (see `activity.recent()`), shaped
  * like events. They're news if they failed since the page was last open,
@@ -168,16 +181,33 @@ function sourced() {
   );
 }
 
+const RANK = { error: 0, warning: 1, notice: 2 };
+
+/** The problems to show: the open profile's and the app's, errors first. */
+function problems() {
+  const open = state.profile?.id ?? null;
+  return Object.values(activity.problemSources)
+    .flat()
+    .filter((p) => !p.profile || p.profile === open)
+    .sort((a, b) => (RANK[a.severity] ?? 1) - (RANK[b.severity] ?? 1));
+}
+
 /** Everything in Recent, newest first. */
 const recent = () =>
   [...events, ...sourced()].sort((a, b) => Date.parse(b.time) - Date.parse(a.time));
 
 // The status bar's button.
 
-/** Says on #status-activity how many events are news, if any are, and
- * how many downloads are running or waiting. */
+/** Says on #status-activity how many problems there are, how many events
+ * are news, and how many downloads are running or waiting. */
 function renderButton() {
   const button = $("#status-activity");
+  const needs = problems();
+  const errors = needs.filter((p) => p.severity === "error").length;
+  const problemCount = button.querySelector(".activity-problems");
+  problemCount.textContent = needs.length ? `\u26a0 ${needs.length}` : "";
+  problemCount.hidden = !needs.length;
+  button.classList.toggle("error", errors > 0);
   const open = $("#activity-dialog").open;
   const news = [...events.filter((e) => e.unseen), ...(open ? [] : sourced().filter((e) => e.unseen))];
   const count = button.querySelector(".activity-count");
@@ -190,10 +220,17 @@ function renderButton() {
   button.classList.toggle("unseen", news.length > 0);
   // a failure among them stands out more
   button.classList.toggle("failed", news.some((e) => e.failed));
+  button.querySelector(".activity-label").hidden = !!(needs.length || busy || news.length);
   const lines = [];
+  if (needs.length) {
+    const what = errors
+      ? `${needs.length} problem${needs.length === 1 ? "" : "s"}, ${errors} stopping a deploy`
+      : `${needs.length} thing${needs.length === 1 ? "" : "s"} to look at`;
+    lines.push(`${what}: ${needs[0].message}${needs.length > 1 ? " …" : ""}`);
+  }
   if (busy) lines.push(`${busy} download${busy === 1 ? "" : "s"} running or waiting on you`);
   if (news.length) lines.push(`${news.length} new: ${news[0].message}${news.length > 1 ? " …" : ""}`);
-  button.title = lines.join("\n") || "What's happened lately";
+  button.title = lines.join("\n") || "Activity: what's happened lately, and what needs you";
 }
 
 $("#status-activity").addEventListener("click", () => {
@@ -202,17 +239,32 @@ $("#status-activity").addEventListener("click", () => {
   openActivity();
 });
 
-/** Opens the Activity page. What was news shows as such until it's next
- * opened, but stops counting on the button straight away. */
-export function openActivity() {
+/** Opens the Activity page, at mod `mod`'s problems if given. What was news
+ * shows as such until it's next opened, but stops counting on the button
+ * straight away. */
+export function openActivity({ mod } = {}) {
   const dialog = $("#activity-dialog");
   if (!dialog.open) shownSince = seenAt;
+  renderProblems();
   renderEvents();
   openPage(dialog);
   markSeen();
   for (const e of events) e.unseen = false;
   save();
   renderButton();
+  if (mod) showProblemsOf(mod);
+}
+
+/** Scrolls to mod `name`'s problems and marks them for a moment. */
+function showProblemsOf(name) {
+  const rows = [...$("#activity-problems").children].filter((li) => problemMods.get(li)?.includes(name));
+  rows[0]?.scrollIntoView({ block: "center" });
+  for (const li of rows) {
+    li.classList.remove("revealed");
+    // read, so taking the class off and on again starts it over
+    void li.offsetWidth;
+    li.classList.add("revealed");
+  }
 }
 
 // Failures while it was open have been seen too.
@@ -332,6 +384,69 @@ function detailRow(d) {
   if (typeof d === "string") return h("li", {}, d);
   return h("li", { class: d.failed ? "failed" : "", title: d.title ?? "" }, d.text);
 }
+
+// Needs you.
+
+/** Which mods each problem's row is about. */
+const problemMods = new WeakMap();
+
+/** Closes the page and shows mod `name` in the list. */
+function goToMod(name) {
+  $("#activity-dialog").close();
+  revealMod(name);
+}
+
+function problemRow(p) {
+  const mods = p.mods ?? [];
+  const dismiss =
+    p.dismiss &&
+    h(
+      "button",
+      {
+        type: "button",
+        class: "dismiss",
+        title: "Dismiss",
+        "aria-label": "Dismiss",
+        onclick: () => p.dismiss(),
+      },
+      "\u00d7",
+    );
+  const li = h(
+    "li",
+    { class: `activity-problem ${p.severity}`, "data-kind": p.kind ?? "" },
+    h(
+      "div",
+      { class: "row activity-line" },
+      h("span", { class: "activity-message" }, p.message),
+      ...[p.buttons?.() ?? []].flat().filter(Boolean),
+      dismiss,
+    ),
+    mods.length
+      ? h(
+          "small",
+          { class: "activity-mods" },
+          ...mods.flatMap((name, i) => [
+            i ? ", " : "",
+            h(
+              "button",
+              { type: "button", class: "link", title: `Show ${name} in the list`, onclick: () => goToMod(name) },
+              name,
+            ),
+          ]),
+        )
+      : null,
+  );
+  problemMods.set(li, mods);
+  return li;
+}
+
+function renderProblems() {
+  const list = problems();
+  $("#activity-problems").replaceChildren(...list.map(problemRow));
+  $("#activity-needs").hidden = !list.length && $("#downloads-waiting").hidden;
+}
+
+// Recent.
 
 function renderEvents() {
   const all = recent();

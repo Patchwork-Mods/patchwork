@@ -10,7 +10,7 @@
 // on each mod in main.rs, which is empty until the mod's been locked.
 
 import { $, h, link } from "./dom.js";
-import { listen, run, state, status } from "./state.js";
+import { activity, listen, run, state, status } from "./state.js";
 import { showProfile } from "./profile.js";
 
 /** What to call a soft dependency. */
@@ -160,8 +160,9 @@ async function setIgnored(m, d, ignored, button) {
 }
 
 // Locking a mod for the first time says what it may need, once. It's kept
-// above the mods, since the status bar moves on quickly, until dismissed or
-// until the mod has nothing left to point out (each is added or ignored).
+// in Activity's Needs you, since the status bar moves on quickly, until
+// dismissed or until the mod has nothing left to point out (each is added or
+// ignored).
 
 /** The mods that said what they may need, as { profile, name, missing }. */
 let notices = [];
@@ -188,7 +189,8 @@ function stillMissing(n) {
   });
 }
 
-/** Shows the open profile's notices, dropping the ones with nothing left. */
+/** Gives Activity the open profile's notices, dropping the ones with
+ * nothing left. */
 export function renderNotices() {
   const p = state.profile;
   const items = [];
@@ -196,18 +198,24 @@ export function renderNotices() {
     if (n.profile !== p?.id) return true;
     const missing = stillMissing(n);
     if (!missing.length) return false;
-    const close = h("button", { type: "button", class: "dismiss", "aria-label": "Dismiss", title: "Dismiss" }, "×");
-    close.addEventListener("click", () => {
-      notices = notices.filter((o) => o !== n);
-      renderNotices();
+    items.push({
+      severity: "notice",
+      kind: "maybeNeeded",
+      message: `${n.name} may need ${missing.join(", ")}`,
+      profile: n.profile,
+      mods: [n.name],
+      buttons: () =>
+        h(
+          "button",
+          { type: "button", title: "Add or ignore them", onclick: () => showRequirements(n.name) },
+          "Review",
+        ),
+      dismiss: () => {
+        notices = notices.filter((o) => o !== n);
+        renderNotices();
+      },
     });
-    const review = h(
-      "button",
-      { type: "button", class: "link", title: "Add or ignore them", onclick: () => showRequirements(n.name) },
-      "Review",
-    );
-    items.push(h("li", {}, h("span", {}, h("strong", {}, n.name), ` may need ${missing.join(", ")}`), review, close));
     return true;
   });
-  $("#mod-notices").replaceChildren(...items);
+  activity.problems("notices", items);
 }

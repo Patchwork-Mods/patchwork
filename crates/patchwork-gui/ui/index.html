@@ -224,8 +224,6 @@
 						<button type="button" class="link" id="no-profile-import">Import a file</button>
 					</p>
 				</section>
-				<ul id="mod-notices"></ul>
-				<ul id="mod-problems" class="warnings"></ul>
 				<!-- One box for both searching this profile's mods and adding one
 				     from a link: it narrows the mods down to the ones matching, best
 				     first (see find_mods in main.rs), unless what's typed looks like
@@ -503,13 +501,16 @@
 			<span id="status" class="muted">Ready</span>
 			<!-- Shown with what a change just did, to undo it; see undo.js. -->
 			<button id="undo" hidden>Undo</button>
-			<!-- Opens the Activity page (#activity-dialog): what's happened
-			     lately, like deploys, syncs, downloads and errors, and what's
-			     downloading. .activity-downloads says how many downloads are
-			     running or waiting on the browser, .activity-count how many
-			     events are news; the button gets .unseen while there are any,
-			     and .failed while one of them went wrong. See activity.js. -->
-			<button id="status-activity" type="button">Activity <span class="activity-downloads" hidden></span><span class="activity-count" hidden></span></button>
+			<!-- Opens the Activity page (#activity-dialog): what needs the
+			     user, what's happened lately, like deploys, syncs, downloads and
+			     errors, and what's downloading. .activity-problems says how many
+			     problems the open profile has (the button gets .error while one
+			     is an error), .activity-downloads how many downloads are running
+			     or waiting on the browser, .activity-count how many events are
+			     news; the button gets .unseen while there are any, and .failed
+			     while one of them went wrong. .activity-label shows only when
+			     none of those do. See activity.js. -->
+			<button id="status-activity" type="button"><span class="activity-label">Activity</span><span class="activity-problems" hidden></span><span class="activity-downloads" hidden></span><span class="activity-count" hidden></span></button>
 		</footer>
 
 		<dialog id="plan-dialog">
@@ -526,10 +527,13 @@
 			</form>
 		</dialog>
 
-		<!-- Activity; see activity.js. A page (see page.js). What the user has
-		     to download from the browser (#downloads-waiting, #downloads-list),
-		     what's downloading now (#downloads-active), both from
-		     downloads.js, and what's happened lately, newest first
+		<!-- Activity; see activity.js. A page (see page.js). What needs the
+		     user (#activity-needs): problems (#activity-problems, each an
+		     li.activity-problem with its severity, .error, .warning or
+		     .notice, as a class and its kind as data-kind) and what they have
+		     to download from the browser (#downloads-waiting,
+		     #downloads-list); what's downloading now (#downloads-active), both
+		     from downloads.js; and what's happened lately, newest first
 		     (#activity-recent). Each event in Recent is an li.activity-event
 		     with its kind as data-kind ("download" for downloads that have
 		     run), and .failed, .warned or .unseen (news when the page was
@@ -543,14 +547,18 @@
 					</div>
 				</header>
 				<p id="downloads-status" hidden></p>
-				<section id="downloads-waiting" class="stack activity-section" hidden>
-					<h3>Download from the browser</h3>
-					<p class="hint">Their site only lets you start these downloads yourself.</p>
-					<ol class="downloads-steps muted">
-						<li><b>Open page</b> → click <b>Mod Manager Download</b></li>
-						<li>or <b>Choose file…</b> you downloaded</li>
-					</ol>
-					<ul id="downloads-list" class="downloads"></ul>
+				<section id="activity-needs" class="stack activity-section" hidden>
+					<h3>Needs you</h3>
+					<ul id="activity-problems" class="activity-problems-list"></ul>
+					<div id="downloads-waiting" class="stack" hidden>
+						<h4>Download from the browser</h4>
+						<p class="hint">Their site only lets you start these downloads yourself.</p>
+						<ol class="downloads-steps muted">
+							<li><b>Open page</b> → click <b>Mod Manager Download</b></li>
+							<li>or <b>Choose file…</b> you downloaded</li>
+						</ol>
+						<ul id="downloads-list" class="downloads"></ul>
+					</div>
 				</section>
 				<section id="downloads-active" class="stack activity-section" hidden>
 					<h3>Downloading</h3>

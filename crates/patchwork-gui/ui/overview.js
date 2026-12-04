@@ -15,7 +15,7 @@
 // comes; what it last said for each profile is kept, so they don't flicker
 // when drawn again.
 
-import { gameInfo, invoke, profilesOf, state } from "./state.js";
+import { activity, gameInfo, invoke, profilesOf, state } from "./state.js";
 import { $, ago, h } from "./dom.js";
 import { openProfileMenu, switchProfile } from "./profile.js";
 import { tabCounts } from "./kinds.js";
@@ -37,6 +37,8 @@ export const opensOnOverview = (game) => !!gameInfo(game)?.ownFolders && profile
 /** Shows the open game's overview in place of its profile. */
 export function showOverview() {
   state.profile = null;
+  // problems are the open profile's
+  activity.changed();
   page.hidden = false;
   document.body.dataset.view = OVERVIEW;
   $("#profile-header").hidden = true;

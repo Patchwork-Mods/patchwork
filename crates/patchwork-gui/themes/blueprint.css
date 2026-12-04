@@ -113,7 +113,8 @@ button.primary {
     .menu-items button,
     .back,
     #game-settings,
-    #mod-notices .dismiss,
+    .activity-problem .dismiss,
+    .mod-issue,
     .config-open,
     .switch input
   ),
@@ -124,7 +125,8 @@ button.primary {
     .menu-items button,
     .back,
     #game-settings,
-    #mod-notices .dismiss,
+    .activity-problem .dismiss,
+    .mod-issue,
     .config-open,
     .switch input
   ):hover {

@@ -14,6 +14,10 @@
 //   with Retry, which locks their profile again. A download that broke off
 //   partway carries on from there when it's tried again, if its server can
 //   send the rest.
+// - Failed downloads not yet done since, in Needs you: one line per
+//   profile, with Retry, until a download of the mod works, the profile is
+//   locked again by Retry or once what it waited on is here, or it's
+//   dismissed.
 //
 // Activity's button says how many are downloading or waiting (`↓ n`).
 
@@ -36,6 +40,29 @@ const active = new Map();
 let history = [];
 /** The profiles being locked again by Retry, by id. */
 const retrying = new Set();
+
+const SETTLED_KEY = "patchwork.downloadsSettled";
+/** By profile id, when its failed downloads were last dealt with (it was
+ * locked again, or they were dismissed): failures before then aren't
+ * pointed out. */
+const settled = (() => {
+  try {
+    return JSON.parse(localStorage.getItem(SETTLED_KEY) ?? "{}") ?? {};
+  } catch {
+    return {};
+  }
+})();
+
+/** Notes that profile `id`'s failed downloads so far have been dealt with. */
+function settle(id) {
+  settled[id] = new Date().toISOString();
+  try {
+    localStorage.setItem(SETTLED_KEY, JSON.stringify(settled));
+  } catch {
+    // only means they're pointed out again after a restart
+  }
+  showHistory();
+}
 
 // What's said on the page is for while it's open.
 $("#activity-dialog").addEventListener("close", () => {
@@ -242,6 +269,8 @@ async function finish() {
 async function relock(id) {
   status("Locking…");
   const profile = await run("lock_profile", { id });
+  // it has everything it needs now
+  settle(id);
   if (state.profile?.id === id) showProfile(profile);
   say("Everything's downloaded; deploy to apply");
 }
@@ -335,9 +364,56 @@ function entry(group) {
   };
 }
 
-/** Gives Activity's Recent the downloads that have run. */
+/** Gives Activity's Recent the downloads that have run, and Needs you the
+ * failed ones. */
 function showHistory() {
   activity.recent("downloads", runs().map(entry), clearHistory);
+  activity.problems("downloads", failures());
+}
+
+/**
+ * Each profile's downloads that failed and haven't been dealt with since, as
+ * a problem for Needs you (see activity.js): those whose latest try failed,
+ * after the profile was last settled.
+ */
+function failures() {
+  const latest = new Map();
+  for (const record of history) {
+    if (!record.profile) continue;
+    const key = `${record.profile}\0${record.name}`;
+    // newest first, so the first is the latest try
+    if (!latest.has(key)) latest.set(key, record);
+  }
+  const byProfile = new Map();
+  for (const record of latest.values()) {
+    if (!record.error) continue;
+    const since = settled[record.profile];
+    if (since && Date.parse(record.finished) <= Date.parse(since)) continue;
+    if (!byProfile.has(record.profile)) byProfile.set(record.profile, []);
+    byProfile.get(record.profile).push(record);
+  }
+  return [...byProfile].map(([id, failed]) => ({
+    severity: "warning",
+    kind: "downloadFailed",
+    profile: id,
+    message:
+      failed.length === 1
+        ? `Couldn't download ${failed[0].name}: ${failed[0].error}`
+        : `Couldn't download ${failed.length} mods`,
+    mods: failed.map((r) => r.name),
+    buttons: () =>
+      h(
+        "button",
+        {
+          type: "button",
+          disabled: retrying.has(id),
+          title: "Lock the profile again, which downloads what it's missing",
+          onclick: () => retry([id]),
+        },
+        retrying.has(id) ? "Retrying…" : "Retry",
+      ),
+    dismiss: () => settle(id),
+  }));
 }
 
 async function clearHistory() {

@@ -1,6 +1,6 @@
 // The open profile's mods, as cards or list rows.
 
-import { run, sourceName, state, status } from "./state.js";
+import { activity, run, sourceName, state, status } from "./state.js";
 import {
   $,
   ago,
@@ -43,7 +43,7 @@ import {
 } from "./select.js";
 import { showEditMod } from "./editmod.js";
 import { ADD_TAB, selectTab } from "./browse.js";
-import { MODS_TAB, modsOnTab, shownKindTab } from "./kinds.js";
+import { MODS_TAB, modsOnTab, shownKindTab, tabOf } from "./kinds.js";
 import { go } from "./nav.js";
 
 // The Mods tab shows mods either as cards, like a source's search results,
@@ -115,12 +115,53 @@ setRowOpener((name, open) => rowOpeners.get(name)?.(open));
 // it was updated, its source id (a link to its page), and icon buttons to
 // edit it, see its changelog and the like, and remove it.
 /** A warning sign on a mod with issues (see Patchwork::issues), saying what
- * they are when hovered. */
+ * they are when hovered, which opens Activity at them when clicked. */
 function issueMark(m) {
   const issues = (state.profile?.issues ?? []).filter((i) => i.mods.includes(m.name));
   if (!issues.length) return null;
   const messages = issues.map((i) => i.message).join("\n");
-  return h("span", { class: "mod-issue", title: messages, "aria-label": messages }, "⚠");
+  return h(
+    "button",
+    {
+      type: "button",
+      class: "mod-issue",
+      title: `${messages}\nClick to see what to do`,
+      "aria-label": messages,
+      onclick: (e) => {
+        // it sits on a list row's head, which expands the row when clicked
+        e.stopPropagation();
+        activity.open({ mod: m.name });
+      },
+    },
+    "⚠",
+  );
+}
+
+/**
+ * Brings mod `name` of the open profile into view, on its kind tab, and
+ * marks it for a moment: for Activity's links to the mods a problem is
+ * about. Does nothing for one the list isn't showing (hidden by a search,
+ * say).
+ */
+export function revealMod(name) {
+  if (!state.profile) return;
+  const m = state.profile.mods.find((m) => m.name === name);
+  // a dependency isn't one of the mods, and its row is on the first tab
+  const tab = m ? tabOf(m) : MODS_TAB;
+  if (state.tab !== tab) selectTab(tab);
+  const rows = [...document.querySelectorAll("#tab-mods .mod-row, #tab-mods .mod-card")].filter(
+    (el) => el.dataset.name === name,
+  );
+  // shown, or in a section that's only closed, like Dependencies
+  const el = rows.find((el) => el.offsetParent) ?? rows.find((el) => el.closest("details:not([open])"));
+  if (!el) return;
+  const closed = el.closest("details:not([open])");
+  if (closed) closed.open = true;
+  el.scrollIntoView({ block: "center" });
+  el.classList.remove("revealed");
+  // read, so taking the class off and on again starts it over
+  void el.offsetWidth;
+  el.classList.add("revealed");
 }
 
 const FOLLOWED = "You follow it, so you're told when a new version is out";

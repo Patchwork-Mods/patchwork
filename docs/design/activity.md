@@ -1,6 +1,6 @@
 # Activity: one place for what needs attention
 
-Status (2026-12-03): agreed; steps 1 and 2 are built (see their notes
+Status (2026-12-03): agreed; steps 1 to 3 are built (see their notes
 under "Order of work"), the rest isn't yet. It settles the "To decide:
 `warnings-dialog`" left in [ux.md](ux.md). The open questions were
 answered on 2026-12-03; see "Decided" at the end.
@@ -201,6 +201,20 @@ Each step can ship on its own.
    fixes, waiting and failed downloads; `⚠ n` on the button. Remove
    `#mod-problems`; the mod's ⚠ opens Activity on it. Move
    `#mod-notices` in as dismissable problems.
+   *Built: modules give problems through `activity.problems(name, list)`
+   (state.js): profile.js the open profile's issues (`issueAction` stays
+   in profile.js, as a problem's `buttons()`), requirements.js what a new
+   mod may need (severity `notice`, dismissable), downloads.js failed
+   downloads, one line per profile with Retry. A failed download stops
+   being one once a later try of that mod works, its profile is locked
+   again through Retry or after browser downloads, or it's dismissed
+   (`patchwork.downloadsSettled` in localStorage). Needs you holds
+   `#activity-problems` and `#downloads-waiting`. Only the open profile's
+   problems (and ones with no profile) show, on the page and in `⚠ n`.
+   The button shows "Activity" only when it has nothing else to show. A
+   mod's ⚠ is a button opening the page at its problems; a problem's mod
+   names go back to the mod in the list (`revealMod` in mods.js), opening
+   Dependencies for a dependency.*
 4. **While closed.** `daemon_missed` becomes events, and
    `#missed-dialog` goes.
 5. **Every profile's problems**, as an experiment: the overall view

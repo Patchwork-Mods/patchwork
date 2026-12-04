@@ -1,6 +1,7 @@
 // A game's profiles: the sidebar, and the header and Mods tab of the open one.
 
 import {
+  activity,
   applyFix,
   errorText,
   gameInfo,
@@ -187,7 +188,7 @@ export function renderProfile({ keepMods = false } = {}) {
     $("#mods").replaceChildren();
     $("#hidden-mods").hidden = true;
     $("#dependencies").hidden = true;
-    $("#mod-problems").replaceChildren();
+    activity.problems("issues", []);
     $("#mods-empty").hidden = true;
     $("#mods-toolbar").hidden = true;
     $("#mods-link").hidden = true;
@@ -209,10 +210,17 @@ export function renderProfile({ keepMods = false } = {}) {
   if (!keepMods) renderMods(p.mods);
   $("#mods-toolbar").hidden = !p.mods.length;
   $("#mods-link").hidden = false;
-  $("#mod-problems").replaceChildren(
-    ...p.issues.map((i) =>
-      h("li", { class: i.severity, "data-kind": i.kind.type }, i.message, issueAction(p, i)),
-    ),
+  // shown on the Activity page, with a ⚠ on the mods they're about
+  activity.problems(
+    "issues",
+    p.issues.map((i) => ({
+      severity: i.severity,
+      message: i.message,
+      kind: i.kind.type,
+      profile: p.id,
+      mods: i.mods,
+      buttons: () => issueAction(p, i),
+    })),
   );
   renderTabs();
 }
