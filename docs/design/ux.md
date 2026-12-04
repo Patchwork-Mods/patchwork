@@ -119,7 +119,7 @@ through it with the panel following.
 
 | Use | For | Examples |
 |---|---|---|
-| **Page** (a whole view, or a tab) | things you go to, stay in, and come back to | profile overview, profile tabs, app settings, game settings, downloads, history |
+| **Page** (a whole view, or a tab) | things you go to, stay in, and come back to | profile overview, profile tabs, app settings, game settings, activity, history |
 | **Panel** (beside the list) | looking at or changing *one* thing while the list stays in view | mod details, conflicts, requirements, options, edit mod, game versions |
 | **Dialog** | a question that needs an answer before going on, or a short one-off form | confirm delete, name a profile or folder, sign in, update confirmation, blockers |
 | **Menu** | less common ways to do a verb | Deploy ▾, Play ▾, right-click menus |
@@ -131,8 +131,8 @@ come back to it, it's a page.
 How today's dialogs sort out (first pass):
 
 - **To pages**: `settings-dialog`, `game-settings-dialog`,
-  `profile-settings-dialog` (→ Settings tab), `downloads-dialog`,
-  `history-dialog`, `share-dialog`, `export-dialog`, `import-dialog`,
+  `profile-settings-dialog` (→ Settings tab), `downloads-dialog` (now
+  part of Activity), `history-dialog`, `share-dialog`, `export-dialog`, `import-dialog`,
   `game-log-dialog`, `changelog-dialog`.
 - **To the details panel**: `edit-mod-dialog`, `game-versions-dialog`,
   `conflicts-dialog`, `requirements-dialog`, `options-dialog` (when it's
@@ -144,7 +144,8 @@ How today's dialogs sort out (first pass):
   `store-clean-dialog`, `data-move-dialog`, `join-dialog`,
   `other-folders-dialog`, `capture-dialog`, `game-dialog`.
 - **To decide**: `warnings-dialog` (an issues panel the warnings stay
-  in, maybe).
+  in, maybe). Proposed in [activity.md](activity.md): it, `missed-dialog`
+  and `downloads-dialog` become one Activity page.
 
 ## Verbs
 

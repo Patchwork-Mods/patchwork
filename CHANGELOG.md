@@ -17,14 +17,11 @@ dialog shows, so the heading has to match the version being released.
 - Every folder in game and profile settings has an Open button
 - Now supports dependencies being links to other mod managers
 - Changing a game's folder (or how mods are linked) while mods are deployed offers to undeploy them and deploy them again in the new place
-- Deploy warnings stay in the status bar until you've opened them
+- Added an Activity page, which just shows what patchwork is doing
 - Game cards show how many mod updates are waiting in the profile you last played
 - Right-clicking a game can update all of its profiles at once
 - The game list can be sorted by name, most mods, most profiles or most updates
-- Added a Downloads page, opened from the status bar
-  - Shows what's downloading now, what's waiting on downloads from the browser, and recent downloads
-  - Failed downloads can be retried, one at a time or all together
-  - A download that broke off partway carries on from where it stopped, when its server allows it
+- A download that broke off partway tries to continue
 - Ctrl+Z and Ctrl+Shift+Z undo and redo changes to the mod list: removing or adding mods, folders, moving, sorting, turning mods on or off and more
 - Added the concept of profile "Overviews", riffing on some of the UI for miencraft mod managers (like Prism) as we're supporting minecraft now
 - Major UI overhauls
@@ -48,6 +45,8 @@ dialog shows, so the heading has to match the version being released.
 
 ### Themes
 - Added a Baldur's Gate 3 theme
+- `#status-warnings`, `#warnings-dialog`, `#warnings-list` and `#status-game-log` are gone; style `#status-activity` (with `.unseen` and `.failed`) and `#activity-dialog` instead
+- `#status-downloads` and `#downloads-dialog` are gone too: `#downloads-active` and `#downloads-waiting` are on `#activity-dialog`, the download history is in its Recent list (`.activity-event[data-kind="download"]`), and `#downloads-past`, `#downloads-history`, `#downloads-filter`, `#downloads-retry-all`, `#downloads-clear` and `#downloads-none` have no replacement
 
 ## 0.3.1
 

@@ -9,13 +9,13 @@
 // that uses them, as Settings → Accounts' "Make default" does.
 //
 // A game that fails to start, or stops with an error later
-// (`patchwork://game-exited`), puts #status-game-log in the status bar, which
-// opens #game-log-dialog: the lines of its log that look like they say why
+// (`patchwork://game-exited`), is kept in Activity with a Game log button,
+// which opens #game-log-dialog: the lines of its log that look like they say why
 // (what a crash report says, if it printed one), then all of it, and the
 // crash report it saved, if it says. Play's menu opens that for the last
 // start too.
 
-import { errorText, invoke, listen, run, state, status } from "./state.js";
+import { activity, errorText, invoke, invokeResolving, listen, run, state, status } from "./state.js";
 import { $, h } from "./dom.js";
 import { cancelJob, deployFirst } from "./deploy.js";
 import { signIn } from "./accounts.js";
@@ -200,10 +200,15 @@ async function play(option) {
   renderPlay(state.profile);
   try {
     status("Starting the game…");
-    offerGameLog(null);
-    status(await run("launch_game", { id: p.id, option }));
+    status(await invokeResolving("launch_game", { id: p.id, option }));
   } catch (e) {
-    offerGameLog(p.game, "The game didn't start");
+    // as run() would, but kept with the way to its log
+    const message = errorText(e);
+    if (!message.startsWith("Cancelled")) {
+      status(message, true, { record: false });
+      const action = { type: "gameLog", game: p.game };
+      activity.event({ kind: "game", game: p.game, profile: p.id, message, failed: true, action });
+    }
     throw e;
   } finally {
     starting = false;
@@ -226,33 +231,24 @@ $("#play").addEventListener("click", () => {
 
 // The game's log.
 
-/** The game #status-game-log shows the log of, or null when it's hidden. */
-let logGame = null;
-
-/** Puts #status-game-log in the status bar for `game`'s log, or takes it
- * away given null. */
-function offerGameLog(game, why = "") {
-  logGame = game;
-  const button = $("#status-game-log");
-  button.hidden = !game;
-  button.title = why;
-}
-
-$("#status-game-log").addEventListener("click", () => {
-  const game = logGame;
-  offerGameLog(null);
-  if (game) showGameLog(game, $("#status").textContent).catch(() => {});
-});
-
 const duration = (s) =>
   s < 60 ? `${s} second${s === 1 ? "" : "s"}` : `${Math.round(s / 60)} minute${s < 90 ? "" : "s"}`;
 
 listen("patchwork://game-exited", ({ payload: e }) => {
   // quitting the game the usual way isn't news
   if (e.ok) return;
-  status(`${e.name} stopped after ${duration(e.seconds)} (${e.status})`, true);
-  offerGameLog(e.game, "See what the game printed");
+  const message = `${e.name} stopped after ${duration(e.seconds)} (${e.status})`;
+  status(message, true, { record: false });
+  activity.event({ kind: "game", game: e.game, message, failed: true, action: { type: "gameLog", game: e.game } });
 });
+
+// An event's Game log button (see activity.js): the log of the last start,
+// which is the one the event's about unless the game's been started since.
+activity.actions.gameLog = {
+  label: "Game log",
+  title: "See what the game printed the last time it was started",
+  run: (action, event) => showGameLog(action.game, event.message),
+};
 
 /** Opens #game-log-dialog on what `game` printed the last time it was
  * started, under `summary` if given. */

@@ -3180,16 +3180,118 @@ body.mod-settings-shown .mod-row .mod-settings[hidden] {
   color: var(--pw-danger);
 }
 
-/* Warnings nobody's opened yet, so they stand out until they are. */
-#status-warnings.unseen {
+/* Activity (see activity.js), at the bar's right end so it stays put
+   whatever the status says. News stands out until the page has been opened,
+   more so when something went wrong. */
+#status-activity {
+  margin-left: auto;
+}
+
+#status-activity.unseen {
   border-color: var(--pw-warning);
   color: var(--pw-warning);
 }
 
-/* A game that stopped with an error, until its log's been looked at. */
-#status-game-log {
+#status-activity.failed {
   border-color: var(--pw-danger);
   color: var(--pw-danger);
+}
+
+.activity-downloads {
+  margin-left: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.activity-count {
+  margin-left: 4px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+}
+
+#status-activity.unseen .activity-count {
+  background: var(--pw-warning);
+  color: var(--pw-bg);
+}
+
+#status-activity.failed .activity-count {
+  background: var(--pw-danger);
+}
+
+/* The Activity page: downloads waiting and running, then what's happened,
+   newest first. The page scrolls, not each list. */
+#activity-dialog .downloads {
+  max-height: none;
+}
+
+.activity-section h3 {
+  margin: 0;
+}
+
+.activity-recent-header h3 {
+  margin-right: auto;
+}
+
+.activity-details .failed {
+  color: var(--pw-danger);
+  overflow-wrap: anywhere;
+}
+
+.activity-events {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.activity-event {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-left: 3px solid transparent;
+  border-bottom: 1px solid var(--pw-border);
+}
+
+.activity-event.warned {
+  border-left-color: var(--pw-warning);
+}
+
+.activity-event.failed {
+  border-left-color: var(--pw-danger);
+}
+
+/* News when the page was opened. */
+.activity-event.unseen {
+  background: color-mix(in srgb, var(--pw-accent) 8%, transparent);
+}
+
+.activity-line {
+  align-items: baseline;
+  gap: 8px;
+}
+
+.activity-message {
+  flex: 1;
+}
+
+.activity-event.failed .activity-message {
+  color: var(--pw-danger);
+}
+
+.activity-kind {
+  flex: none;
+}
+
+.activity-meta {
+  font-size: 11px;
+}
+
+.activity-details summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--pw-muted);
 }
 
 #game-log-dialog {
@@ -3217,12 +3319,6 @@ body.mod-settings-shown .mod-row .mod-settings[hidden] {
 #game-log-all summary {
   cursor: pointer;
   margin-bottom: 6px;
-}
-
-/* Downloads that failed since the Downloads page was last open. */
-#status-downloads.failed {
-  border-color: var(--pw-danger);
-  color: var(--pw-danger);
 }
 
 /* Deploy dialog */
@@ -3579,33 +3675,7 @@ dialog::backdrop {
   }
 }
 
-/* Downloads page (#downloads-dialog) and its lists (.downloads). On the
-   page the dialog scrolls, not each list. */
-
-#downloads-dialog {
-  width: min(760px, 92vw);
-}
-
-#downloads-dialog .downloads {
-  max-height: none;
-}
-
-.downloads-section h3 {
-  margin: 0;
-}
-
-.downloads-past-header h3 {
-  margin-right: auto;
-}
-
-.downloads .details {
-  display: block;
-  font-size: 0.9em;
-}
-
-#downloads-none {
-  margin: 0;
-}
+/* Lists of downloads (.downloads), on the Activity page. */
 
 .downloads {
   list-style: none;

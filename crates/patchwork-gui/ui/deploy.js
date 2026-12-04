@@ -48,7 +48,7 @@ export async function deployProfile(id, { verify = false, button = "#deploy", me
   const done = changes
     ? `Deployed ${changes} change${changes === 1 ? "" : "s"}, ${files} file${files === 1 ? "" : "s"} in place`
     : `Nothing to deploy; ${unchanged} file${unchanged === 1 ? "" : "s"} already in place`;
-  showWarnings(done, warnings);
+  showWarnings(done, warnings, { profile: id });
   return true;
 }
 
@@ -141,7 +141,7 @@ $("#plan-dialog").addEventListener("close", async () => {
   if (outcome.outcome === "cancelled") {
     status("Undeploy stopped partway; undeploy again to finish it");
   } else {
-    showWarnings(`Undeployed everything from ${name}`, outcome.warnings);
+    showWarnings(`Undeployed everything from ${name}`, outcome.warnings, { kind: "undeploy", profile: null });
   }
 });
 

@@ -2782,7 +2782,7 @@ fn provide_download(app: State<'_, App>, file: SourceFile, path: String) -> CmdR
     Ok(())
 }
 
-/// The downloads that have run, newest first, for the Downloads page.
+/// The downloads that have run, newest first, for Activity's Recent.
 #[tauri::command]
 fn download_history(app: State<'_, App>) -> Vec<DownloadRecord> {
     app.pw.download_history()

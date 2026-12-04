@@ -65,8 +65,8 @@ The data folder can be moved somewhere else (Settings → Folders, or
 - `<data>/store/`: mod files, content-addressed by BLAKE3 hash, unless
   `locations.toml` says they were moved
 - `<data>/source-files/`: which stored file each download is
-- `<data>/download-history.json`: the last 200 downloads, for the
-  Downloads page: what each was for (name, game, profile, source file),
+- `<data>/download-history.json`: the last 200 downloads, for
+  Activity's Recent: what each was for (name, game, profile, source file),
   the host it came from (never its URL, which can carry keys), its size,
   and why it failed, if it did. A failed file tried again replaces its
   failure

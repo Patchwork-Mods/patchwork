@@ -24,11 +24,8 @@
 //         <small class="muted settings-saved"></small>   flashes "Saved ✓" on each save
 //         <button type="button" value="cancel">Close</button>
 //
-// A page (Settings, a game's settings) isn't modal: it's shown over the
-// rest of the window, which is made inert under it, with the status bar
-// still in view. Back, Escape, or the mouse's back button (see nav.js)
-// close it, back to where it was opened from. Only one page is open at a
-// time.
+// A page (Settings, a game's settings) is shown over the rest of the
+// window rather than as a box in the middle; see page.js.
 //
 // Whoever saves a setting does it through `change()`, which runs saves (and
 // undoing them) one at a time, in order, shows what goes wrong under the
@@ -40,9 +37,7 @@
 
 import { h } from "./dom.js";
 import { errorText, status } from "./state.js";
-
-/** What a page covers, made inert while it's open. */
-const UNDER_PAGES = "#games-screen, #sidebar, #main";
+import { openPage } from "./page.js";
 
 /** How many changes each history keeps to undo. */
 const KEPT = 100;
@@ -118,30 +113,12 @@ class Autosave {
 
     this.form.querySelector("[value=cancel]")?.addEventListener("click", () => dialog.close());
     this.page = dialog.classList.contains("page");
-    if (this.page) {
-      // Not modal, so Escape is left to us. On the document, since focus is
-      // on the body after a click on the page's text; menus and drop-downs,
-      // and dialogs over the page, take it first.
-      document.addEventListener("keydown", (e) => {
-        if (e.key !== "Escape" || e.defaultPrevented || !dialog.open) return;
-        // #profile-menu is a .context-menu that's always there, hidden
-        if (document.querySelector(".context-menu:not([hidden]), dialog[open]:not(.page)")) return;
-        e.preventDefault();
-        dialog.close();
-      });
-      dialog.addEventListener("close", () => {
-        for (const el of document.querySelectorAll(UNDER_PAGES)) el.inert = false;
-        const back = this.returnFocus;
-        this.returnFocus = null;
-        if (back?.isConnected && !back.closest("[inert]")) back.focus({ focusVisible: false });
-      });
-    }
     // nothing's submitted; each part saves as it changes
     this.form.addEventListener("submit", (e) => e.preventDefault());
 
     // Ctrl+Z and Ctrl+Shift+Z (or Ctrl+Y), except in a box with typing in it
     // that isn't saved yet, where they undo the typing instead.
-    // A page's on the document, as focus may be on the body (see Escape).
+    // A page's on the document, as focus may be on the body (see Escape in page.js).
     const keys = dialog.classList.contains("page") ? document : dialog;
     keys.addEventListener("keydown", (e) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || !dialog.open) return;
@@ -176,19 +153,8 @@ class Autosave {
     if (key !== undefined) this.use(key);
     this.hideError();
     if (tab) this.selectTab(tab);
-    if (this.dialog.open) return;
-    if (!this.page) {
-      this.dialog.showModal();
-      return;
-    }
-    for (const other of document.querySelectorAll("dialog.page[open]")) other.close();
-    this.returnFocus = document.activeElement;
-    for (const el of document.querySelectorAll(UNDER_PAGES)) el.inert = true;
-    // a collapsed sidebar opened by hovering stays open otherwise
-    document.querySelector("#sidebar")?.removeAttribute("data-open");
-    this.dialog.show();
-    this.dialog.scrollTop = 0;
-    this.form.querySelector(".back")?.focus({ focusVisible: false });
+    if (this.page) openPage(this.dialog);
+    else if (!this.dialog.open) this.dialog.showModal();
   }
 
   /** Shows tab `key`, and the parts marked data-panel="<key>". */

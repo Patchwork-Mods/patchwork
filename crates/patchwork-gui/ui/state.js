@@ -72,41 +72,70 @@ export const state = {
   job: null,
 };
 
-export function status(text, isError = false) {
+/**
+ * What activity.js does, which it puts here so anything can report to it
+ * without importing it: `event(e)` adds an event to Activity (see
+ * activity.js for what one holds). Until it's loaded, events wait in
+ * `early`. `actions` has what an event's button does, by its `action.type`:
+ * `{ label, title, run(action, event), hidden?(action, event),
+ * disabled?(action, event), busyLabel? }`, put here by the module it's
+ * about.
+ *
+ * Others keep their own records of what happened and give them to Recent
+ * with `recent(name, entries, clear)`, again whenever they change: each
+ * entry is shaped like an event, with its `time`, and `clear()` forgets
+ * them when Activity's Clear is clicked. `downloading(count)` says how many
+ * downloads are running or waiting on the user, for the button's `↓ n`.
+ * `open()` opens the page.
+ */
+export const activity = {
+  early: [],
+  actions: {},
+  /** Entries for Recent kept elsewhere, by who gave them: `{ entries, clear }`. */
+  sources: {},
+  /** How many downloads are running or waiting on the user. */
+  busy: 0,
+  event(e) {
+    this.early.push(e);
+  },
+  recent(name, entries, clear) {
+    this.sources[name] = { entries, clear };
+    this.changed();
+  },
+  downloading(count) {
+    this.busy = count;
+    this.changed();
+  },
+  /** Put here by activity.js, to show what's changed. */
+  changed() {},
+  open() {},
+};
+
+/**
+ * Says `text` in the status bar. An error is also kept in Activity, since
+ * the next message replaces it here, unless `record` is false (for one
+ * that's put there some other way).
+ */
+export function status(text, isError = false, { record = isError } = {}) {
   const el = $("#status");
   el.textContent = text;
   el.classList.toggle("error", isError);
-  // An undo only makes sense next to the message it's about. Warnings
-  // stay until they've been looked at, since they're easy to miss.
+  // An undo only makes sense next to the message it's about.
   undoHooks.offerUndo(isError);
-  if (warningsSeen) $("#status-warnings").hidden = true;
+  // cancelling a blocker isn't news
+  if (record && !text.startsWith("Cancelled")) activity.event({ kind: "error", message: text, failed: true });
 }
 
-/** Whether the warnings #status-warnings shows have been opened. */
-let warningsSeen = true;
-
-/** Says `message` in the status bar, with a button to read `warnings` if
- * there are any, which stays until it's clicked. */
-export function showWarnings(message, warnings) {
-  if (!warnings.length) return status(message);
+/**
+ * Says `message` in the status bar, and keeps it in Activity as a `kind`
+ * event ("deploy", "undeploy" or "sync") about profile `profile` (an id),
+ * with its warnings if there are any.
+ */
+export function showWarnings(message, warnings, { kind = "deploy", profile = state.profile?.id } = {}) {
   const count = warnings.length;
-  const what = `${count} warning${count === 1 ? "" : "s"}`;
-  warningsSeen = true;
-  status(`${message}, with ${what}`);
-  warningsSeen = false;
-  $("#warnings-list").replaceChildren(...warnings.map((w) => h("li", {}, w)));
-  const button = $("#status-warnings");
-  button.textContent = `\u26a0 Show ${what}`;
-  button.title = message;
-  button.classList.add("unseen");
-  button.hidden = false;
+  status(count ? `${message}, with ${count} warning${count === 1 ? "" : "s"}` : message);
+  activity.event({ kind, profile, message, details: warnings });
 }
-
-$("#status-warnings").addEventListener("click", (e) => {
-  warningsSeen = true;
-  e.currentTarget.classList.remove("unseen");
-  $("#warnings-dialog").showModal();
-});
 
 /** Runs a command, showing its error in the status bar if it fails. */
 export async function run(command, args) {

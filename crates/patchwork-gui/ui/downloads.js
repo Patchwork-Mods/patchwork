@@ -1,26 +1,24 @@
-// The Downloads page (#downloads-dialog), opened from the status bar's
-// Downloads button. It has three parts:
+// Downloads, shown on the Activity page (see activity.js) in three parts:
 //
-// - Downloading: what's downloading right now, from the core's
-//   `downloading` and `downloaded` events, each with its bar (styled like a
-//   mod row's, see progress.js).
-// - Download from the browser: mods the user has to download themselves,
-//   because their site (Nexus, without premium) won't hand patchwork the
-//   file. Locking sends them as patchwork://pending, which opens the page.
-//   Each is done once the browser hands back its "Mod Manager Download" link
-//   (see accept_links in main.rs) or the user picks a file they downloaded,
-//   and the profile is locked again once they all are.
-// - Recent: the downloads that have run (see downloads.rs in the core), the
-//   failed ones with Retry, which locks their profile again. A download that
-//   broke off partway carries on from there when it's tried again, if its
-//   server can send the rest.
+// - Downloading (#downloads-active): what's downloading right now, from the
+//   core's `downloading` and `downloaded` events, each with its bar (styled
+//   like a mod row's, see progress.js).
+// - Download from the browser (#downloads-waiting): mods the user has to
+//   download themselves, because their site (Nexus, without premium) won't
+//   hand patchwork the file. Locking sends them as patchwork://pending,
+//   which opens Activity. Each is done once the browser hands back its "Mod
+//   Manager Download" link (see accept_links in main.rs) or the user picks a
+//   file they downloaded, and the profile is locked again once they all are.
+// - The downloads that have run (see downloads.rs in the core), in Recent:
+//   those for one profile close together are one entry, the failed ones
+//   with Retry, which locks their profile again. A download that broke off
+//   partway carries on from there when it's tried again, if its server can
+//   send the rest.
 //
-// The status bar button says what's going on: how many are downloading or
-// waiting, or that some failed, standing out (.failed) until the page has
-// been opened since.
+// Activity's button says how many are downloading or waiting (`↓ n`).
 
-import { gameInfo, invoke, listen, run, state, status } from "./state.js";
-import { $, ago, h, openExternal } from "./dom.js";
+import { activity, invoke, listen, run, state, status } from "./state.js";
+import { $, h, openExternal } from "./dom.js";
 import { showProfile } from "./profile.js";
 
 /**
@@ -36,45 +34,13 @@ const active = new Map();
 
 /** The downloads that have run, newest first, as download_history gives them. */
 let history = [];
-/** Which of them the page shows: "all" or "failed". */
-let filter = "all";
 /** The profiles being locked again by Retry, by id. */
 const retrying = new Set();
 
-/** When the page was last open, so failures since then stand out. */
-const SEEN_KEY = "patchwork.downloadsSeen";
-let seen = (() => {
-  try {
-    return Number(localStorage.getItem(SEEN_KEY)) || 0;
-  } catch {
-    return 0;
-  }
-})();
-
-function markSeen() {
-  seen = Date.now();
-  try {
-    localStorage.setItem(SEEN_KEY, String(seen));
-  } catch {
-    // only means failures stand out again next time
-  }
-}
-
-const dialog = $("#downloads-dialog");
-
-/** Opens the Downloads page, if it isn't already. */
-export function showDownloads() {
-  if (!dialog.open) dialog.showModal();
-  markSeen();
-  renderButton();
-}
-
-dialog.addEventListener("close", () => {
-  markSeen();
-  renderButton();
+// What's said on the page is for while it's open.
+$("#activity-dialog").addEventListener("close", () => {
+  $("#downloads-status").hidden = true;
 });
-
-$("#status-downloads").addEventListener("click", showDownloads);
 
 const sameFile = (a, b) =>
   a.game === b.game && a.source === b.source && a.id === b.id && a.file === b.file;
@@ -90,7 +56,7 @@ listen("patchwork://pending", ({ payload }) => {
   profileId = id;
   renderWaiting();
   $("#downloads-status").hidden = true;
-  showDownloads();
+  activity.open();
   // so "Mod Manager Download" links come back here
   invoke("handle_links").catch((err) => status(`Couldn't take links from the browser: ${err}`, true));
 });
@@ -182,7 +148,7 @@ function renderActive() {
   });
   $("#downloads-active-list").replaceChildren(...rows);
   $("#downloads-active").hidden = !rows.length;
-  renderButton();
+  showCount();
 }
 
 // Download from the browser
@@ -190,7 +156,7 @@ function renderActive() {
 function renderWaiting() {
   $("#downloads-list").replaceChildren(...waiting.map(waitingRow));
   $("#downloads-waiting").hidden = !waiting.length;
-  renderButton();
+  showCount();
 }
 
 function waitingRow(item) {
@@ -294,7 +260,7 @@ function loadHistory() {
     } catch {
       return;
     }
-    renderHistory();
+    showHistory();
   }, 250);
 }
 
@@ -303,28 +269,29 @@ function profileOf(record) {
   return record.profile ? state.overview?.profiles.find((p) => p.id === record.profile) : undefined;
 }
 
-/** Profiles that failed downloads can be tried again for, by id. */
-function retryable() {
-  const ids = new Set();
-  for (const r of history) if (r.error && profileOf(r)) ids.add(r.profile);
-  return ids;
-}
+/** How far apart downloads can finish and still be one entry in Recent. */
+const TOGETHER = 2 * 60 * 1000;
 
-const failedSince = (time) => history.filter((r) => r.error && Date.parse(r.finished) > time);
-
-function renderHistory() {
-  const shown = filter === "failed" ? history.filter((r) => r.error) : history;
-  $("#downloads-history").replaceChildren(...shown.map(historyRow));
-  const none = $("#downloads-none");
-  none.hidden = shown.length > 0;
-  none.textContent =
-    filter === "failed" && history.length ? "No downloads failed." : "Nothing's been downloaded yet.";
-  $("#downloads-clear").disabled = !history.length;
-  const retry = $("#downloads-retry-all");
-  const ids = retryable();
-  retry.hidden = ids.size < 2;
-  retry.disabled = [...ids].every((id) => retrying.has(id));
-  renderButton();
+/** The history in runs, newest first: the downloads for one profile (or
+ * from the browser, for none) that finished close together. */
+function runs() {
+  const out = [];
+  let last = null;
+  for (const record of history) {
+    const group = out.at(-1);
+    if (
+      group &&
+      group[0].profile === record.profile &&
+      group[0].game === record.game &&
+      Date.parse(last.finished) - Date.parse(record.finished) <= TOGETHER
+    ) {
+      group.push(record);
+    } else {
+      out.push([record]);
+    }
+    last = record;
+  }
+  return out;
 }
 
 function size(record) {
@@ -332,52 +299,69 @@ function size(record) {
   return megabytes(record.total ?? record.bytes);
 }
 
-function historyRow(record) {
-  const profile = profileOf(record);
-  const game = record.game && state.overview ? gameInfo(record.game)?.name : undefined;
-  const where = [game, profile?.name].filter(Boolean).join(" · ");
-  const details = [where, record.host, size(record), ago(record.finished)].filter(Boolean);
-  if (record.resumed) details.push(`carried on from ${megabytes(record.resumed)}`);
-  const children = [
-    h(
-      "span",
-      { class: "name" },
-      record.name,
-      h("span", { class: "muted details", title: new Date(record.finished).toLocaleString() }, details.join(" · ")),
-      record.error
-        ? h(
-            "span",
-            { class: "error", title: record.error },
-            record.resumable
-              ? `Stopped at ${megabytes(record.bytes)}: ${record.error}. Retry carries on from there.`
-              : `Couldn't download: ${record.error}`,
-          )
-        : null,
-    ),
-  ];
-  if (record.error && profile) {
-    const busy = retrying.has(profile.id);
-    children.push(
-      h(
-        "button",
-        {
-          type: "button",
-          disabled: busy,
-          title: `Lock ${profile.name} again, which downloads what it's missing`,
-          onclick: () => retry([profile.id]),
-        },
-        busy ? "Retrying…" : "Retry",
-      ),
-    );
+/** A download as a line under its entry in Recent. */
+function line(record) {
+  const title = new Date(record.finished).toLocaleString();
+  if (record.error) {
+    const why = record.resumable
+      ? `stopped at ${megabytes(record.bytes)}: ${record.error}. Retry carries on from there.`
+      : `couldn't download: ${record.error}`;
+    return { text: `${record.name}: ${why}`, failed: true, title: `${title}\n${record.error}` };
   }
-  return h("li", { class: `row${record.error ? " failed" : ""}` }, ...children.filter(Boolean));
+  const parts = [record.name, record.host, size(record)];
+  if (record.resumed) parts.push(`carried on from ${megabytes(record.resumed)}`);
+  return { text: parts.filter(Boolean).join(" · "), title };
 }
+
+/** A run of downloads as an entry in Recent (see activity.js). */
+function entry(group) {
+  const failed = group.filter((r) => r.error);
+  const count = group.length;
+  const first = group[0];
+  let message;
+  if (count === 1) message = `${first.error ? "Couldn't download" : "Downloaded"} ${first.name}`;
+  else if (failed.length) message = `Couldn't download ${failed.length} of ${count} mods`;
+  else message = `Downloaded ${count} mods`;
+  return {
+    kind: "download",
+    time: first.finished,
+    game: first.game ?? null,
+    profile: first.profile ?? null,
+    message,
+    failed: failed.length > 0,
+    details: [...failed, ...group.filter((r) => !r.error)].map(line),
+    summary: count === 1 ? "Details" : `${count} downloads`,
+    action: failed.length && first.profile ? { type: "retryDownloads", profile: first.profile } : null,
+  };
+}
+
+/** Gives Activity's Recent the downloads that have run. */
+function showHistory() {
+  activity.recent("downloads", runs().map(entry), clearHistory);
+}
+
+async function clearHistory() {
+  await run("clear_download_history");
+  history = [];
+  showHistory();
+}
+
+// A failed run's Retry button in Recent.
+activity.actions.retryDownloads = {
+  label: "Retry",
+  busyLabel: "Retrying…",
+  title: "Lock the profile again, which downloads what it's missing",
+  disabled: (action) => retrying.has(action.profile),
+  // not for a profile that's been deleted since
+  hidden: (action) => !profileOf(action),
+  run: (action) => retry([action.profile]),
+};
 
 /** Locks profiles `ids` again, one after another, for their failed downloads. */
 async function retry(ids) {
   ids = ids.filter((id) => !retrying.has(id));
   for (const id of ids) retrying.add(id);
-  renderHistory();
+  showHistory();
   try {
     for (const id of ids) {
       try {
@@ -386,7 +370,7 @@ async function retry(ids) {
         // run() has said why; the history shows which failed again
       } finally {
         retrying.delete(id);
-        renderHistory();
+        showHistory();
       }
     }
   } finally {
@@ -394,48 +378,9 @@ async function retry(ids) {
   }
 }
 
-$("#downloads-retry-all").addEventListener("click", () => retry([...retryable()]));
-
-$("#downloads-clear").addEventListener("click", async () => {
-  try {
-    await run("clear_download_history");
-    history = [];
-    renderHistory();
-  } catch {
-    // run() has said why
-  }
-});
-
-for (const tab of $("#downloads-filter").querySelectorAll("[data-filter]")) {
-  tab.addEventListener("click", () => {
-    filter = tab.dataset.filter;
-    for (const t of $("#downloads-filter").querySelectorAll("[data-filter]")) {
-      t.setAttribute("aria-selected", String(t === tab));
-    }
-    renderHistory();
-  });
-}
-
-// The status bar button
-
-function renderButton() {
-  const button = $("#status-downloads");
-  const left = waiting.filter((w) => !w.done).length;
-  const failed = failedSince(seen).length;
-  button.classList.toggle("failed", failed > 0 && !dialog.open);
-  if (active.size) {
-    button.textContent = `Downloading ${active.size}…`;
-    button.title = "Show what's downloading";
-  } else if (left) {
-    button.textContent = `Downloads (${left} left)`;
-    button.title = "Show the mods waiting on downloads from the browser";
-  } else if (failed && !dialog.open) {
-    button.textContent = `${failed} download${failed === 1 ? "" : "s"} failed`;
-    button.title = "Show the downloads that failed, to try them again";
-  } else {
-    button.textContent = "Downloads";
-    button.title = "Show the downloads that have run";
-  }
+/** Says on Activity's button how many are downloading or waiting on the user. */
+function showCount() {
+  activity.downloading(active.size + waiting.filter((w) => !w.done && !w.progress).length);
 }
 
 loadHistory();
