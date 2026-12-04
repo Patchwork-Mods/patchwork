@@ -1,29 +1,29 @@
-// Starting a profile from one box, wherever one's needed: the sidebar's
-// New profile, the Mods tab of a game with none yet, and adding a mod
-// before there's a profile to add it to. What's typed says how: a name
-// makes an empty profile, a sync ticket joins a shared one, an r2modman
-// code or a list of mod links imports one. The button and the hint under
-// it say which, as it's typed, so a wrong guess shows before it's acted on.
-// A single link may be to a pack (a Minecraft modpack, say) rather than a
-// mod: Import asks first, and if it is, opens a dialog to pick which of its
-// versions to import (see packpick.js).
+// Starting a profile. The New profile dialog (#new-profile-dialog), from
+// the sidebar and the game's overview, makes an empty one, imports one from
+// an r2modman code, a list of mod links or a file, or joins one shared with
+// a sync ticket. Pasting a code, links or a ticket anywhere in it picks the
+// right one. A single link may be to a pack (a Minecraft modpack, say)
+// rather than a mod: Import asks first, and if it is, opens a dialog to pick
+// which of its versions to import (see packpick.js).
+//
+// Where only a name is wanted (the Mods tab of a game with no profiles yet,
+// and adding a mod before there's a profile to add it to), there's a box
+// for one in place (profileStarter()). Pasting a code, links or a ticket
+// into the Mods tab's one opens the dialog with it.
 
-import { invoke, run, state, status } from "./state.js";
-import { h } from "./dom.js";
+import { errorText, gameInfo, invokeResolving, profilesOf, run, state, status } from "./state.js";
+import { $, h } from "./dom.js";
 import { pickPackVersion } from "./packpick.js";
 import { openProfile, renderSidebar } from "./profile.js";
 import { joinTicket, showJoined } from "./sync.js";
 import { go } from "./nav.js";
 
-/** Profile names: what create_profile accepts. */
-const NAME = /^[A-Za-z0-9._-]+$/;
+/** The longest a profile name can be; core's `MAX_NAME`. */
+const MAX_NAME = 64;
 /** An iroh-docs ticket: "doc" then base32, as `Share…` makes them. */
 const TICKET = /^doc[a-zA-Z2-7]{40,}$/;
 /** Thunderstore's r2modman codes are UUIDs. */
 const CODE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/** Everything a profile can be started from. */
-export const KINDS = ["name", "ticket", "code", "links"];
 
 /** The links in `text`, if it's nothing but web links, as urls.rs reads them. */
 function linksIn(text) {
@@ -31,97 +31,247 @@ function linksIn(text) {
   return parts.length && parts.every((p) => /^https?:\/\/\S+$/i.test(p)) ? parts : null;
 }
 
-/**
- * What starting a profile from `text` would do, as `{ kind, label, hint }`
- * with `kind` one of `kinds` ("name", "ticket", "code" or "links"), or
- * `{ error }` if it's none of them, or null when nothing's typed.
- */
-export function classify(text, kinds = KINDS) {
-  const t = text.trim();
-  if (!t) return null;
-  const allowed = (kind) => kinds.includes(kind);
-  if (allowed("ticket") && TICKET.test(t)) {
-    return { kind: "ticket", label: "Join", hint: "Joins the profile shared with this ticket" };
-  }
-  if (allowed("code") && CODE.test(t)) {
-    return { kind: "code", label: "Import", hint: "Imports the r2modman profile with this code" };
-  }
-  const links = allowed("links") && linksIn(t);
-  if (links) {
-    const n = links.length;
-    return {
-      kind: "links",
-      label: "Import",
-      hint: `Imports a profile with ${n === 1 ? "this mod" : `these ${n} mods`}`,
-    };
-  }
-  if (allowed("name") && NAME.test(t)) {
-    return { kind: "name", label: "Create", hint: `Creates an empty profile called ${t}` };
-  }
-  return {
-    error: allowed("name")
-      ? "Names can only have letters, numbers, dots, dashes and underscores"
-      : "That isn't something a profile can be started from",
-  };
+/** Why `name` can't be a profile name (see core's `profile_name`), or null. */
+export function nameProblem(name) {
+  const t = name.trim().replace(/\s+/g, " ");
+  if (!t) return "A profile needs a name";
+  if (t.includes("/")) return "Names can't have a /";
+  if ([...t].length > MAX_NAME) return `Names can't be longer than ${MAX_NAME} characters`;
+  return null;
 }
 
 /**
- * Starts a profile of `game` from `text` as classify() read it, returning
- * its id, or null for a ticket that linked computers instead. Throws if it
- * can't, for the caller to show.
+ * What's in `text`, if it's something to start a profile from other than a
+ * name: `{ kind, hint }` with `kind` "ticket", "code" or "links", or
+ * `{ error }` if it looks like one but isn't a whole one. Null otherwise.
  */
-async function start(game, text, { kind }, packVersion = null) {
+export function classify(text) {
   const t = text.trim();
-  switch (kind) {
-    case "name":
-      return invoke("create_profile", { game, name: t });
-    case "code":
-    case "links":
+  if (TICKET.test(t)) return { kind: "ticket", hint: "Joins the profile shared with this ticket" };
+  if (CODE.test(t)) return { kind: "code", hint: "Imports the r2modman profile with this code" };
+  const links = linksIn(t);
+  if (links) {
+    const n = links.length;
+    return { kind: "links", hint: `Imports a profile with ${n === 1 ? "this mod" : `these ${n} mods`}` };
+  }
+  // anything else is a name, unless it's a broken version of one of those
+  if (/^doc[a-zA-Z2-7]{20,}$/.test(t)) return { error: "That looks like part of a sync ticket" };
+  if (/:\/\//.test(t)) return { error: "Paste only links, separated by spaces or commas" };
+  return null;
+}
+
+/**
+ * A free name for a new profile of `game`: `base` if no profile has it
+ * (ignoring case, as core does), otherwise `base` numbered.
+ */
+export function freeName(game, base, numbered = (n) => `${base} ${n}`) {
+  const taken = new Set(profilesOf(game).map((p) => p.name.toLowerCase()));
+  if (!taken.has(base.toLowerCase())) return base;
+  for (let n = 2; ; n++) if (!taken.has(numbered(n).toLowerCase())) return numbered(n);
+}
+
+/** What to call a game's next profile, to begin with. */
+function suggestName(game) {
+  const count = profilesOf(game).length;
+  return count ? freeName(game, `Profile ${count + 1}`, (n) => `Profile ${count + n}`) : "Default";
+}
+
+/** Opens a profile started here, the usual way. */
+async function openStarted(id, from) {
+  state.overview = await run("overview");
+  await go(() => openProfile(id));
+  renderSidebar();
+  if (from === "import") status(`Imported ${state.profile.label}; deploy it to install its mods`);
+}
+
+// The New profile dialog.
+
+const form = $("#new-profile-form");
+const nameInput = form.elements.name;
+/** The game the dialog's making a profile of. */
+let dialogGame = null;
+/** The file chosen to import from, which wins over pasted text. */
+let importFile = null;
+/** The name suggested, so it can make way for the shared one on import. */
+let suggested = "";
+
+const from = () => form.elements.from.value;
+
+function showImportFile(path) {
+  importFile = path;
+  $("#new-profile-file-name").textContent = path ?? "or a profile exported to a file";
+}
+
+/** Shows the parts of the dialog for how the profile's being started. */
+function showFrom() {
+  const way = from();
+  $("#new-profile-import").hidden = way !== "import";
+  $("#new-profile-join").hidden = way !== "join";
+  $("#new-profile-replace").hidden = way !== "import";
+  // a joined profile keeps the name it was shared with
+  $("#new-profile-name").hidden = way === "join";
+  $("#new-profile-name-hint").hidden = way !== "import";
+  if (way === "import" && nameInput.value === suggested) nameInput.value = "";
+  if (way === "empty" && !nameInput.value.trim()) nameInput.value = suggested;
+  nameInput.placeholder = way === "import" ? "The name it was shared with" : "";
+  $("#new-profile-submit").textContent = { empty: "Create", import: "Import", join: "Join" }[way];
+  $("#new-profile-error").hidden = true;
+}
+
+/** Switches to importing or joining from `text`, as classify() read it. */
+function startFrom(text, what) {
+  if (what.kind === "ticket") {
+    form.elements.from.value = "join";
+    form.elements.ticket.value = text.trim();
+  } else {
+    form.elements.from.value = "import";
+    form.elements.text.value = text.trim();
+    showImportFile(null);
+  }
+  showFrom();
+}
+
+/**
+ * Opens the New profile dialog for `game`. `from` is how to start it
+ * ("empty", "import" or "join"), unless `text` (a code, links or a ticket)
+ * says.
+ */
+export function openNewProfile(game, { from: way = "empty", text = "" } = {}) {
+  dialogGame = game;
+  form.reset();
+  showImportFile(null);
+  suggested = suggestName(game);
+  nameInput.value = suggested;
+  $("#new-profile-title").textContent = `New ${gameInfo(game).name} profile`;
+  form.elements.from.value = way;
+  const what = text && classify(text);
+  if (what?.kind) startFrom(text, what);
+  else showFrom();
+  $("#new-profile-dialog").showModal();
+  const focus = { empty: nameInput, import: form.elements.text, join: form.elements.ticket }[from()];
+  focus.focus();
+  if (focus === nameInput) nameInput.select();
+}
+
+for (const radio of form.elements.from) radio.addEventListener("change", showFrom);
+
+// Pasting a code, links or a ticket where it doesn't go moves it to where
+// it does. Typing is left alone: a name can be anything.
+for (const [field, kinds] of [
+  [nameInput, ["ticket", "code", "links"]],
+  [form.elements.text, ["ticket"]],
+  [form.elements.ticket, ["code", "links"]],
+]) {
+  field.addEventListener("paste", (e) => {
+    const text = e.clipboardData?.getData("text/plain") ?? "";
+    const what = classify(text);
+    if (!what?.kind || !kinds.includes(what.kind)) return;
+    e.preventDefault();
+    startFrom(text, what);
+    (what.kind === "ticket" ? form.elements.ticket : form.elements.text).focus();
+  });
+}
+
+form.elements.text.addEventListener("input", () => showImportFile(null));
+
+$("#new-profile-file").addEventListener("click", async () => {
+  try {
+    const path = await window.__TAURI__.dialog.open({ directory: false, multiple: false });
+    if (path) {
+      showImportFile(path);
+      form.elements.text.value = "";
+    }
+  } catch (err) {
+    status(String(err), true);
+  }
+});
+
+form.querySelector("[value=cancel]").addEventListener("click", () => {
+  $("#new-profile-dialog").close();
+});
+
+/**
+ * Starts the profile as the dialog says: resolves to its id, null if a
+ * ticket linked computers instead, or false if the user backed out. Throws
+ * what's wrong, for the dialog to show.
+ */
+async function startFromDialog(game) {
+  const name = nameInput.value.trim();
+  switch (from()) {
+    case "empty": {
+      const problem = nameProblem(name);
+      if (problem) throw new Error(problem);
+      return invokeResolving("create_profile", { game, name });
+    }
+    case "import": {
+      const text = form.elements.text.value.trim();
+      if (!importFile && !text) throw new Error("Paste a code or links, or choose a file");
+      if (name && nameProblem(name)) throw new Error(nameProblem(name));
+      // a link to a pack asks which of its versions to import
+      const packVersion = importFile ? null : await askPackVersion(game, text);
+      if (packVersion === false) return false;
       status("Importing…");
-      return invoke("import_profile", { input: { text: t }, game, name: null, replace: false, packVersion });
-    case "ticket": {
-      const joined = await joinTicket(t);
-      // Joining opens the profile wherever it belongs, which may be another game.
-      await showJoined(joined);
-      return joined.kind === "devices" ? null : joined.id;
+      return invokeResolving("import_profile", {
+        input: importFile ? { path: importFile } : { text },
+        game,
+        name: name || null,
+        replace: form.elements.replace.checked,
+        packVersion,
+      });
+    }
+    case "join": {
+      const ticket = form.elements.ticket.value.trim();
+      if (!ticket) throw new Error("Paste the ticket you were sent");
+      return joinTicket(ticket);
     }
   }
 }
 
-/** Opens a profile started here, the usual way. */
-async function openStarted(id, kind) {
-  if (kind === "ticket") return; // showJoined() has
-  state.overview = await run("overview");
-  await go(() => openProfile(id));
-  renderSidebar();
-  if (kind !== "name") status(`Imported ${state.profile.label}; deploy it to install its mods`);
-}
+form.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const submit = $("#new-profile-submit");
+  const error = $("#new-profile-error");
+  const way = from();
+  submit.disabled = true;
+  error.hidden = true;
+  let started;
+  try {
+    started = await startFromDialog(dialogGame);
+  } catch (err) {
+    error.textContent = errorText(err);
+    error.hidden = false;
+    if (way === "import") status("Couldn't import the profile", true);
+    return;
+  } finally {
+    submit.disabled = false;
+  }
+  if (started === false) return;
+  $("#new-profile-dialog").close();
+  // Joining opens the profile wherever it belongs, which may be another game.
+  if (way === "join") await showJoined(started);
+  else await openStarted(started, way);
+});
+
+// Starting one from a name, in place.
 
 /**
- * A form to start a profile of `game` from. Options:
+ * A form to start a profile of `game` from a name. Options:
  *
- * - `kinds`: what it takes (see classify()); all of them by default.
  * - `value`: what's in the box to begin with.
- * - `placeholder`: the box's placeholder.
  * - `id`: the form's id, for themes.
- * - `onStarted(id, kind)`: called once it's started, in place of opening it;
- *   `id` is null if a ticket linked computers rather than joining a profile.
+ * - `more`: whether a code, links or a ticket pasted in it opens the New
+ *   profile dialog with it, rather than being taken as a name.
+ * - `onStarted(id)`: called once it's made, in place of opening it.
  */
 export function profileStarter(game, options = {}) {
-  const {
-    kinds = KINDS,
-    value = "",
-    placeholder = kinds.length > 1 ? "Name, code, links or ticket" : "Name",
-    id = null,
-    onStarted = openStarted,
-  } = options;
+  const { value = "", id = null, more = false, onStarted = (id) => openStarted(id, "empty") } = options;
   const input = h("input", {
     name: "name",
-    placeholder,
+    placeholder: more ? "Name, or paste a code, links or ticket" : "Name",
     autocomplete: "off",
     spellcheck: "false",
-    "aria-label":
-      kinds.length > 1 ? "Profile name, or a code, links or ticket to start it from" : "Profile name",
+    maxlength: String(MAX_NAME),
+    "aria-label": "Profile name",
   });
   input.value = value;
   const submit = h("button", { type: "submit", class: "primary" }, "Create");
@@ -135,9 +285,19 @@ export function profileStarter(game, options = {}) {
     error,
   );
 
+  /** What submitting would do: `{ hint, kind? }`, `{ error }` or null. */
+  function read() {
+    const t = input.value.trim();
+    if (!t) return null;
+    const what = more ? classify(t) : null;
+    if (what) return what;
+    const problem = nameProblem(t);
+    return problem ? { error: problem } : { hint: `Creates an empty profile called ${t}` };
+  }
+
   function render() {
-    const what = classify(input.value, kinds);
-    submit.textContent = what?.label ?? "Create";
+    const what = read();
+    submit.textContent = what?.kind ? (what.kind === "ticket" ? "Join…" : "Import…") : "Create";
     submit.disabled = !what || !!what.error;
     hint.textContent = what ? (what.error ?? what.hint) : "";
     hint.classList.toggle("error", !!what?.error);
@@ -163,18 +323,23 @@ export function profileStarter(game, options = {}) {
     e.preventDefault();
     // it may be in a card or next to another form, which shouldn't see it
     e.stopPropagation();
-    const what = classify(input.value, kinds);
+    const what = read();
     if (!what || what.error) return;
+    if (what.kind) {
+      // the dialog has the rest: a name for an import, the file option...
+      openNewProfile(game, { text: input.value });
+      input.value = "";
+      render();
+      return;
+    }
     submit.disabled = true;
     input.disabled = true;
     error.hidden = true;
     let started;
     try {
-      const packVersion = what.kind === "links" ? await askPackVersion(game, input.value) : null;
-      if (packVersion === false) return;
-      started = await start(game, input.value, what, packVersion);
+      started = await invokeResolving("create_profile", { game, name: input.value.trim() });
     } catch (err) {
-      error.textContent = String(err);
+      error.textContent = errorText(err);
       error.hidden = false;
       return;
     } finally {
@@ -183,7 +348,7 @@ export function profileStarter(game, options = {}) {
     }
     input.value = "";
     render();
-    await onStarted(started, what.kind);
+    await onStarted(started);
   });
 
   render();
@@ -198,7 +363,7 @@ export function profileStarter(game, options = {}) {
 export async function askPackVersion(game, text) {
   if (/[\s,]/.test(text.trim())) return null;
   status("Looking at the link…");
-  const found = await invoke("find_pack", { game, text });
+  const found = await invokeResolving("find_pack", { game, text });
   status("");
   if (!found?.versions.length) return null;
   return (await pickPackVersion(found)) ?? false;
@@ -229,8 +394,7 @@ export function askForProfile(container, { after = false, text = "Make a profile
         h("button", { type: "button", class: "link", onclick: () => done(null) }, "Cancel"),
       ),
       profileStarter(state.game, {
-        kinds: ["name"],
-        value: "Default",
+        value: suggestName(state.game),
         onStarted: async (id) => {
           state.overview = await run("overview");
           // The same as switching to it, but without forgetting the search.

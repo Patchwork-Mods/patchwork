@@ -132,7 +132,7 @@ How today's dialogs sort out (first pass):
 
 - **To pages**: `settings-dialog`, `game-settings-dialog`,
   `profile-settings-dialog` (→ Settings tab), `downloads-dialog` (now
-  part of Activity), `history-dialog`, `share-dialog`, `export-dialog`, `import-dialog`,
+  part of Activity), `history-dialog`, `share-dialog`, `export-dialog`,
   `game-log-dialog`, `changelog-dialog`.
 - **To the details panel**: `edit-mod-dialog`, `game-versions-dialog`,
   `conflicts-dialog`, `requirements-dialog`, `options-dialog` (when it's
@@ -141,7 +141,9 @@ How today's dialogs sort out (first pass):
   `remove-dialog`, `delete-profile-dialog`, `profile-name-dialog`,
   `folder-name-dialog`, `sign-in-dialog`, `blocker-dialog`,
   `self-update-dialog`, `daemon-offer-dialog`,
-  `store-clean-dialog`, `data-move-dialog`, `join-dialog`,
+  `store-clean-dialog`, `data-move-dialog`, `new-profile-dialog`
+  (making, importing or joining a profile; it took over `import-dialog`
+  and `join-dialog`),
   `other-folders-dialog`, `capture-dialog`, `game-dialog`.
 - **Decided**: `warnings-dialog`, `missed-dialog` and `downloads-dialog`
   became one Activity page; see [activity.md](activity.md).

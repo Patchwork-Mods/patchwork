@@ -100,15 +100,9 @@
 				</button>
 			</div>
 			<nav id="profiles" aria-label="Profiles"></nav>
-			<!-- A name, code, links or ticket in one box (#new-profile-start);
-			     see profilestart.js. -->
-			<div id="new-profile" class="stack">
-				<h2>New profile</h2>
-				<div id="new-profile-start"></div>
-				<div class="row">
-					<button type="button" id="import-profile">Import…</button>
-					<button type="button" id="join-profile" title="Join a profile someone shared with you, with their ticket">Join…</button>
-				</div>
+			<!-- Opens #new-profile-dialog; see profilestart.js. -->
+			<div id="new-profile">
+				<button type="button" id="new-profile-button" title="Make, import or join a profile"><span aria-hidden="true">+</span><span class="new-profile-label"> New profile</span></button>
 			</div>
 		</aside>
 
@@ -222,7 +216,7 @@
 						links, or a sync ticket someone shared with you.</p>
 					<div id="no-profile-start"></div>
 					<p class="muted no-profile-more">
-						<button type="button" class="link" id="no-profile-import">Import a file</button>
+						<button type="button" class="link" id="no-profile-more">Import a file…</button>
 					</p>
 				</section>
 				<!-- One box for both searching this profile's mods and adding one
@@ -922,14 +916,68 @@
 			<form id="profile-name-form" method="dialog" class="stack">
 				<h2 id="profile-name-title"></h2>
 				<label class="field">
-					<span>Name <small class="muted">letters, digits, <code>-</code>, <code>_</code>
-							or <code>.</code></small></span>
-					<input name="name" required pattern="[A-Za-z0-9._\-]+" autocomplete="off">
+					<span>Name</span>
+					<input name="name" required maxlength="64" autocomplete="off">
 				</label>
 				<p id="profile-name-error" class="error" hidden></p>
 				<div class="row end">
 					<button type="button" value="cancel" formnovalidate>Cancel</button>
 					<button type="submit" id="profile-name-submit" class="primary"></button>
+				</div>
+			</form>
+		</dialog>
+
+		<!-- Starting a profile: empty, imported from a code, links or a file,
+		     or joined with a sync ticket; see profilestart.js. -->
+		<dialog id="new-profile-dialog">
+			<form id="new-profile-form" method="dialog" class="stack">
+				<h2 id="new-profile-title">New profile</h2>
+				<div class="option-cards" role="radiogroup" aria-label="Start from">
+					<label class="option-card">
+						<input type="radio" name="from" value="empty" checked>
+						<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+						<b>Empty</b>
+						<small class="muted">Add mods as you go.</small>
+					</label>
+					<label class="option-card">
+						<input type="radio" name="from" value="import">
+						<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 17v3h16v-3"/></svg>
+						<b>Import</b>
+						<small class="muted">From a code, links or a file.</small>
+					</label>
+					<label class="option-card">
+						<input type="radio" name="from" value="join">
+						<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M19 8v6M16 11h6"/></svg>
+						<b>Join</b>
+						<small class="muted">One shared with you.</small>
+					</label>
+				</div>
+				<div id="new-profile-import" class="field" hidden>
+					<label for="new-profile-text">Paste an r2modman code or a list of mod links</label>
+					<textarea id="new-profile-text" name="text" rows="3" autocomplete="off" spellcheck="false"></textarea>
+					<div class="row">
+						<button type="button" id="new-profile-file">Choose a file…</button>
+						<span id="new-profile-file-name" class="muted">or a profile exported to a file</span>
+					</div>
+				</div>
+				<div id="new-profile-join" class="field" hidden>
+					<label for="new-profile-ticket">Paste the ticket someone made with <b>Share…</b></label>
+					<textarea id="new-profile-ticket" name="ticket" rows="3" autocomplete="off" spellcheck="false"></textarea>
+					<small class="muted">Their Patchwork has to be open. The profile keeps the name it was shared with, and
+						nothing deploys until you do.</small>
+				</div>
+				<label id="new-profile-name" class="field">
+					<span>Name <small id="new-profile-name-hint" class="muted" hidden>optional</small></span>
+					<input name="name" maxlength="64" autocomplete="off" spellcheck="false">
+				</label>
+				<label id="new-profile-replace" class="row" hidden>
+					<input type="checkbox" name="replace">
+					<span>Update the profile if it's already here, rather than failing</span>
+				</label>
+				<p id="new-profile-error" class="error" hidden></p>
+				<div class="row end">
+					<button type="button" value="cancel" formnovalidate>Cancel</button>
+					<button type="submit" id="new-profile-submit" class="primary">Create</button>
 				</div>
 			</form>
 		</dialog>
@@ -985,33 +1033,6 @@
 			</form>
 		</dialog>
 
-		<dialog id="import-dialog">
-			<form id="import-form" method="dialog" class="stack">
-				<h2 id="import-title">Import a profile</h2>
-				<div class="field">
-					<label for="import-text">Paste a code or a list of links</label>
-					<textarea id="import-text" name="text" rows="4" autocomplete="off"></textarea>
-				</div>
-				<div class="row">
-					<button type="button" id="import-file">Choose a file…</button>
-					<span id="import-file-name" class="muted">or a profile exported to a file</span>
-				</div>
-				<label class="field">
-					<span>Name <small class="muted">optional; defaults to the name it was shared with</small></span>
-					<input name="name" pattern="[A-Za-z0-9._\-]+" autocomplete="off">
-				</label>
-				<label class="row">
-					<input type="checkbox" name="replace">
-					<span>Update the profile if it's already here, rather than failing</span>
-				</label>
-				<p id="import-error" class="error" hidden></p>
-				<div class="row end">
-					<button type="button" value="cancel" formnovalidate>Cancel</button>
-					<button type="submit" class="primary">Import</button>
-				</div>
-			</form>
-		</dialog>
-
 		<!-- Picking which version of a pack (a Minecraft modpack, say) to import,
 		     when a link is to one; see packpick.js. The filters and rows come
 		     from the pack. -->
@@ -1050,9 +1071,9 @@
 			</form>
 		</dialog>
 
-		<!-- Sharing a profile with friends or for others to follow, joining one
-		     shared from elsewhere, and linking the user's own computers; see
-		     sync.js. -->
+		<!-- Sharing a profile with friends or for others to follow, and linking
+		     the user's own computers; see sync.js. Joining one is in
+		     #new-profile-dialog. -->
 		<dialog id="share-dialog">
 			<form id="share-form" method="dialog" class="stack">
 				<h2 id="share-title">Share profile</h2>
@@ -1081,8 +1102,8 @@
 					<small class="muted">Just for your own computers? Use <button type="button" id="share-computers" class="link">My computers</button>.</small>
 				</div>
 				<div id="share-ticket" class="field" hidden>
-					<label for="share-text">Send this ticket; they choose <b>Join…</b>
-						and paste it</label>
+					<label for="share-text">Send this ticket; they choose <b>New profile</b>,
+						then <b>Join</b>, and paste it</label>
 					<textarea id="share-text" name="ticket" readonly rows="4"></textarea>
 					<small id="share-note" class="muted"></small>
 				</div>
@@ -1093,22 +1114,6 @@
 					<button type="button" value="cancel" formnovalidate>Close</button>
 					<button type="button" id="share-copy" hidden>Copy</button>
 					<button type="submit" id="share-submit" class="primary">Create ticket</button>
-				</div>
-			</form>
-		</dialog>
-
-		<dialog id="join-dialog">
-			<form id="join-form" method="dialog" class="stack">
-				<h2>Join a shared profile</h2>
-				<div class="field">
-					<label for="join-text">Paste the ticket someone made with <b>Share…</b></label>
-					<textarea id="join-text" name="ticket" rows="4" autocomplete="off" spellcheck="false"></textarea>
-					<small class="muted">Their Patchwork has to be open. Nothing deploys until you do.</small>
-				</div>
-				<p id="join-error" class="error" hidden></p>
-				<div class="row end">
-					<button type="button" value="cancel" formnovalidate>Cancel</button>
-					<button type="submit" id="join-submit" class="primary">Join</button>
 				</div>
 			</form>
 		</dialog>

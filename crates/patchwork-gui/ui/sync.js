@@ -268,47 +268,6 @@ $("#share-leave").addEventListener("click", async () => {
   renderSidebar();
 });
 
-// Joining, from the sidebar. The profile can be for any game, so it's
-// opened wherever it belongs.
-
-const joinForm = $("#join-form");
-
-$("#join-profile").addEventListener("click", () => {
-  joinForm.reset();
-  $("#join-error").hidden = true;
-  $("#join-dialog").showModal();
-});
-
-joinForm.querySelector("[value=cancel]").addEventListener("click", () => {
-  $("#join-dialog").close();
-});
-
-joinForm.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const ticket = joinForm.elements.ticket.value.trim();
-  const error = $("#join-error");
-  if (!ticket) {
-    error.textContent = "Paste the ticket you were sent.";
-    error.hidden = false;
-    return;
-  }
-  const submit = $("#join-submit");
-  submit.disabled = true;
-  error.hidden = true;
-  let joined;
-  try {
-    joined = await joinTicket(ticket);
-  } catch (err) {
-    error.textContent = String(err);
-    error.hidden = false;
-    return;
-  } finally {
-    submit.disabled = false;
-  }
-  $("#join-dialog").close();
-  await showJoined(joined);
-});
-
 /**
  * Joins what `ticket` was made for: a shared profile, or the user's other
  * computers. Throws if it can't, for the caller to show; showJoined() then

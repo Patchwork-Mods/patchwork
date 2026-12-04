@@ -27,7 +27,7 @@ import { renderPlay } from "./play.js";
 import { go } from "./nav.js";
 import { setupSummary } from "./setup.js";
 import { showGameVersions } from "./gameversions.js";
-import { askPackVersion, profileStarter } from "./profilestart.js";
+import { freeName, nameProblem, openNewProfile, profileStarter } from "./profilestart.js";
 import { renderNotices } from "./requirements.js";
 import { gameArt } from "./games.js";
 import { leaveOverview, overviewShown, renderOverview, showOverview } from "./overview.js";
@@ -63,7 +63,6 @@ export function renderSidebar() {
     ),
   );
   $("#game-art").replaceWith(gameArt(game, "game-art"));
-  mountStarter("#new-profile-start", game.id, { placeholder: "Name, code or ticket" });
   const ps = profilesOf(game.id);
   // profiles with folders of their own can differ a lot, so say how
   const summaries = game.ownFolders;
@@ -82,7 +81,7 @@ export function renderSidebar() {
         h("span", { class: "profile-name" }, p.name),
         summaries && p.summary && h("span", { class: "profile-summary muted" }, p.summary),
         // in the compact sidebar (see sidebar.js)
-        h("span", { class: "profile-short", "aria-hidden": "true" }, [...p.name].slice(0, 3).join("")),
+        h("span", { class: "profile-short", "aria-hidden": "true" }, shortName(p.name)),
         p.sync &&
           h(
             "span",
@@ -184,7 +183,7 @@ export function renderProfile({ keepMods = false } = {}) {
     $("#profile-title").textContent = game.name;
     $("#profile-meta").textContent = "No profile yet";
     $("#no-profile-title").textContent = `No profiles for ${game.name} yet`;
-    mountStarter("#no-profile-start", game.id);
+    mountStarter("#no-profile-start", game.id, { more: true, value: "Default" });
     $("#mods").replaceChildren();
     $("#hidden-mods").hidden = true;
     $("#dependencies").hidden = true;
@@ -309,6 +308,16 @@ export function issueAction(p, i, { done } = {}) {
 }
 
 /**
+ * What the compact sidebar shows for a profile: the first three letters
+ * of a one-word name, or the initials of a longer one ("My Mods" is MM).
+ */
+function shortName(name) {
+  const words = name.split(/\s+/).filter(Boolean);
+  if (words.length < 2) return [...name].slice(0, 3).join("");
+  return words.slice(0, 3).map((w) => [...w][0].toUpperCase()).join("");
+}
+
+/**
  * Puts a profile starter for `game` in `selector`, unless one's there for it
  * already, so re-rendering doesn't lose what's typed in it.
  */
@@ -319,7 +328,8 @@ function mountStarter(selector, game, options) {
   el.replaceChildren(profileStarter(game, options));
 }
 
-$("#no-profile-import").addEventListener("click", () => $("#import-profile").click());
+$("#no-profile-more").addEventListener("click", () => openNewProfile(state.game, { from: "import" }));
+$("#new-profile-button").addEventListener("click", () => openNewProfile(state.game));
 
 // Right-clicking a profile in the sidebar: rename, duplicate, export or
 // delete it. Delete asks again in a dialog before anything is deleted.
@@ -395,20 +405,23 @@ $("#rename-profile").addEventListener("click", () => {
   askName(`Rename ${profile.label}`, "Rename", profile.name, async (name) => {
     await invoke("rename_profile", { id: profile.id, name });
     state.overview = await run("overview");
+    // as core tidied it up
+    const renamed = state.overview.profiles.find((p) => p.id === profile.id) ?? { name, label: profile.label };
     if (state.profile?.id === profile.id) {
-      state.profile.name = name;
-      state.profile.label = `${profile.game}/${name}`;
-      $("#profile-title").textContent = name;
+      state.profile.name = renamed.name;
+      state.profile.label = renamed.label;
+      $("#profile-title").textContent = renamed.name;
     }
     renderSidebar();
-    status(`Renamed ${profile.label} to ${name}`);
+    status(`Renamed ${profile.label} to ${renamed.name}`);
   });
 });
 
 $("#duplicate-profile").addEventListener("click", () => {
   closeProfileMenu();
   const profile = menuProfile;
-  askName(`Duplicate ${profile.label}`, "Duplicate", `${profile.name}-copy`, async (name) => {
+  const copyName = freeName(profile.game, `${profile.name} (copy)`, (n) => `${profile.name} (copy ${n})`);
+  askName(`Duplicate ${profile.label}`, "Duplicate", copyName, async (name) => {
     const id = await invoke("duplicate_profile", { id: profile.id, name });
     state.overview = await run("overview");
     await go(() => switchProfile(id));
@@ -445,9 +458,12 @@ nameForm.addEventListener("submit", async (e) => {
   const submit = $("#profile-name-submit");
   submit.disabled = true;
   try {
-    await nameAction(nameForm.elements.name.value.trim());
+    const name = nameForm.elements.name.value;
+    const problem = nameProblem(name);
+    if (problem) throw new Error(problem);
+    await nameAction(name.trim());
   } catch (err) {
-    $("#profile-name-error").textContent = String(err);
+    $("#profile-name-error").textContent = errorText(err);
     $("#profile-name-error").hidden = false;
     return;
   } finally {
@@ -545,80 +561,6 @@ exportForm.addEventListener("submit", async (e) => {
 });
 
 $("#export-copy").addEventListener("click", () => copyText(exportForm.elements.text));
-
-// Importing, into the game that's open: from pasted text, or from a file.
-
-const importForm = $("#import-form");
-/** The file chosen to import from, which wins over pasted text. */
-let importFile = null;
-
-function showImportFile(path) {
-  importFile = path;
-  $("#import-file-name").textContent = path ?? "or a profile exported to a file";
-}
-
-$("#import-profile").addEventListener("click", () => {
-  importForm.reset();
-  showImportFile(null);
-  $("#import-title").textContent = `Import a ${gameInfo(state.game).name} profile`;
-  $("#import-error").hidden = true;
-  $("#import-dialog").showModal();
-});
-
-$("#import-file").addEventListener("click", async () => {
-  try {
-    const path = await window.__TAURI__.dialog.open({ directory: false, multiple: false });
-    if (path) {
-      showImportFile(path);
-      importForm.elements.text.value = "";
-    }
-  } catch (err) {
-    status(String(err), true);
-  }
-});
-
-importForm.elements.text.addEventListener("input", () => showImportFile(null));
-
-importForm.querySelector("[value=cancel]").addEventListener("click", () => {
-  $("#import-dialog").close();
-});
-
-importForm.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const text = importForm.elements.text.value.trim();
-  const error = $("#import-error");
-  if (!importFile && !text) {
-    error.textContent = "Paste a code or links, or choose a file.";
-    error.hidden = false;
-    return;
-  }
-  const submit = importForm.querySelector("[type=submit]");
-  submit.disabled = true;
-  error.hidden = true;
-  let id;
-  try {
-    // a link to a pack asks which of its versions to import
-    const packVersion = importFile ? null : await askPackVersion(state.game, text);
-    if (packVersion === false) return;
-    id = await invoke("import_profile", {
-      input: importFile ? { path: importFile } : { text },
-      game: state.game,
-      name: importForm.elements.name.value.trim() || null,
-      replace: importForm.elements.replace.checked,
-      packVersion,
-    });
-  } catch (err) {
-    error.textContent = String(err);
-    error.hidden = false;
-    return;
-  } finally {
-    submit.disabled = false;
-  }
-  $("#import-dialog").close();
-  state.overview = await run("overview");
-  await go(() => openProfile(id));
-  status(`Imported ${state.profile.label}; deploy it to install its mods`);
-});
 
 /** Asks before deleting a profile; resolves to whether to go ahead. */
 function confirmDelete(profile) {

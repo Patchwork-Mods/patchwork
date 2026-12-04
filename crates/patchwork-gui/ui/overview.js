@@ -21,7 +21,7 @@ import { openProfileMenu, switchProfile } from "./profile.js";
 import { tabCounts } from "./kinds.js";
 import { go } from "./nav.js";
 import { gameArt, showGames } from "./games.js";
-import { profileStarter } from "./profilestart.js";
+import { openNewProfile } from "./profilestart.js";
 
 const page = $("#profile-overview");
 
@@ -152,36 +152,19 @@ function card(p) {
   );
 }
 
-/**
- * The card for starting a profile, kept from one render to the next for the
- * same game, so what's typed in it stays.
- */
-let addCard = null;
-function newProfileCard(game) {
-  if (addCard?.dataset.game === game.id) return addCard;
-  addCard = h(
+/** The card for starting a profile, which opens the New profile dialog. */
+const newProfileCard = (game) =>
+  h(
     "li",
-    { class: "profile-card add", "data-game": game.id },
-    h("h3", {}, "New profile"),
-    profileStarter(game.id),
+    { class: "profile-card add" },
     h(
-      "div",
-      { class: "row" },
-      // the sidebar's, which are hidden meanwhile
-      h("button", { type: "button", onclick: () => $("#import-profile").click() }, "Import…"),
-      h(
-        "button",
-        {
-          type: "button",
-          title: "Join a profile someone shared with you, with their ticket",
-          onclick: () => $("#join-profile").click(),
-        },
-        "Join…",
-      ),
+      "button",
+      { type: "button", class: "new-profile-card", onclick: () => openNewProfile(game.id) },
+      h("span", { class: "new-profile-plus", "aria-hidden": "true" }, "+"),
+      h("b", {}, "New profile"),
+      h("small", { class: "muted" }, "Empty, imported, or shared with you"),
     ),
   );
-  return addCard;
-}
 
 const drawCards = (game) =>
   $("#overview-cards").replaceChildren(...profilesOf(game.id).map(card), newProfileCard(game));

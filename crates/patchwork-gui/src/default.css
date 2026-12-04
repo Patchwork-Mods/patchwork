@@ -700,7 +700,7 @@ body[data-sidebar="collapsed"] #sidebar:not([data-open]) {
   #sidebar-collapse,
   #game-title,
   .profile-name,
-  #new-profile>* {
+  .new-profile-label {
     display: none;
   }
 
@@ -737,15 +737,9 @@ body[data-sidebar="collapsed"] #sidebar:not([data-open]) {
     display: none;
   }
 
-  /* where the New profile box is, a + */
-  #new-profile::before {
-    content: "+";
-    display: grid;
-    place-items: center;
-    height: 32px;
-    border: 1px dashed var(--pw-border);
-    border-radius: var(--pw-radius);
-    color: var(--pw-muted);
+  /* New profile is just its + */
+  #new-profile-button {
+    padding-inline: 2px;
     font-size: 18px;
   }
 }
@@ -1207,8 +1201,50 @@ body[data-screen="game"][data-view="overview"] #sidebar {
   margin: 0;
 }
 
-#new-profile>.row>button {
-  flex: 1;
+/* The sidebar's New profile, and the overview's card for it, which open
+   #new-profile-dialog. */
+#new-profile-button {
+  width: 100%;
+  /* at least; a theme's padding can make it taller */
+  min-height: 32px;
+  border: 1px dashed var(--pw-border);
+  background: none;
+  color: var(--pw-muted);
+}
+
+#new-profile-button:hover {
+  color: var(--pw-text);
+  background: var(--pw-hover);
+}
+
+.new-profile-card {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 4px;
+  width: 100%;
+  height: 100%;
+  border: none;
+  background: none;
+}
+
+.new-profile-plus {
+  font-size: 28px;
+  line-height: 1;
+  color: var(--pw-muted);
+}
+
+.profile-card.add:has(.new-profile-card) {
+  padding: 0;
+  cursor: pointer;
+}
+
+.profile-card.add:has(.new-profile-card:hover) {
+  border-color: var(--pw-accent);
+}
+
+#new-profile-dialog {
+  width: min(560px, 92vw);
 }
 
 /* Asking for a profile, in a search result or under the link box, before a
