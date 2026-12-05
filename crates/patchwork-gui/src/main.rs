@@ -47,7 +47,9 @@ use patchwork_core::options::Answer;
 use patchwork_core::order::{self, SortKey};
 use patchwork_core::paths::Paths;
 use patchwork_core::profile::{Folder, Profile, ProfileMod, ProfileRef};
-use patchwork_core::search::{Category, HiddenMods, ModSummary, SearchPage, SearchQuery, SortBy};
+use patchwork_core::search::{
+    Category, HiddenMods, ModSummary, SearchPage, SearchQuery, SearchSort,
+};
 use patchwork_core::set::{FolderSource, OtherFolder};
 use patchwork_core::settings::{Origin, SettingState};
 use patchwork_core::source::{FileChoice, ModSpec, SourceFile};
@@ -465,7 +467,7 @@ impl PlanSummary {
 }
 
 /// The orders each search source can sort its results in, by source id.
-type SearchSorts = BTreeMap<String, Vec<SortBy>>;
+type SearchSorts = BTreeMap<String, Vec<SearchSort>>;
 
 /// The sources `game`'s mods can be searched on, and the orders each sorts by.
 fn search_sources(pw: &Patchwork, game: &str) -> CmdResult<(Vec<String>, SearchSorts)> {
@@ -1801,6 +1803,14 @@ fn set_hidden_tags(app: State<'_, App>, id: String, tags: Vec<String>) -> CmdRes
         .map_err(msg)
 }
 
+/// The fields the profile's mods can usefully be sorted by (as `sort_mods`
+/// takes them), going by what their sources say they give.
+#[tauri::command]
+fn list_sorts(app: State<'_, App>, id: String) -> CmdResult<Vec<&'static str>> {
+    let sorts = app.pw.list_sorts(&profile_ref(&id)?).map_err(msg)?;
+    Ok(sorts.into_iter().map(|f| f.as_str()).collect())
+}
+
 /// Sorts the profile's mods once by `keys` (written as `patchwork sort --by`
 /// takes them, e.g. `dependents:desc`) and saves the new order. Returns the
 /// order the mods were in before, for undoing it with `reorder_mods`, or
@@ -2393,7 +2403,8 @@ struct Search {
     game: String,
     source: String,
     text: String,
-    sort: Option<SortBy>,
+    /// A sort's id, or what it orders by (see `SearchSort::find`).
+    sort: Option<String>,
     /// Category ids; mods must be in at least one of them.
     categories: Vec<String>,
     /// Category ids; mods in any of them are left out.
@@ -3400,6 +3411,7 @@ fn main() {
             use_folder,
             include_set,
             unlink_set,
+            list_sorts,
             sort_mods,
             reorder_mods,
             list,

@@ -4,7 +4,8 @@ use patchwork_core::Result;
 use patchwork_core::changelog::ChangelogEntry;
 use patchwork_core::compat::{self, Fit, GameVersions};
 use patchwork_core::game::GameDef;
-use patchwork_core::search::{Category, ModSummary, SearchPage, SearchQuery, SortBy};
+use patchwork_core::order::SortField;
+use patchwork_core::search::{Category, ModSummary, SearchPage, SearchQuery, SearchSort};
 use patchwork_core::settings::{SettingKind, SettingSpec};
 use patchwork_core::source::FileChoice;
 use patchwork_core::source::{
@@ -846,8 +847,13 @@ impl Source for Nexus {
         }))
     }
 
-    fn search_sorts(&self) -> &[SortBy] {
-        &SortBy::ALL
+    /// Nexus doesn't say what a mod needs.
+    fn list_sorts(&self) -> &[SortField] {
+        &[SortField::Tags, SortField::Updated]
+    }
+
+    fn search_sorts(&self) -> &[SearchSort] {
+        &search::SORTS
     }
 
     /// Category ids are their names, e.g. `User Interface`.

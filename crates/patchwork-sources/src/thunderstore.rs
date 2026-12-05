@@ -6,7 +6,8 @@ use async_trait::async_trait;
 use jiff::Timestamp;
 use patchwork_core::Result;
 use patchwork_core::changelog::{ChangelogEntry, split_markdown};
-use patchwork_core::search::{Category, ModSummary, SearchPage, SearchQuery, SortBy};
+use patchwork_core::order::SortField;
+use patchwork_core::search::{Category, ModSummary, SearchPage, SearchQuery, SearchSort, SortBy};
 use patchwork_core::source::{
     ArtifactFormat, ArtifactLocation, Dependency, ModSpec, Need, ResolvedMod, SoftDependency,
     Source, SourceContext, VersionReq, url_parts,
@@ -297,16 +298,19 @@ fn sort_versions(mut versions: Vec<ListedVersion>) -> Vec<String> {
     versions.into_iter().map(|v| v.version_number).collect()
 }
 
-fn ordering(sort: SortBy) -> &'static str {
-    match sort {
-        SortBy::Downloads => "most-downloaded",
-        SortBy::Updated => "last-updated",
-        SortBy::Newest => "newest",
-        SortBy::Rating => "top-rated",
-        // not in search_sorts
-        SortBy::Relevance => "most-downloaded",
-    }
-}
+/// Thunderstore's orderings, by the names its listing takes. It can't rank
+/// by relevance; text searches match names and descriptions and are sorted
+/// like everything else.
+static SORTS: [SearchSort; 4] = [
+    SearchSort::new(
+        "most-downloaded",
+        "Most downloaded",
+        Some(SortBy::Downloads),
+    ),
+    SearchSort::new("last-updated", "Last updated", Some(SortBy::Updated)),
+    SearchSort::new("newest", "Newest", Some(SortBy::Newest)),
+    SearchSort::rating("top-rated", "Top rated", "likes"),
+];
 
 #[async_trait]
 impl Source for Thunderstore {
@@ -411,15 +415,17 @@ impl Source for Thunderstore {
         }))
     }
 
-    /// Thunderstore can't rank by relevance; text searches match names and
-    /// descriptions and are sorted like everything else.
-    fn search_sorts(&self) -> &[SortBy] {
+    fn list_sorts(&self) -> &[SortField] {
         &[
-            SortBy::Downloads,
-            SortBy::Updated,
-            SortBy::Newest,
-            SortBy::Rating,
+            SortField::Tags,
+            SortField::Updated,
+            SortField::Dependencies,
+            SortField::Dependents,
         ]
+    }
+
+    fn search_sorts(&self) -> &[SearchSort] {
+        &SORTS
     }
 
     /// Category ids are their slugs, e.g. `tweaks-and-quality-of-life`.
@@ -438,9 +444,9 @@ impl Source for Thunderstore {
     /// Deprecated and NSFW mods are left out, as they are on the site.
     async fn search(&self, ctx: &SourceContext<'_>, query: &SearchQuery) -> Result<SearchPage> {
         let community = config(ctx)?.community;
-        let sort = query.sort.unwrap_or(SortBy::Downloads);
+        let sort = query.sort.as_deref().unwrap_or("most-downloaded");
         let mut params = vec![
-            ("ordering", ordering(sort).to_owned()),
+            ("ordering", sort.to_owned()),
             ("page", (query.page + 1).to_string()),
         ];
         if let Some(text) = query.text() {
@@ -481,7 +487,7 @@ impl Source for Thunderstore {
                 .into_iter()
                 .map(|package| listed_to_summary(&community, package))
                 .collect(),
-            sort,
+            sort: sort.to_owned(),
         })
     }
 }

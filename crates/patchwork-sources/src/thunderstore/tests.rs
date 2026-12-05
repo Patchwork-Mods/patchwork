@@ -354,7 +354,7 @@ async fn searches() {
         .search(&ctx, &SearchQuery::default())
         .await
         .unwrap();
-    assert_eq!(home.sort, SortBy::Downloads);
+    assert_eq!(home.sort, "most-downloaded");
     assert!(home.has_more);
     let bepinex = home
         .items

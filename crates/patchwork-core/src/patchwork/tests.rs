@@ -6988,3 +6988,82 @@ async fn local_files_a_source_has_are_added_from_it() {
         .unwrap();
     assert_eq!(added.source, "local");
 }
+
+/// A source whose mods say when they were updated, and nothing else.
+struct Dated;
+
+#[async_trait::async_trait]
+impl Source for Dated {
+    fn id(&self) -> &str {
+        "dated"
+    }
+
+    async fn resolve(
+        &self,
+        _: &SourceContext<'_>,
+        _: &str,
+        _: Option<&str>,
+    ) -> Result<crate::source::ResolvedMod> {
+        unreachable!()
+    }
+
+    fn list_sorts(&self) -> &[SortField] {
+        &[SortField::Updated]
+    }
+}
+
+#[test]
+fn only_sorts_that_tell_the_mods_apart_are_offered() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pw = Patchwork::builder(Paths::rooted(tmp.path()))
+        .source(Dated)
+        .deployer(NoDeployer)
+        .open()
+        .unwrap();
+    pw.add_game(new_game("my-game", "none")).unwrap();
+    let profile = pw.create_profile("my-game", "default").unwrap();
+    let profile_mod = |name: &str, source: &str| ProfileMod {
+        kind: None,
+        name: name.to_owned(),
+        source: source.to_owned(),
+        id: name.to_owned(),
+        version: None,
+        enabled: true,
+        priority: 0,
+        game_versions: None,
+        ext: Default::default(),
+        replaces: Vec::new(),
+        seen: None,
+        channel: None,
+        ignores: Vec::new(),
+        edits: Default::default(),
+        folder: None,
+    };
+    let mut loaded = pw.load_profile(&profile).unwrap();
+    loaded.mods.push(profile_mod("a", "local"));
+    pw.save_profile(&profile, &loaded).unwrap();
+    assert_eq!(pw.list_sorts(&profile).unwrap(), [SortField::Name]);
+
+    loaded.mods.push(profile_mod("b", "dated"));
+    pw.save_profile(&profile, &loaded).unwrap();
+    assert_eq!(
+        pw.list_sorts(&profile).unwrap(),
+        [SortField::Name, SortField::Source, SortField::Updated]
+    );
+
+    // tags the user gave a mod count even if its source has none
+    loaded.mods[0]
+        .edits
+        .set("tags", Some(FieldValue::List(vec!["library".to_owned()])))
+        .unwrap();
+    pw.save_profile(&profile, &loaded).unwrap();
+    assert_eq!(
+        pw.list_sorts(&profile).unwrap(),
+        [
+            SortField::Name,
+            SortField::Source,
+            SortField::Tags,
+            SortField::Updated
+        ]
+    );
+}

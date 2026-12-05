@@ -2,7 +2,7 @@
 //! API key.
 use jiff::Timestamp;
 use patchwork_core::Result;
-use patchwork_core::search::{Category, ModSummary, SearchPage, SearchQuery, SortBy};
+use patchwork_core::search::{Category, ModSummary, SearchPage, SearchQuery, SearchSort, SortBy};
 use patchwork_core::source::{Need, SoftDependency};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -254,24 +254,27 @@ pub(super) fn mods_filter(game_domain: &str, query: &SearchQuery) -> Value {
     })
 }
 
+/// The fields of Nexus's `ModsSort` that searches can sort by, biggest or
+/// newest first.
+pub(super) static SORTS: [SearchSort; 5] = [
+    SearchSort::new("relevance", "Relevance", Some(SortBy::Relevance)),
+    SearchSort::new("downloads", "Most downloaded", Some(SortBy::Downloads)),
+    SearchSort::rating("endorsements", "Most endorsed", "endorsements"),
+    SearchSort::new("updatedAt", "Last updated", Some(SortBy::Updated)),
+    SearchSort::new("createdAt", "Newest", Some(SortBy::Newest)),
+];
+
 /// The sort the site uses: by relevance when there's text to be relevant to,
 /// otherwise most downloaded.
-pub(super) fn effective_sort(query: &SearchQuery) -> SortBy {
-    query.sort.unwrap_or(if query.text().is_some() {
-        SortBy::Relevance
+pub(super) fn effective_sort(query: &SearchQuery) -> &str {
+    query.sort.as_deref().unwrap_or(if query.text().is_some() {
+        "relevance"
     } else {
-        SortBy::Downloads
+        "downloads"
     })
 }
 
-fn mods_sort(sort: SortBy) -> Value {
-    let field = match sort {
-        SortBy::Relevance => "relevance",
-        SortBy::Downloads => "downloads",
-        SortBy::Updated => "updatedAt",
-        SortBy::Newest => "createdAt",
-        SortBy::Rating => "endorsements",
-    };
+fn mods_sort(field: &str) -> Value {
     json!([{ field: { "direction": "DESC" } }])
 }
 
@@ -302,7 +305,7 @@ impl Nexus {
                 .into_iter()
                 .map(|node| node_to_summary(game_domain, node))
                 .collect(),
-            sort,
+            sort: sort.to_owned(),
         })
     }
 

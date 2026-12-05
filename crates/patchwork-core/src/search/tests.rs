@@ -10,6 +10,26 @@ fn sorts_parse_from_their_names() {
 }
 
 #[test]
+fn sorts_are_found_by_id_or_by_what_they_order_by() {
+    static SORTS: [SearchSort; 3] = [
+        SearchSort::new(
+            "most-downloaded",
+            "Most downloaded",
+            Some(SortBy::Downloads),
+        ),
+        SearchSort::rating("top-rated", "Top rated", "likes"),
+        SearchSort::new("popular", "Popular today", None),
+    ];
+    let id = |wanted: &str| SearchSort::find(&SORTS, wanted).map(|s| &*s.id);
+    assert_eq!(id("top-rated"), Some("top-rated"));
+    assert_eq!(id("downloads"), Some("most-downloaded"));
+    assert_eq!(id("rating"), Some("top-rated"));
+    assert_eq!(id("popular"), Some("popular"));
+    assert_eq!(id("newest"), None);
+    assert_eq!(id("trending"), None);
+}
+
+#[test]
 fn blank_text_is_no_text() {
     let query = |text: &str| SearchQuery {
         text: Some(text.to_owned()),

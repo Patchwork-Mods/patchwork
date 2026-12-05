@@ -43,7 +43,8 @@ use patchwork_core::Result;
 use patchwork_core::changelog::ChangelogEntry;
 use patchwork_core::compat::{EnvSupport, GameVersions};
 use patchwork_core::game::{EnvDefs, GameDef};
-use patchwork_core::search::{Category, ModSummary, SearchPage, SearchQuery, SortBy};
+use patchwork_core::order::SortField;
+use patchwork_core::search::{Category, ModSummary, SearchPage, SearchQuery, SearchSort, SortBy};
 use patchwork_core::source::{
     ArtifactFormat, ArtifactLocation, Dependency, Identified, ModSpec, Need, Pack, PackVersion,
     ResolvedMod, SoftDependency, Source, SourceContext, VersionReq, url_parts,
@@ -671,15 +672,14 @@ fn category(id: String) -> Category {
     Category { id, name }
 }
 
-fn index(sort: SortBy) -> &'static str {
-    match sort {
-        SortBy::Relevance => "relevance",
-        SortBy::Downloads => "downloads",
-        SortBy::Updated => "updated",
-        SortBy::Newest => "newest",
-        SortBy::Rating => "follows",
-    }
-}
+/// Modrinth's search indexes, by name.
+static SORTS: [SearchSort; 5] = [
+    SearchSort::new("relevance", "Relevance", Some(SortBy::Relevance)),
+    SearchSort::new("downloads", "Most downloaded", Some(SortBy::Downloads)),
+    SearchSort::rating("follows", "Most followed", "follows"),
+    SearchSort::new("updated", "Last updated", Some(SortBy::Updated)),
+    SearchSort::new("newest", "Newest", Some(SortBy::Newest)),
+];
 
 /// Which of the game's project `types` a search looks through: those of
 /// the query's kinds, if it says, or all of them.
@@ -924,8 +924,17 @@ impl Source for Modrinth {
         }))
     }
 
-    fn search_sorts(&self) -> &[SortBy] {
-        &SortBy::ALL
+    fn list_sorts(&self) -> &[SortField] {
+        &[
+            SortField::Tags,
+            SortField::Updated,
+            SortField::Dependencies,
+            SortField::Dependents,
+        ]
+    }
+
+    fn search_sorts(&self) -> &[SearchSort] {
+        &SORTS
     }
 
     /// Category ids are Modrinth's, e.g. `game-mechanics`.
@@ -955,9 +964,9 @@ impl Source for Modrinth {
         let filter = Filter::new(ctx, &config, None);
         let types = search_types(config.project_types.clone(), query);
         let text = query.text();
-        let sort = query.sort.unwrap_or(match text {
-            Some(_) => SortBy::Relevance,
-            None => SortBy::Downloads,
+        let sort = query.sort.as_deref().unwrap_or(match text {
+            Some(_) => "relevance",
+            None => "downloads",
         });
         if types.is_empty() {
             // none of the kinds asked for are on Modrinth
@@ -968,7 +977,7 @@ impl Source for Modrinth {
                 "facets",
                 serde_json::to_string(&facets(&types, &filter, query)).expect("strings serialize"),
             ),
-            ("index", index(sort).to_owned()),
+            ("index", sort.to_owned()),
             ("offset", (query.page * PAGE_SIZE).to_string()),
             ("limit", PAGE_SIZE.to_string()),
         ];
@@ -986,7 +995,7 @@ impl Source for Modrinth {
                 .into_iter()
                 .map(|hit| hit_to_summary(ctx.game, hit))
                 .collect(),
-            sort,
+            sort: sort.to_owned(),
         })
     }
 }

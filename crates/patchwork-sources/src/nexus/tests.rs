@@ -410,7 +410,7 @@ fn builds_search_filters() {
             "filter": [],
         })
     );
-    assert_eq!(effective_sort(&home), SortBy::Downloads);
+    assert_eq!(effective_sort(&home), "downloads");
 
     let query = SearchQuery {
         text: Some("skyui".to_owned()),
@@ -423,7 +423,7 @@ fn builds_search_filters() {
     assert_eq!(groups[0]["name"][0]["value"], "skyui");
     assert_eq!(groups[1]["op"], "OR");
     assert_eq!(groups[1]["categoryName"][1]["value"], "Audio");
-    assert_eq!(effective_sort(&query), SortBy::Relevance);
+    assert_eq!(effective_sort(&query), "relevance");
 
     // leaving categories out has to rule out each one, so its group is ANDed
     let query = SearchQuery {
@@ -462,7 +462,7 @@ async fn searches() {
         ..Default::default()
     };
     let found = nexus.search(&ctx, &query).await.unwrap();
-    assert_eq!(found.sort, SortBy::Relevance);
+    assert_eq!(found.sort, "relevance");
     assert_eq!(found.items[0].id, "12604");
 
     let categories = nexus.search_categories(&ctx).await.unwrap();

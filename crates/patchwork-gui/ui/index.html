@@ -251,7 +251,9 @@
 				<div id="mods-toolbar" class="row">
 					<div class="row">
 						<!-- Sorting rearranges the mods once; it doesn't keep them sorted.
-                 Each item's data-keys go to sort_mods in main.rs. -->
+                 Each item's data-keys go to sort_mods in main.rs; items whose
+                 fields the mods' sources can't give are hidden, see
+                 renderSortMenu() in toolbar.js. -->
 						<details id="sort-menu" class="menu">
 							<summary title="Rearrange the load order. Mods further down win when two change the same file.">Sort</summary>
 							<div class="menu-items" role="menu">

@@ -39,7 +39,8 @@ use async_trait::async_trait;
 use jiff::Timestamp;
 use patchwork_core::Result;
 use patchwork_core::changelog::ChangelogEntry;
-use patchwork_core::search::{ModSummary, SearchPage, SearchQuery, SortBy};
+use patchwork_core::order::SortField;
+use patchwork_core::search::{ModSummary, SearchPage, SearchQuery, SearchSort, SortBy};
 use patchwork_core::settings::{SettingKind, SettingSpec};
 use patchwork_core::source::{
     ArtifactFormat, ArtifactLocation, FileChoice, ModSpec, ResolvedMod, Source, SourceContext,
@@ -691,16 +692,26 @@ impl Source for GitHub {
         }))
     }
 
+    /// Repositories have no categories or dependencies; updated is the last push.
+    fn list_sorts(&self) -> &[SortField] {
+        &[SortField::Updated]
+    }
+
     /// Only the mods the game lists can be searched, so only games that
     /// list some offer it.
-    fn search_sorts(&self) -> &[SortBy] {
-        &[SortBy::Relevance]
+    fn search_sorts(&self) -> &[SearchSort] {
+        static SORTS: [SearchSort; 1] = [SearchSort::new(
+            "relevance",
+            "Relevance",
+            Some(SortBy::Relevance),
+        )];
+        &SORTS
     }
 
     /// The mods the game lists, in its order, that have every word of the
     /// search text in their name, file, description or owner.
     async fn search(&self, ctx: &SourceContext<'_>, query: &SearchQuery) -> Result<SearchPage> {
-        let sort = SortBy::Relevance;
+        let sort = "relevance";
         if query.page > 0 {
             return Ok(SearchPage::empty(sort));
         }
@@ -720,7 +731,7 @@ impl Source for GitHub {
             total: Some(items.len() as u64),
             items,
             has_more: false,
-            sort,
+            sort: sort.to_owned(),
         })
     }
 }

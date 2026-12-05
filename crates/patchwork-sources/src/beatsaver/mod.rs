@@ -31,7 +31,8 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use jiff::Timestamp;
 use patchwork_core::Result;
-use patchwork_core::search::{Category, ModSummary, SearchPage, SearchQuery, SortBy};
+use patchwork_core::order::SortField;
+use patchwork_core::search::{Category, ModSummary, SearchPage, SearchQuery, SearchSort, SortBy};
 use patchwork_core::source::{
     ArtifactFormat, ArtifactLocation, Dependency, ModSpec, Need, ResolvedMod, SoftDependency,
     Source, SourceContext, VersionReq, url_parts,
@@ -532,19 +533,27 @@ fn tag_query(query: &SearchQuery) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join(","))
 }
 
+/// BeatSaver's search orders.
+static SORTS: [SearchSort; 3] = [
+    SearchSort::new("relevance", "Relevance", Some(SortBy::Relevance)),
+    SearchSort::new("latest", "Latest", Some(SortBy::Newest)),
+    // by score, not the upvotes a summary's rating has
+    SearchSort::rating("rating", "Top rated", "score"),
+];
+
 /// The search's sort, and what BeatSaver calls it: the one asked for, or
 /// by relevance when there's text, and newest first when there isn't, as
 /// BeatSaver shows them.
-fn order(query: &SearchQuery) -> (SortBy, &'static str) {
-    match (query.sort, query.text()) {
-        (Some(SortBy::Rating), _) => (SortBy::Rating, "Rating"),
-        (Some(SortBy::Newest), _) | (None, None) => (SortBy::Newest, "Latest"),
-        _ => (SortBy::Relevance, "Relevance"),
+fn order(query: &SearchQuery) -> (&'static str, &'static str) {
+    match (query.sort.as_deref(), query.text()) {
+        (Some("rating"), _) => ("rating", "Rating"),
+        (Some("latest"), _) | (None, None) => ("latest", "Latest"),
+        _ => ("relevance", "Relevance"),
     }
 }
 
 /// The link to search for `query`, and the sort it uses.
-fn search_url(query: &SearchQuery) -> Result<(String, SortBy)> {
+fn search_url(query: &SearchQuery) -> Result<(String, &'static str)> {
     let (sort, order) = order(query);
     let page_size = PAGE_SIZE.to_string();
     let tags = tag_query(query);
@@ -559,7 +568,7 @@ fn search_url(query: &SearchQuery) -> Result<(String, SortBy)> {
     Ok((url, sort))
 }
 
-fn to_page(response: &SearchResponse, query: &SearchQuery, sort: SortBy) -> SearchPage {
+fn to_page(response: &SearchResponse, query: &SearchQuery, sort: &str) -> SearchPage {
     let info = response.info.as_ref();
     SearchPage {
         total: info.and_then(|i| i.total),
@@ -567,7 +576,7 @@ fn to_page(response: &SearchResponse, query: &SearchQuery, sort: SortBy) -> Sear
             .and_then(|i| i.pages)
             .is_some_and(|pages| query.page + 1 < pages),
         items: response.docs.iter().map(to_summary).collect(),
-        sort,
+        sort: sort.to_owned(),
     }
 }
 
@@ -639,8 +648,18 @@ impl Source for BeatSaver {
         }))
     }
 
-    fn search_sorts(&self) -> &[SortBy] {
-        &[SortBy::Relevance, SortBy::Newest, SortBy::Rating]
+    /// Maps' tags are their styles and genres, and the features they use are dependencies.
+    fn list_sorts(&self) -> &[SortField] {
+        &[
+            SortField::Tags,
+            SortField::Updated,
+            SortField::Dependencies,
+            SortField::Dependents,
+        ]
+    }
+
+    fn search_sorts(&self) -> &[SearchSort] {
+        &SORTS
     }
 
     async fn search_categories(&self, _ctx: &SourceContext<'_>) -> Result<Vec<Category>> {

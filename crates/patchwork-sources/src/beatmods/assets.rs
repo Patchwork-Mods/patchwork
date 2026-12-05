@@ -24,7 +24,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use jiff::Timestamp;
 use patchwork_core::Result;
-use patchwork_core::search::{Category, ModSummary, SearchPage, SearchQuery, SortBy};
+use patchwork_core::order::SortField;
+use patchwork_core::search::{Category, ModSummary, SearchPage, SearchQuery, SearchSort};
 use patchwork_core::source::{
     ArtifactFormat, ArtifactLocation, Dependency, ModSpec, ResolvedMod, Source, SourceContext,
     VersionReq, url_parts,
@@ -382,19 +383,19 @@ fn search_page(config: &Config<'_>, assets: &[Asset], query: &SearchQuery) -> Se
         .filter(|a| query.categories.is_empty() || in_types(a, &query.categories))
         .filter(|a| !in_types(a, &query.excluded_categories))
         .collect();
-    let sort = match (query.sort, query.text()) {
-        (Some(SortBy::Updated), _) => {
-            found.sort_by_key(|a| std::cmp::Reverse(a.updated_at));
-            SortBy::Updated
+    let sort = match (query.sort.as_deref(), query.text()) {
+        (Some("name"), _) => {
+            found.sort_by_cached_key(|a| a.name.to_lowercase());
+            "name"
         }
-        (_, Some(text)) => {
+        (Some("relevance") | None, Some(text)) => {
             found.sort_by_cached_key(|a| (rank(a, text), a.name.to_lowercase()));
-            SortBy::Relevance
+            "relevance"
         }
         // newest first, as BeatMods shows them, since there are thousands
-        (_, None) => {
+        _ => {
             found.sort_by_key(|a| std::cmp::Reverse(a.updated_at));
-            SortBy::Relevance
+            "updated"
         }
     };
     let start = query.page as usize * PAGE_SIZE;
@@ -407,7 +408,7 @@ fn search_page(config: &Config<'_>, assets: &[Asset], query: &SearchQuery) -> Se
             .take(PAGE_SIZE)
             .map(to_summary)
             .collect(),
-        sort,
+        sort: sort.to_owned(),
     }
 }
 
@@ -484,8 +485,18 @@ impl Source for BeatModsAssets {
         }))
     }
 
-    fn search_sorts(&self) -> &[SortBy] {
-        &[SortBy::Relevance, SortBy::Updated]
+    /// Each kind of asset is its tag.
+    fn list_sorts(&self) -> &[SortField] {
+        &[
+            SortField::Tags,
+            SortField::Updated,
+            SortField::Dependencies,
+            SortField::Dependents,
+        ]
+    }
+
+    fn search_sorts(&self) -> &[SearchSort] {
+        &super::CATALOG_SORTS
     }
 
     /// The types of asset the game offers.

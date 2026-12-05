@@ -8,9 +8,9 @@ use patchwork_core::Patchwork;
 use patchwork_core::edits;
 use patchwork_core::follow::{Follows, set_followed};
 use patchwork_core::lock::mod_key;
-use patchwork_core::order::{self, SortKey};
+use patchwork_core::order::{self, SortField, SortKey};
 use patchwork_core::profile::{Profile, ProfileMod};
-use patchwork_core::search::{SearchQuery, SortBy};
+use patchwork_core::search::SearchQuery;
 use patchwork_core::source::{FileChoice, ModSpec};
 use patchwork_core::versions::Channel;
 
@@ -278,9 +278,11 @@ pub(crate) struct Search {
     /// Search for this game instead of the profile's.
     #[arg(long)]
     game: Option<String>,
-    /// relevance, downloads, updated, newest or rating.
+    /// One of the source's sorts (see --list-categories), or what to order
+    /// by on any source: relevance, downloads, updated, newest, rating or
+    /// name.
     #[arg(long)]
-    sort: Option<SortBy>,
+    sort: Option<String>,
     /// Only show mods in this category, by id or name; repeat for any of
     /// several.
     #[arg(short, long = "category")]
@@ -320,12 +322,12 @@ pub(crate) async fn search(pw: &Patchwork, explicit: &Option<String>, args: Sear
     };
     let source = search_source(pw, &game, source)?;
     if list_categories {
-        let sorts: Vec<_> = pw
-            .search_sorts(&source)?
-            .iter()
-            .map(|s| s.as_str())
-            .collect();
-        println!("sorts: {}", sorts.join(", "));
+        println!("sorts:");
+        for sort in pw.search_sorts(&source)? {
+            let by = sort.by.map(|by| format!(" ({by})")).unwrap_or_default();
+            println!("  {:<32} {}{by}", sort.id, sort.label);
+        }
+        println!("categories:");
         for category in pw.search_categories(&game, &source).await? {
             if category.id == category.name {
                 println!("  {}", category.name);
@@ -689,6 +691,20 @@ pub(crate) struct Sort {
 pub(crate) async fn sort(pw: &Patchwork, explicit: &Option<String>, args: Sort) -> Result<()> {
     let Sort { by, tags, dry_run } = args;
     let (profile, loaded) = selected(pw, explicit)?;
+    let sorts = pw.list_sorts(&profile)?;
+    for key in by.iter().filter(|k| !sorts.contains(&k.field)) {
+        let why = match key.field {
+            SortField::Source => "its mods are all from one source",
+            SortField::Tags => "none of its mods have tags",
+            SortField::Updated => "none of its mods' sources say when they were updated",
+            _ => "none of its mods' sources say what they need",
+        };
+        eprintln!(
+            "warning: sorting {} by {} won't tell mods apart: {why}",
+            loaded.label(),
+            key.field.as_str()
+        );
+    }
     let sorted = pw.sorted_mods(&profile, &by, &tags).await?;
     // only for showing ids, so a broken one isn't an error here
     let lock = pw.load_lock(&profile).ok().flatten();

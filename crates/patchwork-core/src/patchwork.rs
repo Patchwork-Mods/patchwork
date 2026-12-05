@@ -37,14 +37,14 @@ use crate::lock::{
 };
 use crate::matching::{self, ModText};
 use crate::options::{ModOptions, ModTransform};
-use crate::order::{self, ModFacts, Position, SortKey};
+use crate::order::{self, ModFacts, Position, SortField, SortKey};
 use crate::paths::Paths;
 use crate::profile::{
     Folder, Profile, ProfileMod, ProfileRef, no_such_mod, profile_name, profile_name_from,
 };
 use crate::provided::Provided;
 use crate::registry::Registry;
-use crate::search::{Category, ModSummary, SearchPage, SearchQuery, SortBy};
+use crate::search::{Category, ModSummary, SearchPage, SearchQuery, SearchSort};
 use crate::settings::{Origin, SettingSpec, SettingState, Settings};
 use crate::share::{Bundled, FormatContext, Placed, ProfileFormat, SharedProfile};
 use crate::source::{
@@ -1731,6 +1731,34 @@ impl Patchwork {
         Ok(loaded.mods)
     }
 
+    /// The fields the profile's mods can usefully be sorted by, in
+    /// [`SortField::ALL`]'s order: name always, source if they come from more
+    /// than one, and the rest if any mod's source gives them (see
+    /// [`Source::list_sorts`]), or for tags, if the user gave any mod some.
+    /// Nothing is fetched.
+    pub fn list_sorts(&self, profile: &ProfileRef) -> Result<Vec<SortField>> {
+        let loaded = self.load_profile(profile)?;
+        let mut offered: HashSet<SortField> = HashSet::from([SortField::Name]);
+        let sources: HashSet<&str> = loaded.mods.iter().map(|m| &*m.source).collect();
+        if sources.len() > 1 {
+            offered.insert(SortField::Source);
+        }
+        for source in sources {
+            // a source this patchwork doesn't have gives nothing to sort by
+            if let Ok(source) = self.source(source) {
+                offered.extend(source.list_sorts());
+            }
+        }
+        let tags = crate::edits::mod_field("tags").expect("mods have tags");
+        if loaded.mods.iter().any(|m| m.edits.get(tags).is_some()) {
+            offered.insert(SortField::Tags);
+        }
+        Ok(SortField::ALL
+            .into_iter()
+            .filter(|f| offered.contains(f))
+            .collect())
+    }
+
     /// The profile's mods matching `query` (see [`matching::rank`]), best
     /// first, each with its place in the load order. Nothing is fetched:
     /// mods are found by their [`Patchwork::mod_summary`] if they have
@@ -2098,7 +2126,7 @@ impl Patchwork {
     }
 
     /// The orders `source` can sort search results in.
-    pub fn search_sorts(&self, source: &str) -> Result<&[SortBy]> {
+    pub fn search_sorts(&self, source: &str) -> Result<&[SearchSort]> {
         Ok(self.source(source)?.search_sorts())
     }
 
@@ -2125,7 +2153,8 @@ impl Patchwork {
 
     /// Searches `source` for `game`'s mods. Leave `query.text` empty for the
     /// source's home screen. Categories, included or excluded, can be given by
-    /// id or by name.
+    /// id or by name, and the sort by its id or by what it orders by (see
+    /// [`SearchSort::find`]).
     pub async fn search(
         &self,
         game: &str,
@@ -2134,16 +2163,24 @@ impl Patchwork {
     ) -> Result<SearchPage> {
         let source = self.searchable(source)?;
         let sorts = source.search_sorts();
-        if let Some(sort) = query.sort
-            && !sorts.contains(&sort)
-        {
-            let sorts: Vec<_> = sorts.iter().map(|s| s.as_str()).collect();
-            return Err(Error::invalid(format!(
-                "{} can't sort by {sort}; it can sort by {}",
-                source.id(),
-                sorts.join(", ")
-            )));
-        }
+        let sort = match &query.sort {
+            None => None,
+            Some(wanted) => match SearchSort::find(sorts, wanted) {
+                Some(sort) => Some(sort.id.to_string()),
+                None => {
+                    let ids: Vec<_> = sorts.iter().map(|s| &*s.id).collect();
+                    return Err(Error::invalid(format!(
+                        "{} can't sort by {wanted}; it can sort by {}",
+                        source.id(),
+                        ids.join(", ")
+                    )));
+                }
+            },
+        };
+        let query = &SearchQuery {
+            sort,
+            ..query.clone()
+        };
         let registry = self.registry();
         let game = &registry.game(game)?.value;
         let settings = self.settings();

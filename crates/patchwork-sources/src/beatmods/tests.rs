@@ -407,9 +407,9 @@ fn searches() {
 
     // Most recently updated first; ones that don't say last.
     let mut q = query("");
-    q.sort = Some(SortBy::Updated);
+    q.sort = Some("updated".into());
     let page = search(&q);
-    assert_eq!(page.sort, SortBy::Updated);
+    assert_eq!(page.sort, "updated");
     assert_eq!(ids(page), ["yt-dlp", "SiraUtil", "Camera2"]);
 
     let summary = to_summary(&list[0].project, Some(&list[0].version));

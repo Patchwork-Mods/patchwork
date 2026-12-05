@@ -14,7 +14,8 @@ use crate::compat::{EnvSupport, GameVersions};
 use crate::environment::GameEnv;
 use crate::game::GameDef;
 use crate::links::Links;
-use crate::search::{Category, ModSummary, SearchPage, SearchQuery, SortBy};
+use crate::order::SortField;
+use crate::search::{Category, ModSummary, SearchPage, SearchQuery, SearchSort};
 use crate::settings::SettingSpec;
 use crate::versions::{Channel, Versions};
 
@@ -598,9 +599,18 @@ pub trait Source: Send + Sync {
         Ok(None)
     }
 
-    /// The orders [`Source::search`] can return mods in. Empty means the
-    /// source can't be searched.
-    fn search_sorts(&self) -> &[SortBy] {
+    /// The fields this source gives its mods that a profile can be sorted
+    /// by ([`SortField::Tags`], [`SortField::Updated`], and
+    /// [`SortField::Dependencies`] and [`SortField::Dependents`] if it says
+    /// what mods need). Name and source are always there, so they needn't be
+    /// listed.
+    fn list_sorts(&self) -> &[SortField] {
+        &[]
+    }
+
+    /// The orders [`Source::search`] can return mods in, in the source's own
+    /// terms, the usual ones first. Empty means the source can't be searched.
+    fn search_sorts(&self) -> &[SearchSort] {
         &[]
     }
 
@@ -609,8 +619,8 @@ pub trait Source: Send + Sync {
         Ok(Vec::new())
     }
 
-    /// Finds mods for this game. The host checks that `query.sort` is one of
-    /// [`Source::search_sorts`] first.
+    /// Finds mods for this game. The host makes sure `query.sort` is the id
+    /// of one of [`Source::search_sorts`] first.
     async fn search(&self, _ctx: &SourceContext<'_>, _query: &SearchQuery) -> Result<SearchPage> {
         Err(crate::Error::Source {
             source_id: self.id().to_owned(),

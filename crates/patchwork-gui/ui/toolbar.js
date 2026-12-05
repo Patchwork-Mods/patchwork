@@ -1,7 +1,7 @@
 // The Mods tab's toolbar and search box: filtering by tag, searching and
 // sorting.
 
-import { run, state, status } from "./state.js";
+import { invoke, run, state, status } from "./state.js";
 import { $, h } from "./dom.js";
 import { openProfile } from "./profile.js";
 import { renderMods } from "./mods.js";
@@ -191,6 +191,24 @@ async function sortMods(keys, label) {
     sortMenu.removeAttribute("aria-busy");
   }
 }
+
+/**
+ * Offers only the sorts that can tell the profile's mods apart: by what
+ * their sources give (tags, when they were updated, dependencies), and by
+ * source only if there's more than one. See list_sorts in main.rs.
+ */
+async function renderSortMenu() {
+  const sorts = await invoke("list_sorts", { id: state.profile.id });
+  for (const item of sortMenu.querySelectorAll("[data-keys]")) {
+    const fields = item.dataset.keys.split(" ").map((k) => k.split(":")[0]);
+    item.hidden = !fields.every((f) => sorts.includes(f));
+  }
+}
+
+sortMenu.addEventListener("toggle", () => {
+  // if it can't be worked out, every sort stays on offer
+  if (sortMenu.open && state.profile) renderSortMenu().catch(() => {});
+});
 
 for (const item of sortMenu.querySelectorAll("[data-keys]")) {
   const label = item.firstChild.textContent.trim().toLowerCase();

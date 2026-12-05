@@ -1,5 +1,6 @@
 //! Finding mods on a source. A search with no text is how a front end shows a
 //! source's home screen (its most popular or recently updated mods).
+use std::borrow::Cow;
 use std::fmt;
 use std::str::FromStr;
 
@@ -11,6 +12,10 @@ use crate::Error;
 use crate::registry::Registry;
 use crate::source::ModSpec;
 
+/// What a search sort orders mods by, in terms every source shares, so that
+/// results from several sources sorted the same way can be merged. Each
+/// source names its own sorts ([`SearchSort`]) and says which of these each
+/// one is, if any.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SortBy {
@@ -22,17 +27,21 @@ pub enum SortBy {
     Updated,
     /// Most recently created first.
     Newest,
-    /// Best rated (likes, endorsements, ...) first.
+    /// Best rated (likes, endorsements, ...) first. See
+    /// [`SearchSort::counts`] for what's counted.
     Rating,
+    /// By name, A to Z.
+    Name,
 }
 
 impl SortBy {
-    pub const ALL: [SortBy; 5] = [
+    pub const ALL: [SortBy; 6] = [
         SortBy::Relevance,
         SortBy::Downloads,
         SortBy::Updated,
         SortBy::Newest,
         SortBy::Rating,
+        SortBy::Name,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -42,6 +51,7 @@ impl SortBy {
             SortBy::Updated => "updated",
             SortBy::Newest => "newest",
             SortBy::Rating => "rating",
+            SortBy::Name => "name",
         }
     }
 }
@@ -69,13 +79,63 @@ impl FromStr for SortBy {
     }
 }
 
+/// One of the orders a source can sort its search results in, in the
+/// source's own terms.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchSort {
+    /// The source's name for it, which goes in [`SearchQuery::sort`], like
+    /// Thunderstore's `top-rated`.
+    pub id: Cow<'static, str>,
+    /// What to call it, like `Top rated`.
+    pub label: Cow<'static, str>,
+    /// What it orders by in terms other sources share, or `None` for an
+    /// order only this source has, like most popular today.
+    pub by: Option<SortBy>,
+    /// For a [`SortBy::Rating`] sort, what's counted (`likes`,
+    /// `endorsements`, ...). Two sources' ratings only compare when they
+    /// count the same thing.
+    pub counts: Option<Cow<'static, str>>,
+}
+
+impl SearchSort {
+    pub const fn new(id: &'static str, label: &'static str, by: Option<SortBy>) -> Self {
+        SearchSort {
+            id: Cow::Borrowed(id),
+            label: Cow::Borrowed(label),
+            by,
+            counts: None,
+        }
+    }
+
+    /// A [`SortBy::Rating`] sort, best first, counting `counts`.
+    pub const fn rating(id: &'static str, label: &'static str, counts: &'static str) -> Self {
+        SearchSort {
+            id: Cow::Borrowed(id),
+            label: Cow::Borrowed(label),
+            by: Some(SortBy::Rating),
+            counts: Some(Cow::Borrowed(counts)),
+        }
+    }
+
+    /// Which of `sorts` `wanted` means: the one with that id, or else the
+    /// first that orders by the [`SortBy`] of that name, so `downloads`
+    /// finds whatever a source calls its most downloaded sort.
+    pub fn find<'a>(sorts: &'a [SearchSort], wanted: &str) -> Option<&'a SearchSort> {
+        sorts.iter().find(|s| s.id == wanted).or_else(|| {
+            let by = wanted.parse::<SortBy>().ok()?;
+            sorts.iter().find(|s| s.by == Some(by))
+        })
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SearchQuery {
     /// What to search for. `None` (or blank) lists everything, which is the
     /// home screen.
     pub text: Option<String>,
-    /// `None` lets the source pick; [`SearchPage::sort`] says what it picked.
-    pub sort: Option<SortBy>,
+    /// The [`SearchSort::id`] of one of the source's sorts. `None` lets the
+    /// source pick; [`SearchPage::sort`] says what it picked.
+    pub sort: Option<String>,
     /// [`Category::id`]s; mods must be in at least one of them.
     pub categories: Vec<String>,
     /// [`Category::id`]s; mods in any of them are left out.
@@ -150,17 +210,18 @@ pub struct SearchPage {
     /// How many mods match across every page, if the source says.
     pub total: Option<u64>,
     pub has_more: bool,
-    /// The order the items are in.
-    pub sort: SortBy,
+    /// The order the items are in: the [`SearchSort::id`] of one of the
+    /// source's sorts.
+    pub sort: String,
 }
 
 impl SearchPage {
-    pub fn empty(sort: SortBy) -> Self {
+    pub fn empty(sort: impl Into<String>) -> Self {
         SearchPage {
             items: Vec::new(),
             total: Some(0),
             has_more: false,
-            sort,
+            sort: sort.into(),
         }
     }
 }

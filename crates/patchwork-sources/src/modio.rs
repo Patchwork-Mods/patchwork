@@ -30,7 +30,8 @@ use jiff::Timestamp;
 use patchwork_core::Result;
 use patchwork_core::changelog::ChangelogEntry;
 use patchwork_core::compat::EnvSupport;
-use patchwork_core::search::{Category, ModSummary, SearchPage, SearchQuery, SortBy};
+use patchwork_core::order::SortField;
+use patchwork_core::search::{Category, ModSummary, SearchPage, SearchQuery, SearchSort, SortBy};
 use patchwork_core::settings::{SettingKind, SettingSpec};
 use patchwork_core::source::{
     ArtifactFormat, ArtifactLocation, Dependency, Download, ModSpec, ResolvedMod, Source,
@@ -469,18 +470,30 @@ fn mod_summary(game: &str, m: Mod) -> ModSummary {
     }
 }
 
-/// mod.io's sort for `sort`, newest or biggest first.
-fn sort_field(sort: SortBy) -> &'static str {
+/// The orders mod.io's searches come in. It doesn't rank by relevance.
+static SORTS: [SearchSort; 6] = [
+    SearchSort::new("downloads", "Most downloaded", Some(SortBy::Downloads)),
+    SearchSort::new("popular", "Popular today", None),
+    SearchSort::new("updated", "Last updated", Some(SortBy::Updated)),
+    SearchSort::new("newest", "Newest", Some(SortBy::Newest)),
+    // weighted, so not in the order of the thumbs up a summary's rating has
+    SearchSort::rating("rating", "Top rated", "weighted-rating"),
+    SearchSort::new("name", "Name", Some(SortBy::Name)),
+];
+
+/// mod.io's `_sort` for the sort with id `sort`.
+fn sort_field(sort: &str) -> &'static str {
     match sort {
-        // mod.io doesn't rank by relevance, so this is never asked for
-        SortBy::Relevance | SortBy::Downloads => "-downloads_total",
-        SortBy::Updated => "-date_updated",
-        SortBy::Newest => "-date_live",
-        SortBy::Rating => "-ratings_weighted_aggregate",
+        "popular" => "-downloads_today",
+        "updated" => "-date_updated",
+        "newest" => "-date_live",
+        "rating" => "-ratings_weighted_aggregate",
+        "name" => "name",
+        _ => "-downloads_total",
     }
 }
 
-fn search_params(query: &SearchQuery, sort: SortBy) -> Vec<(&'static str, String)> {
+fn search_params(query: &SearchQuery, sort: &str) -> Vec<(&'static str, String)> {
     let mut params = vec![
         ("_sort", sort_field(sort).to_owned()),
         ("_limit", PAGE_SIZE.to_string()),
@@ -675,13 +688,17 @@ impl Source for ModIo {
         }))
     }
 
-    fn search_sorts(&self) -> &[SortBy] {
+    fn list_sorts(&self) -> &[SortField] {
         &[
-            SortBy::Downloads,
-            SortBy::Updated,
-            SortBy::Newest,
-            SortBy::Rating,
+            SortField::Tags,
+            SortField::Updated,
+            SortField::Dependencies,
+            SortField::Dependents,
         ]
+    }
+
+    fn search_sorts(&self) -> &[SearchSort] {
+        &SORTS
     }
 
     /// Category ids are the game's tags, e.g. `Weapons`.
@@ -704,7 +721,7 @@ impl Source for ModIo {
     /// Pages are 20 mods, most downloaded first unless asked otherwise.
     async fn search(&self, ctx: &SourceContext<'_>, query: &SearchQuery) -> Result<SearchPage> {
         let api = Api::new(ctx).await?;
-        let sort = query.sort.unwrap_or(SortBy::Downloads);
+        let sort = query.sort.as_deref().unwrap_or("downloads");
         let path = format!("/games/{}/mods", api.game.id);
         let found: List<Mod> = api.get(&path, &search_params(query, sort)).await?;
         let shown = u64::from(query.page * PAGE_SIZE) + found.data.len() as u64;
@@ -716,7 +733,7 @@ impl Source for ModIo {
                     shown < total
                 }),
             items: found.data.into_iter().map(|m| api.summary(m)).collect(),
-            sort,
+            sort: sort.to_owned(),
         })
     }
 }

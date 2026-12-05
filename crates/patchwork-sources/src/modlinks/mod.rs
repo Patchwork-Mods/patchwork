@@ -28,7 +28,8 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use patchwork_core::Result;
-use patchwork_core::search::{Category, ModSummary, SearchPage, SearchQuery, SortBy};
+use patchwork_core::order::SortField;
+use patchwork_core::search::{Category, ModSummary, SearchPage, SearchQuery, SearchSort, SortBy};
 use patchwork_core::source::{
     ArtifactFormat, ArtifactLocation, Dependency, ResolvedMod, Source, SourceContext, VersionReq,
     is_archive_name,
@@ -381,9 +382,15 @@ fn rank(manifest: &Manifest, text: &str) -> u8 {
         .unwrap_or(2)
 }
 
-/// One page of the mods in `mods` that `query` asks for: by name with no
-/// search text, or else ones whose name matches first, then in the
-/// catalog's order.
+/// The orders searches of the catalog can come in, which this sorts itself.
+static SORTS: [SearchSort; 2] = [
+    SearchSort::new("relevance", "Relevance", Some(SortBy::Relevance)),
+    SearchSort::new("name", "Name", Some(SortBy::Name)),
+];
+
+/// One page of the mods in `mods` that `query` asks for: by name when asked
+/// or with no search text, or else ones whose name matches first, then in
+/// the catalog's order.
 fn search_page(mods: &[Manifest], query: &SearchQuery) -> SearchPage {
     let mut found: Vec<&Manifest> = mods
         .iter()
@@ -392,10 +399,16 @@ fn search_page(mods: &[Manifest], query: &SearchQuery) -> SearchPage {
         .filter(|m| query.categories.is_empty() || has_tag(m, &query.categories))
         .filter(|m| !has_tag(m, &query.excluded_categories))
         .collect();
-    match query.text() {
-        Some(text) => found.sort_by_cached_key(|m| rank(m, text)),
-        None => found.sort_by_cached_key(|m| m.shown_name().to_lowercase()),
-    }
+    let sort = match (query.sort.as_deref(), query.text()) {
+        (Some("relevance") | None, Some(text)) => {
+            found.sort_by_cached_key(|m| rank(m, text));
+            "relevance"
+        }
+        _ => {
+            found.sort_by_cached_key(|m| m.shown_name().to_lowercase());
+            "name"
+        }
+    };
     let start = query.page as usize * PAGE_SIZE;
     SearchPage {
         total: Some(found.len() as u64),
@@ -406,7 +419,7 @@ fn search_page(mods: &[Manifest], query: &SearchQuery) -> SearchPage {
             .take(PAGE_SIZE)
             .map(to_summary)
             .collect(),
-        sort: SortBy::Relevance,
+        sort: sort.to_owned(),
     }
 }
 
@@ -451,8 +464,17 @@ impl Source for ModLinks {
         Ok(Some(to_summary(&find(ctx, id).await?)))
     }
 
-    fn search_sorts(&self) -> &[SortBy] {
-        &[SortBy::Relevance]
+    /// The list doesn't say when mods were updated.
+    fn list_sorts(&self) -> &[SortField] {
+        &[
+            SortField::Tags,
+            SortField::Dependencies,
+            SortField::Dependents,
+        ]
+    }
+
+    fn search_sorts(&self) -> &[SearchSort] {
+        &SORTS
     }
 
     /// The catalog's tags.

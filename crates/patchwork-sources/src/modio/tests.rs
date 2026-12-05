@@ -196,7 +196,7 @@ fn search_params_say_what_was_asked() {
         kinds: Vec::new(),
         page: 2,
     };
-    let params = search_params(&query, SortBy::Updated);
+    let params = search_params(&query, "updated");
     let get = |k: &str| {
         params
             .iter()
@@ -210,7 +210,7 @@ fn search_params_say_what_was_asked() {
     assert_eq!(get("tags-in"), Some("Items,Maps"));
     assert_eq!(get("tags-not-in"), Some("NSFW"));
 
-    let params = search_params(&SearchQuery::default(), SortBy::Downloads);
+    let params = search_params(&SearchQuery::default(), "downloads");
     assert!(!params.iter().any(|(p, _)| *p == "_q" || *p == "tags-in"));
 }
 

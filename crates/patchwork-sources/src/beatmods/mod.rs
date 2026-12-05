@@ -34,7 +34,8 @@ use async_trait::async_trait;
 use jiff::Timestamp;
 use patchwork_core::Result;
 use patchwork_core::compat::GameVersions;
-use patchwork_core::search::{Category, ModSummary, SearchPage, SearchQuery, SortBy};
+use patchwork_core::order::SortField;
+use patchwork_core::search::{Category, ModSummary, SearchPage, SearchQuery, SearchSort, SortBy};
 use patchwork_core::source::{
     ArtifactFormat, ArtifactLocation, Dependency, ModSpec, ResolvedMod, Source, SourceContext,
     VersionReq, url_parts,
@@ -681,6 +682,14 @@ fn rank(project: &Project, text: &str) -> u8 {
         .unwrap_or(2)
 }
 
+/// The orders a search of BeatMods' catalog can come in, which this sorts
+/// itself; mods and assets both offer them.
+pub(crate) static CATALOG_SORTS: [SearchSort; 3] = [
+    SearchSort::new("relevance", "Relevance", Some(SortBy::Relevance)),
+    SearchSort::new("updated", "Last updated", Some(SortBy::Updated)),
+    SearchSort::new("name", "Name", Some(SortBy::Name)),
+];
+
 /// One page of `entries` that `query` asks for.
 fn search_page(config: &Config<'_>, entries: &[Entry], query: &SearchQuery) -> SearchPage {
     let mut found: Vec<&Entry> = usable(config, entries)
@@ -693,18 +702,18 @@ fn search_page(config: &Config<'_>, entries: &[Entry], query: &SearchQuery) -> S
         .filter(|e| query.categories.is_empty() || in_category(&e.project, &query.categories))
         .filter(|e| !in_category(&e.project, &query.excluded_categories))
         .collect();
-    let sort = match (query.sort, query.text()) {
-        (Some(SortBy::Updated), _) => {
+    let sort = match (query.sort.as_deref(), query.text()) {
+        (Some("updated"), _) => {
             found.sort_by_key(|e| std::cmp::Reverse(e.project.updated_at));
-            SortBy::Updated
+            "updated"
         }
-        (_, Some(text)) => {
+        (Some("relevance") | None, Some(text)) => {
             found.sort_by_cached_key(|e| (rank(&e.project, text), e.project.name.to_lowercase()));
-            SortBy::Relevance
+            "relevance"
         }
-        (_, None) => {
+        _ => {
             found.sort_by_cached_key(|e| e.project.name.to_lowercase());
-            SortBy::Relevance
+            "name"
         }
     };
     let start = query.page as usize * PAGE_SIZE;
@@ -717,7 +726,7 @@ fn search_page(config: &Config<'_>, entries: &[Entry], query: &SearchQuery) -> S
             .take(PAGE_SIZE)
             .map(|e| to_summary(&e.project, Some(&e.version)))
             .collect(),
-        sort,
+        sort: sort.to_owned(),
     }
 }
 
@@ -825,8 +834,18 @@ impl Source for BeatMods {
         })
     }
 
-    fn search_sorts(&self) -> &[SortBy] {
-        &[SortBy::Relevance, SortBy::Updated]
+    fn list_sorts(&self) -> &[SortField] {
+        &[
+            SortField::Tags,
+            SortField::Updated,
+            SortField::Dependencies,
+            SortField::Dependents,
+        ]
+    }
+
+    /// It sorts the whole catalog itself, so by anything it has.
+    fn search_sorts(&self) -> &[SearchSort] {
+        &CATALOG_SORTS
     }
 
     /// The game's categories on BeatMods.

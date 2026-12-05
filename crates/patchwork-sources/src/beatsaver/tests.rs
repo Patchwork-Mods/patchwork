@@ -92,10 +92,10 @@ fn ctx<'a>(game: &'a GameDef, config: Option<&'a toml::Table>) -> SourceContext<
     }
 }
 
-fn query(text: Option<&str>, sort: Option<SortBy>) -> SearchQuery {
+fn query(text: Option<&str>, sort: Option<&str>) -> SearchQuery {
     SearchQuery {
         text: text.map(str::to_owned),
-        sort,
+        sort: sort.map(str::to_owned),
         categories: Vec::new(),
         excluded_categories: Vec::new(),
         kinds: Vec::new(),
@@ -284,7 +284,7 @@ fn search_links() {
         url(&query(None, None)),
         (
             "https://api.beatsaver.com/search/text/0?order=Latest&pageSize=20".to_owned(),
-            SortBy::Newest
+            "latest"
         )
     );
     // ...and by relevance with some.
@@ -293,15 +293,12 @@ fn search_links() {
         (
             "https://api.beatsaver.com/search/text/0?order=Relevance&pageSize=20&q=crab+rave"
                 .to_owned(),
-            SortBy::Relevance
+            "relevance"
         )
     );
     // A sort it doesn't offer is by relevance.
-    assert_eq!(
-        url(&query(None, Some(SortBy::Downloads))).1,
-        SortBy::Relevance
-    );
-    let mut tagged = query(Some("x"), Some(SortBy::Rating));
+    assert_eq!(url(&query(None, Some("downloads"))).1, "relevance");
+    let mut tagged = query(Some("x"), Some("rating"));
     tagged.categories = vec!["anime".to_owned(), "K-Pop".to_owned()];
     tagged.excluded_categories = vec!["speed".to_owned()];
     tagged.page = 2;
@@ -321,11 +318,11 @@ fn search_pages() {
     ))
     .unwrap();
     let mut q = query(Some("x"), None);
-    let page = to_page(&response, &q, SortBy::Relevance);
+    let page = to_page(&response, &q, "relevance");
     assert_eq!(page.total, Some(444));
     assert!(page.has_more);
     let ids: Vec<_> = page.items.iter().map(|m| m.id.as_str()).collect();
     assert_eq!(ids, ["25f", "43a1f"]);
     q.page = 22;
-    assert!(!to_page(&response, &q, SortBy::Relevance).has_more);
+    assert!(!to_page(&response, &q, "relevance").has_more);
 }

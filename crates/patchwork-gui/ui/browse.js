@@ -37,8 +37,16 @@ let typing;
 /** The sources the open game can be searched on. */
 export const sources = () => (state.game && gameInfo(state.game)?.searchSources) || [];
 
-/** The orders `source` can sort its results in. */
+/**
+ * The orders `source` can sort its results in, in its own terms, as `{ id,
+ * label, by, counts }`: `by` is what it orders by in terms every source
+ * shares (like `downloads`), or null for an order only it has, and `counts`
+ * what a `rating` sort counts.
+ */
 const sortsOf = (source) => (state.game && gameInfo(state.game)?.searchSorts?.[source]) || [];
+
+/** `source`'s sort that orders by `by`, if it has one. */
+const sortBy = (source, by) => sortsOf(source).find((sort) => sort.by === by);
 
 // Sources can be unticked on the Add mods tab, to leave them out of
 // searches; that's remembered for each game, on this computer only.
@@ -219,7 +227,7 @@ function renderSorts() {
   const on = ticked();
   const select = form.elements.sort;
   for (const option of select.options) {
-    option.hidden = !!option.value && !on.some((s) => sortsOf(s).includes(option.value));
+    option.hidden = !!option.value && !on.some((s) => sortBy(s, option.value));
   }
   if (select.selectedOptions[0]?.hidden) select.value = "";
 }
@@ -264,7 +272,8 @@ export function renderTabs() {
 
 // A search of several sources: `{ text, sort, sources, parts, items }`,
 // where `parts` has each source's own search by id, as `{ query, items,
-// total, hasMore, sort, taken }` or `{ error }` if it failed, and `items`
+// total, hasMore, sort, counts, taken }` or `{ error }` if it failed, where
+// `sort` is what the source ordered by in shared terms (see sortsOf), and `items`
 // is what's been shown of them, merged. `taken` counts the source's items
 // merged so far.
 
@@ -288,7 +297,9 @@ function merge(found) {
     return fresh;
   });
   const by = SORT_KEYS[found.sort];
-  if (by && parts.every((part) => part.sort === found.sort)) {
+  // ratings only compare when they count the same thing
+  const same = (part) => part.sort === found.sort && part.counts === parts[0].counts;
+  if (by && parts.every(same)) {
     // a stable sort keeps each source's own order between ties
     return lists.flat().sort((a, b) => by(b) - by(a));
   }
@@ -321,20 +332,23 @@ async function searchPart(source, text, sort, kinds) {
       game: state.game,
       source,
       text,
-      // one that can't sort this way sticks to its own order
-      sort: sort && sortsOf(source).includes(sort) ? sort : null,
+      // one that can't sort this way sticks to its own order; core finds the
+      // source's own sort for what to order by
+      sort: sort && sortBy(source, sort) ? sort : null,
       categories: filter.only,
       excludedCategories: filter.hide,
       kinds,
       page: 0,
     };
     const page = await invoke("search", { query });
+    const used = sortsOf(source).find((s) => s.id === page.sort);
     return {
       query,
       items: markHidden(page),
       total: page.total,
       hasMore: page.has_more,
-      sort: page.sort,
+      sort: used?.by ?? null,
+      counts: used?.counts ?? null,
       taken: 0,
     };
   } catch (e) {
