@@ -13,6 +13,26 @@ fn builtins_load_cleanly() {
 }
 
 #[test]
+fn accounts_arent_registry_data() {
+    let tmp = tempfile::tempdir().unwrap();
+    let paths = Paths::rooted(tmp.path());
+    let before: Vec<_> = Registry::load(&paths)
+        .unwrap()
+        .data_hashes()
+        .map(|(kind, id, hash)| (kind.to_owned(), id.to_owned(), hash))
+        .collect();
+    fs::create_dir_all(paths.accounts()).unwrap();
+    fs::write(paths.accounts().join("minecraft.toml"), "default = \"x\"\n").unwrap();
+    let registry = Registry::load(&paths).unwrap();
+    let after: Vec<_> = registry
+        .data_hashes()
+        .map(|(kind, id, hash)| (kind.to_owned(), id.to_owned(), hash))
+        .collect();
+    assert_eq!(before, after);
+    assert!(registry.problems.is_empty(), "{:?}", registry.problems);
+}
+
+#[test]
 fn extra_registry_dirs_override_builtins_but_not_user() {
     let tmp = tempfile::tempdir().unwrap();
     let mut paths = Paths::rooted(tmp.path());

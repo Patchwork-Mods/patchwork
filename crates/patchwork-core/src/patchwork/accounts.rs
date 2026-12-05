@@ -144,10 +144,7 @@ impl Patchwork {
     }
 
     fn accounts_path(&self, ext: &str) -> PathBuf {
-        self.paths
-            .config
-            .join("accounts")
-            .join(format!("{ext}.toml"))
+        self.paths.accounts().join(format!("{ext}.toml"))
     }
 
     /// Reads `ext`'s accounts, with their secrets.

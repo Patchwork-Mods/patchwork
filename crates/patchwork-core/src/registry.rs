@@ -99,7 +99,7 @@ impl Registry {
         let (layers, problems) = Self::layers(paths);
         registry.problems.extend(problems);
         for (origin, dir) in layers {
-            registry.load_layer(&dir, origin);
+            registry.load_layer(&dir, origin, paths);
         }
         let (links, problems) = Links::from_registry(&registry);
         registry.links = links;
@@ -144,11 +144,18 @@ impl Registry {
         (layers, problems)
     }
 
-    fn load_layer(&mut self, root: &Path, origin: Origin) {
+    /// Loads `<kind>/<id>.toml` from `root`, apart from the user's accounts,
+    /// which share the user layer's folder. Their sign-ins being refreshed
+    /// mustn't count as a registry change, or every deploy looks out of date.
+    fn load_layer(&mut self, root: &Path, origin: Origin, paths: &Paths) {
         let Ok(kinds) = fs::read_dir(root) else {
             return;
         };
-        for kind_dir in kinds.filter_map(|e| e.ok()).filter(|e| e.path().is_dir()) {
+        let accounts = paths.accounts();
+        for kind_dir in kinds
+            .filter_map(|e| e.ok())
+            .filter(|e| e.path().is_dir() && e.path() != accounts)
+        {
             let kind = kind_dir.file_name().to_string_lossy().into_owned();
             let Ok(files) = fs::read_dir(kind_dir.path()) else {
                 continue;

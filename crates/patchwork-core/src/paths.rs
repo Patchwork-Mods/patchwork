@@ -191,6 +191,13 @@ impl Paths {
         self.config.join("daemon.toml")
     }
 
+    /// Each extension's accounts, as `<extension>.toml` (see
+    /// [`crate::account`]). It's in the user's registry layer's folder but
+    /// isn't registry data, so the registry leaves it out.
+    pub fn accounts(&self) -> PathBuf {
+        self.config.join("accounts")
+    }
+
     /// The mods the user follows (see [`crate::follow`]).
     pub fn follows(&self) -> PathBuf {
         self.config.join("follows.toml")
