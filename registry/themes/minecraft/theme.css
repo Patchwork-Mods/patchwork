@@ -44,7 +44,7 @@
 
 /*
  * TODO before committing: img/dirt.png, img/stone.png,
- * img/blackstone_bricks.png, img/deepslate_tiles.png and img/button*.png
+ * img/blackstone_bricks.png and img/deepslate_tiles.png
  * are from the Minecraft 1.21.1 client jar and can't be redistributed.
  * Replace them with drawn ones (img/field.png is drawn already). The drawn
  * version (CSS with the grey buttons drawn in CSS, and img/ with drawn
@@ -82,6 +82,21 @@
   --mc-dirt-shade: 72%;
   --mc-shade: rgb(0 0 0 / var(--mc-dirt-shade));
   --mc-shade-deep: rgb(0 0 0 / calc(var(--mc-dirt-shade) + 12%));
+
+  /* The game's grey button, drawn as its sprite is at twice its size: a
+     black outline, a light edge along the top and left, and a dark one
+     along the right and (twice as thick) the bottom. Drawn with a border
+     and box-shadows rather than a border-image of the sprite: WebKitGTK
+     draws a border-image a slice at a time, and on the GPU (with NVIDIA's
+     driver at least) a long mod list's worth of them made every hover and
+     scroll take 100+ ms a frame. Under the pointer the outline goes white
+     and the grey a shade lighter; one that can't be pressed is dark grey
+     with no edges. */
+  --mc-button-face: #6f6f6f;
+  --mc-button-bevel: inset 2px 2px 0 #aaaaaa, inset -2px -4px 0 #565656;
+  --mc-button-face-hover: #757575;
+  --mc-button-bevel-hover: inset 2px 2px 0 #afafaf, inset -2px -4px 0 #5c5c5c;
+  --mc-button-face-disabled: #2c2c2c;
 
   /* A button: face, the light edge above and the dark one below. */
   --mc-face: #6f6f6f;
@@ -275,14 +290,12 @@ button:where(:not(
   )),
 .menu summary,
 select {
-  background: none;
-  border: 2px solid transparent;
-  border-image: url("img/button.png") 3 fill / 6px repeat;
+  background: var(--mc-button-face);
+  border: 2px solid #000;
   border-radius: 0;
-  box-shadow: none;
+  box-shadow: var(--mc-button-bevel);
   color: var(--mc-label);
   text-shadow: var(--mc-shadow);
-  image-rendering: pixelated;
 }
 
 button:where(:not(
@@ -307,13 +320,15 @@ button:where(:not(
 .menu summary:hover,
 .menu[open] > summary,
 select:hover:not(:disabled) {
-  border-image-source: url("img/button_highlighted.png");
+  background-color: var(--mc-button-face-hover);
+  border-color: #fff;
+  box-shadow: var(--mc-button-bevel-hover);
   color: #ffffff;
 }
 
-/* Drop-downs keep the built-in arrow, on the sprite's middle grey. */
+/* Drop-downs keep the built-in arrow, on the button's grey. */
 select {
-  background-color: rgb(110 110 110);
+  background-color: var(--mc-button-face);
   background-image:
     linear-gradient(45deg, transparent 50%, currentColor 50%),
     linear-gradient(135deg, currentColor 50%, transparent 50%);
@@ -322,12 +337,10 @@ select {
     right 9px center;
   background-size: 5px 5px;
   background-repeat: no-repeat;
-  border-image: url("img/button.png") 3 / 6px repeat;
 }
 
 select:hover:not(:disabled) {
-  background-color: rgb(116 116 116);
-  border-image: url("img/button_highlighted.png") 3 / 6px repeat;
+  background-color: var(--mc-button-face-hover);
 }
 
 /* A card's version reads as text until it's hovered, as in the built-in
@@ -338,15 +351,15 @@ select:hover:not(:disabled) {
     linear-gradient(45deg, transparent 50%, currentColor 50%),
     linear-gradient(135deg, currentColor 50%, transparent 50%);
   border-color: transparent;
-  border-image: none;
   box-shadow: none;
   color: var(--pw-muted);
   text-shadow: none;
 }
 
 .card-footer select.mod-version:hover {
-  background-color: rgb(110 110 110);
-  border-image: url("img/button_highlighted.png") 3 / 6px repeat;
+  background-color: var(--mc-button-face-hover);
+  border-color: #fff;
+  box-shadow: var(--mc-button-bevel-hover);
   color: var(--mc-label);
   text-shadow: var(--mc-shadow);
 }
@@ -360,8 +373,8 @@ option {
 button:disabled:not(.link, .expand, .favorite, .edit-game, .game-card),
 select:disabled {
   opacity: 1;
-  background-color: rgb(43 43 43);
-  border-image: url("img/button_disabled.png") 3 fill / 6px repeat;
+  background-color: var(--mc-button-face-disabled);
+  border-color: #000;
   box-shadow: none;
   color: #a0a0a0;
   text-shadow: none;
@@ -372,7 +385,6 @@ button.primary,
 .split > button.primary + .menu > summary,
 button.danger {
   border: 2px solid #000;
-  border-image: none;
 }
 
 button.primary,
@@ -396,17 +408,15 @@ button.primary:hover:not(:disabled),
 
 /* Deploy can't be pressed yet: its menu's half goes grey with it. */
 .split > button.primary:disabled + .menu > summary {
-  background: none;
-  border-color: transparent;
-  border-image: url("img/button.png") 3 fill / 6px repeat;
-  box-shadow: none;
+  background: var(--mc-button-face);
+  border-color: #000;
+  box-shadow: var(--mc-button-bevel);
   color: var(--mc-label);
 }
 
 button.primary:disabled,
 button.danger:disabled {
-  border-color: transparent;
-  border-image: url("img/button_disabled.png") 3 fill / 6px repeat;
+  border-color: #000;
 }
 
 #play-as {
@@ -479,28 +489,26 @@ button.danger:hover:not(:disabled) {
 }
 
 .tabs button[aria-selected="true"] {
-  border-image-source: url("img/button_highlighted.png");
+  background-color: var(--mc-button-face-hover);
+  box-shadow: var(--mc-button-bevel-hover);
 }
 
 /* ---- The sidebar's buttons ---- */
 
 /* The game's name, its settings, the profiles and New profile are the
    game's grey buttons too, with a white outline under the pointer and on
-   the open one. The sprite's face tiles rather than stretching, so a
-   button two lines tall keeps the game's square speckles. */
+   the open one. */
 #game-title .game-title-link,
 #game-settings,
 #profiles button,
 #new-profile-button {
   --pw-muted: #d0d0d0;
-  background: none;
-  border: 2px solid transparent;
-  border-image: url("img/button.png") 3 fill / 6px repeat;
+  background: var(--mc-button-face);
+  border: 2px solid #000;
   border-radius: 0;
-  box-shadow: none;
+  box-shadow: var(--mc-button-bevel);
   color: var(--mc-label);
   text-shadow: var(--mc-shadow);
-  image-rendering: pixelated;
 }
 
 #game-title .game-title-link:hover,
@@ -509,7 +517,9 @@ button.danger:hover:not(:disabled) {
 #new-profile-button:hover,
 #game-title .game-title-link[aria-current="true"],
 #profiles button[aria-current="true"] {
-  border-image-source: url("img/button_highlighted.png");
+  background-color: var(--mc-button-face-hover);
+  border-color: #fff;
+  box-shadow: var(--mc-button-bevel-hover);
 }
 
 #game-settings:hover,
@@ -656,12 +666,10 @@ input[type="radio"]:hover:checked::before {
   place-content: center;
   width: 40px;
   height: 20px;
-  border: 2px solid transparent;
-  border-image: url("img/button.png") 3 fill / 6px repeat;
+  border: 2px solid #000;
   border-radius: 0;
-  background: none;
-  box-shadow: none;
-  image-rendering: pixelated;
+  background: var(--mc-button-face);
+  box-shadow: var(--mc-button-bevel);
   transition: none;
 }
 
@@ -696,11 +704,14 @@ input[type="radio"]:hover:checked::before {
 }
 
 .switch:hover input:not(:disabled) {
-  border-image-source: url("img/button_highlighted.png");
+  background-color: var(--mc-button-face-hover);
+  border-color: #fff;
+  box-shadow: var(--mc-button-bevel-hover);
 }
 
 .switch input:disabled {
-  border-image-source: url("img/button_disabled.png");
+  background-color: var(--mc-button-face-disabled);
+  box-shadow: none;
 }
 
 .switch input:disabled::before {
@@ -954,12 +965,11 @@ dialog.settings.page :is(.tag, .badge) {
   box-shadow: none;
 }
 
-/* The button sprite would stretch over the whole card, so it's stone
+/* A grey button over the whole card would be too much, so it's stone
    instead. */
 .profile-card.add .new-profile-card,
 .profile-card.add .new-profile-card:hover {
   border: 2px solid #000;
-  border-image: none;
   box-shadow: none;
 }
 
