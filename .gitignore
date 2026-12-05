@@ -3,3 +3,4 @@
 /crates/patchwork-gui/gen
 /crates/patchwork-gui/binaries
 /result
+/crates/patchwork-gui/bench/app.log

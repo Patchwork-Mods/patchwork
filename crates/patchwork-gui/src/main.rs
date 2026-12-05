@@ -645,8 +645,8 @@ fn ready(window: tauri::WebviewWindow) {
 const READY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 
 #[tauri::command]
-fn bench_enabled() -> bool {
-    std::env::var_os("PATCHWORK_BENCH").is_some()
+fn bench_enabled() -> Option<String> {
+    std::env::var("PATCHWORK_BENCH").ok()
 }
 
 #[tauri::command]
@@ -3273,7 +3273,7 @@ fn main() {
                 undo: Default::default(),
                 signing_in: Default::default(),
             });
-            if std::env::var_os("PATCHWORK_BENCH").is_some() {
+            if std::env::var("PATCHWORK_BENCH").is_ok_and(|b| !b.starts_with("hover")) {
                 // TEMPORARY main-thread probe
                 let handle = app.handle().clone();
                 std::thread::spawn(move || {

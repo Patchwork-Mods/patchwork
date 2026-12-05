@@ -492,7 +492,6 @@ button.link {
   border-radius: 50%;
   background: rgb(0 0 0 / 0.45);
   color: #fff;
-  opacity: 0;
 }
 
 .game-grid .favorite svg {
@@ -518,7 +517,6 @@ button.link {
   border-radius: 50%;
   background: rgb(0 0 0 / 0.45);
   color: #fff;
-  opacity: 0;
 }
 
 .game-grid .edit-game svg {
@@ -529,14 +527,6 @@ button.link {
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
-}
-
-.game-grid li:hover .edit-game,
-:where(:root:not([data-pointer])) .game-grid .edit-game:focus-visible,
-.game-grid li:hover .favorite,
-:where(:root:not([data-pointer])) .game-grid .favorite:focus-visible,
-.game-grid .favorite[aria-pressed="true"] {
-  opacity: 1;
 }
 
 .game-grid .favorite[aria-pressed="true"] {
@@ -1915,12 +1905,34 @@ select.mod-version {
   color: var(--pw-accent);
 }
 
-.follow-toggle[aria-pressed="false"] {
-  opacity: 0;
+/* Hidden by being drawn clear rather than by opacity or visibility: in
+   WebKitGTK, showing it those ways as the pointer crossed the mod list cost
+   over a CPU core and dropped to ~40 fps, against a tenth of a core this
+   way. The same goes for .mod-priority. !important so a game theme's
+   button look (in a later layer) can't draw it while it's hidden. */
+:is(.mod-row, .mod-card):not(:hover, :focus-within) .follow-toggle[aria-pressed="false"] {
+  color: transparent !important;
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
 }
 
-:is(.mod-row, .mod-card):is(:hover, :focus-within) .follow-toggle {
-  opacity: 1;
+/* The buttons over a card's or a game tile's picture, which show while it's
+   hovered or they have the keyboard's focus: drawn clear the rest of the
+   time, like .follow-toggle. */
+:is(
+  .result:not(:hover) .remove,
+  .result:not(:hover, .dragging) .drag-handle,
+  .result:not(:hover, .hidden-mod) .hide-toggle,
+  .game-grid li:not(:hover) .edit-game,
+  .game-grid li:not(:hover) .favorite:not([aria-pressed="true"])
+):is(:root[data-pointer] *, :not(:focus-visible)) {
+  color: transparent !important;
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
 }
 
 .follow-toggle svg {
@@ -2459,8 +2471,6 @@ a.quiet-link:hover,
   border-radius: 999px;
   cursor: pointer;
   user-select: none;
-  /* no fade: WebKitGTK flickers between rows when opacity animates */
-  opacity: 0;
 }
 
 .mod-priority svg {
@@ -2473,18 +2483,14 @@ a.quiet-link:hover,
   stroke-linejoin: round;
 }
 
-.mod-row:hover .mod-priority,
-.mod-row:focus-within .mod-priority,
-.mod-card:hover .mod-priority,
-.mod-card:focus-within .mod-priority,
-.mod-priority.set,
-.mod-priority.open {
-  opacity: 1;
-}
-
-@media (hover: none) {
-  .mod-priority {
-    opacity: 1;
+/* Drawn clear rather than hidden with opacity; see .follow-toggle. */
+@media not (hover: none) {
+  :is(.mod-row, .mod-card):not(:hover, :focus-within) .mod-priority:not(.set, .open) {
+    color: transparent !important;
+    background: transparent !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
   }
 }
 
@@ -2718,13 +2724,7 @@ span.mod-version {
   padding: 0;
   color: var(--pw-muted);
   border-radius: 50%;
-  opacity: 0;
-  transition: opacity 0.1s;
-}
-
-.result:hover .remove,
-:where(:root:not([data-pointer])) .result .remove:focus-visible {
-  opacity: 1;
+  transition: color 0.1s, background-color 0.1s, border-color 0.1s;
 }
 
 .result .remove:hover {
@@ -2791,14 +2791,7 @@ span.mod-version {
   background: var(--pw-surface);
   border-color: var(--pw-border);
   border-radius: 50%;
-  opacity: 0;
-  transition: opacity 0.1s;
-}
-
-.result:hover .drag-handle,
-:where(:root:not([data-pointer])) .result .drag-handle:focus-visible,
-.result.dragging .drag-handle {
-  opacity: 1;
+  transition: color 0.1s, background-color 0.1s, border-color 0.1s;
 }
 
 /* The one being dragged is lifted above the rest and follows the pointer. */
@@ -4360,14 +4353,7 @@ textarea {
   padding: 0;
   color: var(--pw-muted);
   border-radius: 50%;
-  opacity: 0;
-  transition: opacity 0.1s;
-}
-
-.result:hover .hide-toggle,
-.result.hidden-mod .hide-toggle,
-:where(:root:not([data-pointer])) .result .hide-toggle:focus-visible {
-  opacity: 1;
+  transition: color 0.1s, background-color 0.1s, border-color 0.1s;
 }
 
 .result .hide-toggle:hover {
