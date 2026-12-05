@@ -91,8 +91,17 @@ pub(crate) async fn run(
             println!("switched to {profile}");
         }
         ProfileCommand::Remove { profile } => {
-            pw.remove_profile(&pw.find_profile(&profile)?)?;
+            let found = pw.find_profile(&profile)?;
+            let instance = pw.instance_contents(&found)?;
+            pw.remove_profile(&found)?;
             println!("removed {profile}");
+            if let Some(instance) = instance {
+                println!(
+                    "and its instance folder, {} ({:.1} MB)",
+                    instance.dir.display(),
+                    instance.bytes as f64 / 1e6
+                );
+            }
         }
         ProfileCommand::Rename { profile, name } => {
             let found = pw.find_profile(&profile)?;

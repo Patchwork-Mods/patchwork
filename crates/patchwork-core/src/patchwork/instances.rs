@@ -13,7 +13,6 @@ use serde::{Deserialize, Serialize};
 use super::Patchwork;
 use crate::deploy::DeployTarget;
 use crate::error::IoContext;
-use crate::event::Event;
 use crate::fix::{Blocker, Fix, ProfileName};
 use crate::fsutil;
 use crate::game::LaunchDefs;
@@ -32,6 +31,15 @@ struct LocalSettings {
     /// runner id, over the game's (see [`Patchwork::profile_runner`]).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     runners: BTreeMap<String, toml::Table>,
+}
+
+/// What's in a profile's instance folder; see
+/// [`Patchwork::instance_contents`].
+#[derive(Debug, Clone, Serialize)]
+pub struct InstanceContents {
+    pub dir: PathBuf,
+    /// The size of everything in it.
+    pub bytes: u64,
 }
 
 /// The runner that starts a profile in its instance, and the profile's own
@@ -275,14 +283,48 @@ impl Patchwork {
         Ok(placed && state.profile.as_deref() == Some(profile.to_string().as_str()))
     }
 
-    /// Forgets `profile`'s instance as a target, once nothing's deployed
-    /// to it. Its folder goes too if that's empty; anything else in it
-    /// (the game's saves, say) is the user's, so it's left be.
+    /// Whether everything deployed to `target` is in the instance's own
+    /// folder, so that deleting the folder takes it all out and there's
+    /// nothing of the game's to put back. Not for the game's folder, or
+    /// for an instance with mods in one of the game's other roots.
+    pub(super) fn all_in_instance(&self, target: &DeployTarget) -> Result<bool> {
+        if !matches!(target, DeployTarget::Instance { .. }) {
+            return Ok(false);
+        }
+        let state = self.deploy_state(target)?;
+        Ok(state
+            .files
+            .keys()
+            .chain(&state.created_dirs)
+            .all(|dest| dest.root.is_game()))
+    }
+
+    /// What's in `profile`'s instance folder, which deleting the profile
+    /// deletes too. `None` if there's nothing in it.
+    pub fn instance_contents(&self, profile: &ProfileRef) -> Result<Option<InstanceContents>> {
+        let dir = self.instance_dir(profile);
+        if !dir.is_dir() {
+            return Ok(None);
+        }
+        let bytes = super::cleanup::size_of(&dir);
+        let empty = fs::read_dir(&dir).at(&dir)?.next().is_none();
+        Ok((!empty).then_some(InstanceContents { dir, bytes }))
+    }
+
+    /// Removes `profile`'s instance: its folder, with everything in it
+    /// (the mods deployed there, and whatever the game keeps there, like
+    /// its saves), and what patchwork kept about it.
     pub(super) fn remove_instance(&self, profile: &ProfileRef, game: &str) -> Result<()> {
         let target = DeployTarget::Instance {
             game: game.to_owned(),
             profile: profile.clone(),
         };
+        // the folder first, so that if it can't all go, patchwork still
+        // knows what it deployed there
+        let dir = self.instance_dir(profile);
+        if dir.exists() {
+            fs::remove_dir_all(&dir).at(&dir)?;
+        }
         let state = self.deploy_state_file(&target);
         if state.exists() {
             fs::remove_file(&state).at(&state)?;
@@ -292,13 +334,6 @@ impl Patchwork {
             if dir.exists() {
                 fs::remove_dir_all(&dir).at(&dir)?;
             }
-        }
-        let dir = self.instance_dir(profile);
-        if dir.exists() && fs::remove_dir(&dir).is_err() {
-            self.reporter.report(Event::Warning(format!(
-                "left {} where it is, since there's still something in it",
-                dir.display()
-            )));
         }
         Ok(())
     }

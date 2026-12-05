@@ -1439,6 +1439,12 @@ fn remembers_when_each_profile_was_played() {
     // a removed profile is forgotten
     pw.remove_profile(&a).unwrap();
     assert!(pw.last_played().unwrap().is_empty());
+
+    // even when it was also the game's last profile
+    pw.use_profile(&b).unwrap();
+    pw.mark_played(&b).unwrap();
+    pw.remove_profile(&b).unwrap();
+    assert!(pw.last_played().unwrap().is_empty());
 }
 
 #[test]
@@ -3446,25 +3452,19 @@ async fn profiles_with_instances_are_each_deployed_to_their_own() {
     let c = pw.duplicate_profile(&a, "c").unwrap();
     assert!(!pw.uses_instance(&pw.load_profile(&c).unwrap()).unwrap());
 
-    // what the game put in an instance outlives its profile
-    let err = pw.remove_profile(&b).unwrap_err();
-    assert!(
-        matches!(
-            err.fix(),
-            Some(crate::fix::Fix::Undeploy {
-                instance: Some(_),
-                ..
-            })
-        ),
-        "{err}"
-    );
+    // deleting a profile deletes its instance, with what the game put
+    // there, without undeploying first since everything goes with it
     let b_loaded = pw.load_profile(&b).unwrap();
     let target = pw.deploy_target(&b_loaded).unwrap();
-    pw.apply(&pw.plan_undeploy(&target).unwrap()).unwrap();
     let saves = pw.instance_dir(&b).join("saves");
     fs::create_dir_all(&saves).unwrap();
+    fs::write(saves.join("world.dat"), "world").unwrap();
+    let contents = pw.instance_contents(&b).unwrap().unwrap();
+    assert_eq!(contents.dir, pw.instance_dir(&b));
+    assert!(contents.bytes >= "modded".len() as u64 + "world".len() as u64);
     pw.remove_profile(&b).unwrap();
-    assert!(saves.exists());
+    assert!(!pw.instance_dir(&b).exists());
+    assert!(pw.instance_contents(&b).unwrap().is_none());
     assert!(
         !pw.paths
             .deployments()

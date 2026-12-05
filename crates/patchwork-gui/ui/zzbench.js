@@ -167,7 +167,9 @@ async function hoverBench(mode) {
   await sleep(4000);
   for (const v of variants) {
     if (v === "notheme") document.getElementById("theme-game").textContent = "";
-    if (v.startsWith("css:")) document.head.append(Object.assign(document.createElement("style"), { textContent: v.slice(4) }));
+    // into one of the page's own style elements: Tauri puts a nonce in the
+    // CSP, so a new <style> would be blocked
+    if (v.startsWith("css:")) document.getElementById("theme-user").textContent += `\n${v.slice(4)}`;
   }
   const only = variants.find((v) => v.startsWith("only:"));
   if (only) copyOnly = new RegExp(only.slice(5));
@@ -196,11 +198,14 @@ async function hoverBench(mode) {
   let i = 0;
   let chain = [];
   const step = () => {
+    const prev = chain;
     for (const el of chain) el.classList.remove("bh");
     const [x, y] = sweep[i++ % sweep.length];
     chain = [];
     for (let el = document.elementFromPoint(x, y); el && el.id !== "mods"; el = el.parentElement) chain.push(el);
     for (const el of chain) el.classList.add("bh");
+    // as a real pointer would, so a card works out how far its sheet rises
+    for (const el of chain) if (!prev.includes(el)) el.dispatchEvent(new PointerEvent("pointerenter"));
   };
   if (variants.includes("probe")) {
     const el = document.querySelector("#mods .follow-toggle");
@@ -231,6 +236,7 @@ async function hoverBench(mode) {
   if (variants.includes("hold")) {
     const rows = [...document.querySelectorAll("#mods > :is(.mod-row, .mod-card)")];
     rows[1].classList.add("bh");
+    rows[1].dispatchEvent(new PointerEvent("pointerenter"));
     await sleep(100);
     for (const [n, row] of [[1, rows[1]], [2, rows[2]]]) {
       const bell = row.querySelector(".follow-toggle");
@@ -238,6 +244,7 @@ async function hoverBench(mode) {
       const c = (el) => (el ? `${getComputedStyle(el).color}/${getComputedStyle(el).boxShadow.slice(0, 30)}` : "none");
       log(`HOVER hold row ${n} bell=${c(bell)} chip=${c(chip)} remove=${c(row.querySelector(".remove"))} handle=${c(row.querySelector(".drag-handle"))}`);
     }
+    log(`HOVER hold row 1 background=${getComputedStyle(rows[1]).backgroundColor}`);
     log("HOVER-HOLD");
     await sleep(5000);
     rows[1].classList.remove("bh");

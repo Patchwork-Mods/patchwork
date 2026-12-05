@@ -189,7 +189,7 @@ fn is_recent(path: &Path, now: SystemTime, grace: Duration) -> bool {
     })
 }
 
-fn size_of(path: &Path) -> u64 {
+pub(super) fn size_of(path: &Path) -> u64 {
     walkdir::WalkDir::new(path)
         .into_iter()
         .filter_map(|e| e.ok())

@@ -74,9 +74,9 @@ pub use error::{Error, Result};
 pub use patchwork::{
     Builder, Captured, Change, Checkpoint, ConfigFileInfo, ConfigSet, ConfigView, Copied, DataMove,
     DeployStatus, Detected, Edit, FoundPack, GameInstall, HISTORY_LIMIT, HistoryEntry,
-    ImportOptions, Imported, KnownSummary, KnownVersions, ListInfo, Lookup, ModOptionsInfo,
-    ModOptionsView, Movable, MoveProgress, Patchwork, ProfileChange, ProfileRunner, Provisioned,
-    SaveTo, SharedSetting, StoreCleanup, SyncApplied, ToolRan,
+    ImportOptions, Imported, InstanceContents, KnownSummary, KnownVersions, ListInfo, Lookup,
+    ModOptionsInfo, ModOptionsView, Movable, MoveProgress, Patchwork, ProfileChange, ProfileRunner,
+    Provisioned, SaveTo, SharedSetting, StoreCleanup, SyncApplied, ToolRan,
 };
 
 /// The HTTP client every request shares, so connections to a host are kept

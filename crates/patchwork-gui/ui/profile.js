@@ -14,6 +14,7 @@ import {
   windowFixes,
 } from "./state.js";
 import { $, copyText, h } from "./dom.js";
+import { size } from "./locations.js";
 import { showGames } from "./games.js";
 import { renderMods } from "./mods.js";
 import { refreshDetails } from "./details.js";
@@ -563,11 +564,24 @@ exportForm.addEventListener("submit", async (e) => {
 $("#export-copy").addEventListener("click", () => copyText(exportForm.elements.text));
 
 /** Asks before deleting a profile; resolves to whether to go ahead. */
-function confirmDelete(profile) {
+async function confirmDelete(profile) {
   const dialog = $("#delete-profile-dialog");
   const mods = `${profile.mods} mod${profile.mods === 1 ? "" : "s"}`;
   $("#delete-profile-summary").textContent =
     `Delete ${profile.label} and its ${mods}? This can't be undone.`;
+  // its instance goes too, with whatever the game keeps there
+  const instance = await invoke("instance_contents", { id: profile.id }).catch((e) => {
+    console.warn(e);
+    return null;
+  });
+  $("#delete-profile-instance").hidden = !instance;
+  if (instance) {
+    $("#delete-profile-instance-text").textContent =
+      `Its own folder (${size(instance.bytes)}) is deleted too, with everything the game ` +
+      `keeps there, like saved worlds and settings. Copy out anything you want to keep first.`;
+    $("#delete-profile-open").onclick = () =>
+      invoke("open_profile_folder", { profile: profile.id }).catch((e) => status(errorText(e), true));
+  }
   dialog.returnValue = "";
   dialog.showModal();
   return new Promise((resolve) =>

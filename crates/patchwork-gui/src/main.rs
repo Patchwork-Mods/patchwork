@@ -1203,6 +1203,23 @@ fn remove_profile(app: State<'_, App>, id: String) -> CmdResult<()> {
     app.pw.remove_profile(&profile_ref(&id)?).map_err(msg)
 }
 
+/// What's in a profile's instance folder, which deleting it deletes too,
+/// for the window to say so before it's deleted.
+#[tauri::command]
+async fn instance_contents(
+    handle: AppHandle,
+    id: String,
+) -> CmdResult<Option<patchwork_core::InstanceContents>> {
+    let profile = profile_ref(&id)?;
+    // sizing it reads every file in it
+    tauri::async_runtime::spawn_blocking(move || {
+        handle.state::<App>().pw.instance_contents(&profile)
+    })
+    .await
+    .map_err(msg)?
+    .map_err(msg)
+}
+
 #[tauri::command]
 fn rename_profile(app: State<'_, App>, id: String, name: String) -> CmdResult<()> {
     app.pw
@@ -3348,6 +3365,7 @@ fn main() {
             create_profile,
             use_profile,
             remove_profile,
+            instance_contents,
             rename_profile,
             duplicate_profile,
             profile_formats,

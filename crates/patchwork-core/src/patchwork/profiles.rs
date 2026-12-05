@@ -140,18 +140,22 @@ impl Patchwork {
         Ok(())
     }
 
-    /// Removes the profile and everything kept with it: its lockfile and
-    /// what was recorded when it was deployed. The sets it included are
-    /// settled (see [`Patchwork::settle_set`]).
-    /// Its mods have to be undeployed first, so they aren't left in the game
-    /// with nothing keeping track of them. If it was the current profile,
-    /// there's no current profile afterwards.
+    /// Removes the profile and everything kept with it: its lockfile, what
+    /// was recorded when it was deployed, and its instance folder with
+    /// whatever the game keeps there (see [`Patchwork::instance_contents`]).
+    /// The sets it included are settled (see [`Patchwork::settle_set`]).
+    /// Mods deployed anywhere but its instance folder have to be undeployed
+    /// first, so they aren't left in the game with nothing keeping track of
+    /// them. If it was the current profile, there's no current profile
+    /// afterwards.
     pub fn remove_profile(&self, profile: &ProfileRef) -> Result<()> {
         let removing = self.removing.lock().unwrap();
         let loaded = self.load_profile(profile)?;
         let target = self.deploy_target(&loaded)?;
         let deployed = self.deploy_state(&target)?.profile;
-        if deployed.as_deref() == Some(profile.to_string().as_str()) {
+        if deployed.as_deref() == Some(profile.to_string().as_str())
+            && !self.all_in_instance(&target)?
+        {
             let label = loaded.label();
             return Err(self.undeploy_first(
                 &target,
@@ -174,7 +178,9 @@ impl Patchwork {
         let id = profile.to_string();
         let before = state.last_profiles.len();
         state.last_profiles.retain(|_, p| *p != id);
-        let forgotten = state.last_profiles.len() != before || state.played.remove(&id).is_some();
+        // both, not `||`, which would skip the second once the first is true
+        let played = state.played.remove(&id).is_some();
+        let forgotten = state.last_profiles.len() != before || played;
         if state.current_profile.as_deref() == Some(id.as_str()) {
             state.current_profile = None;
             fsutil::write_toml(&self.paths.state_file(), &state)?;

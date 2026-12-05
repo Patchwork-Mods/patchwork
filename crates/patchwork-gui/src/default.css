@@ -2991,13 +2991,16 @@ body.dragging-mod .drag-handle {
 
 /* An added mod's card (see modCard in mods.js): its picture, with a sheet
    under it holding the rest. While the card is hovered or focused, the
-   sheet's top rises over the picture by --raise (worked out on hover: as
-   much as .card-more needs, leaving --pw-card-peek of the picture) as
-   .card-more-room, just above the footer, opens up by the same amount. The
-   two move together, so the footer (with the switch) stays where it is.
-   This animates layout, not a transform, but only for the one card. */
+   sheet rises over the picture by --raise (worked out on hover: as much as
+   .card-more needs, leaving --pw-card-peek of the picture), and .card-more,
+   just above the footer, is uncovered as it goes. The footer (with the
+   switch) moves back down by as much, so it stays where it is. It's all
+   transforms and a clip, so hovering lays nothing out: the sheet always
+   reaches --raise below the card (out of sight), so there's sheet behind
+   it once it has risen, and .card-more-room takes no room, its .card-more
+   hanging over the footer, clipped away, until the sheet rises. */
 .mod-card {
-  overflow: hidden;
+  overflow: clip;
 }
 
 .card-cover {
@@ -3009,8 +3012,10 @@ body.dragging-mod .drag-handle {
   flex: 1;
   display: flex;
   flex-direction: column;
+  margin-bottom: calc(-1 * var(--raise, 0px));
+  padding-bottom: var(--raise, 0px);
   background: var(--pw-surface);
-  transition: margin-top 0.22s ease, box-shadow 0.22s ease;
+  transition: transform 0.22s ease, box-shadow 0.22s ease;
 }
 
 /* A small grip along the top says it slides. */
@@ -3030,7 +3035,7 @@ body.dragging-mod .drag-handle {
 
 .mod-card:hover .card-sheet,
 :where(:root:not([data-pointer])) .mod-card:has(:focus-visible) .card-sheet {
-  margin-top: calc(-1 * var(--raise, 0px));
+  transform: translateY(calc(-1 * var(--raise, 0px)));
   box-shadow: 0 -6px 16px color-mix(in srgb, var(--pw-shadow-color) 18%, transparent);
 }
 
@@ -3041,7 +3046,7 @@ body.dragging-mod .drag-handle {
 
 /* Not while dragging one around. */
 body.dragging-mod .mod-card .card-sheet {
-  margin-top: 0;
+  transform: none;
   box-shadow: none;
 }
 
@@ -3069,17 +3074,33 @@ body.dragging-mod .mod-card .card-sheet {
 .card-more-room {
   flex: none;
   height: 0;
-  overflow: hidden;
-  transition: height 0.22s ease;
 }
 
-.mod-card:hover .card-more-room,
-:where(:root:not([data-pointer])) .mod-card:has(:focus-visible) .card-more-room {
-  height: var(--raise, 0px);
+.card-more-room>.card-more {
+  clip-path: inset(0 0 100% 0);
+  transition: clip-path 0.22s ease;
 }
 
-body.dragging-mod .mod-card .card-more-room {
-  height: 0;
+.mod-card .card-footer {
+  transition: transform 0.22s ease;
+}
+
+.mod-card:hover .card-more-room>.card-more,
+:where(:root:not([data-pointer])) .mod-card:has(:focus-visible) .card-more-room>.card-more {
+  clip-path: inset(0);
+}
+
+.mod-card:hover .card-footer,
+:where(:root:not([data-pointer])) .mod-card:has(:focus-visible) .card-footer {
+  transform: translateY(var(--raise, 0px));
+}
+
+body.dragging-mod .mod-card .card-more-room>.card-more {
+  clip-path: inset(0 0 100% 0);
+}
+
+body.dragging-mod .mod-card .card-footer {
+  transform: none;
 }
 
 .card-more {
@@ -3119,7 +3140,7 @@ body.dragging-mod .mod-card .card-more-room {
 
 /* data-motion="reduced": "Reduce motion" in Settings, or the system
    asking for less (see theme.js). */
-:root[data-motion="reduced"] :is(.card-sheet, .card-sheet::before, .card-more-room) {
+:root[data-motion="reduced"] :is(.card-sheet, .card-sheet::before, .card-more, .mod-card .card-footer) {
   transition: none;
 }
 
