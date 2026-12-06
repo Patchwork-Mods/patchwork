@@ -114,6 +114,15 @@ impl Cx {
         }
     }
 
+    /// Shows a desktop notification even if the user's turned this task's
+    /// off, for what they'd want to know whatever they've said: that
+    /// they're playing something other than they expect, say.
+    pub async fn notify_always(&self, summary: &str, body: &str) {
+        if let Err(e) = crate::notify::show(summary, body).await {
+            self.record_error(format!("couldn't show a notification: {e:#}"));
+        }
+    }
+
     /// Notes something it did in the daemon's log and status.
     pub fn record(&self, message: impl Into<String>) {
         (self.record)(message.into(), false)

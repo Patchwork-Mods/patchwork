@@ -2513,6 +2513,7 @@ impl Patchwork {
             });
         }
         issues.extend(self.changed_folder_issues(profile, &loaded)?);
+        issues.extend(self.keep_issues(profile)?);
         {
             let registry = self.registry();
             let def = &registry.game(&loaded.game)?.value;
@@ -4129,7 +4130,11 @@ impl Patchwork {
         self.prune_generated(target, &state, plan.inputs);
         result?;
         if let Some(profile) = plan.profile.as_deref() {
-            self.save_deployed(&profile.parse()?)?;
+            let profile = profile.parse()?;
+            self.save_deployed(&profile, plan.automatic)?;
+            if !plan.automatic {
+                self.deployed_by_hand(&profile)?;
+            }
         }
         Ok(state)
     }
@@ -4555,6 +4560,7 @@ mod extensions;
 mod folders;
 mod history;
 mod instances;
+mod keep;
 mod lists;
 mod local;
 mod options;
@@ -4573,6 +4579,7 @@ pub use config::{ConfigFileInfo, ConfigSet, ConfigView, SaveTo, SharedSetting};
 pub use copying::Copied;
 pub use history::{Change, HISTORY_LIMIT, HistoryEntry};
 pub use instances::{InstanceContents, ProfileRunner};
+pub use keep::{AvailableUpdate, FoundUpdates, UpdateFailure};
 pub use lists::ListInfo;
 pub use options::{ModOptionsInfo, ModOptionsView};
 pub use provision::Provisioned;

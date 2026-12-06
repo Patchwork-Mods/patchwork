@@ -49,8 +49,14 @@ The data folder can be moved somewhere else (Settings → Folders, or
 - `<data>/profile-state/<id>/synced.json`: the profile as it was at the
   last sync, so local changes can be told apart from remote ones
 - `<data>/profile-state/<id>/settings.toml`: what the profile is set to
-  on this machine only: whether it uses its instance, and its own runner
-  settings (Java's memory, say) for when patchwork starts it there
+  on this machine only: whether it uses its instance, its own runner
+  settings (Java's memory, say) for when patchwork starts it there, and
+  how it's kept up to date in the background (`keep`: `deploy` or
+  `update`, off when it's not there; see `keep-up-to-date.md`)
+- `<data>/profile-state/<id>/keep.json`: what the last pass keeping the
+  profile up to date came to (when, its outcome, and when a pass last
+  deployed it and what that updated), so the app can show it without the
+  daemon. Removed when it's turned off
 - `<data>/profile-state/<id>/personal.toml` and `personal.lock`: a synced
   profile's personal layer, mods kept here and on linked computers rather
   than synced with everyone, and what only they need locked (see
@@ -118,4 +124,6 @@ rolling back downloads them again.
 - `<data>/daemon/`: where the running daemon can be reached
   (`daemon.json`), its log, and each task's own files under `tasks/<id>/`,
   such as a periodic task's past runs (`runs.json`) and what the update
-  check last found (`tasks/updates/found.json`)
+  check last found (`tasks/updates/found.json`), and which held-back
+  profiles `autodeploy` has told the user about, and why
+  (`tasks/autodeploy/told.json`)

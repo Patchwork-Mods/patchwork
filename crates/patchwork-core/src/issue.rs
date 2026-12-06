@@ -105,6 +105,16 @@ pub enum IssueKind {
     /// is the [`Blocker`](crate::fix::Blocker)'s; downloading them again
     /// shows the whole of it, with what clears it.
     DownloadBlocked { title: String },
+    /// The profile is kept up to date (see [`crate::keep`]), but the last
+    /// try was held back by something the user has to decide, or a deploy
+    /// that failed partway. `title` and `detail` say what, as a
+    /// [`Blocker`](crate::fix::Blocker) would.
+    KeepUpToDate { title: String, detail: String },
+    /// The profile is kept up to date with its mods updated (see
+    /// [`crate::keep`]), but the mod `key` couldn't be updated (to `to`,
+    /// if its versions could be fetched), so it was left as it was while
+    /// the rest went ahead.
+    UpdateSkipped { key: String, to: Option<String> },
     /// The profile includes a shared set that isn't on this machine:
     /// removed, or the profile came from another one.
     MissingSet { set: String },

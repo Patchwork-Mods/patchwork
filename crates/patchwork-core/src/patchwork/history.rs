@@ -40,6 +40,10 @@ pub(super) struct Deployed {
     /// Left out by versions from before there was a history.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     deployed_at: Option<Timestamp>,
+    /// Whether it was deployed by itself to keep the profile up to date
+    /// (see [`crate::keep`]) rather than by the user.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    automatic: bool,
     /// The profile's folders, so mods' `folder`s still name them after
     /// going back. Left out by versions from before there were folders.
     #[serde(default, rename = "folder", skip_serializing_if = "Vec::is_empty")]
@@ -102,6 +106,7 @@ impl Deployed {
     fn of(loaded: Profile, lock: Lockfile, deployed_at: Option<Timestamp>) -> Self {
         Self {
             deployed_at,
+            automatic: false,
             folders: loaded.folders,
             includes: loaded
                 .includes
@@ -139,6 +144,9 @@ pub struct HistoryEntry {
     /// stay the same as newer deploys are added.
     pub number: u32,
     pub deployed_at: Option<Timestamp>,
+    /// Whether patchwork deployed it by itself, to keep the profile up to
+    /// date (see [`crate::keep`]), rather than the user.
+    pub automatic: bool,
     /// How many of the profile's own mods were enabled, not counting
     /// dependencies.
     pub enabled: usize,
@@ -214,12 +222,16 @@ impl std::fmt::Display for Change {
 impl Patchwork {
     /// Remembers the profile as it is now, as what was last deployed, and
     /// adds it to the history unless it's the same as the newest entry.
-    pub(super) fn save_deployed(&self, profile: &ProfileRef) -> Result<()> {
+    /// `automatic` says it was deployed to keep it up to date.
+    pub(super) fn save_deployed(&self, profile: &ProfileRef, automatic: bool) -> Result<()> {
         let Some(lock) = self.load_lock(profile)? else {
             return Ok(());
         };
         let loaded = self.load_profile(profile)?;
-        let deployed = Deployed::of(loaded, lock, Some(Timestamp::now()));
+        let deployed = Deployed {
+            automatic,
+            ..Deployed::of(loaded, lock, Some(Timestamp::now()))
+        };
         fsutil::write_toml(&self.deployed_file(profile), &deployed)?;
 
         let numbers = self.history_numbers(profile)?;
@@ -314,6 +326,7 @@ impl Patchwork {
             entries.push(HistoryEntry {
                 number: n,
                 deployed_at: deployed.deployed_at,
+                automatic: deployed.automatic,
                 enabled: deployed.mods.iter().filter(|m| m.enabled).count(),
                 changes: before
                     .as_ref()

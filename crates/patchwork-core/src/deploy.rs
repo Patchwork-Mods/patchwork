@@ -532,6 +532,10 @@ pub struct DeployPlan {
     /// The game install the plan was made for, recorded like `inputs` so
     /// it's possible to tell when the game has changed since.
     pub env: Option<GameEnv>,
+    /// Whether it's deployed by itself, to keep the profile up to date (see
+    /// [`crate::keep`]), rather than by the user. The profile's history
+    /// says so.
+    pub automatic: bool,
 }
 
 impl DeployPlan {
@@ -628,6 +632,7 @@ pub fn plan(
         warnings,
         inputs: None,
         env: None,
+        automatic: false,
     })
 }
 

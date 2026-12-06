@@ -17,7 +17,7 @@ use tauri::State;
 
 use crate::{App, CmdResult, msg, profile_ref};
 
-/// How many mods' versions and changelogs a preview fetches at once.
+/// How many mods' changelogs a preview fetches at once.
 const PREVIEW_CONCURRENCY: usize = 8;
 
 /// How recently a mod's versions must have been fetched for a preview to
@@ -84,72 +84,40 @@ pub async fn preview_updates(
     let loaded = pw.load_profile(&r).map_err(msg)?;
     let lookup = pw.lookup(&loaded).map_err(msg)?;
     let game = loaded.game.clone();
-    let Some(lock) = pw.load_lock(&r).map_err(msg)? else {
-        return Ok(UpdatePreview {
-            updates: Vec::new(),
-            failures: Vec::new(),
-        });
-    };
     let since = Timestamp::now() - PREVIEW_MAX_AGE;
-    let candidates: Vec<_> = lock
-        .mods
-        .into_iter()
-        .filter(|m| m.requested.is_none() && pw.lists_versions(&m.source).unwrap_or(false))
-        .filter(|m| keys.as_ref().is_none_or(|keys| keys.contains(&m.key())))
-        .collect();
-    let checked: Vec<Result<Option<PendingUpdate>, String>> = stream::iter(candidates)
-        .map(|m| {
-            let (game, lookup, loaded) = (&game, &lookup, &loaded);
+    let found = pw
+        .available_updates(&r, keys.as_deref(), since)
+        .await
+        .map_err(msg)?;
+    let updates: Vec<PendingUpdate> = stream::iter(found.updates)
+        .map(|u| {
+            let (game, lookup) = (&game, &lookup);
             async move {
-                let versions = pw
-                    .versions_since(lookup, &m.source, &m.id, since)
-                    .await
-                    .map_err(|e| format!("{}: {e}", m.name))?;
-                let channel = loaded.channel_for(&m.key());
-                let Some(newest) = versions.newer(channel, m.version.as_deref()) else {
-                    return Ok(None);
-                };
-                let newest = newest.to_owned();
                 let changes = pw
-                    .changes(
-                        lookup,
-                        &m.source,
-                        &m.id,
-                        m.version.as_deref(),
-                        Some(&newest),
-                    )
+                    .changes(lookup, &u.source, &u.id, u.from.as_deref(), Some(&u.to))
                     .await;
-                let key = m.key();
                 let (changes, changelog_error) = match changes {
                     Ok(changes) => (ui_entries(changes), None),
                     Err(e) => (Vec::new(), Some(e.to_string())),
                 };
-                Ok(Some(PendingUpdate {
-                    url: pw.mod_url(game, &m.source, &m.id),
-                    key,
-                    name: m.name,
-                    from: m.version,
-                    to: newest,
+                PendingUpdate {
+                    url: pw.mod_url(game, &u.source, &u.id),
+                    key: u.key,
+                    name: u.name,
+                    from: u.from,
+                    to: u.to,
                     changes,
                     changelog_error,
-                }))
+                }
             }
         })
         .buffered(PREVIEW_CONCURRENCY)
         .collect()
         .await;
-    let mut preview = UpdatePreview {
-        updates: Vec::new(),
-        failures: Vec::new(),
-    };
-    for result in checked {
-        match result {
-            Ok(Some(update)) => preview.updates.push(update),
-            Ok(None) => {}
-            Err(failure) => preview.failures.push(failure),
-        }
-    }
-    Ok(preview)
+    Ok(UpdatePreview {
+        updates,
+        failures: found.failures.iter().map(|f| f.to_string()).collect(),
+    })
 }
 
 /// A mod's whole changelog, newest first, by its key (`<source>:<id>`).

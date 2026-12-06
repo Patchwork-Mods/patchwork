@@ -170,7 +170,7 @@ fn notification(new: &[&Update], follows: &Follows) -> Option<(String, String)> 
 }
 
 /// "a", "a and b", "a, b and c", or "a, b, c and 2 more".
-fn list(items: &[&str]) -> String {
+pub(crate) fn list(items: &[&str]) -> String {
     match items {
         [] => String::new(),
         [one] => (*one).to_owned(),

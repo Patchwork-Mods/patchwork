@@ -4,7 +4,7 @@ use super::*;
 use crate::paths::Locations;
 
 /// Puts each mod's files in the game's folder as they are.
-struct AsIs;
+pub(super) struct AsIs;
 
 impl Deployer for AsIs {
     fn kind(&self) -> &str {

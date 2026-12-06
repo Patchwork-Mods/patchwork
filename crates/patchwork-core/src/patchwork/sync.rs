@@ -486,6 +486,27 @@ impl Patchwork {
         self.profile_state_dir(profile).join("changed-files.json")
     }
 
+    /// Keeps `found` as mods whose files changed since they were locked, as
+    /// [`Patchwork::download_locked`] does, for when locking found them
+    /// with nobody there to deal with it (see [`crate::keep`]).
+    pub(super) fn record_changed(
+        &self,
+        profile: &ProfileRef,
+        found: &[ArtifactChanged],
+    ) -> Result<()> {
+        let file = self.changed_files_file(profile);
+        let mut changed: ChangedFiles = fsutil::read_json(&file)?.unwrap_or_default();
+        for c in found {
+            changed.mods.retain(|m| m.key != c.key);
+            changed.mods.push(ChangedFile {
+                key: c.key.clone(),
+                expected: c.expected,
+                got: c.got,
+            });
+        }
+        fsutil::write_json(&file, &changed)
+    }
+
     /// The mods [`Patchwork::download_locked`] last found had changed since
     /// they were locked, and still are: locked to the file they were, which
     /// isn't here.

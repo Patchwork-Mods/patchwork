@@ -16,6 +16,7 @@ use crate::error::IoContext;
 use crate::fix::{Blocker, Fix, ProfileName};
 use crate::fsutil;
 use crate::game::LaunchDefs;
+use crate::keep::KeepUpToDate;
 use crate::launch::{self, Launch, LaunchOption};
 use crate::profile::{Profile, ProfileRef};
 use crate::settings::{Origin, SettingSpec, SettingState};
@@ -31,6 +32,10 @@ struct LocalSettings {
     /// runner id, over the game's (see [`Patchwork::profile_runner`]).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     runners: BTreeMap<String, toml::Table>,
+    /// How it's kept up to date in the background; see [`crate::keep`].
+    /// Off if `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    keep: Option<KeepUpToDate>,
 }
 
 /// What's in a profile's instance folder; see
@@ -447,10 +452,30 @@ impl Patchwork {
     /// Gives `to` what `from` is set to on this machine, for a copy.
     pub(super) fn copy_local_settings(&self, from: &ProfileRef, to: &ProfileRef) -> Result<()> {
         let settings = self.local_settings(from)?;
-        if settings.instance.is_none() && settings.runners.is_empty() {
+        if settings.instance.is_none() && settings.runners.is_empty() && settings.keep.is_none() {
             return Ok(());
         }
         fsutil::write_toml(&self.local_settings_file(to), &settings)
+    }
+
+    /// How `profile` is kept up to date on this machine; see
+    /// [`crate::keep`].
+    pub fn keep_up_to_date(&self, profile: &ProfileRef) -> Result<KeepUpToDate> {
+        Ok(self.local_settings(profile)?.keep.unwrap_or_default())
+    }
+
+    /// Sets how `profile` is kept up to date on this machine. Only this
+    /// machine: other PCs it's synced to keep their own.
+    pub fn set_keep_up_to_date(&self, profile: &ProfileRef, level: KeepUpToDate) -> Result<()> {
+        // that it's there
+        self.load_profile(profile)?;
+        let mut settings = self.local_settings(profile)?;
+        settings.keep = (level != KeepUpToDate::Off).then_some(level);
+        fsutil::write_toml(&self.local_settings_file(profile), &settings)?;
+        if level == KeepUpToDate::Off {
+            self.forget_keep_record(profile)?;
+        }
+        Ok(())
     }
 
     fn local_settings(&self, profile: &ProfileRef) -> Result<LocalSettings> {

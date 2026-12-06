@@ -41,6 +41,8 @@ zip.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-registry = "0.6.1"
+# telling whether a game is running (see `keep.rs`)
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading"] }
 
 [dev-dependencies]
 tempfile.workspace = true

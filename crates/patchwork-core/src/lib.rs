@@ -36,6 +36,7 @@ pub mod fsutil;
 pub mod game;
 pub mod hash;
 pub mod issue;
+pub mod keep;
 pub mod launch;
 pub mod links;
 pub mod list;
@@ -72,11 +73,12 @@ use std::time::Duration;
 
 pub use error::{Error, Result};
 pub use patchwork::{
-    Builder, Captured, Change, Checkpoint, ConfigFileInfo, ConfigSet, ConfigView, Copied, DataMove,
-    DeployStatus, Detected, Edit, FoundPack, GameInstall, HISTORY_LIMIT, HistoryEntry,
-    ImportOptions, Imported, InstanceContents, KnownSummary, KnownVersions, ListInfo, Lookup,
-    ModOptionsInfo, ModOptionsView, Movable, MoveProgress, Patchwork, ProfileChange, ProfileRunner,
-    Provisioned, SaveTo, SharedSetting, StoreCleanup, SyncApplied, ToolRan,
+    AvailableUpdate, Builder, Captured, Change, Checkpoint, ConfigFileInfo, ConfigSet, ConfigView,
+    Copied, DataMove, DeployStatus, Detected, Edit, FoundPack, FoundUpdates, GameInstall,
+    HISTORY_LIMIT, HistoryEntry, ImportOptions, Imported, InstanceContents, KnownSummary,
+    KnownVersions, ListInfo, Lookup, ModOptionsInfo, ModOptionsView, Movable, MoveProgress,
+    Patchwork, ProfileChange, ProfileRunner, Provisioned, SaveTo, SharedSetting, StoreCleanup,
+    SyncApplied, ToolRan, UpdateFailure,
 };
 
 /// The HTTP client every request shares, so connections to a host are kept

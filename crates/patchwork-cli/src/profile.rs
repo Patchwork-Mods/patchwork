@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use clap::Subcommand;
+use patchwork_core::cancel::Cancel;
+use patchwork_core::keep::{KeepOutcome, KeepUpToDate, SkippedUpdate};
 use patchwork_core::{ImportOptions, Patchwork};
 
 use crate::common::selected;
@@ -58,6 +60,18 @@ pub(crate) enum ProfileCommand {
     },
     /// List the formats profiles can be exported to and imported from.
     Formats,
+    /// Show or set how the profile is kept up to date in the background,
+    /// on this computer only: `off`, `deploy` (deploy it again whenever
+    /// it's out of date) or `update` (also move mods that follow the
+    /// latest version to their newest first). The daemon does it while
+    /// it's running and the app's closed, never while the game is.
+    Keep {
+        level: Option<KeepUpToDate>,
+        /// Keep it up to date now, once, rather than waiting for the
+        /// daemon.
+        #[arg(long)]
+        now: bool,
+    },
 }
 
 pub(crate) async fn run(
@@ -169,8 +183,77 @@ pub(crate) async fn run(
                 println!("{:<18} {}", format.id(), format.description());
             }
         }
+        ProfileCommand::Keep { level, now } => {
+            let (profile, loaded) = selected(pw, explicit)?;
+            let label = loaded.label();
+            if let Some(level) = level {
+                pw.set_keep_up_to_date(&profile, level)?;
+            }
+            let level = pw.keep_up_to_date(&profile)?;
+            println!("{label}: {}", describe_level(level));
+            if now {
+                if level == KeepUpToDate::Off {
+                    bail!("{label} isn't kept up to date; pass `deploy` or `update` to turn it on");
+                }
+                let outcome = pw.keep_up_to_date_pass(&profile, &Cancel::never()).await?;
+                print_outcome(&label, &outcome);
+                if let Some(record) = pw.keep_record(&profile)? {
+                    print_skipped(&label, &record.skipped);
+                }
+            } else if let Some(record) = pw.keep_record(&profile)? {
+                print!(
+                    "last checked {}: ",
+                    record.checked.strftime("%Y-%m-%d %H:%M")
+                );
+                print_outcome(&label, &record.outcome);
+                if let Some(at) = record.last_change {
+                    println!("last deployed by itself {}", at.strftime("%Y-%m-%d %H:%M"));
+                }
+                print_skipped(&label, &record.skipped);
+            }
+        }
     }
     Ok(())
+}
+
+fn describe_level(level: KeepUpToDate) -> &'static str {
+    match level {
+        KeepUpToDate::Off => "not kept up to date (off)",
+        KeepUpToDate::Deploy => "kept deployed (deploy)",
+        KeepUpToDate::Update => "updated and kept deployed (update)",
+    }
+}
+
+fn print_skipped(label: &str, skipped: &[SkippedUpdate]) {
+    for s in skipped {
+        let to =
+            s.to.as_deref()
+                .map(|v| format!(" to {v}"))
+                .unwrap_or_default();
+        println!("couldn't update {}{to}: {}", s.name, s.error);
+        if let Some(fix) = s.blocker.as_ref().and_then(|b| b.fix()) {
+            println!("  to fix it, run `{}`", fix.command(Some(label)));
+        }
+    }
+}
+
+fn print_outcome(label: &str, outcome: &KeepOutcome) {
+    println!("{label} {}", outcome.describe());
+    match outcome {
+        KeepOutcome::Deployed { updated, .. } | KeepOutcome::WaitingForGame { updated } => {
+            for u in updated {
+                let v = |v: &Option<String>| v.clone().unwrap_or_else(|| "?".to_owned());
+                println!("  ~ {} {} -> {}", u.name, v(&u.from), v(&u.to));
+            }
+        }
+        KeepOutcome::NeedsYou { blocker } => {
+            println!("{}", blocker.detail);
+            for fix in &blocker.fixes {
+                println!("to fix it, run `{}`", fix.command(Some(label)));
+            }
+        }
+        _ => {}
+    }
 }
 
 /// `name` as a file name that works everywhere: profile names can have

@@ -37,6 +37,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::{Notify, watch};
 
+pub mod autodeploy;
 mod notify;
 pub mod service;
 pub mod settings;
@@ -79,7 +80,11 @@ const LOG_LIMIT: u64 = 1024 * 1024;
 
 /// Every task patchwork has. A frontend can run the daemon with others.
 pub fn tasks() -> Vec<Box<dyn Task>> {
-    vec![Box::new(sync::Sync), Box::new(Periodic(updates::Updates))]
+    vec![
+        Box::new(sync::Sync),
+        Box::new(Periodic(updates::Updates)),
+        Box::new(autodeploy::Autodeploy),
+    ]
 }
 
 /// Where a running daemon can be reached, as kept in `<daemon>/daemon.json`.
