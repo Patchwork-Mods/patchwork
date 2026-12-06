@@ -87,7 +87,9 @@ to = "{path}"
 
 # Resource packs and shader packs go by their kind. Modrinth's are zips,
 # kept whole; a zip added from a file is unpacked, and Minecraft and Iris
-# both load a pack from a folder too.
+# both load a pack from a folder too. A shader zip is named after its mod,
+# not its version, so Iris's choice of pack (config/iris.properties) and
+# the pack's settings (below) carry over when it's updated.
 [[deployer.rules]]
 kinds = "shader"
 has = "shaders/**"
@@ -95,7 +97,7 @@ to = "shaderpacks/{mod}/{path}"
 
 [[deployer.rules]]
 kinds = "shader"
-to = "shaderpacks/{file}"
+to = "shaderpacks/{mod}.zip"
 
 [[deployer.rules]]
 kinds = "resourcepack"
@@ -125,3 +127,16 @@ format = "generic.toml"
 [[config]]
 files = "config/**/*.json"
 format = "generic.json"
+
+# Each shader pack's settings, kept beside it by Iris and OptiFine as
+# `<pack>.txt` (`<pack>.zip.txt` for a zip), with its options read from the
+# pack itself.
+[[config]]
+beside = "shaderpacks/*"
+files = "shaderpacks/{file}.txt"
+format = "minecraft.shaderpack"
+
+# Iris's own settings, like which shader pack it uses.
+[[config]]
+files = "config/iris.properties"
+format = "generic.ini"

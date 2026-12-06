@@ -3,16 +3,19 @@
 //! those, [`Offline`] ones (`minecraft.offline`), and setting the game
 //! itself up in a profile's instance with its mod loader
 //! (`minecraft.provision`, see [`Provision`]), which core's `java` runner
-//! then starts.
+//! then starts; and shader packs' settings, as config files beside the
+//! packs (`minecraft.shaderpack`, see [`ShaderPackConfig`]).
 
 mod microsoft;
 mod offline;
 mod provision;
+mod shaderpack;
 
 pub use microsoft::{CLIENT_ID, Microsoft};
 pub use offline::Offline;
 use patchwork_core::ext::{Extension, Registrar};
 pub use provision::Provision;
+pub use shaderpack::ShaderPackConfig;
 
 /// The extension's id.
 const ID: &str = "minecraft";
@@ -29,5 +32,6 @@ impl Extension for Minecraft {
         ext.account_kind("microsoft", Microsoft::new());
         ext.account_kind("offline", Offline);
         ext.provisioner("provision", Provision);
+        ext.config_format("shaderpack", ShaderPackConfig::default());
     }
 }

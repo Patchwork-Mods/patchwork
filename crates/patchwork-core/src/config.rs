@@ -491,6 +491,20 @@ impl Beside {
         self.files.keys().map(String::as_str)
     }
 
+    /// A number that changes when any of its files does (their paths,
+    /// sizes and modification times, hashed), for formats that keep what
+    /// they've read from it. It's only the same within one run.
+    pub fn fingerprint(&self) -> Result<u64> {
+        use std::hash::{Hash, Hasher};
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        self.dest.hash(&mut hash);
+        for (path, src) in &self.files {
+            let meta = std::fs::metadata(src).at(src)?;
+            (path, src, meta.len(), meta.modified().ok()).hash(&mut hash);
+        }
+        Ok(hash.finish())
+    }
+
     /// What's in the file at `path` inside it (`""` for a file), matched
     /// ignoring case, since mods rarely agree on it.
     pub fn read(&self, path: &str) -> Result<Vec<u8>> {

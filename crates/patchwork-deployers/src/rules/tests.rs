@@ -1035,9 +1035,11 @@ fn minecraft_kinds() {
         to(Some("resourcepack"), &["Faithful.zip"]),
         [dst("resourcepacks/Faithful.zip")]
     );
+    // a shader zip by its mod's name, so its settings and Iris's choice of
+    // it carry over to new versions
     assert_eq!(
-        to(Some("shader"), &["BSL.zip"]),
-        [dst("shaderpacks/BSL.zip")]
+        to(Some("shader"), &["BSL_v8.2.09.zip"]),
+        [dst("shaderpacks/Cool.zip")]
     );
     assert_eq!(to(Some("mod"), &["sodium.jar"]), [dst("mods/sodium.jar")]);
     assert_eq!(to(None, &["sodium.jar"]), [dst("mods/sodium.jar")]);
