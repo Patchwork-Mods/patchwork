@@ -621,6 +621,28 @@ button.link {
   background: color-mix(in srgb, var(--pw-accent) 15%, transparent);
 }
 
+/* In place of .game-updates when the profile is kept up to date (see
+   keepChip in games.js). Drawn the same way whatever it says: nothing's
+   shown or hidden on hover (see CLAUDE.md on GUI performance). */
+.game-keep {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+  padding: 1px 7px;
+  border-radius: 999px;
+  color: var(--pw-muted);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.game-keep.problem {
+  color: var(--pw-danger);
+  background: color-mix(in srgb, var(--pw-danger) 15%, transparent);
+}
+
 .badge {
   font-size: 11px;
   padding: 1px 6px;

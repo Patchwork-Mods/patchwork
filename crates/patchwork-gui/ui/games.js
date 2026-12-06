@@ -1,6 +1,6 @@
 // The game picker, adding a game, and a game's settings.
 
-import { activity, gameInfo, invoke, invokeResolving, profilesOf, run, state, status } from "./state.js";
+import { activity, errorText, gameInfo, invoke, invokeResolving, profilesOf, run, state, status } from "./state.js";
 import { $, copyString, h, initials, pickFolder } from "./dom.js";
 import { onContext } from "./menu.js";
 import { refresh, renderProfile, renderSidebar, switchProfile } from "./profile.js";
@@ -38,9 +38,55 @@ export async function showGames() {
       if (document.body.dataset.screen !== "games") return;
       state.overview = overview;
       renderGames();
+      keepUpToDate();
     })
     .catch(() => {});
 }
+
+/** Fetches the overview again and redraws the cards that changed, if the games are shown. */
+function refreshGames() {
+  return invoke("overview")
+    .then((overview) => {
+      state.overview = overview;
+      if (document.body.dataset.screen === "games") renderGames();
+    })
+    .catch(() => {});
+}
+
+/**
+ * The profiles a pass keeping them up to date is running for, which their
+ * cards show as checking.
+ */
+const keeping = new Set();
+
+/**
+ * Keeps `profiles` up to date (by default every one that's set to be), a
+ * pass each, as the daemon does while the app's closed: it pauses while
+ * the app's open. Resolves to the passes, or null if a deploy or another
+ * pass was running, so none ran.
+ */
+async function keepUpToDate(profiles = null) {
+  const kept = profiles ?? state.overview.profiles.filter((p) => p.keep !== "off");
+  if (!kept.length) return [];
+  if (keeping.size) return null;
+  for (const p of kept) keeping.add(p.id);
+  if (document.body.dataset.screen === "games") renderGames();
+  try {
+    return await invoke("keep_up_to_date_now", { ids: profiles && profiles.map((p) => p.id) });
+  } finally {
+    keeping.clear();
+    await refreshGames();
+  }
+}
+
+// While the games are shown, profiles are kept up to date now and then too
+// (the daemon looks every 30 minutes).
+setInterval(
+  () => {
+    if (document.body.dataset.screen === "games" && state.overview) keepUpToDate().catch(() => {});
+  },
+  15 * 60 * 1000,
+);
 
 // Signing in (or out) can move a game between installed and not (see
 // renderGames), so the picker's brought up to date.
@@ -245,7 +291,7 @@ function cardFor(g, profiles, favorite) {
     favorite,
     gameSort,
     opened(profiles)?.id,
-    profiles.map((p) => [p.id, p.name, p.mods, p.updates]),
+    profiles.map((p) => [p.id, p.name, p.mods, p.updates, p.keep, p.keepRecord, keeping.has(p.id)]),
   ]);
   const built = cards.get(g.id);
   if (built?.key === key) return built.li;
@@ -279,7 +325,7 @@ function gameCard(g, profiles, favorite) {
         "span",
         { class: "game-meta" },
         gameMeta(profiles),
-        updatesBadge(profiles),
+        opened(profiles)?.keep && opened(profiles).keep !== "off" ? keepChip(profiles) : updatesBadge(profiles),
       ),
       g.missing ? h("span", { class: "badge", title: `Not found at ${g.install}` }, "Folder missing") : null,
       g.origin === "user"
@@ -299,7 +345,6 @@ function gameCard(g, profiles, favorite) {
  * have a badge of their own beside it).
  */
 function gameMeta(profiles) {
-  const plural = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
   if (gameSort === "mods") {
     const title = profiles.length > 1 ? profiles.map((p) => `${p.name}: ${plural(p.mods, "mod")}`).join("\n") : null;
     return h("span", { class: "muted", title }, plural(modCount(profiles), "mod"));
@@ -322,15 +367,181 @@ function updatesBadge(profiles) {
   return h("span", { class: "game-updates", title }, `${n} update${n === 1 ? "" : "s"}`);
 }
 
+const plural = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
+
+/** How a profile can be kept up to date, as the profile's menu and settings offer it. */
+const KEEP_LEVELS = [
+  { level: "off", label: "Off", title: "Deploy it yourself" },
+  {
+    level: "deploy",
+    label: "Keep deployed",
+    title: "Deploy it again whenever what's deployed falls behind (a sync from another computer, the game updating)",
+  },
+  {
+    level: "update",
+    label: "Update and keep deployed",
+    title: "Also move its mods that follow the latest version to their newest, then deploy it",
+  },
+];
+
+const when = (at) => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+/**
+ * In place of the updates badge, when the profile opening the game is kept
+ * up to date: how that's going, from the last pass (see keep.rs). Something
+ * the user has to deal with shows in the error colour; opening the game
+ * shows it in the warnings, with what fixes it.
+ */
+function keepChip(profiles) {
+  const p = opened(profiles);
+  const r = p.keepRecord;
+  const o = r?.outcome;
+  let text;
+  let problem = false;
+  const lines = [KEEP_LEVELS.find((l) => l.level === p.keep)?.title ?? ""];
+  if (keeping.has(p.id)) {
+    text = "Checking…";
+  } else {
+    switch (o?.state) {
+      case undefined:
+      case "off":
+        text = "Kept up to date";
+        lines.push("Not checked yet");
+        break;
+      case "upToDate":
+      case "deployed":
+        text = "Up to date";
+        break;
+      case "notDeployed":
+        text = "Not deployed";
+        lines.push("Deploy it once and it's kept deployed from then on");
+        break;
+      case "paused":
+        text = "Paused";
+        lines.push(`Paused while ${o.deployed ?? "another profile"} is deployed`);
+        break;
+      case "waitingForGame":
+        text = o.updated.length ? `${plural(o.updated.length, "update")} waiting` : "Waiting";
+        lines.push("Deploys once the game's closed");
+        break;
+      case "needsYou":
+        text = "Needs attention";
+        problem = true;
+        lines.push(o.blocker.title, o.blocker.detail);
+        break;
+      case "failed":
+        text = "Deploy failed";
+        problem = true;
+        lines.push(o.error, "Deploy it again to try again");
+        break;
+      default:
+        text = "Kept up to date";
+    }
+  }
+  if (r?.skipped?.length) lines.push(`Couldn't update ${r.skipped.map((s) => s.name).join(", ")}`);
+  if (p.keep === "deploy" && p.updates) lines.push(`${plural(p.updates, "mod")} ha${p.updates === 1 ? "s" : "ve"} a newer version`);
+  if (r?.checked) lines.push(`Checked ${when(r.checked)}`);
+  if (r?.lastChange) lines.push(`Last deployed by itself ${when(r.lastChange)}`);
+  if (profiles.length > 1) lines.unshift(p.name);
+  return h(
+    "span",
+    { class: `game-keep${problem ? " problem" : ""}`, title: lines.filter(Boolean).join("\n") },
+    h("span", { class: "game-keep-icon", "aria-hidden": "true" }, problem ? "⚠" : "↻"),
+    text,
+  );
+}
+
+/**
+ * Sets how profile `p` of game `g` is kept up to date, then, if it's on,
+ * runs a pass for it so its card says how it's going.
+ */
+async function setKeep(g, p, level) {
+  try {
+    await run("set_keep_up_to_date", { id: p.id, level });
+  } catch {
+    return;
+  }
+  const name = profilesOf(g.id).length > 1 ? `${g.name}: ${p.name}` : g.name;
+  if (level === "off") {
+    status(`${name} isn't kept up to date any more`);
+    await refreshGames();
+    return;
+  }
+  status(`Keeping ${name} up to date…`);
+  await checkNow(g, { ...p, keep: level }, name);
+}
+
+/** Runs a pass keeping profile `p` up to date now, and says what it came to. */
+async function checkNow(g, p, name = g.name) {
+  let passes;
+  try {
+    passes = await keepUpToDate([p]);
+  } catch (err) {
+    status(errorText(err), true);
+    return;
+  }
+  if (passes === null) {
+    status("Something else is deploying; it'll be checked again shortly", true);
+    return;
+  }
+  const pass = passes.find((x) => x.id === p.id);
+  if (pass?.error) status(`Couldn't keep ${name} up to date: ${pass.error}`, true);
+  else if (pass?.outcome) status(`${name} ${describeOutcome(pass.outcome)}`, ["needsYou", "failed"].includes(pass.outcome.state));
+}
+
+/** What a pass came to, after the profile's name, as core's KeepOutcome::describe says it. */
+function describeOutcome(o) {
+  switch (o.state) {
+    case "upToDate":
+      return "is up to date";
+    case "notDeployed":
+      return "isn't deployed; deploy it once and it's kept deployed";
+    case "paused":
+      return `is paused while ${o.deployed ?? "another profile"} is deployed`;
+    case "waitingForGame":
+      return o.updated.length
+        ? `has ${plural(o.updated.length, "update")} waiting for the game to close`
+        : "has changes waiting for the game to close";
+    case "deployed":
+      return o.updated.length ? `was deployed with ${plural(o.updated.length, "update")}` : "was deployed again";
+    case "needsYou":
+      return `can't be kept up to date: ${o.blocker.title}`;
+    case "failed":
+      return `couldn't be deployed: ${o.error}`;
+    default:
+      return "isn't kept up to date";
+  }
+}
+
 /** What right-clicking a game on the picker offers. */
 function gameMenu(g) {
   const on = state.overview.favorites.includes(g.id);
   const profiles = profilesOf(g.id);
+  // the profile the card shows, which opening the game opens
+  const keep = profiles.length ? opened(profiles) : null;
   return [
     { label: "Open", run: () => go(() => openGame(g.id)) },
     profiles.length > 1 && {
       label: "Open profile",
       items: profiles.map((p) => ({ label: p.name, run: () => go(() => openGame(g.id, p.id)) })),
+    },
+    keep && {
+      label: profiles.length > 1 ? `Keep ${keep.name} up to date` : "Keep up to date",
+      items: [
+        ...KEEP_LEVELS.map(({ level, label, title }) => ({
+          label,
+          title,
+          checked: keep.keep === level,
+          run: () => setKeep(g, keep, level),
+        })),
+        "-",
+        {
+          label: "Check now",
+          title: "Deploy it now if it's fallen behind",
+          disabled: keep.keep === "off",
+          run: () => checkNow(g, keep),
+        },
+      ],
     },
     profiles.length > 1 && {
       label: "Update all profiles",
@@ -379,12 +590,7 @@ async function updateAllProfiles(g, profiles) {
     // run() has shown the error; the profiles done so far stay updated
     return;
   } finally {
-    invoke("overview")
-      .then((overview) => {
-        state.overview = overview;
-        if (document.body.dataset.screen === "games") renderGames();
-      })
-      .catch(() => {});
+    refreshGames();
   }
   const couldnt = failed ? `; couldn't check ${failed} mod${failed === 1 ? "" : "s"}` : "";
   status(

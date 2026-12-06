@@ -254,8 +254,15 @@ Left:
 
 - Design item 6: a `Fix` for "the level's set but the daemon or its
   task is off / not started at login".
-- Step 4, the GUI: overview fields, card chip, menu, settings section,
-  sidebar strip, app-side timer (design items 9–13).
+- Step 4, the GUI: the sidebar strip (design item 13). Done
+  (2026-12-05): `keep`/`keepRecord` in `overview`'s `ProfileInfo`,
+  `ProfileSetup::keep`, `set_keep_up_to_date` and `keep_up_to_date_now`
+  (`gui/src/keep.rs`), the card chip in place of the updates badge, the
+  card menu's Keep up to date submenu with Check now, and the profile
+  Settings field (undoable). The app runs passes when the games are shown
+  and every 15 minutes while they are. Deploys, undeploys and passes take
+  turns (`App::jobs`, held by `Job`): a deploy waits for a running pass,
+  and a pass is skipped while anything else is running.
 - A `keep.json` stays as the last pass left it until the next pass or a
   deploy by hand, so after accepting a changed file, say, the GUI should
   run a pass (or deploy) to clear it.

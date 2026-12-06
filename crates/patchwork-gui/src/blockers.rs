@@ -131,7 +131,7 @@ pub async fn apply_fix(
         Fix::Undeploy { game, instance } | Fix::Redeploy { game, instance, .. } => {
             let target = undeploy_target(game, instance)?;
             let _work = app.work.start()?;
-            let job = Job::start(&app);
+            let job = Job::start(&app).await;
             let plan = app.pw.plan_undeploy(&target)?;
             let cancel = job.0.clone();
             if let Deployed::Cancelled { .. } = apply_cancellable(handle, plan, cancel).await? {

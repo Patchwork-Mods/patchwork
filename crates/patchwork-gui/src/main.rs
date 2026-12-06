@@ -7,6 +7,7 @@ mod changelog;
 mod cli;
 mod daemon;
 mod details;
+mod keep;
 mod links;
 mod locations;
 mod selfupdate;
@@ -38,6 +39,7 @@ use patchwork_core::fix::SetsThen;
 use patchwork_core::follow::Follows;
 use patchwork_core::game::{DeployerSpec, GameDef, LinkMethod};
 use patchwork_core::issue::Issue;
+use patchwork_core::keep::{KeepRecord, KeepUpToDate};
 use patchwork_core::launch::{self, LaunchOption, Via};
 use patchwork_core::list::{List, ListEntry};
 use patchwork_core::locate::Locator;
@@ -98,6 +100,9 @@ struct App {
     /// Calls off the deploy or undeploy that's running, if there is one;
     /// see `cancel_job`.
     job: Mutex<Option<Cancel>>,
+    /// Held while a deploy, an undeploy or a pass keeping profiles up to
+    /// date runs (see [`Job`]), so they take turns at the game's files.
+    jobs: tokio::sync::Mutex<()>,
     details: details::Details,
     /// What an update has to wait for. Commands that write to games or
     /// download hold a guard from it while they run.
@@ -284,6 +289,12 @@ struct ProfileInfo {
     /// When its game was last started from patchwork, in seconds since the
     /// Unix epoch.
     played: Option<u64>,
+    /// How it's kept up to date on this computer (see `keep.rs`).
+    keep: KeepUpToDate,
+    /// What the last pass that kept it up to date came to, while it's kept
+    /// up to date.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    keep_record: Option<KeepRecord>,
 }
 
 #[derive(Serialize)]
@@ -789,7 +800,16 @@ fn profile_info(
             .join(" · "),
         Err(_) => String::new(),
     };
+    // only shown, so what can't be read counts as off
+    let keep = pw.keep_up_to_date(&r).unwrap_or_default();
+    let keep_record = if keep == KeepUpToDate::Off {
+        None
+    } else {
+        pw.keep_record(&r).ok().flatten()
+    };
     ProfileInfo {
+        keep,
+        keep_record,
         updates: known_updates(pw, &p, lock.as_ref()),
         id: r.to_string(),
         label: p.label(),
@@ -2518,7 +2538,7 @@ async fn deploy(
     verify: Option<bool>,
 ) -> CmdResult<Deployed> {
     let _work = app.work.start()?;
-    let job = Job::start(&app);
+    let job = Job::start(&app).await;
     let check = if verify == Some(true) {
         Check::Full
     } else {
@@ -2559,14 +2579,33 @@ enum Deployed {
     Cancelled { partway: bool },
 }
 
-/// The deploy or undeploy that's running, while it's kept.
-struct Job<'a>(Cancel, &'a App);
+/// The deploy, undeploy or keep-up-to-date pass that's running, which
+/// `cancel_job` stops, holding its turn at the game's files (`App::jobs`)
+/// until it's dropped.
+struct Job<'a>(
+    Cancel,
+    &'a App,
+    #[allow(dead_code)] tokio::sync::MutexGuard<'a, ()>,
+);
 
 impl<'a> Job<'a> {
-    fn start(app: &'a App) -> Self {
+    /// Starts a job once the one running (a pass keeping profiles up to
+    /// date, say) has finished.
+    async fn start(app: &'a App) -> Self {
+        let turn = app.jobs.lock().await;
+        Self::with(app, turn)
+    }
+
+    /// Starts a job, unless one's running.
+    fn try_start(app: &'a App) -> Option<Self> {
+        let turn = app.jobs.try_lock().ok()?;
+        Some(Self::with(app, turn))
+    }
+
+    fn with(app: &'a App, turn: tokio::sync::MutexGuard<'a, ()>) -> Self {
         let cancel = Cancel::default();
         *app.job.lock().unwrap() = Some(cancel.clone());
-        Job(cancel, app)
+        Job(cancel, app, turn)
     }
 }
 
@@ -2661,7 +2700,7 @@ fn hold_plan(app: &App, plan: DeployPlan) -> PlanSummary {
 #[tauri::command]
 async fn apply_plan(handle: AppHandle, app: State<'_, App>) -> CmdResult<Deployed> {
     let _work = app.work.start()?;
-    let job = Job::start(&app);
+    let job = Job::start(&app).await;
     let plan = app
         .plan
         .lock()
@@ -3283,6 +3322,7 @@ fn main() {
                 pw,
                 plan: Mutex::new(None),
                 job: Mutex::new(None),
+                jobs: Default::default(),
                 work: Default::default(),
                 details: details::Details::default(),
                 sync: Default::default(),
@@ -3396,6 +3436,8 @@ fn main() {
             setup::profile_env_values,
             setup::set_profile_env,
             setup::set_profile_instance,
+            keep::set_keep_up_to_date,
+            keep::keep_up_to_date_now,
             setup::set_profile_runner_setting,
             setup::tool_output,
             setup::capture,

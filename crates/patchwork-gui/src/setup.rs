@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 
 use patchwork_core::capture::ToolOutput;
+use patchwork_core::keep::KeepUpToDate;
 use patchwork_core::profile::Profile;
 use patchwork_core::{Captured, Patchwork, ProfileRunner};
 use serde::Serialize;
@@ -66,6 +67,8 @@ pub struct ProfileSetup {
     /// Whether the game has somewhere tools write files that can be
     /// captured.
     capture: bool,
+    /// How it's kept up to date on this computer (see `keep.rs`).
+    keep: KeepUpToDate,
 }
 
 pub fn profile_setup(pw: &Patchwork, profile: &Profile) -> CmdResult<ProfileSetup> {
@@ -95,6 +98,7 @@ pub fn profile_setup(pw: &Patchwork, profile: &Profile) -> CmdResult<ProfileSetu
         instance,
         runner,
         capture: game.capture.is_some(),
+        keep: pw.keep_up_to_date(&profile.reference()).map_err(msg)?,
     })
 }
 

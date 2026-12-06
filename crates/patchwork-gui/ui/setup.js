@@ -1,9 +1,9 @@
 // The open profile's Settings tab: renaming it and the like, then how its
 // game is set up to run: what it picks for the game's [env] axes (its mod
-// loader, say), its channel (whether betas count as updates), and whether
-// it's deployed to an instance of its own, and its
+// loader, say), its channel (whether betas count as updates), how it's
+// kept up to date, whether it's deployed to an instance of its own, and its
 // own settings for what starts it there (Java's memory, say). Like the
-// CLI's `env`, `instance` and `runner`. Each change is saved as it's made,
+// CLI's `env`, `profile keep`, `instance` and `runner`. Each change is saved as it's made,
 // and can be undone (see autosave.js).
 
 import { invoke, state, status, windowFixes } from "./state.js";
@@ -107,6 +107,7 @@ function instanceValue(p) {
 /** Fills the form in for profile `p`, as it's saved. */
 function fill(p) {
   form.elements.channel.value = p.channel ?? "release";
+  form.elements.keep.value = p.setup.keep;
   $("#profile-settings-env").hidden = !p.setup.env.length;
   $("#profile-settings-axes").replaceChildren(...p.setup.env.map(axisField));
   loadValues(p);
@@ -201,6 +202,9 @@ const setInstance = (id, value) =>
 /** Sets profile `id`'s channel (`release`, `beta` or `alpha`). */
 const setChannel = (id, channel) => update(id, () => invoke("set_profile_channel", { id, channel }));
 
+/** Sets how profile `id` is kept up to date (`off`, `deploy` or `update`). */
+const setKeep = (id, level) => update(id, () => invoke("set_keep_up_to_date", { id, level }));
+
 /** Sets profile `id`'s own runner setting `key` to `value`, or null for the game's. */
 const setRunnerSetting = (id, key, value) =>
   update(id, () => invoke("set_profile_runner_setting", { id, key, value }));
@@ -233,6 +237,15 @@ saving.watch(form, (field) => {
       if (value === before) return null;
       await setChannel(id, value);
       return { undo: () => setChannel(id, before), redo: () => setChannel(id, value) };
+    });
+  }
+  if (field.name === "keep") {
+    return saving.change(saving.labelOf(field), async () => {
+      const before = state.profile.setup.keep;
+      const value = field.value;
+      if (value === before) return null;
+      await setKeep(id, value);
+      return { undo: () => setKeep(id, before), redo: () => setKeep(id, value) };
     });
   }
   if (field.name === "instance") {

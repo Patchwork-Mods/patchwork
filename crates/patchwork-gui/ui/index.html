@@ -457,6 +457,21 @@
 								versions are betas.</small>
 						</label>
 					</fieldset>
+					<fieldset id="profile-settings-keep" class="stack">
+						<legend>Keep up to date</legend>
+						<label class="field">
+							<span>In the background</span>
+							<select name="keep" data-label="keeping it up to date">
+								<option value="off">Off: deploy it yourself</option>
+								<option value="deploy">Keep deployed: deploy it again when it falls behind</option>
+								<option value="update">Update and keep deployed: update its mods too</option>
+							</select>
+							<small class="muted">Only on this computer. It's deployed again when what's deployed falls
+								behind (a sync from another computer, the game updating), never while the game's running,
+								and only while it's the profile deployed. Anything that needs a decision stops it and shows
+								in the warnings. The background service does it while patchwork's closed.</small>
+						</label>
+					</fieldset>
 					<fieldset id="profile-settings-env" class="stack" hidden>
 						<legend>Game</legend>
 						<div id="profile-settings-axes" class="stack"></div>
