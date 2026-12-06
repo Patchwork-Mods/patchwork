@@ -25,7 +25,8 @@ import { refreshList } from "./list.js";
 
 /**
  * The commands that are changes to undo, each with what to call it, or a
- * function of the command's arguments that says.
+ * function of the command's arguments that says (or gives null when that
+ * use of it isn't one).
  */
 const UNDOABLE = {
   add_mod: "adding a mod",
@@ -63,6 +64,8 @@ const UNDOABLE = {
   set_personal: (a) => (a.personal ? "keeping a mod to yourself" : "sharing a mod with everyone"),
   unlink_set: "unlinking a folder",
   use_folder: "adding a folder from another profile",
+  // only the fixes that just change the profile
+  apply_fix: ({ fix }) => (fix.type === "acceptRequirement" ? `accepting ${fix.name}'s version of ${fix.dependency}` : null),
 };
 
 /** How many changes each profile's history keeps. */
@@ -117,10 +120,11 @@ export function change(label, id, work) {
 
 /** Runs `work`, command `command` with `args`, as a change if it's one of UNDOABLE. */
 function tracked(command, args, work) {
-  const label = UNDOABLE[command];
+  const named = UNDOABLE[command];
+  const label = typeof named === "function" ? named(args) : named;
   if (!label) return work();
   const id = args?.id ?? state.profile?.id;
-  return change(typeof label === "function" ? label(args) : label, id, work);
+  return change(label, id, work);
 }
 
 function record(id, c) {

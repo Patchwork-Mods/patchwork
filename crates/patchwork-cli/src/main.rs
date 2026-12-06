@@ -218,6 +218,13 @@ enum Command {
     /// soft-deps`), given by name or `source:id`, because you've got it
     /// some other way or don't want it.
     Ignore(deps::Ignore),
+    /// Stop warning that a mod needs a version of a dependency that isn't
+    /// the one locked, because it works with that one anyway (a mod's page
+    /// can pin a dependency to whatever was out when it was uploaded). Both
+    /// are given by name or `source:id`. Only the requirement as it is now
+    /// is accepted: if the mod comes to need something else, that's
+    /// pointed out again.
+    Accept(deps::Accept),
     /// Have a mod stand in for a dependency other mods need, like a fork of
     /// it, so mods that need it get this one and it isn't downloaded. The
     /// dependency is given by its name in `patchwork deps` or as
@@ -510,6 +517,7 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Deps { all } => deps::deps(&pw, &cli.profile, all)?,
         Command::SoftDeps { name, missing } => deps::soft_deps(&pw, &cli.profile, name, missing)?,
         Command::Ignore(args) => deps::ignore(&pw, &cli.profile, args)?,
+        Command::Accept(args) => deps::accept(&pw, &cli.profile, args)?,
         Command::Replace(args) => deps::replace(&pw, &cli.profile, args).await?,
         Command::Priority { name, priority } => mods::priority(&pw, &cli.profile, name, priority)?,
         Command::Edit { name, set, reset } => mods::edit(&pw, &cli.profile, name, set, reset)?,

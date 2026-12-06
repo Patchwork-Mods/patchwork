@@ -14,6 +14,8 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize, Serializer};
 
+use crate::source::VersionReq;
+
 /// Something in the way, and what clears it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -234,6 +236,18 @@ pub enum Fix {
         turn_on: bool,
         enable: bool,
     },
+    /// Stop pointing out that mod `key` (named `name`) needs `req` of
+    /// dependency `dependency_key` (named `dependency`), which is locked
+    /// at `found`, because the user says it works with that; see
+    /// [`Patchwork::set_accepted`](crate::Patchwork::set_accepted).
+    AcceptRequirement {
+        key: String,
+        name: String,
+        dependency_key: String,
+        dependency: String,
+        req: VersionReq,
+        found: String,
+    },
 }
 
 impl Fix {
@@ -267,6 +281,7 @@ impl Fix {
             .to_owned(),
             Fix::ForgetSet { .. } => "Stop including it".to_owned(),
             Fix::KeepInBackground { .. } => "Turn on background updates".to_owned(),
+            Fix::AcceptRequirement { found, .. } => format!("It works with {found}"),
         }
     }
 
@@ -296,6 +311,9 @@ impl Fix {
             Fix::GoBack { .. } => "Rolling back…".to_owned(),
             Fix::ForgetSet { .. } => "Removing the missing set…".to_owned(),
             Fix::KeepInBackground { .. } => "Turning on background updates…".to_owned(),
+            Fix::AcceptRequirement {
+                name, dependency, ..
+            } => format!("Accepting {name}'s version of {dependency}…"),
         }
     }
 
@@ -358,6 +376,11 @@ impl Fix {
                 on(format!("rollback{number} --sets {}", sets.as_str()))
             }
             Fix::ForgetSet { set } => on(format!("set unlink {set}")),
+            Fix::AcceptRequirement {
+                key,
+                dependency_key,
+                ..
+            } => on(format!("accept {key} {dependency_key}")),
             Fix::KeepInBackground {
                 install,
                 turn_on,

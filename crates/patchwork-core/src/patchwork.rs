@@ -49,7 +49,7 @@ use crate::settings::{Origin, SettingSpec, SettingState, Settings};
 use crate::share::{Bundled, FormatContext, Placed, ProfileFormat, SharedProfile};
 use crate::source::{
     ArtifactFormat, ArtifactLocation, Download, FileChoice, LinkedFile, ModSpec, Need, Pack,
-    PendingDownload, ResolvedMod, SoftDependency, Source, SourceContext, SourceFile,
+    PendingDownload, ResolvedMod, SoftDependency, Source, SourceContext, SourceFile, VersionReq,
     is_archive_name,
 };
 use crate::store::Store;
@@ -2437,7 +2437,7 @@ impl Patchwork {
                 game: game.clone(),
                 mods: fixed.iter().cloned().chain(mods).collect(),
             };
-            let unmet = self.unmet_requirements(&lock);
+            let unmet = self.unmet_requirements(loaded, &lock);
             // Unpinned mods kept from the old lockfile might just be stale,
             // so resolve those again. Each pass drops at least one, so this
             // ends.
@@ -2461,9 +2461,51 @@ impl Patchwork {
         }
     }
 
-    /// Requirements in `lock` that the locked versions don't meet.
-    pub fn unmet_requirements(&self, lock: &Lockfile) -> Vec<UnmetRequirement> {
-        lock.unmet_requirements(|source, a, b| self.source(source).ok()?.compare_versions(a, b))
+    /// Requirements in `lock` that the locked versions don't meet, but for
+    /// the ones `profile` accepts (see [`Profile::accepts`]).
+    pub fn unmet_requirements(&self, profile: &Profile, lock: &Lockfile) -> Vec<UnmetRequirement> {
+        let mut unmet = lock
+            .unmet_requirements(|source, a, b| self.source(source).ok()?.compare_versions(a, b));
+        unmet.retain(|u| {
+            profile
+                .accepts
+                .get(&u.key)
+                .and_then(|a| a.get(&u.dependency_key))
+                != Some(&u.req)
+        });
+        unmet
+    }
+
+    /// Accepts (or with `req` `None`, stops accepting) mod `key`'s
+    /// requirement `req` of dependency `dependency` (both `source:id`),
+    /// so it isn't pointed out while the locked version doesn't meet it.
+    /// See [`Profile::accepts`].
+    pub fn set_accepted(
+        &self,
+        profile: &ProfileRef,
+        key: &str,
+        dependency: &str,
+        req: Option<VersionReq>,
+    ) -> Result<()> {
+        let mut loaded = self.load_profile(profile)?;
+        match req {
+            Some(req) => {
+                loaded
+                    .accepts
+                    .entry(key.to_owned())
+                    .or_default()
+                    .insert(dependency.to_owned(), req);
+            }
+            None => {
+                if let Some(accepted) = loaded.accepts.get_mut(key) {
+                    accepted.remove(dependency);
+                    if accepted.is_empty() {
+                        loaded.accepts.remove(key);
+                    }
+                }
+            }
+        }
+        self.save_profile(profile, &loaded)
     }
 
     /// Everything worth warning the user about in `profile`, from what's
@@ -2475,7 +2517,7 @@ impl Patchwork {
         let mut issues: Vec<Issue> = match self.load_lock(profile)? {
             Some(lock) => {
                 let mut issues: Vec<Issue> = self
-                    .unmet_requirements(&lock)
+                    .unmet_requirements(&loaded, &lock)
                     .into_iter()
                     .map(Issue::from)
                     .collect();

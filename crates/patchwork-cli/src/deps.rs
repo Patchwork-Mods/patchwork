@@ -312,6 +312,57 @@ pub(crate) fn ignore(pw: &Patchwork, explicit: &Option<String>, args: Ignore) ->
 }
 
 #[derive(clap::Args)]
+pub(crate) struct Accept {
+    /// The mod with the requirement.
+    name: String,
+    /// The dependency it's about.
+    dependency: String,
+    /// Point it out again.
+    #[arg(long)]
+    undo: bool,
+}
+
+/// `patchwork accept`.
+pub(crate) fn accept(pw: &Patchwork, explicit: &Option<String>, args: Accept) -> Result<()> {
+    let Accept {
+        name,
+        dependency,
+        undo,
+    } = args;
+    let (profile, loaded) = selected(pw, explicit)?;
+    let lock = pw
+        .load_lock(&profile)?
+        .with_context(|| format!("{} isn't locked yet", loaded.label()))?;
+    let find = |given: &str| {
+        lock.mods
+            .iter()
+            .find(|m| m.has_key(given) || m.name == given)
+            .with_context(|| format!("{} has nothing locked called `{given}`", loaded.label()))
+    };
+    let m = find(&name)?;
+    let dep = find(&dependency)?;
+    let (key, dep_key) = (m.key(), dep.key());
+    if undo {
+        pw.set_accepted(&profile, &key, &dep_key, None)?;
+        println!(
+            "{}: pointing out what it needs of {} again",
+            m.name, dep.name
+        );
+        return Ok(());
+    }
+    let req = m.requires.get(&dep_key).with_context(|| {
+        format!(
+            "{} doesn't need any particular version of {}",
+            m.name, dep.name
+        )
+    })?;
+    pw.set_accepted(&profile, &key, &dep_key, Some(req.clone()))?;
+    let found = dep.version.as_deref().unwrap_or("the locked version");
+    println!("{}: accepting {} {found}", m.name, dep.name);
+    Ok(())
+}
+
+#[derive(clap::Args)]
 pub(crate) struct Replace {
     name: String,
     dependencies: Vec<String>,

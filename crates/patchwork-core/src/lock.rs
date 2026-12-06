@@ -346,6 +346,8 @@ impl Lockfile {
 pub struct UnmetRequirement {
     /// The mod with the requirement.
     pub name: String,
+    /// `source:id` of the mod with the requirement.
+    pub key: String,
     pub dependency: String,
     /// `source:id` of the dependency.
     pub dependency_key: String,
@@ -403,6 +405,7 @@ impl Lockfile {
                 if met == Some(false) {
                     unmet.push(UnmetRequirement {
                         name: m.name.clone(),
+                        key: m.key(),
                         dependency: dep.name.clone(),
                         dependency_key: key.clone(),
                         req: req.clone(),

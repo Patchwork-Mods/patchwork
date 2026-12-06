@@ -4472,7 +4472,44 @@ async fn replaced_dependencies_give_way_to_the_mod_replacing_them() {
         keys(&lock),
         ["deps:app", "deps:base", "deps:fork", "deps:lib"]
     );
-    assert_eq!(pw.unmet_requirements(&lock).len(), 1, "lib 1.0 is too old");
+    let loaded = pw.load_profile(&profile).unwrap();
+    let unmet = pw.unmet_requirements(&loaded, &lock);
+    assert_eq!(unmet.len(), 1, "lib 1.0 is too old");
+    let issue = Issue::from(unmet[0].clone());
+    let Some(Fix::AcceptRequirement {
+        key,
+        dependency_key,
+        req,
+        ..
+    }) = issue.fix
+    else {
+        panic!("no fix to accept it: {:?}", issue.fix);
+    };
+    assert_eq!(
+        (key.as_str(), dependency_key.as_str()),
+        ("deps:app", "deps:lib")
+    );
+
+    // the user says lib 1.0 will do, which only quiets that requirement
+    pw.set_accepted(&profile, &key, &dependency_key, Some(req.clone()))
+        .unwrap();
+    let loaded = pw.load_profile(&profile).unwrap();
+    assert!(pw.unmet_requirements(&loaded, &lock).is_empty());
+    let mut other = loaded.clone();
+    other.accepts.get_mut("deps:app").unwrap().insert(
+        "deps:lib".to_owned(),
+        crate::source::VersionReq::AtLeast("3.0".to_owned()),
+    );
+    assert_eq!(
+        pw.unmet_requirements(&other, &lock).len(),
+        1,
+        "it needs more now"
+    );
+    pw.set_accepted(&profile, &key, &dependency_key, None)
+        .unwrap();
+    let loaded = pw.load_profile(&profile).unwrap();
+    assert!(loaded.accepts.is_empty());
+    assert_eq!(pw.unmet_requirements(&loaded, &lock).len(), 1);
 
     // a profile mod, itself, or a name nothing's locked as can't be replaced
     for bad in ["app", "fork", "nothing"] {
@@ -4496,7 +4533,10 @@ async fn replaced_dependencies_give_way_to_the_mod_replacing_them() {
         locked.replaced,
         BTreeMap::from([("deps:lib".to_owned(), "deps:fork".to_owned())])
     );
-    assert!(pw.unmet_requirements(&lock).is_empty());
+    assert!(
+        pw.unmet_requirements(&pw.load_profile(&profile).unwrap(), &lock)
+            .is_empty()
+    );
     let order: Vec<String> = deploy_order(&pw.load_profile(&profile).unwrap(), &lock)
         .iter()
         .map(|m| m.key())

@@ -253,6 +253,32 @@ fn settings_changed_in_different_config_files_at_once_both_survive() {
 }
 
 #[test]
+fn accepted_requirements_survive_the_trip_and_their_removal() {
+    use crate::source::VersionReq;
+
+    let (mut a, mut b, mut clock) = pair(&["One", "Two"]);
+    let accepted =
+        |v: &str| BTreeMap::from([("test:lib".to_owned(), VersionReq::Exact(v.to_owned()))]);
+    a.profile
+        .accepts
+        .insert("test:One".to_owned(), accepted("1.0"));
+    b.profile
+        .accepts
+        .insert("test:Two".to_owned(), accepted("2.0"));
+    sync(&mut a, &mut b, &mut clock);
+    for m in [&a, &b] {
+        assert_eq!(m.profile.accepts["test:One"], accepted("1.0"));
+        assert_eq!(m.profile.accepts["test:Two"], accepted("2.0"));
+    }
+
+    a.profile.accepts.remove("test:One");
+    sync(&mut a, &mut b, &mut clock);
+    for m in [&a, &b] {
+        assert_eq!(m.profile.accepts.keys().collect::<Vec<_>>(), ["test:Two"]);
+    }
+}
+
+#[test]
 fn format_1s_plugins_become_the_bethesda_extensions_state() {
     let (mut a, _, mut clock) = pair(&["One"]);
     a.replica.insert(

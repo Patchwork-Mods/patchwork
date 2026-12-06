@@ -26,6 +26,9 @@
 //! - `config/<path>`: the settings changed in the config file deployed to
 //!   `<path>` (see [`Profile::config`]), so changes to different files
 //!   made at once all survive
+//! - `accept/<source>:<id>`: the version requirements of that mod the
+//!   user has said are fine (see [`Profile::accepts`]), as a map of the
+//!   dependency's `source:id` to the requirement
 //! - `lock/<source>:<id>`: a [`LockedMod`], for mods and their dependencies.
 //!   Whoever changes the profile relocks it and publishes what changed, so
 //!   other machines take the lockfile as it is rather than resolving again.
@@ -94,6 +97,7 @@ pub const LOCK_ENV: &str = "lock-env";
 pub const EXT: &str = "ext/";
 pub const CONFIG: &str = "config/";
 pub const FOLDER: &str = "folder/";
+pub const ACCEPT: &str = "accept/";
 /// Keys the sync layer keeps for itself.
 pub const FILE: &str = "file/";
 pub const PEER: &str = "peer/";
@@ -171,6 +175,9 @@ pub fn to_entries(profile: &Profile, lock: Option<&Lockfile>) -> Entries {
     for (path, edits) in &profile.config {
         entries.insert(format!("{CONFIG}{path}"), json(edits));
     }
+    for (key, accepted) in &profile.accepts {
+        entries.insert(format!("{ACCEPT}{key}"), json(accepted));
+    }
     for f in &profile.folders {
         let entry = FolderEntry {
             name: f.name.clone(),
@@ -197,6 +204,7 @@ pub fn from_entries(entries: &Entries) -> Result<Synced> {
     let mut locked: HashMap<String, LockedMod> = HashMap::new();
     let mut ext = BTreeMap::new();
     let mut config = BTreeMap::new();
+    let mut accepts = BTreeMap::new();
     let mut folders = Vec::new();
     for key in entries.keys() {
         if let Some(path) = key.strip_prefix(CONFIG) {
@@ -212,6 +220,10 @@ pub fn from_entries(entries: &Entries) -> Result<Synced> {
                     name: entry.name,
                     optional: entry.optional,
                 });
+            }
+        } else if let Some(mod_key) = key.strip_prefix(ACCEPT) {
+            if let Some(accepted) = decode(entries, key)? {
+                accepts.insert(mod_key.to_owned(), accepted);
             }
         } else if let Some(id) = key.strip_prefix(EXT) {
             if let Some(state) = decode(entries, key)? {
@@ -255,6 +267,7 @@ pub fn from_entries(entries: &Entries) -> Result<Synced> {
         includes: Vec::new(),
         mods: dedupe_names(ordered),
         ext,
+        accepts,
         config,
         personal_config: Default::default(),
     };
@@ -275,8 +288,8 @@ pub fn from_entries(entries: &Entries) -> Result<Synced> {
 }
 
 /// What to write so that entries that were `base` become `now`: changed
-/// values, and [`REMOVED`] for mods, locked mods and extensions' state that
-/// are gone.
+/// values, and [`REMOVED`] for mods, locked mods, extensions' state and
+/// the rest that are gone.
 pub fn changes(base: &Entries, now: &Entries) -> Vec<(String, Vec<u8>)> {
     let mut changed: Vec<(String, Vec<u8>)> = now
         .iter()
@@ -291,6 +304,7 @@ pub fn changes(base: &Entries, now: &Entries) -> Vec<(String, Vec<u8>)> {
                     || k.starts_with(EXT)
                     || k.starts_with(CONFIG)
                     || k.starts_with(FOLDER)
+                    || k.starts_with(ACCEPT)
                     || *k == PLUGINS)
                     && v.as_slice() != REMOVED
                     && !now.contains_key(*k)

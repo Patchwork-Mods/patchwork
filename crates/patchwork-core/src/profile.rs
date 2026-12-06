@@ -12,6 +12,7 @@ use crate::deploy::Dest;
 use crate::edits::ModEdits;
 use crate::ext::ExtTables;
 use crate::list::ListEntry;
+use crate::source::VersionReq;
 use crate::versions::Channel;
 
 /// Schema 2 added `id` and `name`; profiles used to be identified by their
@@ -87,6 +88,15 @@ pub struct Profile {
     /// have.
     #[serde(default, skip_serializing_if = "ExtTables::is_empty")]
     pub ext: ExtTables,
+    /// Version requirements the user has said are fine though the locked
+    /// dependency doesn't meet them: by the `source:id` of the mod with the
+    /// requirement, then of the dependency. A mod's page may pin a
+    /// dependency to the version that was out when it was uploaded, say,
+    /// though it works with newer ones. Only that requirement is accepted:
+    /// if the mod comes to need something else of the dependency, that's
+    /// pointed out again. See [`crate::Patchwork::set_accepted`].
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub accepts: BTreeMap<String, BTreeMap<String, VersionReq>>,
     /// The settings changed in config files, by where the file is
     /// deployed; see [`crate::config`]. Only what was changed is kept, so
     /// everything else stays as the file has it.
@@ -112,6 +122,7 @@ impl Profile {
             includes: Vec::new(),
             mods: Vec::new(),
             ext: ExtTables::new(),
+            accepts: BTreeMap::new(),
             config: BTreeMap::new(),
             personal_config: PersonalConfig::default(),
         }
@@ -303,6 +314,8 @@ struct ProfileFile {
     #[serde(default)]
     ext: ExtTables,
     #[serde(default)]
+    accepts: BTreeMap<String, BTreeMap<String, VersionReq>>,
+    #[serde(default)]
     config: BTreeMap<Dest, Edits>,
     /// Schema 2's plugin load order.
     #[serde(default, rename = "plugin")]
@@ -325,6 +338,7 @@ impl From<ProfileFile> for Profile {
             includes: file.includes,
             mods: file.mods,
             ext,
+            accepts: file.accepts,
             config: file.config,
             personal_config: PersonalConfig::default(),
         };

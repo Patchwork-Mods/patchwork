@@ -147,6 +147,14 @@ pub enum IssueKind {
 
 impl From<UnmetRequirement> for Issue {
     fn from(unmet: UnmetRequirement) -> Self {
+        let fix = Fix::AcceptRequirement {
+            key: unmet.key.clone(),
+            name: unmet.name.clone(),
+            dependency_key: unmet.dependency_key.clone(),
+            dependency: unmet.dependency.clone(),
+            req: unmet.req.clone(),
+            found: unmet.found.clone(),
+        };
         Issue {
             severity: Severity::Warning,
             mods: vec![unmet.name.clone()],
@@ -158,7 +166,7 @@ impl From<UnmetRequirement> for Issue {
                 pinned: unmet.pinned,
             },
             other_fixes: Vec::new(),
-            fix: None,
+            fix: Some(fix),
         }
     }
 }

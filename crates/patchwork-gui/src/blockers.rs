@@ -160,6 +160,14 @@ pub async fn apply_fix(
             app.pw.set_folder_optional(&profile, &folder, false)?
         }
         Fix::ForgetSet { set } => app.pw.unlink_set(&profile()?, parse_set(&set)?, false)?,
+        Fix::AcceptRequirement {
+            key,
+            dependency_key,
+            req,
+            ..
+        } => app
+            .pw
+            .set_accepted(&profile()?, &key, &dependency_key, Some(req))?,
         Fix::KeepInBackground {
             install,
             turn_on,
