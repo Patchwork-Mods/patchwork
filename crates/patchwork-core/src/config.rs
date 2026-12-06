@@ -17,13 +17,22 @@
 //! to rewrite. Before deploying again (or undeploying), whatever the game
 //! changed in those copies is read back into the deployed profile, so
 //! settings changed in game aren't lost.
+//!
+//! Some config files belong to something a mod deploys and sit beside it,
+//! like a Minecraft shader pack's `shaderpacks/<pack>.txt` (see
+//! [`ConfigDef::beside`]). There's one for each such file or folder that's
+//! deployed, whether or not the game has made it yet, and its format gets
+//! to read what it's beside ([`ConfigContext::beside`]), which is where
+//! such files' settings are described.
 
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use serde::{Deserialize, Serialize};
 
 use crate::deploy::{Dest, RootId};
+use crate::error::IoContext;
 use crate::game::FilePattern;
 use crate::options::{Answer, Group, Value};
 use crate::relpath::RelPath;
@@ -59,11 +68,29 @@ pub trait ConfigFormat: Send + Sync {
 pub struct ConfigContext<'a> {
     path: &'a Dest,
     config: &'a toml::Table,
+    beside: Option<&'a Beside>,
 }
 
 impl<'a> ConfigContext<'a> {
     pub fn new(path: &'a Dest, config: &'a toml::Table) -> Self {
-        Self { path, config }
+        Self {
+            path,
+            config,
+            beside: None,
+        }
+    }
+
+    /// The same, for a file that sits beside `beside`.
+    pub fn with_beside(mut self, beside: Option<&'a Beside>) -> Self {
+        self.beside = beside;
+        self
+    }
+
+    /// What the file sits beside, for a file whose `[[config]]` says it
+    /// sits beside something (see [`ConfigDef::beside`]). `None` for other
+    /// files.
+    pub fn beside(&self) -> Option<&Beside> {
+        self.beside
     }
 
     /// Where the file is deployed.
@@ -91,6 +118,16 @@ pub struct Contents {
 }
 
 impl Contents {
+    /// The setting `id` in the group `group`. Groups can share an id, to
+    /// show settings kept together in more than one place (like a
+    /// shader pack's menus); it's in whichever has it.
+    pub fn field(&self, group: &str, id: &str) -> Option<&crate::options::Field> {
+        self.groups
+            .iter()
+            .filter(|g| g.id == group)
+            .find_map(|g| g.fields().iter().find(|f| f.id == id))
+    }
+
     /// Each setting's value in the file, by group and field id.
     pub fn values(&self) -> Edits {
         let mut values = Edits::new();
@@ -139,6 +176,20 @@ pub fn answers(edits: &Edits) -> Vec<Answer> {
 /// format = "generic.json"
 /// set."" = { YeetMods = false }        # JSON's top-level group is ""
 /// ```
+///
+/// Config files that belong to something a mod deploys, and are named
+/// after it, say what they sit beside, and `files` says what they're
+/// called, with `{file}` for the name of the file or folder they're
+/// beside. There's one for each file or folder deployed that matches
+/// `beside` (in the same root), whether or not the game has made it yet,
+/// so the format has to be able to start one ([`ConfigFormat::new_file`]):
+///
+/// ```toml
+/// [[config]]
+/// beside = "shaderpacks/*"            # each shader pack, a zip or a folder
+/// files = "shaderpacks/{file}.txt"
+/// format = "minecraft.shaderpack"
+/// ```
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "ConfigDefData")]
 pub struct ConfigDef {
@@ -149,6 +200,11 @@ pub struct ConfigDef {
     pub root: RootId,
     #[serde(default, skip_serializing_if = "Edits::is_empty")]
     pub set: Edits,
+    /// The deployed files or folders that each have a config file of
+    /// their own beside them, which `files` names with `{file}`. Empty for
+    /// config files found as they are.
+    #[serde(default, with = "one_or_many", skip_serializing_if = "Vec::is_empty")]
+    pub beside: Vec<FilePattern>,
 }
 
 #[derive(Deserialize)]
@@ -161,7 +217,12 @@ struct ConfigDefData {
     root: RootId,
     #[serde(default)]
     set: Edits,
+    #[serde(default, with = "one_or_many")]
+    beside: Vec<FilePattern>,
 }
+
+/// What `files` patterns name what a config file is beside by.
+const BESIDE_NAME: &str = "{file}";
 
 impl TryFrom<ConfigDefData> for ConfigDef {
     type Error = String;
@@ -172,7 +233,20 @@ impl TryFrom<ConfigDefData> for ConfigDef {
             format: d.format,
             root: d.root,
             set: d.set,
+            beside: d.beside,
         };
+        if !def.beside.is_empty() {
+            if let Some(f) = def.files.iter().find(|f| !f.as_str().contains(BESIDE_NAME)) {
+                return Err(format!(
+                    "`files` has to name a file beside each of `beside`'s with `{BESIDE_NAME}`, \
+                     which `{}` doesn't",
+                    f.as_str()
+                ));
+            }
+            if !def.set.is_empty() {
+                return Err("`set` can't be used with `beside`".to_owned());
+            }
+        }
         if !def.set.is_empty() && def.file().is_none() {
             return Err(format!(
                 "`set` needs `files` to be one file with no wildcards, not {}",
@@ -199,12 +273,43 @@ impl ConfigDef {
         }
         Some(Dest::new(self.root.clone(), RelPath::new(path).ok()?))
     }
+
+    /// The config file that sits beside the file or folder deployed to
+    /// `beside`: the first of `files`, with `{file}` its name.
+    pub fn file_beside(&self, beside: &Dest) -> Option<Dest> {
+        let name = beside.path.file_name();
+        let path = self.files.first()?.as_str().replace(BESIDE_NAME, name);
+        Some(Dest::new(self.root.clone(), RelPath::new(&path).ok()?))
+    }
 }
 
 /// Matches paths against several [`ConfigDef`]s; the first that matches a
 /// path says what reads it.
 pub struct ConfigDefs {
-    defs: Vec<(ConfigDef, GlobSet)>,
+    defs: Vec<Matcher>,
+}
+
+struct Matcher {
+    def: ConfigDef,
+    files: GlobSet,
+    /// What `def.beside` matches, if it has any.
+    beside: Option<GlobSet>,
+}
+
+/// The patterns as one set, matched ignoring case, with `*` crossing no
+/// folders.
+fn glob_set<'a>(patterns: impl IntoIterator<Item = &'a str>) -> Result<GlobSet> {
+    let mut set = GlobSetBuilder::new();
+    for pattern in patterns {
+        let glob = GlobBuilder::new(pattern)
+            .case_insensitive(true)
+            .literal_separator(true)
+            .build()
+            .map_err(|e| Error::invalid(format!("bad config pattern: {e}")))?;
+        set.add(glob);
+    }
+    set.build()
+        .map_err(|e| Error::invalid(format!("bad config patterns: {e}")))
 }
 
 impl ConfigDefs {
@@ -212,19 +317,18 @@ impl ConfigDefs {
         let defs = defs
             .into_iter()
             .map(|def| {
-                let mut set = GlobSetBuilder::new();
-                for pattern in &def.files {
-                    let glob = GlobBuilder::new(pattern.as_str())
-                        .case_insensitive(true)
-                        .literal_separator(true)
-                        .build()
-                        .map_err(|e| Error::invalid(format!("bad config pattern: {e}")))?;
-                    set.add(glob);
-                }
-                let set = set
-                    .build()
-                    .map_err(|e| Error::invalid(format!("bad config patterns: {e}")))?;
-                Ok((def, set))
+                // a file beside something is matched by any name
+                let files: Vec<String> = def
+                    .files
+                    .iter()
+                    .map(|f| f.as_str().replace(BESIDE_NAME, "*"))
+                    .collect();
+                let files = glob_set(files.iter().map(String::as_str))?;
+                let beside = match def.beside.is_empty() {
+                    true => None,
+                    false => Some(glob_set(def.beside.iter().map(FilePattern::as_str))?),
+                };
+                Ok(Matcher { def, files, beside })
             })
             .collect::<Result<_>>()?;
         Ok(Self { defs })
@@ -237,7 +341,7 @@ impl ConfigDefs {
     /// The settings the definitions set (`[config.set]`), by file.
     pub fn set(&self) -> FileEdits {
         let mut all = FileEdits::new();
-        for (def, _) in &self.defs {
+        for Matcher { def, .. } in &self.defs {
             if let Some(file) = def.file().filter(|_| !def.set.is_empty()) {
                 overlay(&mut all, &FileEdits::from([(file, def.set.clone())]));
             }
@@ -249,15 +353,16 @@ impl ConfigDefs {
     pub fn find(&self, dest: &Dest) -> Option<&ConfigDef> {
         self.defs
             .iter()
-            .find(|(def, set)| def.root == dest.root && set.is_match(dest.path.as_str()))
-            .map(|(def, _)| def)
+            .find(|m| m.def.root == dest.root && m.files.is_match(dest.path.as_str()))
+            .map(|m| &m.def)
     }
 
     /// The folders to look in for config files, by root: each pattern's
     /// folders up to the first with a wildcard in it.
     pub fn folders(&self) -> Vec<(RootId, String)> {
         let mut folders: Vec<(RootId, String)> = Vec::new();
-        for (def, _) in &self.defs {
+        // files beside something are found from what they're beside
+        for Matcher { def, .. } in self.defs.iter().filter(|m| m.beside.is_none()) {
             for pattern in &def.files {
                 let fixed: Vec<&str> = pattern
                     .as_str()
@@ -289,6 +394,127 @@ impl ConfigDefs {
         }
         folders
     }
+
+    /// The config files beside what's deployed (see [`ConfigDef::beside`]),
+    /// and what each is beside: the files or folders of `deployed` that a
+    /// definition's `beside` matches. `deployed` is where each file is
+    /// deployed to, where it's read from, and its mod's name, with later
+    /// ones going over earlier ones. Config files themselves aren't
+    /// counted, nor is anything inside a folder something sits beside.
+    pub fn besides<'a>(
+        &self,
+        deployed: impl IntoIterator<Item = (&'a Dest, &'a Path, &'a str)>,
+    ) -> BTreeMap<Dest, Beside> {
+        let mut found: BTreeMap<Dest, Beside> = BTreeMap::new();
+        for (dst, src, mod_name) in deployed {
+            if self.find(dst).is_some() {
+                continue;
+            }
+            let parts: Vec<&str> = dst.path.components().collect();
+            let matched = self.defs.iter().find_map(|m| {
+                let beside = m.beside.as_ref().filter(|_| m.def.root == dst.root)?;
+                // the file itself, or the folder it's in that matches
+                // nearest the root
+                (1..=parts.len()).find_map(|n| {
+                    let at = parts[..n].join("/");
+                    beside
+                        .is_match(&at)
+                        .then(|| (&m.def, at, parts[n..].join("/")))
+                })
+            });
+            let Some((def, at, inside)) = matched else {
+                continue;
+            };
+            let Ok(at) = RelPath::new(&at) else {
+                continue;
+            };
+            let at = Dest::new(dst.root.clone(), at);
+            let Some(file) = def.file_beside(&at) else {
+                continue;
+            };
+            let key = found
+                .keys()
+                .find(|k| same_dest(k, &file))
+                .cloned()
+                .unwrap_or(file);
+            let beside = found.entry(key).or_insert_with(|| Beside {
+                dest: at,
+                mod_name: String::new(),
+                files: BTreeMap::new(),
+            });
+            beside.mod_name = mod_name.to_owned();
+            beside.files.insert(inside, src.to_owned());
+        }
+        found
+    }
+}
+
+/// A file or folder that's deployed, as a config file beside it sees it
+/// (see [`ConfigDef::beside`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Beside {
+    dest: Dest,
+    mod_name: String,
+    /// Where each of its files is read from, by its path inside it: `""`
+    /// for a file.
+    files: BTreeMap<String, PathBuf>,
+}
+
+impl Beside {
+    /// The file or folder deployed to `dest` by `mod_name`, whose files are
+    /// read from `files`, by their paths inside it (`""` for a file).
+    pub fn new(dest: Dest, mod_name: impl Into<String>, files: BTreeMap<String, PathBuf>) -> Self {
+        Self {
+            dest,
+            mod_name: mod_name.into(),
+            files,
+        }
+    }
+
+    /// Where it's deployed.
+    pub fn dest(&self) -> &Dest {
+        &self.dest
+    }
+
+    /// The mod that deploys it.
+    pub fn mod_name(&self) -> &str {
+        &self.mod_name
+    }
+
+    /// Whether it's a folder, rather than a file.
+    pub fn is_folder(&self) -> bool {
+        !self.files.contains_key("")
+    }
+
+    /// The paths of its files inside it, or just `""` for a file.
+    pub fn files(&self) -> impl Iterator<Item = &str> {
+        self.files.keys().map(String::as_str)
+    }
+
+    /// What's in the file at `path` inside it (`""` for a file), matched
+    /// ignoring case, since mods rarely agree on it.
+    pub fn read(&self, path: &str) -> Result<Vec<u8>> {
+        let src = self
+            .files
+            .get(path)
+            .or_else(|| {
+                self.files
+                    .iter()
+                    .find(|(p, _)| p.eq_ignore_ascii_case(path))
+                    .map(|(_, src)| src)
+            })
+            .ok_or_else(|| Error::invalid(format!("{} has no file {path}", self.dest)))?;
+        std::fs::read(src).at(src)
+    }
+}
+
+/// What's beside the config file at `path`, from [`ConfigDefs::besides`],
+/// matched ignoring case.
+pub fn beside_of<'a>(besides: &'a BTreeMap<Dest, Beside>, path: &Dest) -> Option<&'a Beside> {
+    besides
+        .iter()
+        .find(|(p, _)| same_dest(p, path))
+        .map(|(_, b)| b)
 }
 
 /// `edits` checked against `contents`' fields: values are kept as the
@@ -298,9 +524,8 @@ pub fn checked_edits(contents: &Contents, edits: &Edits) -> (Edits, Vec<String>)
     let mut kept = Edits::new();
     let mut problems = Vec::new();
     for (group_id, values) in edits {
-        let group = contents.groups.iter().find(|g| g.id == *group_id);
         for (id, value) in values {
-            let field = group.and_then(|g| g.fields().iter().find(|f| f.id == *id));
+            let field = contents.field(group_id, id);
             let Some(field) = field else {
                 problems.push(format!("there's no setting `{group_id}/{id}`"));
                 continue;
@@ -325,8 +550,7 @@ pub fn checked_or_new(contents: &Contents, edits: &Edits) -> (Edits, Vec<String>
     let (present, absent): (Edits, Edits) = edits
         .iter()
         .map(|(group_id, values)| {
-            let group = contents.groups.iter().find(|g| g.id == *group_id);
-            let has = |id: &str| group.is_some_and(|g| g.fields().iter().any(|f| f.id == id));
+            let has = |id: &str| contents.field(group_id, id).is_some();
             let (here, new) = values
                 .iter()
                 .map(|(k, v)| (k.clone(), v.clone()))

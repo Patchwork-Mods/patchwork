@@ -10,6 +10,7 @@ fn def(files: &[&str]) -> ConfigDef {
         format: "test.kv".to_owned(),
         root: RootId::game(),
         set: Edits::new(),
+        beside: Vec::new(),
     }
 }
 
@@ -156,4 +157,138 @@ fn only_changed_settings_it_had_count_as_changed() {
     );
     assert!(!found.contains_key("new"), "{found:?}");
     assert!(changed(&before, &before).is_empty());
+}
+
+fn beside_def() -> ConfigDef {
+    toml::from_str(
+        r#"beside = "shaderpacks/*"
+files = "shaderpacks/{file}.txt"
+format = "test.beside""#,
+    )
+    .unwrap()
+}
+
+#[test]
+fn files_beside_something_have_to_be_named_after_it() {
+    let err = toml::from_str::<ConfigDef>(
+        "beside = \"packs/*\"\nfiles = \"packs/options.txt\"\nformat = \"x.y\"",
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("{file}"), "{err}");
+    let err = toml::from_str::<ConfigDef>(
+        "beside = \"packs/*\"\nfiles = \"packs/{file}.txt\"\nformat = \"x.y\"\nset.a = { b = 1 }",
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("beside"), "{err}");
+    assert_eq!(
+        beside_def().file_beside(&dest("shaderpacks/BSL.zip")),
+        Some(dest("shaderpacks/BSL.zip.txt"))
+    );
+}
+
+#[test]
+fn files_beside_something_are_found_from_what_they_are_beside() {
+    let defs = ConfigDefs::new(vec![beside_def(), def(&["config/*.cfg"])]).unwrap();
+    // matched by any name, but never looked for in the game's folders
+    assert_eq!(
+        defs.find(&dest("shaderpacks/Old.zip.txt"))
+            .map(|d| d.format.as_str()),
+        Some("test.beside")
+    );
+    assert_eq!(
+        defs.folders()
+            .into_iter()
+            .map(|(_, f)| f)
+            .collect::<Vec<_>>(),
+        ["config"]
+    );
+
+    let deployed = [
+        ("shaderpacks/BSL.zip", "/s/bsl.zip", "BSL"),
+        ("shaderpacks/Cool/shaders/final.fsh", "/s/final.fsh", "Cool"),
+        (
+            "shaderpacks/Cool/shaders/lang/en_US.lang",
+            "/s/en.lang",
+            "Cool",
+        ),
+        // a config file isn't something to be beside
+        ("shaderpacks/BSL.zip.txt", "/s/bsl.txt", "BSL"),
+        ("mods/fast.jar", "/s/fast.jar", "Fast"),
+        ("appdata:shaderpacks/Elsewhere.zip", "/s/e.zip", "Elsewhere"),
+    ]
+    .map(|(d, s, m)| (dest(d), PathBuf::from(s), m));
+    let found = defs.besides(deployed.iter().map(|(d, s, m)| (d, s.as_path(), *m)));
+    let summary: Vec<_> = found
+        .iter()
+        .map(|(file, b)| {
+            (
+                file.to_string(),
+                b.dest().to_string(),
+                b.mod_name().to_owned(),
+                b.is_folder(),
+                b.files().map(str::to_owned).collect::<Vec<_>>(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        summary,
+        [
+            (
+                "shaderpacks/BSL.zip.txt".to_owned(),
+                "shaderpacks/BSL.zip".to_owned(),
+                "BSL".to_owned(),
+                false,
+                vec![String::new()],
+            ),
+            (
+                "shaderpacks/Cool.txt".to_owned(),
+                "shaderpacks/Cool".to_owned(),
+                "Cool".to_owned(),
+                true,
+                vec![
+                    "shaders/final.fsh".to_owned(),
+                    "shaders/lang/en_US.lang".to_owned()
+                ],
+            ),
+        ]
+    );
+    let cool = beside_of(&found, &dest("SHADERPACKS/cool.TXT")).unwrap();
+    assert_eq!(cool.dest(), &dest("shaderpacks/Cool"));
+}
+
+#[test]
+fn groups_can_share_an_id() {
+    let field = |id: &str| Field {
+        id: id.to_owned(),
+        title: id.to_owned(),
+        description: None,
+        kind: FieldKind::Toggle,
+        value: Value::Bool(false),
+        default: None,
+    };
+    let group = |title: &str, fields| Group {
+        id: String::new(),
+        title: title.to_owned(),
+        kind: GroupKind::Fields { fields },
+        defaulted: true,
+    };
+    let contents = Contents {
+        title: None,
+        groups: vec![
+            group("Lighting", vec![field("SHADOWS")]),
+            group("Water", vec![field("WAVES")]),
+        ],
+        warnings: Vec::new(),
+    };
+    let edits = Edits::from([(
+        String::new(),
+        BTreeMap::from([
+            ("SHADOWS".to_owned(), Value::Bool(true)),
+            ("WAVES".to_owned(), Value::Bool(true)),
+            ("NOPE".to_owned(), Value::Bool(true)),
+        ]),
+    )]);
+    let (kept, problems) = checked_edits(&contents, &edits);
+    assert_eq!(kept[""].len(), 2);
+    assert_eq!(problems.len(), 1, "{problems:?}");
 }

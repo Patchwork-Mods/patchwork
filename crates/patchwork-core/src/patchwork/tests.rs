@@ -7108,3 +7108,243 @@ fn only_sorts_that_tell_the_mods_apart_are_offered() {
         ]
     );
 }
+
+/// Config files of `key=value` lines beside something whose own
+/// `key = value` lines (or, for a folder, those of its `defaults.txt`) are
+/// the settings there are, with their defaults; the file only has the ones
+/// changed, as Minecraft shader packs' settings files do.
+struct BesideValues;
+
+impl BesideValues {
+    fn lines(text: &[u8], sep: &str) -> BTreeMap<String, i64> {
+        std::str::from_utf8(text)
+            .unwrap()
+            .lines()
+            .filter_map(|l| l.split_once(sep))
+            .map(|(k, v)| (k.trim().to_owned(), v.trim().parse().unwrap()))
+            .collect()
+    }
+}
+
+impl crate::config::ConfigFormat for BesideValues {
+    fn read(
+        &self,
+        ctx: &crate::config::ConfigContext<'_>,
+        file: &[u8],
+    ) -> Result<crate::config::Contents> {
+        use crate::options::{Field, FieldKind, Group, GroupKind, Value};
+        let beside = ctx.beside().expect("it's beside something");
+        let defaults = match beside.is_folder() {
+            true => beside.read("DEFAULTS.TXT")?,
+            false => beside.read("")?,
+        };
+        let set = Self::lines(file, "=");
+        let fields = Self::lines(&defaults, " = ")
+            .into_iter()
+            .map(|(id, default)| Field {
+                title: id.clone(),
+                description: None,
+                kind: FieldKind::Int {
+                    min: Some(0),
+                    max: Some(10),
+                    step: None,
+                },
+                value: Value::Int(set.get(&id).copied().unwrap_or(default)),
+                default: Some(Value::Int(default)),
+                id,
+            })
+            .collect();
+        Ok(crate::config::Contents {
+            title: None,
+            groups: vec![Group {
+                id: String::new(),
+                title: "Settings".to_owned(),
+                kind: GroupKind::Fields { fields },
+                defaulted: true,
+            }],
+            warnings: Vec::new(),
+        })
+    }
+
+    fn write(
+        &self,
+        _: &crate::config::ConfigContext<'_>,
+        file: &[u8],
+        values: &[crate::options::Answer],
+    ) -> Result<Vec<u8>> {
+        let mut set = Self::lines(file, "=");
+        for (k, v) in values.iter().flat_map(|a| &a.values) {
+            let crate::options::Value::Int(v) = v else {
+                panic!("{v:?}")
+            };
+            set.insert(k.clone(), *v);
+        }
+        Ok(set
+            .iter()
+            .map(|(k, v)| format!("{k}={v}\n"))
+            .collect::<String>()
+            .into_bytes())
+    }
+
+    fn new_file(&self) -> Option<Vec<u8>> {
+        Some(Vec::new())
+    }
+}
+
+struct BesideExtension;
+
+impl Extension for BesideExtension {
+    fn id(&self) -> &'static str {
+        "test"
+    }
+
+    fn register(&self, ext: &mut crate::ext::Registrar<'_>) {
+        ext.config_format("beside", BesideValues);
+    }
+}
+
+#[tokio::test]
+async fn config_files_beside_what_mods_deploy_have_settings_before_theyre_made() {
+    use crate::deploy::Dest;
+    use crate::options::{Answer, Value};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let pack = tmp.path().join("mods/Pack");
+    fs::create_dir_all(pack.join("shaderpacks")).unwrap();
+    fs::write(pack.join("shaderpacks/pack.zip"), "speed = 1\nglow = 0\n").unwrap();
+    let folder = tmp.path().join("mods/Folder");
+    fs::create_dir_all(folder.join("shaderpacks/Folder")).unwrap();
+    fs::write(folder.join("shaderpacks/Folder/defaults.txt"), "size = 3\n").unwrap();
+    let pw = Patchwork::builder(Paths::rooted(&tmp.path().join("pw")))
+        .source(LocalFiles)
+        .deployer(AsPacked)
+        .extension(BesideExtension)
+        .open()
+        .unwrap();
+    let mut def = new_game("my-game", "as-packed");
+    def.config = vec![
+        toml::from_str(
+            r#"beside = "shaderpacks/*"
+files = "shaderpacks/{file}.txt"
+format = "test.beside""#,
+        )
+        .unwrap(),
+    ];
+    pw.add_game(def).unwrap();
+    let game = tmp.path().join("game");
+    fs::create_dir_all(game.join("shaderpacks")).unwrap();
+    // one left from a pack that isn't deployed isn't offered
+    fs::write(game.join("shaderpacks/old.zip.txt"), "speed=2\n").unwrap();
+    pw.set_game_path("my-game", &game).unwrap();
+    let game = game.canonicalize().unwrap();
+    let profile = pw.create_profile("my-game", "default").unwrap();
+    for m in [&pack, &folder] {
+        pw.add_mod(&profile, local_spec(m), None, true)
+            .await
+            .unwrap();
+    }
+    pw.lock(&profile, false).await.unwrap();
+    let path: Dest = "shaderpacks/pack.zip.txt".parse().unwrap();
+    let file = game.join("shaderpacks/pack.zip.txt");
+
+    let files = pw.config_files(&profile).unwrap();
+    let listed: Vec<_> = files
+        .iter()
+        .map(|f| (f.path.to_string(), f.owner.clone(), f.missing))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            (
+                "shaderpacks/Folder.txt".to_owned(),
+                Some("Folder".to_owned()),
+                false
+            ),
+            (
+                "shaderpacks/pack.zip.txt".to_owned(),
+                Some("Pack".to_owned()),
+                false
+            ),
+        ]
+    );
+    let values = |path: &Dest| -> Vec<(String, Value)> {
+        let view = pw.config_form(&profile, path, None).unwrap();
+        view.form.pages[0].groups[0]
+            .fields()
+            .iter()
+            .map(|f| (f.id.clone(), f.value.clone()))
+            .collect()
+    };
+    assert_eq!(
+        values(&"shaderpacks/folder.txt".parse().unwrap()),
+        [("size".to_owned(), Value::Int(3))]
+    );
+    assert_eq!(
+        values(&path),
+        [
+            ("glow".to_owned(), Value::Int(0)),
+            ("speed".to_owned(), Value::Int(1))
+        ]
+    );
+
+    // nothing changed, nothing written
+    let plan = pw.plan_deploy(&profile).await.unwrap();
+    assert!(plan.warnings.is_empty(), "{:?}", plan.warnings);
+    pw.apply(&plan).unwrap();
+    assert!(!file.exists());
+
+    let set = |pairs: &[(&str, i64)]| {
+        vec![Answer::values(
+            "",
+            pairs
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), Value::Int(*v)))
+                .collect(),
+        )]
+    };
+    pw.set_config(
+        &profile,
+        &path,
+        Some(&set(&[("speed", 5), ("glow", 0)])),
+        None,
+    )
+    .unwrap();
+    let plan = pw.plan_deploy(&profile).await.unwrap();
+    assert!(plan.warnings.is_empty(), "{:?}", plan.warnings);
+    pw.apply(&plan).unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), "speed=5\n");
+
+    // what's changed in game is kept, even a setting the file didn't have
+    fs::write(&file, "speed=5\nglow=4\n").unwrap();
+    assert_eq!(
+        values(&path),
+        [
+            ("glow".to_owned(), Value::Int(4)),
+            ("speed".to_owned(), Value::Int(5))
+        ]
+    );
+    // and putting one back as it was takes it out of the file
+    pw.set_config(
+        &profile,
+        &path,
+        Some(&set(&[("speed", 1), ("glow", 4)])),
+        None,
+    )
+    .unwrap();
+    let plan = pw.plan_deploy(&profile).await.unwrap();
+    assert!(plan.warnings.is_empty(), "{:?}", plan.warnings);
+    pw.apply(&plan).unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), "glow=4\n");
+
+    // with the pack off, its settings stay in the profile, unapplied,
+    // without a fuss
+    pw.set_enabled(&profile, "Pack", false).unwrap();
+    let plan = pw.plan_deploy(&profile).await.unwrap();
+    assert!(plan.warnings.is_empty(), "{:?}", plan.warnings);
+    pw.apply(&plan).unwrap();
+    assert!(!file.exists());
+    let files = pw.config_files(&profile).unwrap();
+    let missing = files.iter().find(|f| f.path == path).unwrap();
+    assert!(missing.missing && missing.edited);
+    assert!(fs::read_to_string(game.join("shaderpacks/old.zip.txt")).unwrap() == "speed=2\n");
+}

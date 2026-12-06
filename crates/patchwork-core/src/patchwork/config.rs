@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -10,8 +10,8 @@ use uuid::Uuid;
 use super::personal::personal_include;
 use super::{Patchwork, deploy_order, not_installed};
 use crate::config::{
-    self, ConfigContext, ConfigDefs, ConfigFormat, Contents, Edits, FileEdits, answers,
-    checked_edits, edits_in, overlay, same_dest,
+    self, Beside, ConfigContext, ConfigDefs, ConfigFormat, Contents, Edits, FileEdits, answers,
+    beside_of, checked_edits, edits_in, overlay, same_dest,
 };
 use crate::deploy::{
     self, DeployContext, DeployState, DeployTarget, Dest, GameFiles, Resolved, ResolvedRoots,
@@ -135,9 +135,28 @@ pub struct ConfigView {
 /// Where a config file's settings are read from before the profile's
 /// changes are made to it.
 struct Base {
-    src: PathBuf,
+    /// `None` for a file beside something that the game hasn't made yet,
+    /// which is started empty.
+    src: Option<PathBuf>,
     /// The mod it's from, if any.
     from: Option<String>,
+    /// What it's beside, if it's a file beside something.
+    beside: Option<Beside>,
+}
+
+impl Base {
+    /// The mod its settings are for, if it's from a mod or beside one's
+    /// file.
+    fn owner(&self) -> Option<String> {
+        self.from
+            .clone()
+            .or_else(|| self.beside.as_ref().map(|b| b.mod_name().to_owned()))
+    }
+
+    /// What's in it, as `hook` would start it if it isn't there yet.
+    fn bytes(&self, hook: &Hook<dyn ConfigFormat>, path: &Dest) -> Result<Vec<u8>> {
+        start_from(hook, self.src.as_deref(), path)
+    }
 }
 
 /// What the config files of a profile's game are worked out with.
@@ -179,13 +198,12 @@ impl Patchwork {
             // Only to find its title, so a file that can't be read is
             // still listed; opening it says what's wrong.
             let title = self.config_format(&def.format).ok().and_then(|hook| {
-                let bytes = fs::read(&base.src).ok()?;
-                let contents = read(hook, &setup, path, &bytes).ok()?;
+                let bytes = base.bytes(hook, path).ok()?;
+                let contents = read(hook, &setup, path, base.beside.as_ref(), &bytes).ok()?;
                 contents.title
             });
             let owner = base
-                .from
-                .clone()
+                .owner()
                 .or_else(|| owner_by_name(&loaded, path, title.as_deref()));
             found.push(ConfigFileInfo {
                 path: path.clone(),
@@ -256,11 +274,12 @@ impl Patchwork {
             .into_iter()
             .map(|mut group| {
                 let changes = kept.get(&group.id);
-                group.defaulted = changes.is_none_or(|c| c.is_empty());
+                group.defaulted = true;
                 if let GroupKind::Fields { fields } = &mut group.kind {
                     for field in fields {
                         if let Some(value) = changes.and_then(|c| c.get(&field.id)) {
                             field.value = value.clone();
+                            group.defaulted = false;
                         }
                     }
                 }
@@ -505,6 +524,12 @@ impl Patchwork {
             return Ok(());
         }
         let roots = state.roots();
+        let besides = setup.defs.besides(
+            state
+                .files
+                .iter()
+                .map(|(dst, f)| (dst, f.src.as_path(), f.mod_name.as_str())),
+        );
         let snapshots = self.paths.generated().join(target.key()).join("config");
         let warn = |message: String| self.reporter.report(Event::Warning(message));
         let mut changed_profile = false;
@@ -520,10 +545,12 @@ impl Patchwork {
             if hash == entry.hash {
                 continue;
             }
+            let beside = beside_of(&besides, dest);
             let read_both = || -> Result<Edits> {
                 let hook = self.config_format(&def.format)?;
-                let before = read(hook, &setup, dest, &fs::read(&entry.src).at(&entry.src)?)?;
-                let now = read(hook, &setup, dest, &fs::read(&path).at(&path)?)?;
+                let before = fs::read(&entry.src).at(&entry.src)?;
+                let before = read(hook, &setup, dest, beside, &before)?;
+                let now = read(hook, &setup, dest, beside, &fs::read(&path).at(&path)?)?;
                 let (now_edits, _) = checked_edits(&now, &now.values());
                 Ok(config::changed(&before.values(), &now_edits))
             };
@@ -625,6 +652,11 @@ impl Patchwork {
             .join(inputs.to_string());
         let all_roots = roots.roots();
         let own = own_config(loaded);
+        let besides = setup.defs.besides(
+            placements
+                .iter()
+                .map(|p| (&p.dst, p.src.as_path(), p.mod_name.as_str())),
+        );
         let mut added = Vec::new();
         for (path, edits) in &wanted {
             let Some(def) = setup.defs.find(path) else {
@@ -635,6 +667,12 @@ impl Patchwork {
                 continue;
             };
             let defaults = edits_in(&defined, path);
+            let beside = beside_of(&besides, path);
+            // Nothing to apply them to when what it's beside isn't
+            // deployed, like a mod that's off.
+            if !def.beside.is_empty() && beside.is_none() {
+                continue;
+            }
             let winner = placements.iter().rev().find(|p| same_dest(&p.dst, path));
             let (dst, src, mod_name) = match winner {
                 Some(p) => (p.dst.clone(), Some(p.src.clone()), p.mod_name.clone()),
@@ -642,6 +680,10 @@ impl Patchwork {
                     Some(src) => (path.clone(), Some(src), String::new()),
                     // One patchwork started (below) is what's deployed,
                     // as the game has since rewritten it.
+                    // One beside something is started afresh: what it was
+                    // deployed with is all in the profile's settings, and
+                    // whatever the game changed in it has been read back.
+                    None if beside.is_some() => (path.clone(), None, String::new()),
                     None if defaults.is_some() => {
                         let deployed = prev
                             .files
@@ -668,7 +710,8 @@ impl Patchwork {
                 let bytes = match &src {
                     Some(src) => fs::read(src).at(src)?,
                     // The game hasn't made it yet, so it's started with
-                    // what the game definition sets.
+                    // what the game definition sets, or for one beside
+                    // something, with the profile's settings.
                     None => hook.hook.new_file().ok_or_else(|| {
                         Error::invalid(format!(
                             "it isn't there yet and `{}` files can't be started empty",
@@ -676,7 +719,7 @@ impl Patchwork {
                         ))
                     })?,
                 };
-                let contents = read(hook, &setup, path, &bytes)?;
+                let contents = read(hook, &setup, path, beside, &bytes)?;
                 let (mut kept, mut problems) = match defaults {
                     Some(defaults) => config::checked_or_new(&contents, defaults),
                     None => (Edits::new(), Vec::new()),
@@ -691,7 +734,7 @@ impl Patchwork {
                     return Ok((None, problems));
                 }
                 let config = setup.config_for(&def.format);
-                let ctx = ConfigContext::new(path, config);
+                let ctx = ConfigContext::new(path, config).with_beside(beside);
                 Ok((
                     Some(hook.hook.write(&ctx, &bytes, &answers(&kept))?),
                     problems,
@@ -803,14 +846,17 @@ impl Patchwork {
         let (path, base) = bases
             .into_iter()
             .find(|(p, _)| same_dest(p, path))
-            .ok_or_else(|| {
-                Error::invalid(format!(
+            .ok_or_else(|| match def.beside.is_empty() {
+                true => Error::invalid(format!(
                     "{path} isn't there; if the game makes it, start the game once first"
-                ))
+                )),
+                false => Error::invalid(format!(
+                    "{path} is for something none of the profile's enabled mods deploy"
+                )),
             })?;
         let hook = self.config_format(&def.format)?;
-        let bytes = fs::read(&base.src).at(&base.src)?;
-        let contents = read(hook, setup, &path, &bytes)?;
+        let bytes = base.bytes(hook, &path)?;
+        let contents = read(hook, setup, &path, base.beside.as_ref(), &bytes)?;
         Ok((path, def.format.clone(), base, contents))
     }
 
@@ -842,6 +888,11 @@ impl Patchwork {
             let desired = deployer.plan(&ctx, &mods)?;
             let placements =
                 deploy::resolve(deployer.kind(), desired.placements, &mods, None, &resolved)?;
+            let besides = setup.defs.besides(
+                placements
+                    .iter()
+                    .map(|p| (&p.dst, p.src.as_path(), p.mod_name.as_str())),
+            );
             for p in placements {
                 if setup.defs.find(&p.dst).is_none() {
                     continue;
@@ -852,7 +903,31 @@ impl Patchwork {
                     .cloned()
                     .unwrap_or(p.dst);
                 let from = (!p.mod_name.is_empty()).then_some(p.mod_name);
-                bases.insert(key, Base { src: p.src, from });
+                let base = Base {
+                    src: Some(p.src),
+                    from,
+                    beside: None,
+                };
+                bases.insert(key, base);
+            }
+            // One for each thing that has a file beside it: the copy a mod
+            // ships, if one does, or else the game's own, or none yet.
+            for (path, beside) in besides {
+                match bases.iter_mut().find(|(k, _)| same_dest(k, &path)) {
+                    Some((_, base)) => base.beside = Some(beside),
+                    None => {
+                        let src = original(&roots, &state, &path)?;
+                        let beside = Some(beside);
+                        bases.insert(
+                            path,
+                            Base {
+                                src,
+                                from: None,
+                                beside,
+                            },
+                        );
+                    }
+                }
             }
         }
 
@@ -883,7 +958,11 @@ impl Patchwork {
                     continue;
                 };
                 let dest = Dest::new(root.clone(), rel);
-                if setup.defs.find(&dest).is_none() || bases.keys().any(|k| same_dest(k, &dest)) {
+                // files beside something were found above, from that
+                let found = setup.defs.find(&dest);
+                if found.is_none_or(|def| !def.beside.is_empty())
+                    || bases.keys().any(|k| same_dest(k, &dest))
+                {
                     continue;
                 }
                 let src = match original(&roots, &state, &dest)? {
@@ -898,7 +977,12 @@ impl Patchwork {
                     None => None,
                 };
                 if let Some(src) = src {
-                    bases.insert(dest, Base { src, from: None });
+                    let base = Base {
+                        src: Some(src),
+                        from: None,
+                        beside: None,
+                    };
+                    bases.insert(dest, base);
                 }
             }
         }
@@ -921,10 +1005,26 @@ fn read(
     hook: &Hook<dyn ConfigFormat>,
     setup: &Setup<'_>,
     path: &Dest,
+    beside: Option<&Beside>,
     bytes: &[u8],
 ) -> Result<Contents> {
     let config = setup.config_for(&crate::ext::hook_id(hook.ext, hook.name));
-    hook.hook.read(&ConfigContext::new(path, config), bytes)
+    let ctx = ConfigContext::new(path, config).with_beside(beside);
+    hook.hook.read(&ctx, bytes)
+}
+
+/// What's in `src`, or with `None`, a file `hook` starts for `path`, which
+/// isn't there yet.
+fn start_from(hook: &Hook<dyn ConfigFormat>, src: Option<&Path>, path: &Dest) -> Result<Vec<u8>> {
+    match src {
+        Some(src) => fs::read(src).at(src),
+        None => hook.hook.new_file().ok_or_else(|| {
+            Error::invalid(format!(
+                "{path} isn't there yet and `{}` files can't be started empty",
+                crate::ext::hook_id(hook.ext, hook.name)
+            ))
+        }),
+    }
 }
 
 /// The settings in `edits` that aren't just what the game definition
@@ -1010,7 +1110,7 @@ fn default_save_to(
     title: Option<&str>,
 ) -> SaveTo {
     let owner = base
-        .and_then(|b| b.from.clone())
+        .and_then(Base::owner)
         .or_else(|| owner_by_name(loaded, path, title));
     if let Some(m) = owner.as_deref().and_then(|name| loaded.find(name))
         && loaded.is_linked(m)
