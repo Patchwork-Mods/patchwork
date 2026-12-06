@@ -9,7 +9,7 @@ use jiff::Timestamp;
 use patchwork_core::Patchwork;
 use patchwork_core::paths::Paths;
 use patchwork_core::profile::ProfileRef;
-use patchwork_daemon::{self as daemon, DaemonSettings, Paused, Status, service};
+use patchwork_daemon::{self as daemon, DaemonSettings, Paused, Status, Task, service};
 use serde::Serialize;
 use tauri::State;
 
@@ -117,6 +117,11 @@ pub async fn daemon_status(app: State<'_, App>) -> CmdResult<DaemonStatus> {
 /// one paused while the app's open.
 #[tauri::command]
 pub async fn daemon_install(app: State<'_, App>) -> CmdResult<()> {
+    install(&app).await
+}
+
+/// [`daemon_install`].
+async fn install(app: &App) -> CmdResult<()> {
     let paths = app.pw.paths().clone();
     app.daemon.0.lock().unwrap().take();
     let paused = tauri::async_runtime::spawn_blocking(move || {
@@ -152,6 +157,47 @@ pub async fn daemon_uninstall(app: State<'_, App>) -> CmdResult<()> {
     tauri::async_runtime::spawn_blocking(move || daemon::uninstall(&paths).map_err(msg))
         .await
         .map_err(msg)?
+}
+
+/// Applies [`Fix::KeepInBackground`](patchwork_core::fix::Fix::KeepInBackground):
+/// turns on the daemon and its task that keeps profiles up to date, if
+/// they're off, and sets it up to start at login if `install`.
+pub async fn keep_in_background(
+    app: &App,
+    install_it: bool,
+    turn_on: bool,
+    enable: bool,
+) -> CmdResult<()> {
+    let paths = app.pw.paths();
+    let mut settings = DaemonSettings::load(paths).map_err(msg)?;
+    if turn_on {
+        settings.enabled = Some(true);
+    }
+    if enable {
+        let id = daemon::autodeploy::Autodeploy.id().to_owned();
+        settings.tasks.entry(id).or_default().enabled = Some(true);
+    }
+    settings.save(paths).map_err(msg)?;
+    if install_it {
+        install(app).await?;
+    }
+    Ok(())
+}
+
+/// What turns on keeping profiles up to date in the background, if it's
+/// off, offered once a profile's set to be (see
+/// [`daemon::autodeploy::background_blocker`]).
+#[tauri::command]
+pub async fn keep_in_background_blocker(
+    app: State<'_, App>,
+) -> CmdResult<Option<patchwork_core::fix::Blocker>> {
+    let paths = app.pw.paths().clone();
+    let fix = tauri::async_runtime::spawn_blocking(move || {
+        daemon::autodeploy::background_off(&paths).map_err(msg)
+    })
+    .await
+    .map_err(msg)??;
+    Ok(fix.map(daemon::autodeploy::background_blocker))
 }
 
 /// Whether the daemon's on at all, and its tasks.

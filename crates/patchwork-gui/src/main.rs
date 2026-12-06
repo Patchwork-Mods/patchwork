@@ -220,6 +220,10 @@ struct Overview {
     /// Shared rule sets a new game's deployer can use.
     rulesets: Vec<String>,
     warnings: Vec<String>,
+    /// What turns on keeping profiles up to date in the background, if
+    /// some are set to be and it's off, so their cards can say they're
+    /// only kept up to date while the app's open.
+    background: Option<patchwork_core::fix::Blocker>,
 }
 
 #[derive(Serialize)]
@@ -579,6 +583,7 @@ async fn overview(app: State<'_, App>) -> CmdResult<Overview> {
             BTreeSet::new()
         });
     Ok(Overview {
+        background: background_off(pw).map(patchwork_daemon::autodeploy::background_blocker),
         games,
         profiles,
         current: pw.current_profile().map_err(msg)?.map(|r| r.to_string()),
@@ -857,12 +862,44 @@ struct ProfileCard {
     warnings: usize,
 }
 
+/// What turns on keeping profiles up to date in the background, if it's
+/// off (see `patchwork_daemon::autodeploy::background_off`), worked out
+/// once for all the profiles a command looks at. `None` when it's on,
+/// when no profile's kept up to date, or when it couldn't be told.
+fn background_off(pw: &Patchwork) -> Option<patchwork_core::fix::Fix> {
+    if !patchwork_core::keep::anything_kept(pw.paths()) {
+        return None;
+    }
+    patchwork_daemon::autodeploy::background_off(pw.paths()).unwrap_or_else(|e| {
+        eprintln!("couldn't tell whether the daemon keeps profiles up to date: {e:#}");
+        None
+    })
+}
+
+/// `r`'s issues (see [`Patchwork::issues`]), with one saying it's only kept
+/// up to date while the app's open if it's kept up to date and `off`
+/// (from [`background_off`]) says that is.
+fn issues(
+    pw: &Patchwork,
+    r: &ProfileRef,
+    off: &Option<patchwork_core::fix::Fix>,
+) -> patchwork_core::Result<Vec<Issue>> {
+    let mut issues = pw.issues(r)?;
+    if let Some(fix) = off
+        && pw.keep_up_to_date(r)? != KeepUpToDate::Off
+    {
+        issues.push(patchwork_daemon::autodeploy::background_issue(fix.clone()));
+    }
+    Ok(issues)
+}
+
 /// How many mod pictures a profile card shows.
 const CARD_ICONS: usize = 6;
 
 #[tauri::command]
 async fn profile_cards(app: State<'_, App>, game: String) -> CmdResult<Vec<ProfileCard>> {
     let pw = &app.pw;
+    let off = background_off(pw);
     pw.profiles()
         .map_err(msg)?
         .into_iter()
@@ -875,7 +912,7 @@ async fn profile_cards(app: State<'_, App>, game: String) -> CmdResult<Vec<Profi
                 .take(CARD_ICONS)
                 .collect();
             // a profile that can't be checked just shows no problems
-            let issues = pw.issues(&r).unwrap_or_default();
+            let issues = issues(pw, &r, &off).unwrap_or_default();
             let count = |severity| issues.iter().filter(|i| i.severity == severity).count();
             Ok(ProfileCard {
                 id: r.to_string(),
@@ -918,6 +955,7 @@ async fn all_problems(
         .filter(|entry| entry.value.hidden)
         .map(|entry| entry.value.id.clone())
         .collect();
+    let off = background_off(pw);
     Ok(pw
         .profiles()
         .map_err(msg)?
@@ -925,7 +963,7 @@ async fn all_problems(
         .filter(|(_, p)| !hidden.contains(&p.game))
         .filter(|(_, p)| game.as_ref().is_none_or(|g| *g == p.game))
         .filter_map(|(r, p)| {
-            let (issues, error) = match pw.issues(&r) {
+            let (issues, error) = match issues(pw, &r, &off) {
                 Ok(issues) => (issues, None),
                 Err(e) => (Vec::new(), Some(format!("{e:#}"))),
             };
@@ -976,7 +1014,7 @@ fn profile_detail(pw: &Patchwork, id: String) -> CmdResult<ProfileDetail> {
             info,
         })
         .collect();
-    let issues = pw.issues(&r).map_err(msg)?;
+    let issues = issues(pw, &r, &background_off(pw)).map_err(msg)?;
     let syncing = patchwork_sync::synced_profiles(&pw.paths().sync())
         .unwrap_or_default()
         .into_iter()
@@ -3532,6 +3570,7 @@ fn main() {
             daemon::daemon_status,
             daemon::daemon_missed,
             daemon::daemon_install,
+            daemon::keep_in_background_blocker,
             daemon::daemon_restart,
             daemon::daemon_uninstall,
             daemon::daemon_tasks,

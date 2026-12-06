@@ -24,9 +24,13 @@ use jiff::{SignedDuration, Timestamp};
 use patchwork_core::Patchwork;
 use patchwork_core::cancel::Cancel;
 use patchwork_core::deploy::DeployTarget;
+use patchwork_core::fix::{Blocker, Fix};
+use patchwork_core::issue::{Issue, IssueKind, Severity};
 use patchwork_core::keep::{self, KeepOutcome, KeptUpdate};
+use patchwork_core::paths::Paths;
 use patchwork_core::profile::ProfileRef;
 
+use crate::DaemonSettings;
 use crate::task::{Cx, Every, Job, Periodic, Schedule, Task, Wanted};
 use crate::updates::list;
 
@@ -67,6 +71,83 @@ impl Task for Autodeploy {
     fn run<'a>(&'a self, pw: &'a Patchwork, cx: &'a Cx) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move { Periodic(Passes).run(pw, cx).await })
     }
+}
+
+/// What would turn on keeping profiles up to date in the background, if
+/// it's off: the daemon isn't set up to start at login, it's turned off,
+/// or so is its [`Autodeploy`] task. Profiles set to be kept up to date
+/// then only are while the app or the CLI is open. A daemon that's set up
+/// but isn't running counts as on, since it starts at the next login (and
+/// the app starts it).
+pub fn background_off(paths: &Paths) -> Result<Option<Fix>> {
+    let installed = crate::service::installed()?.is_some();
+    Ok(off_given(installed, &DaemonSettings::load(paths)?))
+}
+
+/// [`background_off`], given whether the daemon's set up to start.
+fn off_given(installed: bool, settings: &DaemonSettings) -> Option<Fix> {
+    let fix = Fix::KeepInBackground {
+        install: !installed,
+        turn_on: !settings.on(),
+        enable: !settings
+            .task(Autodeploy.id())
+            .enabled
+            .unwrap_or_else(|| Autodeploy.default_enabled()),
+    };
+    match fix {
+        Fix::KeepInBackground {
+            install: false,
+            turn_on: false,
+            enable: false,
+        } => None,
+        fix => Some(fix),
+    }
+}
+
+/// Why `fix` (from [`background_off`]) is needed, as the end of a
+/// sentence.
+fn why_off(fix: &Fix) -> &'static str {
+    match fix {
+        Fix::KeepInBackground { install: true, .. } => {
+            "Patchwork's background daemon isn't set up to start when you log in"
+        }
+        Fix::KeepInBackground { turn_on: true, .. } => "Patchwork's background daemon is off",
+        _ => "the background daemon's task that keeps profiles up to date is off",
+    }
+}
+
+/// The issue for a profile that's kept up to date, when `fix` (from
+/// [`background_off`]) is needed for it to be while patchwork's closed.
+pub fn background_issue(fix: Fix) -> Issue {
+    let reason = why_off(&fix);
+    Issue {
+        severity: Severity::Warning,
+        mods: Vec::new(),
+        message: format!("It's only kept up to date while Patchwork is open: {reason}"),
+        kind: IssueKind::NotInBackground {
+            reason: reason.to_owned(),
+        },
+        fix: Some(fix),
+        other_fixes: Vec::new(),
+    }
+}
+
+/// The same as [`background_issue`], for offering `fix` as soon as a
+/// profile's set to be kept up to date. Leaving it means keeping it up to
+/// date only while patchwork's open.
+pub fn background_blocker(fix: Fix) -> Blocker {
+    let reason = why_off(&fix);
+    Blocker::new(
+        "Background updates are off",
+        format!(
+            "{}{}, so this profile will only be kept up to date while Patchwork is open. \
+             Turn background updates on to keep it up to date when you start the game \
+             from somewhere else, such as Steam.",
+            reason[..1].to_uppercase(),
+            &reason[1..]
+        ),
+        fix,
+    )
 }
 
 /// [`Autodeploy`]'s runs: [`Periodic`] keeps them for its schedule.
@@ -336,6 +417,45 @@ mod tests {
 
     fn profile(n: u128) -> ProfileRef {
         uuid::Uuid::from_u128(n).to_string().parse().unwrap()
+    }
+
+    #[test]
+    fn background_updates_are_off_until_the_daemon_and_its_task_are_on() {
+        let mut settings = DaemonSettings::default();
+        assert_eq!(off_given(true, &settings), None);
+        let Some(fix) = off_given(false, &settings) else {
+            panic!("not installed is off");
+        };
+        assert_eq!(
+            fix.command(None),
+            "patchwork daemon install",
+            "only what's off is turned on"
+        );
+        assert!(
+            background_issue(fix.clone())
+                .message
+                .ends_with("isn't set up to start when you log in")
+        );
+        assert!(background_blocker(fix).detail.starts_with("Patchwork's"));
+
+        settings.enabled = Some(false);
+        settings
+            .tasks
+            .entry("autodeploy".to_owned())
+            .or_default()
+            .enabled = Some(false);
+        assert_eq!(
+            off_given(true, &settings),
+            Some(Fix::KeepInBackground {
+                install: false,
+                turn_on: true,
+                enable: true
+            })
+        );
+        settings.enabled = Some(true);
+        let fix = off_given(true, &settings).unwrap();
+        assert_eq!(fix.command(None), "patchwork daemon enable autodeploy");
+        assert!(background_blocker(fix).detail.starts_with("The background"));
     }
 
     #[test]

@@ -21,6 +21,7 @@ dialog shows, so the heading has to match the version being released.
 - Game cards show how many mod updates are waiting in the profile you last played
 - Right-clicking a game can update all of its profiles at once
 - Profiles can be kept up to date in the background. The daemon re-deploys them when they fall behind and can update their mods all in the background
+  - Turning it on with the background daemon off offers to turn the daemon on, and the profile warns until it is
 - The game list can be sorted by name, most mods, most profiles or most updates
 - A download that broke off partway tries to continue
 - Ctrl+Z and Ctrl+Shift+Z undo and redo changes to the mod list: removing or adding mods, folders, moving, sorting, turning mods on or off and more

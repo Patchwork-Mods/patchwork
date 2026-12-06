@@ -112,6 +112,13 @@ function greyNotifies() {
  * Saves one of the daemon's checkboxes with `save(on)`, putting it back if
  * that fails, and records it to be undone as a change to `label`.
  */
+/**
+ * Tells the rest of the window the daemon's set up differently, so the
+ * game cards can say whether kept profiles are kept up to date while the
+ * app's closed (see games.js).
+ */
+const daemonChanged = () => window.dispatchEvent(new Event("pw-daemon-changed"));
+
 async function setCheckbox(input, label, save, done) {
   const on = input.checked;
   input.disabled = true;
@@ -119,6 +126,7 @@ async function setCheckbox(input, label, save, done) {
   try {
     await saving().queue(() => save(on));
     recordCheckbox(label, save, on);
+    daemonChanged();
     status(done(on));
   } catch (err) {
     input.checked = !input.checked;
@@ -134,7 +142,7 @@ async function setCheckbox(input, label, save, done) {
 
 /** Records turning a checkbox `on` (or off) with `save(on)`, to be undone. */
 function recordCheckbox(label, save, on) {
-  const set = (on) => save(on).then(() => renderDaemon());
+  const set = (on) => save(on).then(() => (daemonChanged(), renderDaemon()));
   saving().record({ label, tab: "daemon", undo: () => set(!on), redo: () => set(on) });
 }
 
@@ -171,6 +179,7 @@ $("#daemon-enabled").addEventListener("change", async (e) => {
   try {
     await saving().queue(() => save(input.checked));
     recordCheckbox("“Work in the background” setting", save, input.checked);
+    daemonChanged();
     status(input.checked ? "Turned on; it starts once Patchwork is closed" : "Turned off; it won't do anything in the background");
   } catch (err) {
     input.checked = !input.checked;
@@ -233,6 +242,7 @@ async function act(command, doing, done, failed) {
   status(doing);
   try {
     await invoke(command);
+    daemonChanged();
     status(done);
   } catch (err) {
     $("#daemon-error").textContent = String(err);
@@ -340,6 +350,7 @@ export async function offerDaemon(slot, after = () => {}) {
     status("Installing…");
     try {
       await invoke("daemon_install");
+      daemonChanged();
     } catch (err) {
       error.textContent = String(err);
       error.hidden = false;

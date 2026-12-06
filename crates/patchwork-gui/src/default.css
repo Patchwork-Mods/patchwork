@@ -638,6 +638,11 @@ button.link {
   background: color-mix(in srgb, currentColor 10%, transparent);
 }
 
+.game-keep.warning {
+  color: var(--pw-warning);
+  background: color-mix(in srgb, var(--pw-warning) 15%, transparent);
+}
+
 .game-keep.problem {
   color: var(--pw-danger);
   background: color-mix(in srgb, var(--pw-danger) 15%, transparent);

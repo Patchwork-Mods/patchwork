@@ -249,15 +249,38 @@ export async function applyFix(fix, id) {
   return true;
 }
 
+/**
+ * Offers to turn on keeping profiles up to date in the background, if it's
+ * off (the daemon isn't set up to start at login, say), now that profile
+ * `id` is set to be kept up to date. Without it, it's only kept up to date
+ * while the app's open. Resolves to whether it was turned on.
+ */
+export async function offerKeepInBackground(id) {
+  const blocker = await invoke("keep_in_background_blocker").catch(() => null);
+  if (!blocker) return false;
+  const fix = await chooseFix(blocker, id, "Not now");
+  if (!fix || fix === TRY_AGAIN) return false;
+  status(fix.doing);
+  try {
+    await applyFix(fix, id);
+  } catch (e) {
+    status(errorText(e), true);
+    return false;
+  }
+  status("Background updates are on");
+  return true;
+}
+
 /** What `chooseFix` resolves to for a blocker's Try again. */
 const TRY_AGAIN = "tryAgain";
 
 /**
  * Shows `blocker` (for profile `id`) in #blocker-dialog, with a button for
  * each of its fixes, the first one primary, or Try again if it has none.
- * Resolves to the fix picked, TRY_AGAIN, or null if cancelled.
+ * Resolves to the fix picked, TRY_AGAIN, or null if cancelled, which says
+ * `cancel`.
  */
-function chooseFix(blocker, id) {
+function chooseFix(blocker, id, cancel = "Cancel") {
   const dialog = $("#blocker-dialog");
   $("#blocker-title").textContent = blocker.title;
   $("#blocker-detail").textContent = blocker.detail;
@@ -268,7 +291,7 @@ function chooseFix(blocker, id) {
     : [h("button", { value: TRY_AGAIN, class: "primary" }, "Try again")];
   // the primary button goes last, by Cancel's opposite end
   $("#blocker-actions").replaceChildren(
-    h("button", { value: "cancel" }, "Cancel"),
+    h("button", { value: "cancel" }, cancel),
     ...buttons.reverse(),
   );
   showPreviews(blocker, id);

@@ -252,8 +252,26 @@ Decided while implementing:
 
 Left:
 
-- Design item 6: a `Fix` for "the level's set but the daemon or its
-  task is off / not started at login".
+- Design item 6. Done (2026-12-06): `Fix::KeepInBackground { install,
+  turn_on, enable }`, each saying what's off; its CLI command is just
+  those steps (`daemon install`, `daemon on`, `daemon enable
+  autodeploy`). Core can't see the daemon, so `patchwork_daemon::
+  autodeploy` works it out (`background_off`: not set up to start at
+  login, daemon off, or task off; set up but not running counts as on)
+  and makes the Warning `IssueKind::NotInBackground` (`background_issue`)
+  and the blocker (`background_blocker`). The GUI adds the issue to each
+  kept profile's issues (`issues` in main.rs: cards, Activity, profile
+  view), applies the fix in `apply_fix` (`daemon::keep_in_background`),
+  and offers the blocker as soon as a level's set (`offerKeepInBackground`
+  in state.js, from the card menu and profile settings; "Not now" keeps
+  the level, kept up to date only while the app's open). It's offered,
+  not raised as an error, since setting the level should go through
+  either way. The CLI's `profile keep` prints it with the command. Game
+  cards don't show issues, so `overview` carries it as `background` (the
+  blocker): a kept profile's chip then says "Only while open" in the
+  warning colour unless something worse is wrong, and the card menu's
+  Keep up to date submenu has the fix. daemon.js sends
+  `pw-daemon-changed` after changing the daemon, so the cards refresh.
 - Step 4, the GUI: the sidebar strip (design item 13). Done
   (2026-12-05): `keep`/`keepRecord` in `overview`'s `ProfileInfo`,
   `ProfileSetup::keep`, `set_keep_up_to_date` and `keep_up_to_date_now`

@@ -266,3 +266,9 @@ event that opens a page by itself.
 4. **Nothing opens the page by itself**, except `patchwork://pending`
    (the user needs it to go on), and only until `NeedsDownload` becomes
    a blocker.
+
+## Still to do
+
+- **Rework the page's design a little** (noted 2026-12-06): the page
+  works, but its look and layout want another pass. What to change is
+  still to decide.

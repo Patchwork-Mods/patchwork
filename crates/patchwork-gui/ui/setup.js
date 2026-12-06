@@ -6,7 +6,7 @@
 // CLI's `env`, `profile keep`, `instance` and `runner`. Each change is saved as it's made,
 // and can be undone (see autosave.js).
 
-import { invoke, state, status, windowFixes } from "./state.js";
+import { invoke, offerKeepInBackground, state, status, windowFixes } from "./state.js";
 import { $, h } from "./dom.js";
 import { openProfile, runProfileAction, showProfile } from "./profile.js";
 import { selectTab } from "./browse.js";
@@ -202,8 +202,16 @@ const setInstance = (id, value) =>
 /** Sets profile `id`'s channel (`release`, `beta` or `alpha`). */
 const setChannel = (id, channel) => update(id, () => invoke("set_profile_channel", { id, channel }));
 
-/** Sets how profile `id` is kept up to date (`off`, `deploy` or `update`). */
-const setKeep = (id, level) => update(id, () => invoke("set_keep_up_to_date", { id, level }));
+/**
+ * Sets how profile `id` is kept up to date (`off`, `deploy` or `update`).
+ * Turning it on offers to turn on background updates too, if they're off,
+ * without holding up the save.
+ */
+async function setKeep(id, level) {
+  await update(id, () => invoke("set_keep_up_to_date", { id, level }));
+  if (level === "off") return;
+  offerKeepInBackground(id).then((on) => on && update(id, () => invoke("profile", { id })));
+}
 
 /** Sets profile `id`'s own runner setting `key` to `value`, or null for the game's. */
 const setRunnerSetting = (id, key, value) =>

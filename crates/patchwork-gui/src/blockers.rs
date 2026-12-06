@@ -160,6 +160,11 @@ pub async fn apply_fix(
             app.pw.set_folder_optional(&profile, &folder, false)?
         }
         Fix::ForgetSet { set } => app.pw.unlink_set(&profile()?, parse_set(&set)?, false)?,
+        Fix::KeepInBackground {
+            install,
+            turn_on,
+            enable,
+        } => crate::daemon::keep_in_background(&app, install, turn_on, enable).await?,
         Fix::Deploy
         | Fix::GoBack { .. }
         | Fix::ChooseGamePath { .. }

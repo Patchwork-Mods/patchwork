@@ -1,6 +1,18 @@
 // The game picker, adding a game, and a game's settings.
 
-import { activity, errorText, gameInfo, invoke, invokeResolving, profilesOf, run, state, status } from "./state.js";
+import {
+  activity,
+  applyFix,
+  errorText,
+  gameInfo,
+  invoke,
+  invokeResolving,
+  offerKeepInBackground,
+  profilesOf,
+  run,
+  state,
+  status,
+} from "./state.js";
 import { $, copyString, h, initials, pickFolder } from "./dom.js";
 import { onContext } from "./menu.js";
 import { refresh, renderProfile, renderSidebar, switchProfile } from "./profile.js";
@@ -87,6 +99,11 @@ setInterval(
   },
   15 * 60 * 1000,
 );
+
+// Setting up the daemon, or turning it or its tasks on or off, changes
+// whether kept profiles' cards say they're only kept up to date while the
+// app's open.
+window.addEventListener("pw-daemon-changed", () => refreshGames());
 
 // Signing in (or out) can move a game between installed and not (see
 // renderGames), so the picker's brought up to date.
@@ -292,6 +309,7 @@ function cardFor(g, profiles, favorite) {
     gameSort,
     opened(profiles)?.id,
     profiles.map((p) => [p.id, p.name, p.mods, p.updates, p.keep, p.keepRecord, keeping.has(p.id)]),
+    !!state.overview.background,
   ]);
   const built = cards.get(g.id);
   if (built?.key === key) return built.li;
@@ -438,6 +456,14 @@ function keepChip(profiles) {
         text = "Kept up to date";
     }
   }
+  // what it says otherwise is still true while the app's open, but not
+  // once it's closed
+  const background = state.overview.background;
+  const onlyWhileOpen = background && !problem && !keeping.has(p.id);
+  if (onlyWhileOpen) {
+    text = "Only while open";
+    lines.splice(1, 0, background.detail, "Right-click the game to turn on background updates");
+  }
   if (r?.skipped?.length) lines.push(`Couldn't update ${r.skipped.map((s) => s.name).join(", ")}`);
   if (p.keep === "deploy" && p.updates) lines.push(`${plural(p.updates, "mod")} ha${p.updates === 1 ? "s" : "ve"} a newer version`);
   if (r?.checked) lines.push(`Checked ${when(r.checked)}`);
@@ -445,8 +471,11 @@ function keepChip(profiles) {
   if (profiles.length > 1) lines.unshift(p.name);
   return h(
     "span",
-    { class: `game-keep${problem ? " problem" : ""}`, title: lines.filter(Boolean).join("\n") },
-    h("span", { class: "game-keep-icon", "aria-hidden": "true" }, problem ? "⚠" : "↻"),
+    {
+      class: `game-keep${problem ? " problem" : onlyWhileOpen ? " warning" : ""}`,
+      title: lines.filter(Boolean).join("\n"),
+    },
+    h("span", { class: "game-keep-icon", "aria-hidden": "true" }, problem || onlyWhileOpen ? "⚠" : "↻"),
     text,
   );
 }
@@ -467,8 +496,27 @@ async function setKeep(g, p, level) {
     await refreshGames();
     return;
   }
+  await offerKeepInBackground(p.id);
   status(`Keeping ${name} up to date…`);
   await checkNow(g, { ...p, keep: level }, name);
+}
+
+/**
+ * Turns on keeping profiles up to date in the background (for profile `p`'s
+ * card, though it's for all of them), then shows the cards without the
+ * warning.
+ */
+async function turnOnBackground(p) {
+  const fix = state.overview.background.fixes[0];
+  status(fix.doing);
+  try {
+    await applyFix(fix, p.id);
+  } catch (e) {
+    status(errorText(e), true);
+    return;
+  }
+  status("Background updates are on");
+  await refreshGames();
 }
 
 /** Runs a pass keeping profile `p` up to date now, and says what it came to. */
@@ -541,6 +589,12 @@ function gameMenu(g) {
           disabled: keep.keep === "off",
           run: () => checkNow(g, keep),
         },
+        keep.keep !== "off" &&
+          state.overview.background && {
+            label: state.overview.background.fixes[0].label,
+            title: state.overview.background.detail,
+            run: () => turnOnBackground(keep),
+          },
       ],
     },
     profiles.length > 1 && {

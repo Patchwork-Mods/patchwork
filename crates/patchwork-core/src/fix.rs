@@ -225,6 +225,15 @@ pub enum Fix {
     /// Stop the profile including the set `set` (by id), which can't be
     /// found; see [`IssueKind::MissingSet`](crate::issue::IssueKind::MissingSet).
     ForgetSet { set: String },
+    /// Have the daemon keep profiles up to date (see [`crate::keep`]) while
+    /// neither the app nor the CLI is open: set it up to start when the
+    /// user logs in if `install`, turn it on if `turn_on`, and turn on its
+    /// task that does it if `enable`. Each says what's off now.
+    KeepInBackground {
+        install: bool,
+        turn_on: bool,
+        enable: bool,
+    },
 }
 
 impl Fix {
@@ -257,6 +266,7 @@ impl Fix {
             }
             .to_owned(),
             Fix::ForgetSet { .. } => "Stop including it".to_owned(),
+            Fix::KeepInBackground { .. } => "Turn on background updates".to_owned(),
         }
     }
 
@@ -285,6 +295,7 @@ impl Fix {
             Fix::GoBack { number: None, .. } => "Reverting…".to_owned(),
             Fix::GoBack { .. } => "Rolling back…".to_owned(),
             Fix::ForgetSet { .. } => "Removing the missing set…".to_owned(),
+            Fix::KeepInBackground { .. } => "Turning on background updates…".to_owned(),
         }
     }
 
@@ -347,6 +358,25 @@ impl Fix {
                 on(format!("rollback{number} --sets {}", sets.as_str()))
             }
             Fix::ForgetSet { set } => on(format!("set unlink {set}")),
+            Fix::KeepInBackground {
+                install,
+                turn_on,
+                enable,
+            } => {
+                let steps: Vec<_> = [
+                    (*install, "patchwork daemon install"),
+                    (*turn_on, "patchwork daemon on"),
+                    (*enable, "patchwork daemon enable autodeploy"),
+                ]
+                .into_iter()
+                .filter_map(|(off, step)| off.then_some(step))
+                .collect();
+                if steps.is_empty() {
+                    "patchwork daemon start".to_owned()
+                } else {
+                    steps.join(" && ")
+                }
+            }
         }
     }
 }
@@ -407,6 +437,15 @@ mod tests {
         assert_eq!(
             remove.command(None),
             r"patchwork remove A && patchwork remove 'It'\''s B'"
+        );
+        let background = Fix::KeepInBackground {
+            install: true,
+            turn_on: false,
+            enable: true,
+        };
+        assert_eq!(
+            background.command(Some("g/p")),
+            "patchwork daemon install && patchwork daemon enable autodeploy"
         );
     }
 

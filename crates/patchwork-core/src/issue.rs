@@ -115,6 +115,11 @@ pub enum IssueKind {
     /// if its versions could be fetched), so it was left as it was while
     /// the rest went ahead.
     UpdateSkipped { key: String, to: Option<String> },
+    /// The profile is kept up to date (see [`crate::keep`]), but only while
+    /// patchwork's open, since the daemon that does it the rest of the
+    /// time isn't set up to start, is off, or has the task turned off.
+    /// `reason` says which, as a sentence's end.
+    NotInBackground { reason: String },
     /// The profile includes a shared set that isn't on this machine:
     /// removed, or the profile came from another one.
     MissingSet { set: String },

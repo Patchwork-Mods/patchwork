@@ -191,6 +191,13 @@ pub(crate) async fn run(
             }
             let level = pw.keep_up_to_date(&profile)?;
             println!("{label}: {}", describe_level(level));
+            if level != KeepUpToDate::Off
+                && let Some(fix) = patchwork_daemon::autodeploy::background_off(pw.paths())?
+            {
+                let issue = patchwork_daemon::autodeploy::background_issue(fix.clone());
+                println!("{}", issue.message);
+                println!("to fix it, run `{}`", fix.command(None));
+            }
             if now {
                 if level == KeepUpToDate::Off {
                     bail!("{label} isn't kept up to date; pass `deploy` or `update` to turn it on");
