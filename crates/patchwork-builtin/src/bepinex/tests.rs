@@ -133,7 +133,7 @@ fn settings_are_read_with_their_types() {
     assert_eq!(trail.default, Some(Value::Text("#ff0000ff".to_owned())));
 
     let mode = field(&contents, "Looks", "Mode");
-    let FieldKind::Choice { choices } = &mode.kind else {
+    let FieldKind::Choice { choices, .. } = &mode.kind else {
         panic!("{mode:?}");
     };
     assert_eq!(choices.len(), 3);

@@ -3771,6 +3771,70 @@ dialog::backdrop {
   font-weight: 600;
 }
 
+#options-filter {
+  max-width: 360px;
+}
+
+/* A form's groups fold away when there are many of them (a shader pack's
+   pages); open ones lay out like the others. */
+details.options-group {
+  display: block;
+  padding: 0;
+}
+
+details.options-group>summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px var(--pw-gap);
+  cursor: pointer;
+  font-weight: 600;
+  user-select: none;
+}
+
+/* A flex summary loses its marker, so it's drawn here. */
+details.options-group>summary::-webkit-details-marker {
+  display: none;
+}
+
+details.options-group>summary::before {
+  content: "▸";
+  width: 1ch;
+  color: var(--pw-muted);
+}
+
+details.options-group[open]>summary::before {
+  content: "▾";
+}
+
+details.options-group>summary>small {
+  font-weight: normal;
+}
+
+details.options-group>.options-group-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 var(--pw-gap) var(--pw-gap);
+}
+
+.options-slider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.options-slider input {
+  flex: 1;
+  min-width: 0;
+}
+
+.options-slider output {
+  min-width: 4ch;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
 .options-group>p {
   margin: 0 0 4px;
   font-size: 12px;

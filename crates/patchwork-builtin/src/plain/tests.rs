@@ -336,7 +336,7 @@ fn toml_settings_are_read_with_forge_hints() {
     ));
     assert_eq!(distance.description.as_deref(), Some("How far to look."));
     let mode = field(&contents, "client", "mode");
-    assert!(matches!(&mode.kind, FieldKind::Choice { choices } if choices.len() == 2));
+    assert!(matches!(&mode.kind, FieldKind::Choice { choices, .. } if choices.len() == 2));
     let opacity = field(&contents, "client", "opacity");
     assert!(matches!(
         opacity.kind,

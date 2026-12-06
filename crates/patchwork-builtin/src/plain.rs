@@ -120,6 +120,7 @@ fn field(id: &str, kind: FieldKind, value: Value, notes: &Notes) -> Field {
                             title: c.clone(),
                         })
                         .collect(),
+                    slider: false,
                 }
             }
             _ => FieldKind::Text { multiline },
@@ -171,7 +172,7 @@ fn value_as(kind: &FieldKind, raw: &str) -> Option<Value> {
         },
         FieldKind::Int { .. } => raw.parse().ok().map(Value::Int),
         FieldKind::Float { .. } => number(raw).map(Value::Float),
-        FieldKind::Choice { choices } => choices
+        FieldKind::Choice { choices, .. } => choices
             .iter()
             .any(|c| c.id == raw)
             .then(|| Value::Text(raw.to_owned())),

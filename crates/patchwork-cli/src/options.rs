@@ -113,7 +113,7 @@ pub(crate) fn find_set(form: &Form, set: &str) -> Result<(String, String, Value)
         },
         FieldKind::Int { .. } => Value::Int(text.parse().map_err(|_| bad())?),
         FieldKind::Float { .. } => Value::Float(text.parse().map_err(|_| bad())?),
-        FieldKind::Choice { choices } => {
+        FieldKind::Choice { choices, .. } => {
             let choice = choices
                 .iter()
                 .find(|c| c.title.eq_ignore_ascii_case(text) || c.id == text)
@@ -131,7 +131,7 @@ pub(crate) fn find_set(form: &Form, set: &str) -> Result<(String, String, Value)
 /// `value` as `field` shows it: a choice by its title.
 pub(crate) fn shown(field: &Field, value: &Value) -> String {
     match (&field.kind, value) {
-        (FieldKind::Choice { choices }, Value::Text(id)) => choices
+        (FieldKind::Choice { choices, .. }, Value::Text(id)) => choices
             .iter()
             .find(|c| c.id == *id)
             .map_or_else(|| value.to_string(), |c| c.title.clone()),
@@ -285,7 +285,18 @@ fn print_pages(form: &Form) {
                 println!("  {}:", group.title);
                 for field in group.fields() {
                     let what = match &field.kind {
-                        FieldKind::Choice { choices } => {
+                        // A scale's first and last are enough to say
+                        // what it covers.
+                        FieldKind::Choice {
+                            choices,
+                            slider: true,
+                        } if choices.len() > 2 => format!(
+                            "from {} to {}, {} values",
+                            choices[0].title,
+                            choices[choices.len() - 1].title,
+                            choices.len()
+                        ),
+                        FieldKind::Choice { choices, .. } => {
                             let names: Vec<_> = choices.iter().map(|c| c.title.as_str()).collect();
                             format!("one of {}", names.join(", "))
                         }

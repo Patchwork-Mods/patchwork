@@ -1376,6 +1376,9 @@
 			<form method="dialog" class="stack">
 				<h2 id="options-title">Options</h2>
 				<p id="options-page" class="options-page"></p>
+				<!-- For forms with many settings, like a shader pack's: shows only
+				     those whose name, id or description has what's typed. -->
+				<input id="options-filter" type="search" placeholder="Filter settings" aria-label="Filter settings" autocomplete="off" spellcheck="false" hidden>
 				<div class="options-body">
 					<div id="options-groups" class="options-groups"></div>
 					<aside class="options-preview">

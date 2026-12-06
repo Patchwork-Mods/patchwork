@@ -26,6 +26,12 @@ let open = null;
 /** The latest load, so an older one finishing late is ignored. */
 let loads = 0;
 
+/** Past this many groups on a page, they fold away (all but the first),
+ * like a shader pack's many pages. */
+const FOLD_PAST = 3;
+/** Past this many settings on a page, there's a box to filter them. */
+const FILTER_PAST = 20;
+
 const RULES = {
   exactlyOne: "Pick one",
   atMostOne: "Pick one or none",
@@ -53,10 +59,15 @@ export async function showOptions(m, options) {
     view: null,
     page: 0,
     pictures: new Map(),
+    // which folded groups are open, by foldKey(); the first is until it's
+    // closed
+    unfolded: new Map(),
   };
   $("#options-title").textContent = `${m.name} ${options.title.toLowerCase()}`;
   $("#options-page").textContent = "";
   $("#options-groups").replaceChildren(h("p", { class: "muted" }, "Loading…"));
+  $("#options-filter").value = "";
+  $("#options-filter").hidden = true;
   preview(null);
   $("#options-warnings").replaceChildren();
   $("#options-summary").textContent = "";
@@ -83,10 +94,15 @@ export async function showConfig(file) {
     view: null,
     page: 0,
     pictures: new Map(),
+    // which folded groups are open, by foldKey(); the first is until it's
+    // closed
+    unfolded: new Map(),
   };
   $("#options-title").textContent = `${name} settings`;
   $("#options-page").textContent = file.path;
   $("#options-groups").replaceChildren(h("p", { class: "muted" }, "Loading…"));
+  $("#options-filter").value = "";
+  $("#options-filter").hidden = true;
   preview(null);
   $("#options-warnings").replaceChildren();
   $("#options-summary").textContent = "";
@@ -150,10 +166,12 @@ function render() {
   // Each change draws the form again, so the field that had focus gets it
   // back, as tabbing out of one changes it.
   const focused = document.activeElement?.dataset?.field;
+  const fold = (page?.groups.length ?? 0) > FOLD_PAST;
   $("#options-groups").replaceChildren(
     ...(page
-      ? page.groups.map((g, i) => (g.kind === "fields" ? fieldsView(g) : groupView(g, i)))
+      ? page.groups.map((g, i) => (g.kind === "fields" ? fieldsView(g, i, fold) : groupView(g, i)))
       : [h("p", { class: "muted" }, "There aren't any options to pick.")]),
+    h("p", { id: "options-no-match", class: "muted", hidden: true }, "No settings match."),
   );
   if (focused) {
     const again = [...$("#options-groups").querySelectorAll("[data-field]")].find(
@@ -163,6 +181,8 @@ function render() {
   }
   const items = page?.groups.flatMap((g) => g.items ?? []) ?? [];
   const fields = page?.groups.flatMap((g) => g.fields ?? []) ?? [];
+  $("#options-filter").hidden = fields.length <= FILTER_PAST;
+  filter();
   preview(items.find((i) => i.picked) ?? items[0] ?? fields[0] ?? null);
 
   $("#options-warnings").replaceChildren(
@@ -330,45 +350,115 @@ function sharedNote(shared) {
   return shared.overridden ? `${yours}, over the profile's` : yours;
 }
 
-/** A group's fields, each with something to set it with that suits it. */
-function fieldsView(group) {
+/** What finds the `index`th group, `group`, again once the form's drawn
+ * again, for whether it's folded. Groups can share an id (a shader pack's
+ * pages are all `""`), so it's by title too. */
+const foldKey = (group, index) => JSON.stringify([index, group.id, group.title]);
+
+/** Whether a field's at something other than its default. */
+const changed = (field) =>
+  field.default != null && JSON.stringify(field.value) !== JSON.stringify(field.default);
+
+/** A group's fields, each with something to set it with that suits it. When
+ * `fold`, it folds away, showing how many of them are changed. */
+function fieldsView(group, index, fold) {
+  const fields = group.fields.map((field) => {
+    const set = (value) =>
+      answer(group, (a) => ({ ...a, values: { ...a.values, [field.id]: value } }));
+    const key = JSON.stringify([group.id, field.id]);
+    const control = fieldControl(field, set, key);
+    const toggle = field.type === "toggle";
+    const shared = open.path
+      ? open.view.shared.find((s) => s.group === group.id && s.field === field.id)
+      : null;
+    return h(
+      "label",
+      {
+        class: toggle ? "options-field options-item" : "options-field",
+        "data-search": [field.title, field.id, field.description]
+          .filter(Boolean)
+          .join("\n")
+          .toLowerCase(),
+        onmouseenter: () => preview(field),
+        onfocusin: () => preview(field),
+      },
+      toggle && control,
+      h(
+        "span",
+        {},
+        field.title,
+        shared &&
+          h(
+            "small",
+            { class: "options-shared muted" },
+            sharedNote(shared),
+          ),
+      ),
+      !toggle && control,
+    );
+  });
+  if (!fold) {
+    return h(
+      "fieldset",
+      { class: "options-group options-fields" },
+      h("legend", {}, group.title),
+      ...fields,
+    );
+  }
+  const key = foldKey(group, index);
+  const count = group.fields.filter(changed).length;
   return h(
-    "fieldset",
-    { class: "options-group options-fields" },
-    h("legend", {}, group.title),
-    ...group.fields.map((field) => {
-      const set = (value) =>
-        answer(group, (a) => ({ ...a, values: { ...a.values, [field.id]: value } }));
-      const key = JSON.stringify([group.id, field.id]);
-      const control = fieldControl(field, set, key);
-      const toggle = field.type === "toggle";
-      const shared = open.path
-        ? open.view.shared.find((s) => s.group === group.id && s.field === field.id)
-        : null;
-      return h(
-        "label",
-        {
-          class: toggle ? "options-field options-item" : "options-field",
-          onmouseenter: () => preview(field),
-          onfocusin: () => preview(field),
-        },
-        toggle && control,
-        h(
-          "span",
-          {},
-          field.title,
-          shared &&
-            h(
-              "small",
-              { class: "options-shared muted" },
-              sharedNote(shared),
-            ),
-        ),
-        !toggle && control,
-      );
-    }),
+    "details",
+    {
+      class: "options-group options-fields",
+      open: open.unfolded.get(key) ?? index === 0,
+      "data-fold": key,
+      // Opening them to show what the filter finds isn't the person's.
+      ontoggle: (e) => {
+        if (!filtering()) open?.unfolded.set(key, e.target.open);
+      },
+    },
+    h(
+      "summary",
+      {},
+      group.title,
+      count > 0 && h("small", { class: "muted" }, `${count} changed`),
+    ),
+    h("div", { class: "options-group-body" }, ...fields),
   );
 }
+
+/** The words being filtered by, if any. */
+const filtering = () => $("#options-filter").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+
+/** Shows only the settings with every word typed in the filter, and the
+ * groups with any of them, opening folded ones while it does. */
+function filter() {
+  const words = $("#options-filter").hidden ? [] : filtering();
+  let any = false;
+  for (const group of $("#options-groups").querySelectorAll(".options-fields")) {
+    let shown = 0;
+    for (const field of group.querySelectorAll("[data-search]")) {
+      field.hidden = !words.every((w) => field.dataset.search.includes(w));
+      if (!field.hidden) shown += 1;
+    }
+    group.hidden = shown === 0;
+    any ||= shown > 0;
+    if (group.dataset.fold) {
+      const unfolded = open.unfolded.get(group.dataset.fold);
+      group.open = words.length ? true : (unfolded ?? group === group.parentNode.firstChild);
+    }
+  }
+  $("#options-no-match").hidden = any || !words.length;
+}
+
+$("#options-filter").addEventListener("input", () => {
+  if (open?.view) filter();
+});
+// Enter would submit the dialog's form, closing it.
+$("#options-filter").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") e.preventDefault();
+});
 
 /** What sets `field`: `set` gets the value it's changed to. `key` finds it
  * again once the form's drawn again. */
@@ -413,6 +503,7 @@ function fieldControl(field, set, key) {
         // A textarea's text is its contents rather than an attribute.
       }, field.multiline ? String(value) : null);
     case "choice":
+      if (field.slider && field.choices.length > 1) return sliderControl(field, set, key);
       return h(
         "select",
         { "data-field": key, onchange: (e) => set(e.target.value) },
@@ -444,6 +535,33 @@ function fieldControl(field, set, key) {
     default:
       return h("span", { class: "muted" }, String(value));
   }
+}
+
+/** A choice of many along a scale (a shader pack's `sliders`): a slider
+ * over the choices, in their order, with the one it's on beside it. It's
+ * set once it's let go of. */
+function sliderControl(field, set, key) {
+  const at = Math.max(
+    0,
+    field.choices.findIndex((c) => c.id === field.value),
+  );
+  const label = h("output", {}, field.choices[at].title);
+  const slider = h("input", {
+    type: "range",
+    min: 0,
+    max: field.choices.length - 1,
+    step: 1,
+    value: at,
+    "aria-valuetext": field.choices[at].title,
+    "data-field": key,
+    oninput: (e) => {
+      const title = field.choices[Number(e.target.value)].title;
+      label.textContent = title;
+      e.target.setAttribute("aria-valuetext", title);
+    },
+    onchange: (e) => set(field.choices[Number(e.target.value)].id),
+  });
+  return h("span", { class: "options-slider" }, slider, label);
 }
 
 /** Shows an item's or field's picture and description beside the groups,

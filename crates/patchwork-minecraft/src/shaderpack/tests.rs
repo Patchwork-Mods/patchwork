@@ -55,6 +55,7 @@ screen.look = TONEMAP [effects] SHADOWS
 screen.effects = BLOOM FOG NOT_THERE
 screen.extras = shadowHardwareFiltering
 screen.unlinked = sunPathRotation
+sliders = QUALITY sunPathRotation
 ";
 
 const LANG: &str = "\
@@ -194,9 +195,10 @@ fn options_have_their_values_names_and_defaults() {
     );
     assert_eq!(quality.value, Value::Text("2".to_owned()));
     assert_eq!(quality.default, Some(Value::Text("2".to_owned())));
-    let FieldKind::Choice { choices } = &quality.kind else {
+    let FieldKind::Choice { choices, slider } = &quality.kind else {
         panic!("{:?}", quality.kind)
     };
+    assert!(slider, "sliders= lists it");
     let choices: Vec<(&str, &str)> = choices
         .iter()
         .map(|c| (c.id.as_str(), c.title.as_str()))
@@ -204,9 +206,10 @@ fn options_have_their_values_names_and_defaults() {
     assert_eq!(choices, [("1", "1x"), ("2", "2x"), ("4", "Ultra")]);
 
     let tonemap = field("TONEMAP");
-    let FieldKind::Choice { choices } = &tonemap.kind else {
+    let FieldKind::Choice { choices, slider } = &tonemap.kind else {
         panic!("{:?}", tonemap.kind)
     };
+    assert!(!slider);
     assert_eq!(choices[0].title, "ACES");
     assert_eq!(choices[1].title, "tonemap_lottes");
 
@@ -319,7 +322,7 @@ fn consts_with_values_are_options() {
     let resolution = contents.field("", "shadowMapResolution").unwrap();
     assert_eq!(resolution.default, Some(Value::Text("2048".to_owned())));
     let rotation = contents.field("", "sunPathRotation").unwrap();
-    let FieldKind::Choice { choices } = &rotation.kind else {
+    let FieldKind::Choice { choices, .. } = &rotation.kind else {
         panic!("{:?}", rotation.kind)
     };
     assert_eq!(choices.len(), 3);

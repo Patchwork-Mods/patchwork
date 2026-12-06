@@ -165,6 +165,7 @@ fn typed(entry: &Entry) -> Option<(FieldKind, Value, Option<Value>)> {
                         title: c.clone(),
                     })
                     .collect(),
+                slider: false,
             },
             _ => FieldKind::Text { multiline: false },
         },

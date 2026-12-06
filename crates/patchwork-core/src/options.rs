@@ -471,7 +471,7 @@ impl Field {
                 range(v, *min, *max).map_err(|e| format!("`{}`: {e}", self.title))?;
                 Value::Float(v)
             }
-            (FieldKind::Choice { choices }, Value::Text(id)) => {
+            (FieldKind::Choice { choices, .. }, Value::Text(id)) => {
                 if !choices.iter().any(|c| c.id == *id) {
                     return wrong();
                 }
@@ -514,7 +514,13 @@ pub enum FieldKind {
     /// Text: a [`Value::Text`], of one line unless `multiline`.
     Text { multiline: bool },
     /// One of `choices`: a [`Value::Text`] that's a [`Choice::id`].
-    Choice { choices: Vec<Choice> },
+    /// `slider` is a hint for frontends that the choices are a scale (like
+    /// numbers in order), to pick from by sliding rather than from a list.
+    Choice {
+        choices: Vec<Choice>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        slider: bool,
+    },
     /// A colour: a [`Value::Text`] like `#ff8800`, or `#ff880080` with
     /// `alpha`.
     Color { alpha: bool },
@@ -536,7 +542,7 @@ impl FieldKind {
             FieldKind::Int { min, max, .. } => range("a whole number", min, max),
             FieldKind::Float { min, max, .. } => range("a number", min, max),
             FieldKind::Text { .. } => "text".to_owned(),
-            FieldKind::Choice { choices } => {
+            FieldKind::Choice { choices, .. } => {
                 let ids: Vec<&str> = choices.iter().map(|c| c.id.as_str()).collect();
                 format!("one of {}", ids.join(", "))
             }

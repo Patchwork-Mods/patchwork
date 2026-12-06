@@ -55,6 +55,7 @@ fn values_are_checked_against_their_fields() {
             id: "a".to_owned(),
             title: "A".to_owned(),
         }],
+        slider: false,
     });
     assert_eq!(choice.check(&text("a")), Ok(text("a")));
     assert!(choice.check(&text("A")).unwrap_err().contains("one of a"));

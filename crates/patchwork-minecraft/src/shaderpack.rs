@@ -18,6 +18,9 @@
 //! - `shaders/lang/en_US.lang` names them (`option.NAME=`), describes them
 //!   (`option.NAME.comment=`), names their values (`value.NAME.<value>=`,
 //!   `suffix.NAME=`) and their pages (`screen.<page>=`).
+//! - `sliders=` in `shaders.properties` lists the options shown as
+//!   sliders, which frontends are told of ([`FieldKind::Choice`]'s
+//!   `slider`).
 //!
 //! The settings are all in the one group, `""`, shown as a group for each
 //! page, so they're saved by option name alone, wherever they're shown.
@@ -109,6 +112,8 @@ pub(crate) struct Pack {
     rest: Option<usize>,
     /// `en_US.lang`'s names and descriptions.
     lang: HashMap<String, String>,
+    /// The options the pack shows as sliders (`sliders=`).
+    sliders: BTreeSet<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -184,9 +189,16 @@ impl Pack {
                 options.push(opt);
             }
         }
+        let sliders = props
+            .iter()
+            .filter(|(k, _)| k == "sliders")
+            .flat_map(|(_, v)| v.split_whitespace())
+            .map(str::to_owned)
+            .collect();
         let mut pack = Self {
             options,
             lang,
+            sliders,
             ..Self::default()
         };
         pack.lay_out(&props);
@@ -326,7 +338,10 @@ impl Pack {
                         },
                     })
                     .collect();
-                FieldKind::Choice { choices }
+                FieldKind::Choice {
+                    choices,
+                    slider: self.sliders.contains(&opt.name),
+                }
             }
         };
         Field {
