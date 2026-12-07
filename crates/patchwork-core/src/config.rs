@@ -69,6 +69,7 @@ pub struct ConfigContext<'a> {
     path: &'a Dest,
     config: &'a toml::Table,
     beside: Option<&'a Beside>,
+    locales: Vec<String>,
 }
 
 impl<'a> ConfigContext<'a> {
@@ -77,7 +78,23 @@ impl<'a> ConfigContext<'a> {
             path,
             config,
             beside: None,
+            locales: crate::i18n::locales(),
         }
+    }
+
+    /// The same, showing text in `locales` (as [`ConfigContext::locales`]
+    /// gives them) instead of the user's languages.
+    pub fn with_locales(mut self, locales: Vec<String>) -> Self {
+        self.locales = locales;
+        self
+    }
+
+    /// The languages to show the user the file's own text in (a shader
+    /// pack's names for its options, say), best first, as language tags
+    /// like `de-AT`, `de` and lastly `en-US`. They needn't be languages
+    /// patchwork has text in (see [`crate::i18n::Chain::locales`]).
+    pub fn locales(&self) -> &[String] {
+        &self.locales
     }
 
     /// The same, for a file that sits beside `beside`.

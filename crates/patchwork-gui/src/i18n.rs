@@ -54,7 +54,9 @@ pub struct Messages {
 
 #[tauri::command]
 pub fn messages() -> Messages {
-    let Chain { languages, pseudo } = i18n::current();
+    let Chain {
+        languages, pseudo, ..
+    } = i18n::current();
     let files = languages
         .iter()
         .flat_map(|lang| {

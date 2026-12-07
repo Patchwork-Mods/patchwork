@@ -561,3 +561,76 @@ fn packs_with_presets_but_no_profile_on_a_page_have_them_first() {
     // Presets aren't settings, so they aren't among the file's values.
     assert!(!contents.values()[""].contains_key("<profile>"));
 }
+
+#[test]
+fn options_are_named_in_the_users_languages_falling_back_to_english() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pack = folder(
+        tmp.path(),
+        &[
+            ("shaders/settings.glsl", SETTINGS),
+            ("shaders/world0/composite.fsh", USES),
+            ("shaders/shaders.properties", PROPERTIES),
+            ("shaders/lang/en_US.lang", LANG),
+            ("shaders/lang/de_de.lang", "option.QUALITY = Qualität\n"),
+            ("shaders/lang/fr_FR.lang", "option.TONEMAP = Tonalité\n"),
+        ],
+    );
+    let path = dest("shaderpacks/Pack.txt");
+    let config = toml::Table::new();
+    let format = ShaderPackConfig::default();
+    let title = |locales: &[&str], id: &str| {
+        let locales = locales.iter().map(|l| (*l).to_owned()).collect();
+        let ctx = ConfigContext::new(&path, &config)
+            .with_beside(Some(&pack))
+            .with_locales(locales);
+        let contents = format.read(&ctx, b"").unwrap();
+        contents.field("", id).unwrap().title.clone()
+    };
+    let german = ["de-AT", "de", "en-US"];
+    assert_eq!(title(&german, "QUALITY"), "Qualität");
+    // not in German, so in English
+    assert_eq!(title(&german, "TONEMAP"), "Tonemap");
+    assert_eq!(
+        title(&["fr-CA", "fr", "de", "en-US"], "TONEMAP"),
+        "Tonalité"
+    );
+    assert_eq!(
+        title(&["fr-CA", "fr", "de", "en-US"], "QUALITY"),
+        "Qualität"
+    );
+    // what was found for one language isn't kept for another
+    assert_eq!(title(&["en-US"], "QUALITY"), "Quality");
+}
+
+#[test]
+fn a_language_on_its_own_is_its_main_region() {
+    let paths = [
+        "lang/en_US.lang",
+        "lang/pt_BR.lang",
+        "lang/pt_pt.lang",
+        "lang/zh_cn.lang",
+        "lang/zh_TW.lang",
+        "lang/sub/de_de.lang",
+        "settings.glsl",
+    ];
+    let files = |locales: &[&str]| {
+        let locales: Vec<String> = locales.iter().map(|l| (*l).to_owned()).collect();
+        lang_files(paths.into_iter(), &locales)
+    };
+    assert_eq!(
+        files(&["pt", "en-US"]),
+        ["lang/pt_pt.lang", "lang/en_US.lang"]
+    );
+    assert_eq!(
+        files(&["pt-BR", "pt", "en-US"]),
+        ["lang/pt_BR.lang", "lang/pt_pt.lang", "lang/en_US.lang"]
+    );
+    assert_eq!(
+        files(&["zh-TW", "zh"]),
+        ["lang/zh_TW.lang", "lang/zh_cn.lang"]
+    );
+    assert_eq!(files(&["zh"]), ["lang/zh_cn.lang"]);
+    assert_eq!(files(&["de", "en-US"]), ["lang/en_US.lang"]);
+    assert!(files(&["ja"]).is_empty());
+}

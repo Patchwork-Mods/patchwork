@@ -17,6 +17,7 @@ fn chain(langs: &[&str]) -> Chain {
     Chain {
         languages: langs.iter().map(|l| l.to_string()).collect(),
         pseudo: false,
+        wanted: Vec::new(),
     }
 }
 
@@ -86,6 +87,28 @@ fn negotiates_languages() {
     let pseudo = Chain::new(Some(PSEUDO), &available);
     assert!(pseudo.pseudo);
     assert_eq!(pseudo.languages, [DEFAULT]);
+}
+
+#[test]
+fn locales_are_what_the_user_asked_for_even_without_text_in_it() {
+    let available = languages(TEST);
+    let locales = |wanted: &[&str]| {
+        let wanted: Vec<String> = wanted.iter().map(|s| s.to_string()).collect();
+        Chain::negotiate(&wanted, &available).locales()
+    };
+    assert_eq!(
+        locales(&["fr_FR.UTF-8", "de"]),
+        ["fr-FR", "fr", "de", DEFAULT]
+    );
+    assert_eq!(locales(&["en-US"]), [DEFAULT, "en"]);
+    assert_eq!(
+        locales(&["zh-Hans-CN"]),
+        ["zh-Hans-CN", "zh-CN", "zh", DEFAULT]
+    );
+    assert_eq!(locales(&["C"]), [DEFAULT]);
+    assert_eq!(Chain::default().locales(), [DEFAULT]);
+    assert_eq!(Chain::new(Some(PSEUDO), &available).locales(), [DEFAULT]);
+    assert_eq!(locales(&[]), [DEFAULT]);
 }
 
 #[test]

@@ -17,7 +17,10 @@
 //!   are no pages.
 //! - `shaders/lang/en_US.lang` names them (`option.NAME=`), describes them
 //!   (`option.NAME.comment=`), names their values (`value.NAME.<value>=`,
-//!   `suffix.NAME=`) and their pages (`screen.<page>=`).
+//!   `suffix.NAME=`) and their pages (`screen.<page>=`). Other languages'
+//!   files beside it (`de_de.lang`, any case) say the same in them, and
+//!   whatever the user's languages ([`ConfigContext::locales`]) have comes
+//!   from them instead, one key at a time (see [`lang_files`]).
 //! - `sliders=` in `shaders.properties` lists the options shown as
 //!   sliders, which frontends are told of ([`FieldKind::Choice`]'s
 //!   `slider`).
@@ -52,28 +55,31 @@ use patchwork_core::{Error, Result};
 #[derive(Default)]
 pub struct ShaderPackConfig {
     /// Each pack's options, by where it's deployed, with its
-    /// [`Beside::fingerprint`] when they were found.
-    packs: Mutex<HashMap<String, (u64, Arc<Pack>)>>,
+    /// [`Beside::fingerprint`] and the languages they're named in.
+    packs: Mutex<HashMap<String, Cached>>,
 }
 
+/// A pack's options, and what they were found for.
+type Cached = ((u64, Vec<String>), Arc<Pack>);
+
 impl ShaderPackConfig {
-    fn pack(&self, beside: &Beside) -> Result<Arc<Pack>> {
+    fn pack(&self, beside: &Beside, locales: &[String]) -> Result<Arc<Pack>> {
         let key = beside.dest().to_string();
-        let fingerprint = beside.fingerprint()?;
+        let seen = (beside.fingerprint()?, locales.to_vec());
         let cached = self
             .packs
             .lock()
             .expect("never poisoned")
             .get(&key)
             .cloned();
-        if let Some((_, pack)) = cached.filter(|(seen, _)| *seen == fingerprint) {
+        if let Some((_, pack)) = cached.filter(|(was, _)| *was == seen) {
             return Ok(pack);
         }
-        let pack = Arc::new(Pack::read(beside)?);
+        let pack = Arc::new(Pack::read(beside, locales)?);
         self.packs
             .lock()
             .expect("never poisoned")
-            .insert(key, (fingerprint, pack.clone()));
+            .insert(key, (seen, pack.clone()));
         Ok(pack)
     }
 }
@@ -87,7 +93,8 @@ impl ConfigFormat for ShaderPackConfig {
         let beside = ctx
             .beside()
             .ok_or_else(|| Error::invalid("it isn't beside a shader pack"))?;
-        Ok(self.pack(beside)?.contents(&Settings::parse(file)))
+        let pack = self.pack(beside, ctx.locales())?;
+        Ok(pack.contents(&Settings::parse(file)))
     }
 
     fn write(&self, _ctx: &ConfigContext<'_>, file: &[u8], values: &[Answer]) -> Result<Vec<u8>> {
@@ -125,7 +132,8 @@ pub(crate) struct Pack {
     /// the pack says (with `*`). Otherwise they aren't shown, unless the
     /// pack has no pages at all.
     rest: Option<usize>,
-    /// `en_US.lang`'s names and descriptions.
+    /// The lang files' names and descriptions, each from the best of the
+    /// user's languages that has it.
     lang: HashMap<String, String>,
     /// The options the pack shows as sliders (`sliders=`).
     sliders: BTreeSet<String>,
@@ -154,18 +162,19 @@ enum OptKind {
 }
 
 impl Pack {
-    /// The options of the pack `beside`: a zip, or a folder.
-    pub(crate) fn read(beside: &Beside) -> Result<Self> {
+    /// The options of the pack `beside` (a zip, or a folder), named in
+    /// `locales` (as [`ConfigContext::locales`] gives them).
+    pub(crate) fn read(beside: &Beside, locales: &[String]) -> Result<Self> {
         let files = match beside.is_folder() {
             true => folder_files(beside)?,
             false => zip_files(&beside.read("")?)?,
         };
-        Ok(Self::from_files(&files))
+        Ok(Self::from_files(&files, locales))
     }
 
     /// The options in a pack's files, by their paths inside its
-    /// `shaders/` folder.
-    fn from_files(files: &BTreeMap<String, Vec<u8>>) -> Self {
+    /// `shaders/` folder, named in `locales`.
+    fn from_files(files: &BTreeMap<String, Vec<u8>>, locales: &[String]) -> Self {
         let find = |path: &str| {
             files
                 .iter()
@@ -175,9 +184,12 @@ impl Pack {
         let props = find("shaders.properties")
             .map(|t| properties(&t))
             .unwrap_or_default();
-        let lang = find("lang/en_US.lang")
-            .map(|t| properties(&t).into_iter().collect())
-            .unwrap_or_default();
+        let mut lang: HashMap<String, String> = HashMap::new();
+        for path in lang_files(files.keys().map(String::as_str), locales) {
+            for (key, value) in properties(&text(&files[path])) {
+                lang.entry(key).or_insert(value);
+            }
+        }
         // Toggles the menus or presets name are options even if nothing
         // checks them, like `const bool`s.
         let listed: BTreeSet<&str> = props
@@ -786,8 +798,48 @@ fn wanted(path: &str, prefix: &str) -> Option<String> {
     let ext = inside.rsplit_once('.').map_or("", |(_, e)| e);
     let keep = SOURCES.iter().any(|e| e.eq_ignore_ascii_case(ext))
         || inside.eq_ignore_ascii_case("shaders.properties")
-        || inside.eq_ignore_ascii_case("lang/en_US.lang");
+        || lang_code(inside).is_some();
     keep.then(|| inside.to_owned())
+}
+
+/// The language of the lang file at `path` inside the `shaders/` folder,
+/// in lower case (`de_de`), if it is one.
+fn lang_code(path: &str) -> Option<String> {
+    let name = path.get(..5).filter(|p| p.eq_ignore_ascii_case("lang/"))?;
+    let code = path[name.len()..].strip_suffix(".lang")?;
+    (!code.is_empty() && !code.contains('/')).then(|| code.to_ascii_lowercase())
+}
+
+/// The lang files among `paths` to name options from, best first: one
+/// for each of `locales` the pack has. Minecraft's languages are a
+/// language and a region (`de_de`, `pt_br`), so a language on its own
+/// (`de`) is that language's main region (`de_de`) if the pack has it, or
+/// else its first.
+fn lang_files<'a>(paths: impl Iterator<Item = &'a str>, locales: &[String]) -> Vec<&'a str> {
+    let langs: Vec<(String, &str)> = paths
+        .filter_map(|p| Some((lang_code(p)?, p)))
+        .collect::<BTreeMap<_, _>>()
+        .into_iter()
+        .collect();
+    let mut found: Vec<&str> = Vec::new();
+    for locale in locales {
+        let code = locale.replace('-', "_").to_ascii_lowercase();
+        let path = match code.contains('_') {
+            true => langs.iter().find(|(c, _)| *c == code),
+            false => langs
+                .iter()
+                .find(|(c, _)| *c == format!("{code}_{code}"))
+                .or_else(|| {
+                    langs
+                        .iter()
+                        .find(|(c, _)| c.split_once('_').is_some_and(|(l, _)| l == code))
+                }),
+        };
+        if let Some((_, path)) = path.filter(|(_, p)| !found.contains(p)) {
+            found.push(path);
+        }
+    }
+    found
 }
 
 /// `bytes` as text: UTF-8, or Latin-1 if it isn't.

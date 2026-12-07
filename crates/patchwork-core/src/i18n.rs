@@ -69,6 +69,10 @@ pub struct Chain {
     pub languages: Vec<String>,
     /// Whether it's [`PSEUDO`], whose text is English made strange.
     pub pseudo: bool,
+    /// The languages the user asked for, best first, whether patchwork has
+    /// text in them or not (see [`Chain::locales`]).
+    #[serde(skip)]
+    pub wanted: Vec<String>,
 }
 
 impl Default for Chain {
@@ -76,6 +80,7 @@ impl Default for Chain {
         Self {
             languages: vec![DEFAULT.to_owned()],
             pseudo: false,
+            wanted: Vec::new(),
         }
     }
 }
@@ -118,7 +123,35 @@ impl Chain {
         Self {
             languages: languages.into_iter().map(ToString::to_string).collect(),
             pseudo: false,
+            wanted: requested.iter().map(ToString::to_string).collect(),
         }
+    }
+
+    /// The languages to show the user text that isn't patchwork's own in
+    /// (like a shader pack's names for its options), best first: each one
+    /// the user asked for, followed by the language alone (`de-AT`, `de`;
+    /// `zh-Hans-CN`, `zh-CN`, `zh`), then [`DEFAULT`]. Unlike [`Chain::languages`], these needn't be
+    /// languages patchwork has text in. Just [`DEFAULT`] for [`PSEUDO`].
+    pub fn locales(&self) -> Vec<String> {
+        let mut locales: Vec<String> = Vec::new();
+        let mut add = |tag: String| {
+            if !locales.iter().any(|l| l.eq_ignore_ascii_case(&tag)) {
+                locales.push(tag);
+            }
+        };
+        if !self.pseudo {
+            for tag in &self.wanted {
+                add(tag.clone());
+                if let Ok(id) = tag.parse::<LanguageIdentifier>() {
+                    if let (Some(_), Some(region)) = (id.script, id.region) {
+                        add(format!("{}-{region}", id.language));
+                    }
+                    add(id.language.to_string());
+                }
+            }
+        }
+        add(DEFAULT.to_owned());
+        locales
     }
 }
 
@@ -178,6 +211,13 @@ pub fn current() -> Chain {
         .chain
         .clone()
         .unwrap_or_default()
+}
+
+/// The languages to show text that isn't patchwork's own in, best first
+/// (see [`Chain::locales`]): just English unless a frontend has called
+/// [`set`].
+pub fn locales() -> Vec<String> {
+    current().locales()
 }
 
 /// Core's message `id`, formatted with `args`. Use [`tr!`](crate::tr)

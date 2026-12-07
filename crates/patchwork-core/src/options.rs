@@ -95,6 +95,7 @@ pub struct ModContext<'a> {
     ext: &'a str,
     mods: Mods<'a>,
     files: Option<&'a GameFiles<'a>>,
+    locales: Vec<String>,
 }
 
 /// The profile's mods, or how to get them when first asked for.
@@ -124,6 +125,7 @@ impl<'a> ModContext<'a> {
             ext,
             mods: Mods::Ready(mods),
             files,
+            locales: crate::i18n::locales(),
         }
     }
 
@@ -146,11 +148,27 @@ impl<'a> ModContext<'a> {
             ext,
             mods: Mods::Lazy(mods.0, mods.1),
             files,
+            locales: crate::i18n::locales(),
         }
+    }
+
+    /// The same, showing text in `locales` (as [`ModContext::locales`]
+    /// gives them) instead of the user's languages.
+    pub fn with_locales(mut self, locales: Vec<String>) -> Self {
+        self.locales = locales;
+        self
     }
 
     pub fn game(&self) -> &GameDef {
         self.game
+    }
+
+    /// The languages to show the user the mod's own text in (names and
+    /// descriptions of its options, say), best first, as language tags
+    /// like `de-AT`, `de` and lastly `en-US`. They needn't be languages
+    /// patchwork has text in (see [`crate::i18n::Chain::locales`]).
+    pub fn locales(&self) -> &[String] {
+        &self.locales
     }
 
     /// The hook's `[ext.<extension>.<hook>]` table in the game definition.
