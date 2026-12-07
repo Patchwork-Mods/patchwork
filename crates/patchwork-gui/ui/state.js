@@ -1,6 +1,7 @@
 // What's open, and talking to main.rs.
 
 import { $, h } from "./dom.js";
+import { t } from "./i18n.js";
 
 /**
  * A command's error that has a blocker (see blockers.rs). It reads as its
@@ -14,6 +15,20 @@ class BlockedError extends Error {
 
   toString() {
     return this.message;
+  }
+}
+
+/** The messages of Cancelled errors, which status() doesn't keep in Activity. */
+const cancellations = new Set();
+
+/**
+ * What `invokeResolving` fails with when the user cancels a blocker:
+ * cancelling isn't news, so it's only said in the status bar.
+ */
+export class Cancelled extends Error {
+  constructor(blocker) {
+    super(t("blocker-cancelled", { title: blocker.title }));
+    cancellations.add(this.message);
   }
 }
 
@@ -138,7 +153,7 @@ export function status(text, isError = false, { record = isError } = {}) {
   // An undo only makes sense next to the message it's about.
   undoHooks.offerUndo(isError);
   // cancelling a blocker isn't news
-  if (record && !text.startsWith("Cancelled")) activity.event({ kind: "error", message: text, failed: true });
+  if (record && !cancellations.has(text)) activity.event({ kind: "error", message: text, failed: true });
 }
 
 /**
@@ -148,7 +163,7 @@ export function status(text, isError = false, { record = isError } = {}) {
  */
 export function showWarnings(message, warnings, { kind = "deploy", profile = state.profile?.id } = {}) {
   const count = warnings.length;
-  status(count ? `${message}, with ${count} warning${count === 1 ? "" : "s"}` : message);
+  status(count ? t("status-with-warnings", { message, count }) : message);
   activity.event({ kind, profile, message, details: warnings });
 }
 
@@ -198,7 +213,7 @@ async function resolving(command, args, { after } = {}) {
       if (blocker.fixes.some((fix) => tried.has(key(fix)))) throw new Error(e.message);
       const id = args?.id ?? state.profile?.id;
       const choice = await chooseFix(blocker, id);
-      if (choice === null) throw new Error(`Cancelled: ${blocker.title}`);
+      if (choice === null) throw new Cancelled(blocker);
       if (choice === TRY_AGAIN) continue;
       tried.add(key(choice));
       status(choice.doing);
@@ -209,7 +224,7 @@ async function resolving(command, args, { after } = {}) {
       }
       // the fix did what was asked itself
       if (retry && typeof retry === "object") return retry.done;
-      if (!retry) throw new Error(`Cancelled: ${blocker.title}`);
+      if (!retry) throw new Cancelled(blocker);
       continue;
     }
     if (after) after.push(...followUps);
@@ -258,7 +273,7 @@ export async function applyFix(fix, id) {
 export async function offerKeepInBackground(id) {
   const blocker = await invoke("keep_in_background_blocker").catch(() => null);
   if (!blocker) return false;
-  const fix = await chooseFix(blocker, id, "Not now");
+  const fix = await chooseFix(blocker, id, t("blocker-not-now"));
   if (!fix || fix === TRY_AGAIN) return false;
   status(fix.doing);
   try {
@@ -267,7 +282,7 @@ export async function offerKeepInBackground(id) {
     status(errorText(e), true);
     return false;
   }
-  status("Background updates are on");
+  status(t("keep-background-on"));
   return true;
 }
 
@@ -280,7 +295,7 @@ const TRY_AGAIN = "tryAgain";
  * Resolves to the fix picked, TRY_AGAIN, or null if cancelled, which says
  * `cancel`.
  */
-function chooseFix(blocker, id, cancel = "Cancel") {
+function chooseFix(blocker, id, cancel = t("cancel")) {
   const dialog = $("#blocker-dialog");
   $("#blocker-title").textContent = blocker.title;
   $("#blocker-detail").textContent = blocker.detail;
@@ -288,7 +303,7 @@ function chooseFix(blocker, id, cancel = "Cancel") {
     ? blocker.fixes.map((fix, i) =>
         h("button", { value: `fix-${i}`, class: i === 0 ? "primary" : "" }, fix.label),
       )
-    : [h("button", { value: TRY_AGAIN, class: "primary" }, "Try again")];
+    : [h("button", { value: TRY_AGAIN, class: "primary" }, t("blocker-try-again"))];
   // the primary button goes last, by Cancel's opposite end
   $("#blocker-actions").replaceChildren(
     h("button", { value: "cancel" }, cancel),

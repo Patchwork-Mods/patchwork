@@ -24,7 +24,7 @@ import { MODS_TAB, isKindTab, kindTabs, searchKinds, shownKindTab } from "./kind
 import { asLink } from "./addlink.js";
 import { sourcesChanged } from "./sourcesearch.js";
 import { askForProfile } from "./profilestart.js";
-import { lang } from "./i18n.js";
+import { lang, t } from "./i18n.js";
 
 /** The Add mods tab's key in state.tab. */
 export const ADD_TAB = "add";
@@ -139,12 +139,11 @@ $("#browse-back").addEventListener("click", () => go(() => selectTab(shownKindTa
 
 /** Says what the kind tab shown is for, where the Mods tab says "mods". */
 function renderKindTab() {
-  const tab = shownKindTab();
-  const what = tab.label.toLowerCase();
-  $("#mod-search").placeholder = `Search ${what} or paste a link`;
-  $("#mods-add").textContent = `Add ${what}`;
-  $("#browse-back").textContent = `← ${tab.label}`;
-  $("#browse-back").title = `Back to the profile's ${what}`;
+  const kind = shownKindTab().label;
+  $("#mod-search").placeholder = t("mods-search-kind", { kind });
+  $("#mods-add").textContent = t("mods-add-kind", { kind });
+  $("#browse-back").textContent = t("browse-back", { kind });
+  $("#browse-back").title = t("browse-back-title", { kind });
 }
 
 /** The text to search for: what's in the box, unless it's a link. */
@@ -922,7 +921,7 @@ async function filterOf(source) {
   if (state.filters[source]) return state.filters[source];
   let hide = [];
   if (p?.hiddenTags.length) {
-    const hidden = p.hiddenTags.map((t) => t.toLowerCase());
+    const hidden = p.hiddenTags.map((tag) => tag.toLowerCase());
     // not knowing the categories just means searching without hiding any
     const categories = await categoriesOf(source).catch(() => []);
     hide = categories.filter((c) => hidden.includes(c.name.toLowerCase())).map((c) => c.id);

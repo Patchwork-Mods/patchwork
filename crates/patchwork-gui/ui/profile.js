@@ -32,6 +32,7 @@ import { freeName, nameProblem, openNewProfile, profileStarter } from "./profile
 import { renderNotices } from "./requirements.js";
 import { gameArt } from "./games.js";
 import { leaveOverview, overviewShown, renderOverview, showOverview } from "./overview.js";
+import { t } from "./i18n.js";
 
 /** Reloads everything, staying on whichever screen and profile is open. */
 export async function refresh() {
@@ -56,7 +57,7 @@ export function renderSidebar() {
       {
         type: "button",
         class: "game-title-link",
-        title: `All of ${game.name}'s profiles`,
+        title: t("sidebar-game-title", { game: game.name }),
         "aria-current": String(overviewShown()),
         onclick: () => go(showOverview),
       },
@@ -89,9 +90,7 @@ export function renderSidebar() {
             {
               class: "muted synced",
               title:
-                p.sync === "follow"
-                  ? "Following someone's profile; mods you add stay on this computer"
-                  : "Synced with your other computers or friends",
+                p.sync === "follow" ? t("sidebar-following") : t("sidebar-synced"),
             },
             p.sync === "follow" ? "↓" : "⇄",
           ),
@@ -100,7 +99,7 @@ export function renderSidebar() {
     ),
   );
   if (!ps.length) {
-    $("#profiles").append(h("p", { class: "muted" }, "No profiles yet."));
+    $("#profiles").append(h("p", { class: "muted" }, t("sidebar-no-profiles")));
   }
   renderOverview();
 }
@@ -152,8 +151,8 @@ export function showProfile(profile, { keepMods = false, keepSearch = false } = 
 export function renderDeploy(p) {
   const deploy = $("#deploy");
   const busy = state.job?.button === "#deploy";
-  deploy.textContent = busy ? (state.job.cancelled ? "Cancelling…" : "Cancel") : "Deploy";
-  deploy.title = busy ? "Stop before the next file (Esc)" : "";
+  deploy.textContent = busy ? (state.job.cancelled ? t("job-cancelling") : t("cancel")) : t("profile-deploy");
+  deploy.title = busy ? t("job-cancel-title") : "";
   deploy.disabled = busy ? state.job.cancelled : !p?.install || !!state.job;
   deploy.classList.toggle("primary", !state.job && !!p?.install && p.deployStatus !== "deployed");
   $("#deploy-menu").hidden = !p;
@@ -162,10 +161,10 @@ export function renderDeploy(p) {
   $("#capture").hidden = !p?.setup.capture;
   $("#undeploy").disabled = !files;
   $("#undeploy-note").textContent = !files
-    ? "nothing's deployed"
+    ? t("profile-undeploy-nothing")
     : p.deployStatus === "otherProfile"
-      ? "another profile's mods"
-      : `${files} file${files === 1 ? "" : "s"}`;
+      ? t("profile-undeploy-other")
+      : t("profile-undeploy-files", { count: files });
   renderPlay(p);
 }
 
@@ -182,9 +181,9 @@ export function renderProfile({ keepMods = false } = {}) {
   if (!p) {
     const game = gameInfo(state.game);
     $("#profile-title").textContent = game.name;
-    $("#profile-meta").textContent = "No profile yet";
-    $("#no-profile-title").textContent = `No profiles for ${game.name} yet`;
-    mountStarter("#no-profile-start", game.id, { more: true, value: "Default" });
+    $("#profile-meta").textContent = t("profile-none");
+    $("#no-profile-title").textContent = t("no-profile-title", { game: game.name });
+    mountStarter("#no-profile-start", game.id, { more: true, value: t("profile-default-name") });
     $("#mods").replaceChildren();
     $("#hidden-mods").hidden = true;
     $("#dependencies").hidden = true;
@@ -205,7 +204,8 @@ export function renderProfile({ keepMods = false } = {}) {
   const setup = setupSummary(p);
   const deployed = deployText(p);
   $("#profile-meta").replaceChildren(
-    `${enabled} of ${p.mods.length} mods enabled` + (setup ? ` · ${setup}` : ""),
+    t("profile-meta-enabled", { enabled, count: p.mods.length }),
+    ...(setup ? [" · ", setup] : []),
     ...(deployed
       ? [" · ", h("span", { class: `deploy-state ${deployed.state}`, title: deployed.title }, deployed.text)]
       : []),
@@ -237,24 +237,29 @@ export function renderProfile({ keepMods = false } = {}) {
  */
 function deployText(p) {
   if (!p.install) return null;
-  const play = p.launchOptions?.length ? "; Play deploys it first" : "";
+  const play = p.launchOptions?.length ? "yes" : "no";
+  const stale = {
+    state: "stale",
+    text: t("profile-state-stale"),
+    title: t("profile-state-stale-title", { play }),
+  };
   switch (p.deployStatus) {
     case "deployed":
       return p.hasChanges
-        ? { state: "stale", text: "Changed since deployed", title: `Deploy to bring the game up to date${play}` }
-        : { state: "deployed", text: "Deployed", title: "What's in the game is this profile as it is now" };
+        ? stale
+        : { state: "deployed", text: t("profile-state-deployed"), title: t("profile-state-deployed-title") };
     case "stale":
-      return { state: "stale", text: "Changed since deployed", title: `Deploy to bring the game up to date${play}` };
+      return stale;
     case "otherProfile": {
       const other = state.overview.profiles.find((o) => o.id === p.deployedProfile)?.name;
       return {
         state: "other",
-        text: other ? `${other} is deployed` : "Another profile is deployed",
-        title: `Deploying this one takes the other's mods out first${play}`,
+        text: other ? t("profile-state-other", { profile: other }) : t("profile-state-another"),
+        title: t("profile-state-other-title", { play }),
       };
     }
     default:
-      return { state: "", text: "Not deployed", title: `Nothing of this profile's is in the game yet${play}` };
+      return { state: "", text: t("profile-state-not-deployed"), title: t("profile-state-not-deployed-title", { play }) };
   }
 }
 
@@ -263,10 +268,8 @@ function renderSteamBranch(p) {
   const badge = $("#steam-branch");
   const branch = p?.steamBranch;
   badge.hidden = !branch;
-  badge.textContent = branch ? `${branch} branch` : "";
-  badge.title = branch
-    ? `Steam has the ${branch} beta branch of the game installed, so mods made for the default branch may not work`
-    : "";
+  badge.textContent = branch ? t("profile-steam-branch", { branch }) : "";
+  badge.title = branch ? t("profile-steam-branch-title", { branch }) : "";
 }
 
 /**
@@ -287,7 +290,7 @@ export function issueAction(p, i, { done } = {}) {
           } else {
             status(fix.doing);
             await applyFix(fix, p.id);
-            status("Done");
+            status(t("issue-fixed"));
           }
         } catch (err) {
           status(errorText(err), true);
@@ -304,8 +307,8 @@ export function issueAction(p, i, { done } = {}) {
   const m = p.mods?.find((m) => m.name === i.mods[0]);
   if (!m) return null;
   const onclick = () => showGameVersions(m);
-  const title = `Say which versions of the game ${m.name} works with`;
-  return h("button", { type: "button", class: "issue-action", title, onclick }, "It works");
+  const title = t("issue-it-works-title", { mod: m.name });
+  return h("button", { type: "button", class: "issue-action", title, onclick }, t("issue-it-works"));
 }
 
 /**
@@ -385,7 +388,7 @@ $("#delete-profile").addEventListener("click", async () => {
   if (!(await confirmDelete(profile))) return;
   await run("remove_profile", { id: profile.id });
   state.overview = await run("overview");
-  status(`Deleted ${profile.label}`);
+  status(t("profile-deleted", { profile: profile.label }));
   if (state.profile?.id !== profile.id) {
     renderSidebar();
     return;
@@ -403,7 +406,7 @@ $("#delete-profile").addEventListener("click", async () => {
 $("#rename-profile").addEventListener("click", () => {
   closeProfileMenu();
   const profile = menuProfile;
-  askName(`Rename ${profile.label}`, "Rename", profile.name, async (name) => {
+  askName(t("profile-rename-title", { profile: profile.label }), t("profile-rename-submit"), profile.name, async (name) => {
     await invoke("rename_profile", { id: profile.id, name });
     state.overview = await run("overview");
     // as core tidied it up
@@ -414,19 +417,23 @@ $("#rename-profile").addEventListener("click", () => {
       $("#profile-title").textContent = renamed.name;
     }
     renderSidebar();
-    status(`Renamed ${profile.label} to ${renamed.name}`);
+    status(t("profile-renamed", { profile: profile.label, name: renamed.name }));
   });
 });
 
 $("#duplicate-profile").addEventListener("click", () => {
   closeProfileMenu();
   const profile = menuProfile;
-  const copyName = freeName(profile.game, `${profile.name} (copy)`, (n) => `${profile.name} (copy ${n})`);
-  askName(`Duplicate ${profile.label}`, "Duplicate", copyName, async (name) => {
+  const copyName = freeName(
+    profile.game,
+    t("profile-copy-name", { profile: profile.name }),
+    (n) => t("profile-copy-name-n", { profile: profile.name, n }),
+  );
+  askName(t("profile-duplicate-title", { profile: profile.label }), t("profile-duplicate-submit"), copyName, async (name) => {
     const id = await invoke("duplicate_profile", { id: profile.id, name });
     state.overview = await run("overview");
     await go(() => switchProfile(id));
-    status(`Copied ${profile.label} to ${name}`);
+    status(t("profile-duplicated", { profile: profile.label, name }));
   });
 });
 
@@ -493,7 +500,7 @@ $("#export-profile").addEventListener("click", async () => {
   exportForm.elements.format.replaceChildren(
     ...exportFormats.map((f) => h("option", { value: f.id }, f.id)),
   );
-  $("#export-title").textContent = `Export ${exporting.label}`;
+  $("#export-title").textContent = t("export-title-profile", { profile: exporting.label });
   showExportFormat();
   $("#export-dialog").showModal();
 });
@@ -502,7 +509,7 @@ $("#export-profile").addEventListener("click", async () => {
 function showExportFormat() {
   const format = exportFormat();
   $("#export-description").textContent = format?.description ?? "";
-  $("#export-submit").textContent = format?.extension ? "Save…" : "Export";
+  $("#export-submit").textContent = format?.extension ? t("export-save") : t("export-submit");
   $("#export-text").hidden = true;
   $("#export-copy").hidden = true;
   $("#export-error").hidden = true;
@@ -537,27 +544,27 @@ exportForm.addEventListener("submit", async (e) => {
   $("#export-error").hidden = true;
   // Formats that carry exact versions lock the profile first, which can
   // mean downloading its mods.
-  status(`Exporting ${profile.label}…`);
+  status(t("export-exporting", { profile: profile.label }));
   let text;
   try {
     text = await invokeResolving("export_profile", { id: profile.id, format: format.id, path });
   } catch (err) {
     $("#export-error").textContent = errorText(err);
     $("#export-error").hidden = false;
-    status(`Couldn't export ${profile.label}`, true);
+    status(t("export-failed", { profile: profile.label }), true);
     return;
   } finally {
     submit.disabled = false;
   }
   if (path) {
     $("#export-dialog").close();
-    status(`Exported ${profile.label} to ${path}`);
+    status(t("export-saved", { profile: profile.label, path }));
   } else {
     exportForm.elements.text.value = text;
     $("#export-text").hidden = false;
     $("#export-copy").hidden = false;
     exportForm.elements.text.select();
-    status(`Exported ${profile.label} as ${format.id}`);
+    status(t("export-done", { profile: profile.label, format: format.id }));
   }
 });
 
@@ -566,9 +573,10 @@ $("#export-copy").addEventListener("click", () => copyText(exportForm.elements.t
 /** Asks before deleting a profile; resolves to whether to go ahead. */
 async function confirmDelete(profile) {
   const dialog = $("#delete-profile-dialog");
-  const mods = `${profile.mods} mod${profile.mods === 1 ? "" : "s"}`;
-  $("#delete-profile-summary").textContent =
-    `Delete ${profile.label} and its ${mods}? This can't be undone.`;
+  $("#delete-profile-summary").textContent = t("delete-profile-summary", {
+    profile: profile.label,
+    count: profile.mods,
+  });
   // its instance goes too, with whatever the game keeps there
   const instance = await invoke("instance_contents", { id: profile.id }).catch((e) => {
     console.warn(e);
@@ -576,9 +584,7 @@ async function confirmDelete(profile) {
   });
   $("#delete-profile-instance").hidden = !instance;
   if (instance) {
-    $("#delete-profile-instance-text").textContent =
-      `Its own folder (${size(instance.bytes)}) is deleted too, with everything the game ` +
-      `keeps there, like saved worlds and settings. Copy out anything you want to keep first.`;
+    $("#delete-profile-instance-text").textContent = t("delete-profile-instance", { size: size(instance.bytes) });
     $("#delete-profile-open").onclick = () =>
       invoke("open_profile_folder", { profile: profile.id }).catch((e) => status(errorText(e), true));
   }
@@ -609,10 +615,7 @@ function renderGamePath(installed) {
       // not if the user has moved on or started typing
       if (state.game !== game || !found.length || form.elements.path.value) return;
       form.elements.path.value = found[0].path;
-      $("#game-path-found").textContent =
-        found.length === 1
-          ? `Found in ${found[0].origin}`
-          : `Found in ${found.length} places; this one's in ${found[0].origin}`;
+      $("#game-path-found").textContent = t("game-path-found", { count: found.length, origin: found[0].origin });
       $("#game-path-found-list").replaceChildren(
         ...found.map((f) => h("option", { value: f.path }, f.origin)),
       );

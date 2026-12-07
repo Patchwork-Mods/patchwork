@@ -1,7 +1,7 @@
 // Building the page, and small helpers for showing things in it.
 
 import { status } from "./state.js";
-import { lang } from "./i18n.js";
+import { lang, t } from "./i18n.js";
 
 export const $ = (sel) => document.querySelector(sel);
 export const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
@@ -37,11 +37,11 @@ export async function copyText(field) {
     field.select();
     document.execCommand("copy");
   }
-  status("Copied to the clipboard");
+  status(t("copied"));
 }
 
 /** Copies `text` to the clipboard, saying `done` once it has. */
-export async function copyString(text, done = "Copied to the clipboard") {
+export async function copyString(text, done = t("copied")) {
   try {
     await navigator.clipboard.writeText(text);
   } catch {

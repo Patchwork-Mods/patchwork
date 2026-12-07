@@ -24,7 +24,7 @@ import { isHidden, modQuery, modTags } from "./toolbar.js";
 import { updateMod, updateMods } from "./deploy.js";
 import { showChangelog } from "./changelog.js";
 import { dragHandle, dragging } from "./reorder.js";
-import { arrange, folderButton, folderItems, folderItemsForAll, folderOf, folderSection, friends, refreshFolder, saveTop } from "./folders.js";
+import { arrange, folderButton, folderItems, folderItemsForAll, folderOf, folderSection, refreshFolder, saveTop } from "./folders.js";
 import { conflictMark } from "./conflicts.js";
 import { describeVersions, gameVersionsOf, showGameVersions } from "./gameversions.js";
 import { requirementsList, requirementsMark } from "./requirements.js";
@@ -45,7 +45,7 @@ import { showEditMod } from "./editmod.js";
 import { ADD_TAB, selectTab } from "./browse.js";
 import { MODS_TAB, modsOnTab, shownKindTab, tabOf } from "./kinds.js";
 import { go } from "./nav.js";
-import { lang } from "./i18n.js";
+import { lang, t } from "./i18n.js";
 
 // The Mods tab shows mods either as cards, like a source's search results,
 // or as a denser list of rows that each expand to show the rest.
@@ -126,7 +126,7 @@ function issueMark(m) {
     {
       type: "button",
       class: "mod-issue",
-      title: `${messages}\nClick to see what to do`,
+      title: t("mods-issue-title", { messages }),
       "aria-label": messages,
       onclick: (e) => {
         // it sits on a list row's head, which expands the row when clicked
@@ -165,7 +165,6 @@ export function revealMod(name) {
   el.classList.add("revealed");
 }
 
-const FOLLOWED = "You follow it, so you're told when a new version is out";
 
 /**
  * A bell that follows the mod when clicked, so the daemon's update check
@@ -179,8 +178,8 @@ function followToggle(m) {
   const button = h("button", { type: "button", class: "follow-toggle" }, bellIcon());
   const show = () => {
     button.setAttribute("aria-pressed", String(!!m.followed));
-    button.title = m.followed ? `${FOLLOWED}. Click to stop.` : "Follow: get a notification when a new version is out";
-    button.setAttribute("aria-label", `Follow ${m.name}`);
+    button.title = m.followed ? t("mods-followed-title") : t("mods-follow-title");
+    button.setAttribute("aria-label", t("mods-follow-label", { mod: m.name }));
   };
   show();
   button.addEventListener("click", async (e) => {
@@ -201,9 +200,9 @@ function followToggle(m) {
 async function setFollowed(m, follow) {
   const { unheard } = await run("set_followed", { source: m.source, id: m.id, follow });
   m.followed = follow;
-  if (!follow) status(`Stopped following ${m.name}`);
-  else if (unheard) status(`Following ${m.name}, but nothing will tell you yet: ${unheard} (Settings → Background)`);
-  else status(`Following ${m.name}; you'll get a notification when a new version is out`);
+  if (!follow) status(t("mods-unfollowed", { mod: m.name }));
+  else if (unheard) status(t("mods-followed-unheard", { mod: m.name, reason: unheard }));
+  else status(t("mods-followed", { mod: m.name }));
 }
 
 /** A small icon button with its name as a hidden label (which themes may
@@ -223,7 +222,7 @@ function sourceLink(m, item) {
   if (!item.url) return h("span", {}, text);
   const a = link(item.url, text);
   a.classList.add("quiet-link");
-  a.title = `Open its page: ${item.url}`;
+  a.title = t("mods-open-page", { url: item.url });
   return a;
 }
 
@@ -232,19 +231,17 @@ function authorLink(item) {
   const a = link(item.author_url, item.author);
   if (typeof a === "string") return a;
   a.classList.add("quiet-link");
-  a.title = `The author's mods: ${item.author_url}`;
+  a.title = t("mods-author-page", { url: item.author_url });
   return a;
 }
-
-const PRIORITY_TITLE = "Priority: higher wins conflicts. Click or use the arrow keys.";
 
 /** A priority with its sign, like "+2" or "−1". */
 const signed = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : "0");
 
 /** Reads a typed priority, allowing a "−" for a minus; null if it isn't a whole number. */
 function parsePriority(text) {
-  const t = text.trim().replace("−", "-");
-  return /^[-+]?\d{1,9}$/.test(t) ? Number(t) : null;
+  const typed = text.trim().replace("−", "-");
+  return /^[-+]?\d{1,9}$/.test(typed) ? Number(typed) : null;
 }
 
 /** Fills each priority chip on screen in again, from its mod. */
@@ -268,7 +265,7 @@ async function savePriority(m, priority) {
     return;
   }
   if (state.profile?.id !== id) return;
-  status(priority ? `${m.name} has priority ${signed(priority)}` : `${m.name}'s priority is back to 0`);
+  status(priority ? t("priority-set", { mod: m.name, priority: signed(priority) }) : t("priority-reset", { mod: m.name }));
   const mods = state.profile.mods;
   const same =
     profile.mods.length === mods.length && profile.mods.every((n, i) => n.key === mods[i].key);
@@ -331,7 +328,7 @@ function openPriority(chip, m, typed) {
     inputmode: "numeric",
     class: "priority-field",
     value: typed ?? String(m.priority ?? 0),
-    "aria-label": `Priority of ${m.name}`,
+    "aria-label": t("priority-of", { mod: m.name }),
   });
   const step = (by) => {
     field.value = String((parsePriority(field.value) ?? m.priority ?? 0) + by);
@@ -345,25 +342,21 @@ function openPriority(chip, m, typed) {
   const button = (text, attrs, onclick) => h("button", { type: "button", ...attrs, onclick }, text);
   const el = h(
     "div",
-    { class: "priority-popover", role: "dialog", "aria-label": `Priority of ${m.name}` },
+    { class: "priority-popover", role: "dialog", "aria-label": t("priority-of", { mod: m.name }) },
     h(
       "div",
       { class: "priority-stepper" },
-      button("−", { title: "Load it earlier", "aria-label": "Lower" }, () => step(-1)),
+      button("−", { title: t("priority-lower-title"), "aria-label": t("priority-lower") }, () => step(-1)),
       field,
-      button("+", { title: "Load it later", "aria-label": "Higher" }, () => step(1)),
+      button("+", { title: t("priority-higher-title"), "aria-label": t("priority-higher") }, () => step(1)),
     ),
-    h("p", { class: "muted" }, "Higher loads later, and wins when two mods change the same file."),
+    h("p", { class: "muted" }, t("priority-note")),
     h(
       "div",
       { class: "priority-actions" },
-      button("Load last", { title: "Higher than every other mod" }, () =>
-        choose(extremePriority(m, true)),
-      ),
-      button("Load first", { title: "Lower than every other mod" }, () =>
-        choose(extremePriority(m, false)),
-      ),
-      button("Reset", { title: "Back to 0, going by its place in the list" }, () => choose(0)),
+      button(t("priority-last"), { title: t("priority-last-title") }, () => choose(extremePriority(m, true))),
+      button(t("priority-first"), { title: t("priority-first-title") }, () => choose(extremePriority(m, false))),
+      button(t("priority-reset-button"), { title: t("priority-reset-title") }, () => choose(0)),
     ),
   );
   field.addEventListener("keydown", (e) => {
@@ -449,8 +442,8 @@ function priorityInput(m) {
     class: "mod-priority",
     role: "spinbutton",
     tabindex: 0,
-    title: PRIORITY_TITLE,
-    "aria-label": `Priority of ${m.name}`,
+    title: t("priority-title"),
+    "aria-label": t("priority-of", { mod: m.name }),
     "aria-haspopup": "dialog",
     "aria-expanded": "false",
   });
@@ -463,7 +456,7 @@ function priorityInput(m) {
     chip.setAttribute("aria-valuenow", String(n));
     chip.setAttribute(
       "aria-valuetext",
-      n ? `${signed(n)}, loads ${n > 0 ? "later" : "earlier"}` : "0, by its place in the list",
+      t("priority-value", { priority: signed(n), direction: n > 0 ? "later" : n < 0 ? "earlier" : "none" }),
     );
   };
   const fill = () => {
@@ -557,8 +550,8 @@ function modRow(m, { movable, onToggle, onRemove, onVersion }) {
     "button",
     {
       class: "expand",
-      title: "More about this mod",
-      "aria-label": `More about ${m.name}`,
+      title: t("mods-expand-title"),
+      "aria-label": t("mods-expand-label", { mod: m.name }),
       onclick: () => setExpanded(!expandedRows.has(key)),
     },
     chevronIcon(),
@@ -586,18 +579,22 @@ function modRow(m, { movable, onToggle, onRemove, onVersion }) {
     settingsButton(m),
     h(
       "label",
-      { class: "switch", title: "Disabled mods are left out when deploying" },
+      { class: "switch", title: t("mods-switch-title") },
       h("input", {
         type: "checkbox",
         role: "switch",
         checked: m.enabled,
-        "aria-label": `Enable ${m.name}`,
+        "aria-label": t("mods-enable-label", { mod: m.name }),
         onchange: onToggle,
       }),
     ),
     m.versioned
       ? versionSelect(m, onVersion)
-      : h("span", { class: "mod-version muted", title: m.version ?? m.locked ?? "" }, shownVersion(m, m.version ?? m.locked) ?? "No versions"),
+      : h(
+          "span",
+          { class: "mod-version muted", title: m.version ?? m.locked ?? "" },
+          shownVersion(m, m.version ?? m.locked) ?? t("mods-no-versions"),
+        ),
     arrow,
     details,
   );
@@ -607,13 +604,17 @@ function modRow(m, { movable, onToggle, onRemove, onVersion }) {
 /** What an expanded list row shows below its first line. */
 function rowDetails(m, item, onRemove) {
   const summary = m.summary?.summary?.trim();
-  const count = (n, noun) =>
-    n != null && h("span", { title: n.toLocaleString(lang) }, `${compact(n)} ${noun}`);
+  const count = (n, id) =>
+    n != null && h("span", { title: n.toLocaleString(lang) }, t(id, { count: n, shown: compact(n) }));
   const facts = [
     item.updated &&
-      h("span", { title: new Date(item.updated).toLocaleString(lang) }, `Updated ${ago(item.updated)}`),
-    count(item.downloads, "downloads"),
-    count(item.rating, "likes"),
+      h(
+        "span",
+        { title: new Date(item.updated).toLocaleString(lang) },
+        t("mods-updated-ago", { ago: ago(item.updated) }),
+      ),
+    count(item.downloads, "mods-downloads"),
+    count(item.rating, "mods-likes"),
     sourceLink(m, item),
     worksWith(m),
   ].filter(Boolean);
@@ -626,7 +627,7 @@ function rowDetails(m, item, onRemove) {
       tiesMark(m),
       facts.flatMap((f, i) => (i ? [" · ", f] : [f])),
     ),
-    m.softDependencies?.length > 0 && h("h4", { class: "requirements-title" }, "It also lists"),
+    m.softDependencies?.length > 0 && h("h4", { class: "requirements-title" }, t("mods-also-lists")),
     requirementsList(m),
     h(
       "div",
@@ -635,7 +636,11 @@ function rowDetails(m, item, onRemove) {
       folderButton(m, iconAction),
       changelogButton(m),
       gameVersionsButton(m),
-      iconAction(trashIcon(), "Remove", { class: "danger", title: `Remove ${m.name}`, onclick: onRemove }),
+      iconAction(trashIcon(), t("mods-remove"), {
+        class: "danger",
+        title: t("mods-remove-title", { mod: m.name }),
+        onclick: onRemove,
+      }),
     ),
   ];
 }
@@ -661,34 +666,37 @@ let copied = null;
 function copyMods(mods) {
   if (!mods.length) return;
   copied = { game: state.profile.game, from: state.profile.id, label: state.profile.label, names: mods.map((m) => m.name) };
-  status(
-    mods.length === 1
-      ? `Copied ${mods[0].name}; paste it into another profile with Ctrl+V`
-      : `Copied ${mods.length} mods; paste them into another profile with Ctrl+V`,
-  );
+  status(t("mods-copied", { count: mods.length, mod: mods[0].name }));
 }
 
 /** What pasting would add here, for a menu item, or null if nothing. */
 function pasteLabel() {
   if (!copied || !state.profile || copied.game !== state.profile.game || copied.from === state.profile.id) return null;
-  return copied.names.length === 1 ? `Paste ${copied.names[0]}` : `Paste ${copied.names.length} mods`;
+  return t("mods-paste", { count: copied.names.length, mod: copied.names[0] });
 }
 
 async function pasteMods() {
   if (!copied || !state.profile) return;
   if (copied.game !== state.profile.game) {
-    status("The copied mods are for another game", true);
+    status(t("mods-paste-other-game"), true);
     return;
   }
   if (copied.from === state.profile.id) {
-    status("They're from this profile; open another to paste them into", true);
+    status(t("mods-paste-same-profile"), true);
     return;
   }
   const { added, already } = await run("copy_mods", { id: state.profile.id, from: copied.from, names: copied.names });
-  const what = added.length === 1 ? added[0] : `${added.length} mods`;
-  const skipped = already.length ? ` (it has ${already.length === 1 ? already[0] : `${already.length} of them`} already)` : "";
-  if (added.length) status(`Pasted ${what} from ${copied.label}${skipped}`);
-  else status(`This profile has ${copied.names.length === 1 ? "it" : "them"} already`);
+  if (added.length) {
+    status(
+      t("mods-pasted", {
+        count: added.length,
+        mod: added[0],
+        profile: copied.label,
+        already: already.length,
+        alreadyMod: already[0] ?? "",
+      }),
+    );
+  } else status(t("mods-paste-nothing", { count: copied.names.length }));
   if (added.length) await refresh();
 }
 
@@ -716,44 +724,46 @@ document.addEventListener("keydown", (e) => {
 function bulkMenu() {
   const mods = selectedMods();
   const names = mods.map((m) => m.name);
-  const count = `${mods.length} mods`;
+  const count = mods.length;
   const id = state.profile.id;
   const enable = async (enabled) => {
     const profile = await run("set_mods_enabled", { id, names, enabled });
     showProfile(profile);
-    status(`Turned ${enabled ? "on" : "off"} ${count}`);
+    status(enabled ? t("mods-bulk-enabled", { count }) : t("mods-bulk-disabled", { count }));
   };
   const updatable = mods.filter((m) => m.update && !m.version);
   const followable = mods.filter((m) => m.versioned || m.followed);
   const follow = async (on) => {
     const changing = followable.filter((m) => !!m.followed !== on);
     for (const m of changing) await setFollowed(m, on);
-    if (changing.length > 1) status(on ? `Following ${changing.length} mods` : `Stopped following ${changing.length} mods`);
+    if (changing.length > 1) {
+      status(on ? t("mods-bulk-followed", { count: changing.length }) : t("mods-bulk-unfollowed", { count: changing.length }));
+    }
     for (const m of changing) summaryViews.get(m.key)?.();
   };
   return [
-    { label: `${count} selected`, disabled: true },
+    { label: t("mods-bulk-selected", { count }), disabled: true },
     "-",
-    mods.some((m) => !m.enabled) && { label: "Enable all", run: () => enable(true) },
-    mods.some((m) => m.enabled) && { label: "Disable all", run: () => enable(false) },
+    mods.some((m) => !m.enabled) && { label: t("mods-bulk-enable"), run: () => enable(true) },
+    mods.some((m) => m.enabled) && { label: t("mods-bulk-disable"), run: () => enable(false) },
     updatable.length > 0 && {
-      label: updatable.length === 1 ? `Update ${updatable[0].name}` : `Update ${updatable.length} mods…`,
+      label: t("mods-bulk-update", { count: updatable.length, mod: updatable[0].name }),
       run: () => updateMods(updatable),
     },
     "-",
-    { label: "Folder", items: folderItemsForAll(mods) },
-    followable.some((m) => !m.followed) && { label: "Follow all", run: () => follow(true) },
-    followable.some((m) => m.followed) && { label: "Stop following all", run: () => follow(false) },
-    { label: "Copy", title: "To paste into another profile (Ctrl+C)", run: () => copyMods(mods) },
+    { label: t("mods-menu-folder"), items: folderItemsForAll(mods) },
+    followable.some((m) => !m.followed) && { label: t("mods-bulk-follow"), run: () => follow(true) },
+    followable.some((m) => m.followed) && { label: t("mods-bulk-unfollow"), run: () => follow(false) },
+    { label: t("mods-menu-copy"), title: t("mods-menu-copy-title"), run: () => copyMods(mods) },
     {
-      label: "Copy their ids",
-      run: () => copyString(mods.map((m) => `${m.source}:${m.shownId}`).join("\n"), `Copied ${count}' ids`),
+      label: t("mods-bulk-copy-ids"),
+      run: () => copyString(mods.map((m) => `${m.source}:${m.shownId}`).join("\n"), t("mods-bulk-copied-ids", { count })),
     },
     "-",
-    { label: "Select all", run: selectAll },
-    { label: "Clear selection", run: clearSelection },
+    { label: t("mods-bulk-select-all"), run: selectAll },
+    { label: t("mods-bulk-clear"), run: clearSelection },
     "-",
-    { label: `Remove ${count}…`, danger: true, run: removeSelected },
+    { label: t("mods-bulk-remove", { count }), danger: true, run: removeSelected },
   ];
 }
 setBulkMenu(bulkMenu);
@@ -764,7 +774,7 @@ async function removeSelected() {
   if (!mods.length || !(await confirmRemoveAll(mods))) return;
   await run("remove_mods", { id: state.profile.id, names: mods.map((m) => m.name) });
   clearSelection();
-  status(mods.length === 1 ? `Removed ${mods[0].name}` : `Removed ${mods.length} mods`);
+  status(t("mods-removed", { count: mods.length, mod: mods[0].name }));
   await refresh();
 }
 setRemover(() => removeSelected().catch(() => {})); // run() showed what went wrong
@@ -781,15 +791,24 @@ function modMenu(m, el, { onRemove, onVersion }) {
   const versions = m.versioned ? (m.versions ?? []) : [];
   return [
     {
-      label: m.enabled ? "Disable" : "Enable",
+      label: m.enabled ? t("mods-menu-disable") : t("mods-menu-enable"),
       run: () => el.querySelector('input[role="switch"]')?.click(),
     },
-    m.update && !m.version && { label: `Update to ${shownVersion(m, m.update)}`, run: () => updateMod(m) },
-    m.update && m.version && { label: `Pin to ${shownVersion(m, m.update)}`, run: () => onVersion?.(m.update) },
+    m.update &&
+      !m.version && { label: t("mods-menu-update-to", { version: shownVersion(m, m.update) }), run: () => updateMod(m) },
+    m.update &&
+      m.version && {
+        label: t("mods-menu-pin-to", { version: shownVersion(m, m.update) }),
+        run: () => onVersion?.(m.update),
+      },
     versions.length > 0 && {
-      label: "Version",
+      label: t("mods-menu-version"),
       items: [
-        { label: m.locked ? `Latest (${shownVersion(m, m.locked)})` : "Latest", checked: !m.version, run: () => onVersion?.(null) },
+        {
+          label: m.locked ? t("mods-menu-latest-is", { version: shownVersion(m, m.locked) }) : t("mods-menu-latest"),
+          checked: !m.version,
+          run: () => onVersion?.(null),
+        },
         "-",
         ...versions.map((v) => ({
           label: versionLabel(v),
@@ -799,41 +818,56 @@ function modMenu(m, el, { onRemove, onVersion }) {
       ],
     },
     "-",
-    { label: "Edit…", run: () => showEditMod(m) },
-    settings.length === 1 && { label: `${settings[0].label}…`, title: settings[0].about, run: settings[0].open },
-    settings.length > 1 && {
-      label: "Settings",
-      items: settings.map((s) => ({ label: `${s.label}…`, title: s.about, run: s.open })),
+    { label: t("mods-menu-edit"), run: () => showEditMod(m) },
+    settings.length === 1 && {
+      label: t("mods-menu-opens", { label: settings[0].label }),
+      title: settings[0].about,
+      run: settings[0].open,
     },
-    { label: "Folder", items: folderItems(m) },
+    settings.length > 1 && {
+      label: t("mods-menu-settings"),
+      items: settings.map((s) => ({ label: t("mods-menu-opens", { label: s.label }), title: s.about, run: s.open })),
+    },
+    { label: t("mods-menu-folder"), items: folderItems(m) },
     chip && {
-      label: "Priority",
+      label: t("mods-menu-priority"),
       items: [
-        { label: "Load last", run: () => savePriority(m, extremePriority(m, true)) },
-        { label: "Load first", run: () => savePriority(m, extremePriority(m, false)) },
-        priority !== 0 && { label: "Reset to 0", run: () => savePriority(m, 0) },
+        { label: t("priority-last"), run: () => savePriority(m, extremePriority(m, true)) },
+        { label: t("priority-first"), run: () => savePriority(m, extremePriority(m, false)) },
+        priority !== 0 && { label: t("mods-menu-priority-reset"), run: () => savePriority(m, 0) },
         "-",
-        { label: "Set…", run: () => openPriority(chip, m) },
+        { label: t("mods-menu-priority-set"), run: () => openPriority(chip, m) },
       ],
     },
-    m.versioned && { label: "Changelog", run: () => showChangelog(m) },
-    { label: "Game versions…", run: () => showGameVersions(m) },
+    m.versioned && { label: t("mods-changelog"), run: () => showChangelog(m) },
+    { label: t("mods-menu-game-versions"), run: () => showGameVersions(m) },
     (m.versioned || m.followed) && {
-      label: m.followed ? "Stop following" : "Follow",
-      title: m.followed ? FOLLOWED : "Get a notification when a new version is out",
+      label: m.followed ? t("mods-menu-unfollow") : t("mods-menu-follow"),
+      title: m.followed ? t("mods-menu-unfollow-title") : t("mods-menu-follow-title"),
       run: async () => {
         await setFollowed(m, !m.followed);
         summaryViews.get(m.key)?.();
       },
     },
     "-",
-    item.url && { label: `View on ${sourceName(m.source)}`, title: item.url, run: () => openExternal(item.url) },
-    item.author_url && { label: "Open the author's page", title: item.author_url, run: () => openExternal(item.author_url) },
-    { label: "Copy", title: "To paste into another profile (Ctrl+C)", run: () => copyMods([m]) },
+    item.url && {
+      label: t("mods-menu-view-on", { source: sourceName(m.source) }),
+      title: item.url,
+      run: () => openExternal(item.url),
+    },
+    item.author_url && {
+      label: t("mods-menu-author"),
+      title: item.author_url,
+      run: () => openExternal(item.author_url),
+    },
+    { label: t("mods-menu-copy"), title: t("mods-menu-copy-title"), run: () => copyMods([m]) },
     pasteLabel() && { label: pasteLabel(), title: "Ctrl+V", run: pasteMods },
-    { label: "Copy its id", run: () => copyString(`${m.source}:${m.shownId}`, `Copied ${m.source}:${m.shownId}`) },
+    {
+      label: t("mods-menu-copy-id"),
+      run: () => copyString(`${m.source}:${m.shownId}`, t("mods-copied-id", { id: `${m.source}:${m.shownId}` })),
+    },
     "-",
-    { label: "Remove…", danger: true, run: onRemove },
+    { label: t("mods-menu-remove"), danger: true, run: onRemove },
   ];
 }
 
@@ -895,8 +929,8 @@ function hoverMark(name, label, icon, content) {
 function tagsMark(m) {
   const tags = modTags(m);
   if (tags.length === 0) return null;
-  return hoverMark("tags", `Tags: ${tags.join(", ")}`, tagIcon(), () =>
-    h("div", { class: "tags" }, tags.map((t) => h("span", { class: "tag" }, t))),
+  return hoverMark("tags", t("mods-tags-label", { tags: tags.join(", ") }), tagIcon(), () =>
+    h("div", { class: "tags" }, tags.map((tag) => h("span", { class: "tag" }, tag))),
   );
 }
 
@@ -904,8 +938,8 @@ function tagsMark(m) {
 function worksWith(m) {
   const known = gameVersionsOf(m);
   if (!known) return null;
-  const title = known.set ? "Set in the profile" : "Going by its source";
-  return h("span", { title }, `Works with ${describeVersions(known.versions)}`);
+  const title = known.set ? t("mods-works-with-set") : t("mods-works-with-source");
+  return h("span", { title }, t("mods-works-with", { versions: describeVersions(known.versions) }));
 }
 
 /**
@@ -916,15 +950,15 @@ function worksWith(m) {
 function tiesMark(m) {
   const deps = state.profile?.dependencies ?? [];
   const groups = [
-    ["Needs", deps.filter((d) => d.neededBy.includes(m.name) && !d.replacedBy).map((d) => d.name)],
-    ["Needed by", deps.find((d) => d.key === m.key)?.neededBy ?? []],
-    ["Stands in for", deps.filter((d) => d.replacedBy === m.name).map((d) => d.name)],
+    ["needs", deps.filter((d) => d.neededBy.includes(m.name) && !d.replacedBy).map((d) => d.name)],
+    ["needed-by", deps.find((d) => d.key === m.key)?.neededBy ?? []],
+    ["stands-in-for", deps.filter((d) => d.replacedBy === m.name).map((d) => d.name)],
   ].filter(([, names]) => names.length > 0);
   if (groups.length === 0) return null;
-  const label = groups.map(([title, names]) => `${title} ${names.join(", ")}`).join("; ");
+  const label = groups.map(([tie, names]) => t("mods-ties", { tie, mods: names.join(", ") })).join("; ");
   return hoverMark("ties", label, linkIcon(), () =>
-    groups.flatMap(([title, names]) => [
-      h("h4", {}, `${title} (${names.length})`),
+    groups.flatMap(([tie, names]) => [
+      h("h4", {}, t("mods-ties-heading", { tie, count: names.length })),
       h("ul", {}, [...names].sort((a, b) => a.localeCompare(b, lang)).map((n) => h("li", {}, n))),
     ]),
   );
@@ -940,9 +974,10 @@ function modIcon(item) {
 /** A mod's name, author, summary and counts, from a search result (a ModSummary). */
 function cardBody(item) {
   // Hovering a count shows it in full.
-  const count = (n, noun) =>
-    n != null && h("span", { title: `${n.toLocaleString(lang)} ${noun}` }, `${compact(n)} ${noun}`);
-  const stats = [count(item.downloads, "downloads"), count(item.rating, "likes")].filter(Boolean);
+  const count = (n, id) =>
+    n != null &&
+    h("span", { title: t(id, { count: n, shown: n.toLocaleString(lang) }) }, t(id, { count: n, shown: compact(n) }));
+  const stats = [count(item.downloads, "mods-downloads"), count(item.rating, "mods-likes")].filter(Boolean);
   const summary = item.summary?.trim();
   return h(
     "div",
@@ -955,7 +990,7 @@ function cardBody(item) {
       { class: "facts muted" },
       stats.length > 0 ? h("div", {}, stats.flatMap((s, i) => (i ? [" · ", s] : [s]))) : null,
       item.updated &&
-        h("div", { title: new Date(item.updated).toLocaleString(lang) }, `Updated ${ago(item.updated)}`),
+        h("div", { title: new Date(item.updated).toLocaleString(lang) }, t("mods-updated-ago", { ago: ago(item.updated) })),
     ),
   );
 }
@@ -969,7 +1004,7 @@ export function cardMain(item) {
 function fileMark(item) {
   return (
     item.file &&
-    h("span", { class: "mod-file", title: `Just the "${item.file}" file of ${item.name}` }, item.file)
+    h("span", { class: "mod-file", title: t("mods-file-title", { file: item.file, mod: item.name }) }, item.file)
   );
 }
 
@@ -1059,20 +1094,24 @@ function modCard(m, { movable, onToggle, onRemove, onVersion }) {
       { class: "card-footer" },
       h(
         "label",
-        { class: "switch", title: "Disabled mods are left out when deploying" },
+        { class: "switch", title: t("mods-switch-title") },
         h("input", {
           type: "checkbox",
           role: "switch",
           checked: m.enabled,
-          "aria-label": `Enable ${m.name}`,
+          "aria-label": t("mods-enable-label", { mod: m.name }),
           onchange: onToggle,
         }),
-        h("span", { "aria-hidden": "true" }, m.enabled ? "On" : "Off"),
+        h("span", { "aria-hidden": "true" }, m.enabled ? t("mods-on") : t("mods-off")),
       ),
       h("div", { class: "card-footer-end" }, tags, priorityInput(m)),
       m.versioned
         ? versionSelect(m, onVersion)
-        : h("span", { class: "mod-version muted", title: m.version ?? m.locked ?? "" }, shownVersion(m, m.version ?? m.locked) ?? "No versions"),
+        : h(
+            "span",
+            { class: "mod-version muted", title: m.version ?? m.locked ?? "" },
+            shownVersion(m, m.version ?? m.locked) ?? t("mods-no-versions"),
+          ),
     ),
   );
   const card = h(
@@ -1085,8 +1124,8 @@ function modCard(m, { movable, onToggle, onRemove, onVersion }) {
       "button",
       {
         class: "remove",
-        title: `Remove ${m.name}`,
-        "aria-label": `Remove ${m.name}`,
+        title: t("mods-remove-title", { mod: m.name }),
+        "aria-label": t("mods-remove-title", { mod: m.name }),
         onclick: onRemove,
       },
       trashIcon(),
@@ -1111,22 +1150,22 @@ function modCard(m, { movable, onToggle, onRemove, onVersion }) {
 
 /** Opens the Edit dialog, to change how the mod is shown. */
 function editButton(m) {
-  return iconAction(pencilIcon(), "Edit", {
+  return iconAction(pencilIcon(), t("mods-edit"), {
     class: "edit-mod",
-    title: "Edit: change its name, picture, description, tags or notes",
+    title: t("mods-edit-title"),
     onclick: () => showEditMod(m),
   });
 }
 
 /** Shows what changed in each of its versions, for a mod that has them. */
 function changelogButton(m) {
-  return m.versioned && iconAction(historyIcon(), "Changelog", { onclick: () => showChangelog(m) });
+  return m.versioned && iconAction(historyIcon(), t("mods-changelog"), { onclick: () => showChangelog(m) });
 }
 
 /** Says which versions of the game it works with. */
 function gameVersionsButton(m) {
-  return iconAction(gamepadIcon(), "Game versions", {
-    title: "Game versions: say which versions of the game it works with",
+  return iconAction(gamepadIcon(), t("mods-game-versions"), {
+    title: t("mods-game-versions-title"),
     onclick: () => showGameVersions(m),
   });
 }
@@ -1170,8 +1209,8 @@ export function fillUpdate(el, m, onVersion) {
       {
         type: "button",
         class: "dismiss",
-        "aria-label": `Dismiss ${newest}`,
-        title: `Stop pointing out ${newest}; only a newer version will be`,
+        "aria-label": t("mods-update-dismiss-label", { version: newest }),
+        title: t("mods-update-dismiss-title", { version: newest }),
         onclick: async () => {
           dismiss.disabled = true;
           try {
@@ -1190,10 +1229,10 @@ export function fillUpdate(el, m, onVersion) {
         "button",
         {
           type: "button",
-          title: `Pinned to ${current}; click to pin to ${newest} instead`,
+          title: t("mods-update-pinned-title", { current, version: newest }),
           onclick: () => onVersion?.(m.update),
         },
-        `${newest} available`,
+        t("mods-update-available", { version: newest }),
       ),
       dismiss,
     );
@@ -1202,7 +1241,7 @@ export function fillUpdate(el, m, onVersion) {
   const button = h(
     "button",
     {
-      title: `Click to update to ${newest}`,
+      title: t("mods-update-title", { version: newest }),
       onclick: async () => {
         button.disabled = true;
         try {
@@ -1221,12 +1260,17 @@ export function fillUpdate(el, m, onVersion) {
 function confirmRemove(m) {
   const dialog = $("#remove-dialog");
   const folder = folderOf(m);
-  dialog.querySelector("h2").textContent = "Remove mod";
-  $("#remove-summary").textContent = folder?.linked && !folder.personal
-    ? `Remove ${m.name} from the shared folder ${folder.name}? The folder's shared, so it leaves ${
-        folder.alsoIn.length ? `${state.profile.label} and ${folder.alsoIn.join(", ")}` : state.profile.label
-      }${friends(folder)}. Its files leave the game on the next deploy.`
-    : `Remove ${m.name} from ${state.profile.label}? Its files leave the game on the next deploy.`;
+  dialog.querySelector("h2").textContent = t("remove-title");
+  $("#remove-summary").textContent =
+    folder?.linked && !folder.personal
+      ? t("remove-summary-shared", {
+          mod: m.name,
+          folder: folder.name,
+          profiles: new Intl.ListFormat(lang).format([state.profile.label, ...folder.alsoIn]),
+          synced: folder.syncedIn?.length ?? 0,
+          people: new Intl.ListFormat(lang).format(folder.syncedIn ?? []),
+        })
+      : t("remove-summary", { mod: m.name, profile: state.profile.label });
   dialog.returnValue = "";
   dialog.showModal();
   return new Promise((resolve) =>
@@ -1241,14 +1285,16 @@ function confirmRemoveAll(mods) {
   const dialog = $("#remove-dialog");
   const shared = mods.filter((m) => folderOf(m)?.linked && !folderOf(m).personal);
   const one = mods.length === 1;
-  dialog.querySelector("h2").textContent = one ? "Remove mod" : "Remove mods";
-  const listed = !one && mods.length <= 6 ? `: ${mods.map((m) => m.name).join(", ")}` : "";
-  $("#remove-summary").textContent =
-    `Remove ${one ? mods[0].name : `${mods.length} mods`} from ${state.profile.label}${listed}? ` +
-    (shared.length
-      ? `${shared.length === 1 ? "One is" : `${shared.length} are`} in a shared folder, so ${shared.length === 1 ? "it leaves" : "they leave"} every profile that has it too. `
-      : "") +
-    `${one ? "Its" : "Their"} files leave the game on the next deploy.`;
+  dialog.querySelector("h2").textContent = t("remove-title-many", { count: mods.length });
+  $("#remove-summary").textContent = t("remove-summary-many", {
+    count: mods.length,
+    mod: mods[0].name,
+    profile: state.profile.label,
+    // named when there are only a few
+    named: mods.length <= 6 ? "yes" : "no",
+    mods: mods.map((m) => m.name).join(", "),
+    shared: shared.length,
+  });
   dialog.returnValue = "";
   dialog.showModal();
   return new Promise((resolve) =>
@@ -1273,8 +1319,8 @@ export const updateNotes = new Map();
 function versionSelect(m, onVersion) {
   const select = h("select", {
     class: "mod-version",
-    "aria-label": `Version of ${m.name}`,
-    title: "Auto follows the latest version its channel allows; pick one to freeze the mod at it",
+    "aria-label": t("mods-version-label", { mod: m.name }),
+    title: t("mods-version-title"),
     onchange: async () => {
       select.disabled = true;
       try {
@@ -1322,7 +1368,8 @@ export function fillVersions(select, m) {
   // keep whatever's showing, which may be a choice that's still being saved
   const current = select.options.length ? select.value : (m.version ?? "");
   const versions = m.versions ?? [];
-  const auto = !m.version && m.locked ? `Auto (${shownVersion(m, m.locked)})` : "Auto";
+  const auto =
+    !m.version && m.locked ? t("mods-version-auto-is", { version: shownVersion(m, m.locked) }) : t("mods-version-auto");
   const listed = filledSelects.has(select) ? versions : versions.filter((v) => v.number === current);
   const options = [
     h("option", { value: "" }, auto),
@@ -1330,7 +1377,9 @@ export function fillVersions(select, m) {
   ];
   // a pinned version that's since been taken down still shows
   if (current && !versions.some((v) => v.number === current)) {
-    options.push(h("option", { value: current }, m.versions ? `${current} (unavailable)` : current));
+    options.push(
+      h("option", { value: current }, m.versions ? t("mods-version-unavailable", { version: current }) : current),
+    );
   }
   select.replaceChildren(...options);
   select.value = current;
@@ -1341,8 +1390,7 @@ let hiddenMods = [];
 
 function renderHiddenCount() {
   const off = hiddenMods.filter((m) => !m.enabled).length;
-  $("#hidden-mods > summary").textContent =
-    `Hidden (${hiddenMods.length})` + (off ? ` · ${off} disabled` : "");
+  $("#hidden-mods > summary").textContent = t("mods-hidden-summary", { count: hiddenMods.length, off });
 }
 
 /**
@@ -1375,7 +1423,7 @@ async function toggleMod(m, input) {
   profile.mods = profile.mods.map((n, i) => Object.assign(mods[i], { priority: 0 }, n));
   item.classList.toggle("disabled", !enabled);
   const onOff = input.parentElement.querySelector("span");
-  if (onOff) onOff.textContent = enabled ? "On" : "Off";
+  if (onOff) onOff.textContent = enabled ? t("mods-on") : t("mods-off");
   showProfile(profile, { keepMods: true });
   renderHiddenCount();
   const folder = item.parentElement?.closest(".mod-folder");
@@ -1420,15 +1468,15 @@ export async function renderMods(all) {
       onRemove: async () => {
         if (!(await confirmRemove(m))) return;
         await run("remove_mod", { id, name: m.name });
-        status(`Removed ${m.name}`);
+        status(t("mods-removed", { count: 1, mod: m.name }));
         await refresh();
       },
       onVersion: async (version) => {
-        status(version ? `Pinning ${m.name} to ${version}…` : `Unpinning ${m.name}…`);
+        status(version ? t("mods-pinning", { mod: m.name, version }) : t("mods-unpinning", { mod: m.name }));
         let profile;
         try {
           profile = await run("set_version", { id, name: m.name, version });
-          status(version ? `Pinned ${m.name} to ${version}` : `${m.name} follows the latest version`);
+          status(version ? t("mods-pinned", { mod: m.name, version }) : t("mods-unpinned", { mod: m.name }));
         } finally {
           // put the dropdown back if it couldn't be saved
           if (profile) showProfile(profile);
@@ -1454,18 +1502,16 @@ export async function renderMods(all) {
   renderHiddenCount();
   showSelection();
   $("#mods-empty").hidden = shown.length > 0;
-  const what = tab.label.toLowerCase();
   $("#mods-empty").replaceChildren(
     ...(mods.length
-      ? [`No ${what} match “${query}”.`]
+      ? [t("mods-no-match", { kind: tab.label, query })]
       : [
-          `No ${what} yet. `,
-          h("button", { type: "button", class: "link", onclick: () => go(() => selectTab(ADD_TAB)) }, "Add some"),
+          t("mods-none-yet", { kind: tab.label }),
+          " ",
+          h("button", { type: "button", class: "link", onclick: () => go(() => selectTab(ADD_TAB)) }, t("mods-add-some")),
         ]),
   );
-  $("#filter-menu > summary").textContent = state.profile.hiddenTags.length
-    ? `Filter (${state.profile.hiddenTags.length})`
-    : "Filter";
+  $("#filter-menu > summary").textContent = t("mods-filter-summary", { count: state.profile.hiddenTags.length });
   renderDependencies(query);
 }
 
@@ -1500,8 +1546,7 @@ function renderDependencies(query) {
   const shown = words ? all.filter((d) => d.name.toLowerCase().includes(words)) : all;
   const replaced = shown.filter((d) => d.replacedBy).length;
   $("#dependencies").hidden = !shown.length;
-  $("#dependencies > summary").textContent =
-    `Dependencies (${shown.length - replaced})` + (replaced ? ` · ${replaced} replaced` : "");
+  $("#dependencies > summary").textContent = t("deps-summary", { count: shown.length - replaced, replaced });
   $("#dependencies-list").replaceChildren(...shown.map(dependencyRow));
 }
 
@@ -1519,12 +1564,12 @@ function dependencyRow(d) {
           { class: "mod-name", title: `${item.name} (${d.key})` },
           h("span", { class: "mod-title" }, item.name),
           // only mods that are off need it, so it isn't deployed
-          d.neededBy.length > 0 && !d.inUse ? h("span", { class: "dependency-off" }, "(Disabled)") : null,
+          d.neededBy.length > 0 && !d.inUse ? h("span", { class: "dependency-off" }, t("deps-disabled")) : null,
         ),
         h(
           "span",
           { class: "needed-by" },
-          d.neededBy.length ? `Needed by ${d.neededBy.join(", ")}` : "Nothing needs it any more",
+          d.neededBy.length ? t("deps-needed-by", { mods: d.neededBy.join(", ") }) : t("deps-unneeded"),
         ),
       ),
     );
@@ -1533,15 +1578,15 @@ function dependencyRow(d) {
   summaryViews.set(d.key, fill);
   const actions = d.replacedBy
     ? [
-        h("span", { class: "muted" }, `Replaced by ${d.replacedBy}`),
+        h("span", { class: "muted" }, t("deps-replaced-by", { mod: d.replacedBy })),
         h(
           "button",
           {
             type: "button",
-            title: `Have the mods that need it use ${d.name} again`,
+            title: t("deps-stop-replacing-title", { mod: d.name }),
             onclick: (e) => stopReplacing(d, e.target),
           },
-          "Stop replacing",
+          t("deps-stop-replacing"),
         ),
       ]
     : [
@@ -1550,10 +1595,10 @@ function dependencyRow(d) {
           "button",
           {
             type: "button",
-            title: "Add it to the main list, so you can pick its version or turn it off",
+            title: t("deps-add-title"),
             onclick: (e) => addDependency(d, e.target),
           },
-          "Add to list",
+          t("deps-add"),
         ),
         replaceMenu(d),
       ];
@@ -1571,15 +1616,15 @@ function dependencyRow(d) {
     const url = d.summary?.url;
     return [
       d.replacedBy
-        ? { label: "Stop replacing", run: () => row.querySelector("button")?.click() }
-        : { label: "Add to list", run: () => row.querySelector("button")?.click() },
+        ? { label: t("deps-stop-replacing"), run: () => row.querySelector("button")?.click() }
+        : { label: t("deps-add"), run: () => row.querySelector("button")?.click() },
       !d.replacedBy && {
-        label: "Replace with",
+        label: t("deps-replace"),
         items: state.profile.mods.map((m) => ({ label: m.name, run: () => replaceWith(d, m) })),
       },
       "-",
-      url && { label: `View on ${sourceName(d.source)}`, title: url, run: () => openExternal(url) },
-      { label: "Copy its id", run: () => copyString(d.key, `Copied ${d.key}`) },
+      url && { label: t("mods-menu-view-on", { source: sourceName(d.source) }), title: url, run: () => openExternal(url) },
+      { label: t("mods-menu-copy-id"), run: () => copyString(d.key, t("mods-copied-id", { id: d.key })) },
     ];
   });
   return row;
@@ -1590,7 +1635,7 @@ function replaceMenu(d) {
   const menu = h(
     "details",
     { class: "menu" },
-    h("summary", { title: "Use a mod from the list in its place, like a fork of it" }, "Replace with"),
+    h("summary", { title: t("deps-replace-title") }, t("deps-replace")),
   );
   const items = h("div", { class: "menu-items" });
   for (const m of state.profile.mods) {
@@ -1625,8 +1670,8 @@ function replaceWith(d, m) {
   return setReplaces(
     m,
     [...(m.replaces ?? []), d.key],
-    `Replacing ${d.name} with ${m.name}…`,
-    `${m.name} stands in for ${d.name}`,
+    t("deps-replacing", { dependency: d.name, mod: m.name }),
+    t("deps-replaced", { dependency: d.name, mod: m.name }),
   );
 }
 
@@ -1638,8 +1683,8 @@ async function stopReplacing(d, button) {
     await setReplaces(
       m,
       (m.replaces ?? []).filter((k) => k !== d.key),
-      `Bringing back ${d.name}…`,
-      `Mods that need ${d.name} use it again`,
+      t("deps-restoring", { dependency: d.name }),
+      t("deps-restored", { dependency: d.name }),
     );
   } catch {
     button.disabled = false;
@@ -1650,10 +1695,10 @@ async function stopReplacing(d, button) {
 async function addDependency(d, button) {
   button.disabled = true;
   const { id } = state.profile;
-  status(`Adding ${d.name}…`);
+  status(t("deps-adding", { mod: d.name }));
   try {
     const added = await run("add_mod", { id, source: d.source, modId: d.id });
-    status(`Added ${added.name} to the list`);
+    status(t("deps-added", { mod: added.name }));
     if (state.profile?.id === id) showProfile(added.profile);
   } catch {
     button.disabled = false;

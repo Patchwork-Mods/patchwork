@@ -8,6 +8,7 @@
 // shown, `state.kindTab`.
 
 import { gameInfo, state } from "./state.js";
+import { t } from "./i18n.js";
 
 /** The first kind tab's key in state.tab. */
 export const MODS_TAB = "mods";
@@ -22,7 +23,7 @@ export function kindTabs() {
   const game = state.game && gameInfo(state.game);
   const byId = new Map((game?.kinds ?? []).map((k) => [k.id, k]));
   const ids = (game?.tabs ?? []).filter((id) => byId.has(id));
-  if (!ids.length) return [{ key: MODS_TAB, label: "Mods", kind: null }];
+  if (!ids.length) return [{ key: MODS_TAB, label: t("kind-mods"), kind: null }];
   return ids.map((id, i) => ({ key: i ? PREFIX + id : MODS_TAB, label: byId.get(id).plural, kind: id }));
 }
 
@@ -32,7 +33,7 @@ export const isKindTab = (key) => key === MODS_TAB || !!key?.startsWith(PREFIX);
 /** The kind tab last shown, if the open game still has it, else the first. */
 export function shownKindTab() {
   const tabs = kindTabs();
-  return tabs.find((t) => t.key === state.kindTab) ?? tabs[0];
+  return tabs.find((tab) => tab.key === state.kindTab) ?? tabs[0];
 }
 
 /**
@@ -44,19 +45,19 @@ export function tabCounts(kinds) {
   const tabs = kindTabs();
   const game = gameInfo(state.game);
   const byId = new Map((game?.kinds ?? []).map((k) => [k.id, k]));
-  const counts = new Map(tabs.map((t) => [t.key, 0]));
+  const counts = new Map(tabs.map((tab) => [tab.key, 0]));
   for (const [kind, n] of Object.entries(kinds ?? {})) {
-    const key = tabs.find((t, i) => i > 0 && t.kind === kind)?.key ?? MODS_TAB;
+    const key = tabs.find((tab, i) => i > 0 && tab.kind === kind)?.key ?? MODS_TAB;
     counts.set(key, counts.get(key) + n);
   }
   return tabs
-    .filter((t) => counts.get(t.key) > 0)
-    .map((t) => {
-      const def = t.kind && byId.get(t.kind);
+    .filter((tab) => counts.get(tab.key) > 0)
+    .map((tab) => {
+      const def = tab.kind && byId.get(tab.kind);
       return {
-        n: counts.get(t.key),
+        n: counts.get(tab.key),
         single: (def?.name ?? "Mod").toLowerCase(),
-        plural: t.label.toLowerCase(),
+        plural: tab.label.toLowerCase(),
       };
     });
 }
@@ -67,7 +68,7 @@ export const kindOf = (m) => m.kind ?? m.sourceKind ?? null;
 /** The key of the kind tab mod `m` is on, of `tabs`. */
 export function tabOf(m, tabs = kindTabs()) {
   const kind = kindOf(m);
-  return tabs.find((t, i) => i > 0 && t.kind === kind)?.key ?? MODS_TAB;
+  return tabs.find((tab, i) => i > 0 && tab.kind === kind)?.key ?? MODS_TAB;
 }
 
 /** Those of `mods` on the kind tab last shown. */

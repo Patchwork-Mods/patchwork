@@ -37,6 +37,17 @@ function pseudo(text) {
   return out;
 }
 
+/**
+ * LOWER(text) puts text in lower case, for a name shown on its own (like a
+ * setting's label, or a tab's) where a language wants it in lower case in
+ * the middle of a sentence: "Saved the { LOWER($label) }". Languages whose
+ * nouns keep their capitals just leave it out.
+ */
+const lower =
+  (tag) =>
+  ([text]) =>
+    typeof text === "string" ? text.toLocaleLowerCase(tag) : text;
+
 let loaded = { lang: "en-US", pseudo: false, files: [] };
 try {
   loaded = await window.__TAURI__.core.invoke("messages");
@@ -58,6 +69,7 @@ for (const file of loaded.files) {
     bundle = new FluentBundle(file.lang, {
       useIsolating: false,
       transform: loaded.pseudo ? pseudo : (s) => s,
+      functions: { LOWER: lower(file.lang) },
     });
     bundles.push(bundle);
   }

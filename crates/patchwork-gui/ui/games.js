@@ -23,7 +23,7 @@ import { applyTheme, renderGameTheme } from "./theme.js";
 import { renderGameAppearance, saveGameAppearance, setGameAppearance } from "./editgame.js";
 import { autosave } from "./autosave.js";
 import { leaveOverview, opensOnOverview, showOverview } from "./overview.js";
-import { lang } from "./i18n.js";
+import { lang, t } from "./i18n.js";
 
 function showScreen(screen) {
   if (screen !== "games" && document.body.dataset.screen === "games") trimOthers();
@@ -234,8 +234,9 @@ async function renderGames() {
   for (const id of cards.keys()) if (!known.has(id)) cards.delete(id);
   $("#games-empty").hidden = shown.length > 0 || !query;
   $("#games-empty").replaceChildren(
-    `No games match “${query}”. `,
-    h("button", { type: "button", class: "link", onclick: openGameDialog }, "Add a game"),
+    t("games-no-match", { query }),
+    " ",
+    h("button", { type: "button", class: "link", onclick: openGameDialog }, t("games-add")),
   );
 }
 
@@ -346,11 +347,13 @@ function gameCard(g, profiles, favorite) {
         gameMeta(profiles),
         opened(profiles)?.keep && opened(profiles).keep !== "off" ? keepChip(profiles) : updatesBadge(profiles),
       ),
-      g.missing ? h("span", { class: "badge", title: `Not found at ${g.install}` }, "Folder missing") : null,
+      g.missing
+        ? h("span", { class: "badge", title: t("games-missing-title", { path: g.install }) }, t("games-missing"))
+        : null,
       g.origin === "user"
-        ? h("span", { class: "badge" }, "Added by you")
+        ? h("span", { class: "badge" }, t("games-added-by-you"))
         : g.origin.endsWith("+ user")
-          ? h("span", { class: "badge" }, "Customized")
+          ? h("span", { class: "badge" }, t("games-customized"))
           : null,
     ),
   );
@@ -365,10 +368,13 @@ function gameCard(g, profiles, favorite) {
  */
 function gameMeta(profiles) {
   if (gameSort === "mods") {
-    const title = profiles.length > 1 ? profiles.map((p) => `${p.name}: ${plural(p.mods, "mod")}`).join("\n") : null;
-    return h("span", { class: "muted", title }, plural(modCount(profiles), "mod"));
+    const title =
+      profiles.length > 1
+        ? profiles.map((p) => t("games-profile-mods", { profile: p.name, count: p.mods })).join("\n")
+        : null;
+    return h("span", { class: "muted", title }, t("games-mods", { count: modCount(profiles) }));
   }
-  return h("span", { class: "muted" }, plural(profiles.length, "profile"));
+  return h("span", { class: "muted" }, t("games-profiles", { count: profiles.length }));
 }
 
 /**
@@ -381,26 +387,16 @@ function updatesBadge(profiles) {
   const p = opened(profiles);
   const n = p?.updates ?? 0;
   if (!n) return null;
-  const has = `${n} mod${n === 1 ? " has" : "s have"} a newer version`;
-  const title = profiles.length > 1 ? `${p.name}: ${has}` : has;
-  return h("span", { class: "game-updates", title }, `${n} update${n === 1 ? "" : "s"}`);
+  const has = t("games-newer-versions", { count: n });
+  const title = profiles.length > 1 ? t("games-for-profile", { profile: p.name, text: has }) : has;
+  return h("span", { class: "game-updates", title }, t("games-updates", { count: n }));
 }
-
-const plural = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
 
 /** How a profile can be kept up to date, as the profile's menu and settings offer it. */
 const KEEP_LEVELS = [
-  { level: "off", label: "Off", title: "Deploy it yourself" },
-  {
-    level: "deploy",
-    label: "Keep deployed",
-    title: "Deploy it again whenever what's deployed falls behind (a sync from another computer, the game updating)",
-  },
-  {
-    level: "update",
-    label: "Update and keep deployed",
-    title: "Also move its mods that follow the latest version to their newest, then deploy it",
-  },
+  { level: "off", label: t("keep-off"), title: t("keep-off-title") },
+  { level: "deploy", label: t("keep-deploy"), title: t("keep-deploy-title") },
+  { level: "update", label: t("keep-update"), title: t("keep-update-title") },
 ];
 
 const when = (at) => new Date(at).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" });
@@ -419,42 +415,42 @@ function keepChip(profiles) {
   let problem = false;
   const lines = [KEEP_LEVELS.find((l) => l.level === p.keep)?.title ?? ""];
   if (keeping.has(p.id)) {
-    text = "Checking…";
+    text = t("keep-chip-checking");
   } else {
     switch (o?.state) {
       case undefined:
       case "off":
-        text = "Kept up to date";
-        lines.push("Not checked yet");
+        text = t("keep-chip-kept");
+        lines.push(t("keep-chip-not-checked"));
         break;
       case "upToDate":
       case "deployed":
-        text = "Up to date";
+        text = t("keep-chip-up-to-date");
         break;
       case "notDeployed":
-        text = "Not deployed";
-        lines.push("Deploy it once and it's kept deployed from then on");
+        text = t("keep-chip-not-deployed");
+        lines.push(t("keep-chip-not-deployed-title"));
         break;
       case "paused":
-        text = "Paused";
-        lines.push(`Paused while ${o.deployed ?? "another profile"} is deployed`);
+        text = t("keep-chip-paused");
+        lines.push(o.deployed ? t("keep-chip-paused-title", { profile: o.deployed }) : t("keep-chip-paused-other-title"));
         break;
       case "waitingForGame":
-        text = o.updated.length ? `${plural(o.updated.length, "update")} waiting` : "Waiting";
-        lines.push("Deploys once the game's closed");
+        text = t("keep-chip-waiting", { count: o.updated.length });
+        lines.push(t("keep-chip-waiting-title"));
         break;
       case "needsYou":
-        text = "Needs attention";
+        text = t("keep-chip-needs-you");
         problem = true;
         lines.push(o.blocker.title, o.blocker.detail);
         break;
       case "failed":
-        text = "Deploy failed";
+        text = t("keep-chip-failed");
         problem = true;
-        lines.push(o.error, "Deploy it again to try again");
+        lines.push(o.error, t("keep-chip-failed-title"));
         break;
       default:
-        text = "Kept up to date";
+        text = t("keep-chip-kept");
     }
   }
   // what it says otherwise is still true while the app's open, but not
@@ -462,13 +458,15 @@ function keepChip(profiles) {
   const background = state.overview.background;
   const onlyWhileOpen = background && !problem && !keeping.has(p.id);
   if (onlyWhileOpen) {
-    text = "Only while open";
-    lines.splice(1, 0, background.detail, "Right-click the game to turn on background updates");
+    text = t("keep-chip-only-while-open");
+    lines.splice(1, 0, background.detail, t("keep-chip-only-while-open-title"));
   }
-  if (r?.skipped?.length) lines.push(`Couldn't update ${r.skipped.map((s) => s.name).join(", ")}`);
-  if (p.keep === "deploy" && p.updates) lines.push(`${plural(p.updates, "mod")} ha${p.updates === 1 ? "s" : "ve"} a newer version`);
-  if (r?.checked) lines.push(`Checked ${when(r.checked)}`);
-  if (r?.lastChange) lines.push(`Last deployed by itself ${when(r.lastChange)}`);
+  if (r?.skipped?.length) {
+    lines.push(t("keep-chip-skipped", { mods: new Intl.ListFormat(lang).format(r.skipped.map((s) => s.name)) }));
+  }
+  if (p.keep === "deploy" && p.updates) lines.push(t("games-newer-versions", { count: p.updates }));
+  if (r?.checked) lines.push(t("keep-chip-checked", { when: when(r.checked) }));
+  if (r?.lastChange) lines.push(t("keep-chip-last-change", { when: when(r.lastChange) }));
   if (profiles.length > 1) lines.unshift(p.name);
   return h(
     "span",
@@ -491,14 +489,14 @@ async function setKeep(g, p, level) {
   } catch {
     return;
   }
-  const name = profilesOf(g.id).length > 1 ? `${g.name}: ${p.name}` : g.name;
+  const name = profilesOf(g.id).length > 1 ? t("games-game-profile", { game: g.name, profile: p.name }) : g.name;
   if (level === "off") {
-    status(`${name} isn't kept up to date any more`);
+    status(t("keep-turned-off", { name }));
     await refreshGames();
     return;
   }
   await offerKeepInBackground(p.id);
-  status(`Keeping ${name} up to date…`);
+  status(t("keep-keeping", { name }));
   await checkNow(g, { ...p, keep: level }, name);
 }
 
@@ -516,7 +514,7 @@ async function turnOnBackground(p) {
     status(errorText(e), true);
     return;
   }
-  status("Background updates are on");
+  status(t("keep-background-on"));
   await refreshGames();
 }
 
@@ -530,36 +528,32 @@ async function checkNow(g, p, name = g.name) {
     return;
   }
   if (passes === null) {
-    status("Something else is deploying; it'll be checked again shortly", true);
+    status(t("keep-busy"), true);
     return;
   }
   const pass = passes.find((x) => x.id === p.id);
-  if (pass?.error) status(`Couldn't keep ${name} up to date: ${pass.error}`, true);
-  else if (pass?.outcome) status(`${name} ${describeOutcome(pass.outcome)}`, ["needsYou", "failed"].includes(pass.outcome.state));
+  if (pass?.error) status(t("keep-error", { name, error: pass.error }), true);
+  else if (pass?.outcome) status(describeOutcome(name, pass.outcome), ["needsYou", "failed"].includes(pass.outcome.state));
 }
 
-/** What a pass came to, after the profile's name, as core's KeepOutcome::describe says it. */
-function describeOutcome(o) {
-  switch (o.state) {
-    case "upToDate":
-      return "is up to date";
-    case "notDeployed":
-      return "isn't deployed; deploy it once and it's kept deployed";
-    case "paused":
-      return `is paused while ${o.deployed ?? "another profile"} is deployed`;
-    case "waitingForGame":
-      return o.updated.length
-        ? `has ${plural(o.updated.length, "update")} waiting for the game to close`
-        : "has changes waiting for the game to close";
-    case "deployed":
-      return o.updated.length ? `was deployed with ${plural(o.updated.length, "update")}` : "was deployed again";
-    case "needsYou":
-      return `can't be kept up to date: ${o.blocker.title}`;
-    case "failed":
-      return `couldn't be deployed: ${o.error}`;
-    default:
-      return "isn't kept up to date";
-  }
+/** What a pass for `name` came to, as core's KeepOutcome::describe says it. */
+function describeOutcome(name, o) {
+  const outcome = {
+    upToDate: "up-to-date",
+    notDeployed: "not-deployed",
+    paused: o.deployed ? "paused" : "paused-other",
+    waitingForGame: "waiting",
+    deployed: "deployed",
+    needsYou: "needs-you",
+    failed: "failed",
+  }[o.state];
+  return t("keep-outcome", {
+    name,
+    outcome: outcome ?? "off",
+    profile: o.deployed,
+    count: o.updated?.length ?? 0,
+    problem: o.blocker?.title ?? o.error ?? "",
+  });
 }
 
 /** What right-clicking a game on the picker offers. */
@@ -569,13 +563,13 @@ function gameMenu(g) {
   // the profile the card shows, which opening the game opens
   const keep = profiles.length ? opened(profiles) : null;
   return [
-    { label: "Open", run: () => go(() => openGame(g.id)) },
+    { label: t("games-menu-open"), run: () => go(() => openGame(g.id)) },
     profiles.length > 1 && {
-      label: "Open profile",
+      label: t("games-menu-open-profile"),
       items: profiles.map((p) => ({ label: p.name, run: () => go(() => openGame(g.id, p.id)) })),
     },
     keep && {
-      label: profiles.length > 1 ? `Keep ${keep.name} up to date` : "Keep up to date",
+      label: profiles.length > 1 ? t("games-menu-keep-profile", { profile: keep.name }) : t("games-menu-keep"),
       items: [
         ...KEEP_LEVELS.map(({ level, label, title }) => ({
           label,
@@ -585,8 +579,8 @@ function gameMenu(g) {
         })),
         "-",
         {
-          label: "Check now",
-          title: "Deploy it now if it's fallen behind",
+          label: t("games-menu-check-now"),
+          title: t("games-menu-check-now-title"),
           disabled: keep.keep === "off",
           run: () => checkNow(g, keep),
         },
@@ -599,23 +593,27 @@ function gameMenu(g) {
       ],
     },
     profiles.length > 1 && {
-      label: "Update all profiles",
-      title: "Move every mod that follows the latest version to its newest one, in each profile",
+      label: t("games-menu-update-all"),
+      title: t("games-menu-update-all-title"),
       run: () => updateAllProfiles(g, profiles),
     },
     "-",
-    { label: on ? "Unfavorite" : "Favorite", run: () => setFavorite(g, !on) },
-    { label: "Game settings…", run: () => openGameSettings(g.id, "general") },
-    { label: "Edit appearance…", run: () => openGameSettings(g.id, "appearance") },
+    { label: on ? t("games-menu-unfavorite") : t("games-menu-favorite"), run: () => setFavorite(g, !on) },
+    { label: t("games-menu-settings"), run: () => openGameSettings(g.id, "general") },
+    { label: t("games-menu-appearance"), run: () => openGameSettings(g.id, "appearance") },
     g.install && "-",
     g.install && {
-      label: "Open install folder",
+      label: t("games-menu-open-install"),
       title: g.install,
       disabled: g.missing,
       run: () =>
         invoke("open_game_folder", { game: g.id, folder: "install" }).catch((err) => status(String(err), true)),
     },
-    g.install && { label: "Copy install folder path", title: g.install, run: () => copyString(g.install, "Copied the path") },
+    g.install && {
+      label: t("games-menu-copy-install"),
+      title: g.install,
+      run: () => copyString(g.install, t("copied-path")),
+    },
   ];
 }
 
@@ -631,12 +629,12 @@ async function updateAllProfiles(g, profiles) {
   let failed = 0;
   try {
     for (const p of profiles) {
-      status(`Checking ${p.name} for updates…`);
+      status(t("games-update-all-checking", { profile: p.name }));
       const { updates, failures } = await run("preview_updates", { id: p.id, keys: null });
       failed += failures.length;
       for (const f of failures) console.warn(f);
       if (!updates.length) continue;
-      status(`Updating ${p.name}…`);
+      status(t("games-update-all-updating", { profile: p.name }));
       const changes = await run("update_mods", { id: p.id, keys: updates.map((u) => u.key) });
       if (changes.length) touched++;
       mods += changes.length;
@@ -647,11 +645,10 @@ async function updateAllProfiles(g, profiles) {
   } finally {
     refreshGames();
   }
-  const couldnt = failed ? `; couldn't check ${failed} mod${failed === 1 ? "" : "s"}` : "";
   status(
     mods
-      ? `Updated ${mods} mod${mods === 1 ? "" : "s"} in ${touched} profile${touched === 1 ? "" : "s"} of ${g.name}; deploy to apply${couldnt}`
-      : `Everything in ${g.name} is up to date${couldnt}`,
+      ? t("games-update-all-done", { mods, profiles: touched, game: g.name, failed })
+      : t("games-update-all-none", { game: g.name, failed }),
     failed > 0 && !mods,
   );
 }
@@ -660,7 +657,7 @@ const starPath = "M12 2.5l2.9 6 6.6.8-4.9 4.6 1.3 6.5L12 17.2l-5.9 3.2 1.3-6.5-4
 
 /** The star in a card's corner, which pins the game to the top. */
 function favoriteButton(g, on) {
-  const label = on ? `Unfavorite ${g.name}` : `Favorite ${g.name}`;
+  const label = on ? t("games-unfavorite-label", { game: g.name }) : t("games-favorite-label", { game: g.name });
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("aria-hidden", "true");
@@ -672,7 +669,7 @@ function favoriteButton(g, on) {
     {
       type: "button",
       class: "favorite",
-      title: on ? "Unfavorite" : "Favorite: show it above the rest",
+      title: on ? t("games-unfavorite-title") : t("games-favorite-title"),
       "aria-label": label,
       "aria-pressed": String(on),
       onclick: () => setFavorite(g, !on),
@@ -696,8 +693,8 @@ function editButton(g) {
     {
       type: "button",
       class: "edit-game",
-      title: "Change its name, picture or color",
-      "aria-label": `Change how ${g.name} looks`,
+      title: t("games-edit-title"),
+      "aria-label": t("games-edit-label", { game: g.name }),
       onclick: () => openGameSettings(g.id, "appearance"),
     },
     svg,
@@ -748,8 +745,8 @@ function addGameCard() {
       "button",
       { class: "game-card add", onclick: openGameDialog },
       h("div", { class: "game-art", "aria-hidden": "true" }, "+"),
-      h("span", { class: "game-name" }, "Add a game"),
-      h("span", { class: "muted" }, "Set up one patchwork doesn't know yet"),
+      h("span", { class: "game-name" }, t("games-add")),
+      h("span", { class: "muted" }, t("games-add-note")),
     ),
   );
 }
@@ -763,7 +760,7 @@ function addGameCard() {
 export async function detectGames({ quiet = false } = {}) {
   const button = $("#detect-games");
   button.disabled = true;
-  if (!quiet) status("Looking for games…");
+  if (!quiet) status(t("games-detecting"));
   let detected;
   try {
     detected = await invoke("detect_games");
@@ -787,18 +784,23 @@ export async function detectGames({ quiet = false } = {}) {
 function detectedSummary({ added, moved, missing, ambiguous, failed }) {
   const names = (ids) => {
     const shown = ids.slice(0, 3).map((id) => gameInfo(id)?.name ?? id);
-    return ids.length > 3 ? `${shown.join(", ")} and ${ids.length - 3} more` : shown.join(", ");
+    return ids.length > 3
+      ? t("games-names-and-more", { names: shown.join(", "), count: ids.length - 3 })
+      : new Intl.ListFormat(lang).format(shown);
   };
-  const games = (n) => `${n} game${n === 1 ? "" : "s"}`;
+  // each its own sentence, so none has to start lower case
   const parts = [];
-  if (added.length) parts.push(`Found ${games(added.length)}: ${names(added)}`);
-  if (moved.length) parts.push(`found ${names(moved)} in a new folder`);
-  if (ambiguous.length) parts.push(`${names(ambiguous)} found in more than one place; open it to pick`);
-  if (missing.length) parts.push(`couldn't find ${games(missing.length)} where they were set up`);
-  if (failed.length) parts.push(`couldn't set up ${names(failed.map(([id]) => id))}`);
-  if (!parts.length) return "No new games found";
-  const text = parts.join("; ");
-  return text.charAt(0).toUpperCase() + text.slice(1);
+  if (added.length) parts.push(t("games-detected-added", { count: added.length, names: names(added) }));
+  if (moved.length) parts.push(t("games-detected-moved", { count: moved.length, names: names(moved) }));
+  if (ambiguous.length) {
+    parts.push(t("games-detected-ambiguous", { count: ambiguous.length, names: names(ambiguous) }));
+  }
+  if (missing.length) parts.push(t("games-detected-missing", { count: missing.length }));
+  if (failed.length) {
+    parts.push(t("games-detected-failed", { count: failed.length, names: names(failed.map(([id]) => id)) }));
+  }
+  if (!parts.length) return t("games-detected-none");
+  return parts.join(" ");
 }
 
 $("#detect-games").addEventListener("click", () => detectGames());
@@ -860,7 +862,7 @@ function openGameDialog() {
   idEdited = false;
   $("#new-game-error").hidden = true;
   $("#new-game-rulesets").replaceChildren(
-    h("span", {}, "Install rules"),
+    h("span", {}, t("new-game-rulesets")),
     ...state.overview.rulesets.map((r) =>
       h(
         "label",
@@ -868,16 +870,16 @@ function openGameDialog() {
         h("input", { type: "checkbox", name: "rulesets", value: r }),
         h("span", {}, r),
         r === "bepinex"
-          ? h("small", { class: "muted" }, "most Thunderstore games")
+          ? h("small", { class: "muted" }, t("new-game-ruleset-bepinex"))
           : r === "recursive-melonloader"
-            ? h("small", { class: "muted" }, "Thunderstore games on MelonLoader 0.7+")
+            ? h("small", { class: "muted" }, t("new-game-ruleset-melonloader"))
             : null,
       ),
     ),
   );
   if (!state.overview.rulesets.length) {
     $("#new-game-rulesets").append(
-      h("p", { class: "muted hint" }, "No shared rules are installed; files go in as they are."),
+      h("p", { class: "muted hint" }, t("new-game-no-rulesets")),
     );
   }
   $("#game-dialog").showModal();
@@ -925,7 +927,7 @@ gameForm.addEventListener("submit", async (e) => {
   }
   $("#game-dialog").close();
   await go(() => openGame(game.id));
-  status(error ?? `Added ${game.name}`, !!error);
+  status(error ?? t("new-game-added", { game: game.name }), !!error);
 });
 
 // "Browse…" next to a folder field fills in the input it names, in the same form.
@@ -980,8 +982,8 @@ function showRunner() {
   $("#game-settings-runner-note").textContent = picked
     ? (runner?.unavailable ?? "")
     : runner
-      ? "Patchwork uses the first runner that can start the game."
-      : "Nothing can start the game right now.";
+      ? t("game-settings-runner-automatic-note")
+      : t("game-settings-runner-none");
 }
 
 function renderLaunching(settings, install) {
@@ -993,7 +995,7 @@ function renderLaunching(settings, install) {
   const launch = settingsForm.elements.launch;
   $("#game-settings-launch").hidden = options.length < 2;
   launch.replaceChildren(
-    h("option", { value: "" }, "The game's default"),
+    h("option", { value: "" }, t("game-settings-launch-default")),
     ...options.map((o) =>
       h("option", { value: o.id, disabled: !!o.unavailable, title: o.unavailable }, o.name),
     ),
@@ -1004,9 +1006,17 @@ function renderLaunching(settings, install) {
   const automatic = runnerChoices.automatic;
   const runner = settingsForm.elements.runner;
   runner.replaceChildren(
-    h("option", { value: "" }, automatic ? `Automatic (${name(automatic)})` : "Automatic"),
+    h(
+      "option",
+      { value: "" },
+      automatic ? t("game-settings-runner-automatic-is", { runner: name(automatic) }) : t("game-settings-runner-automatic"),
+    ),
     ...runnerChoices.runners.map((r) =>
-      h("option", { value: r.id, title: r.unavailable }, r.unavailable ? `${r.name} (unavailable)` : r.name),
+      h(
+        "option",
+        { value: r.id, title: r.unavailable },
+        r.unavailable ? t("game-settings-runner-unavailable", { runner: r.name }) : r.name,
+      ),
     ),
   );
   runner.value = install.runner ?? "";
@@ -1026,7 +1036,6 @@ function renderLaunching(settings, install) {
 
 settingsForm.elements.runner.addEventListener("change", showRunner);
 
-const rootOrigins = { set: "", definition: "", prefix: " in the Wine prefix" };
 
 function rootField(root, set) {
   const id = `game-settings-root-${root.id}`;
@@ -1034,7 +1043,13 @@ function rootField(root, set) {
   return h(
     "div",
     { class: "field" },
-    h("label", { for: id }, root.id, " ", h("small", { class: "muted" }, `for ${root.allow.join(", ")}`)),
+    h(
+      "label",
+      { for: id },
+      root.id,
+      " ",
+      h("small", { class: "muted" }, t("game-settings-root-for", { kinds: new Intl.ListFormat(lang).format(root.allow) })),
+    ),
     h(
       "div",
       { class: "row" },
@@ -1043,12 +1058,18 @@ function rootField(root, set) {
         name,
         value: set ?? "",
         // left empty, it's wherever patchwork finds it
-        placeholder: root.path ? `Found automatically: ${root.path}` : "Not found",
-        title: root.path ? `Found${rootOrigins[root.origin] ?? ""}: ${root.path}` : "",
+        placeholder: root.path ? t("game-settings-found", { path: root.path }) : t("game-settings-not-found"),
+        title: root.path
+          ? t("game-settings-root-found", { path: root.path, prefix: root.origin === "prefix" ? "yes" : "no" })
+          : "",
         autocomplete: "off",
       }),
-      h("button", { type: "button", "data-browse": name }, "Browse…"),
-      h("button", { type: "button", "data-open-folder": root.id, title: `Open the ${root.id} folder` }, "Open"),
+      h("button", { type: "button", "data-browse": name }, t("browse")),
+      h(
+        "button",
+        { type: "button", "data-open-folder": root.id, title: t("game-settings-root-open-title", { root: root.id }) },
+        t("open"),
+      ),
     ),
     root.path ? null : h("small", { class: "muted" }, root.problem),
   );
@@ -1078,7 +1099,7 @@ async function fillGeneral(id) {
   settingsForm.elements.path.value = settingsForm.elements.path.defaultValue;
   const link = settingsForm.elements.link;
   const defaultLabel = [...link.options].find((o) => o.value === settings.defaultLink)?.text;
-  link.options[0].text = `Default (${defaultLabel ?? settings.defaultLink})`;
+  link.options[0].text = t("game-settings-link-default", { link: defaultLabel ?? settings.defaultLink });
   link.value = settings.install?.link ?? "";
   deployerSettings = settings.deployer;
   $("#game-settings-deployer").replaceChildren(
@@ -1092,12 +1113,14 @@ async function fillGeneral(id) {
   $("#game-settings-prefix").hidden = !settings.usesPrefix;
   settingsForm.elements.prefix.defaultValue = install.prefix ?? "";
   settingsForm.elements.prefix.value = settingsForm.elements.prefix.defaultValue;
-  settingsForm.elements.prefix.placeholder = settings.prefix ? `Found automatically: ${settings.prefix}` : "Not found";
+  settingsForm.elements.prefix.placeholder = settings.prefix
+    ? t("game-settings-found", { path: settings.prefix })
+    : t("game-settings-not-found");
   $("#game-settings-root-list").replaceChildren(
     ...rootSettings.map((r) => rootField(r, install.roots?.[r.id])),
   );
-  $("#game-settings-title").textContent = `${game.name} settings`;
-  $("#game-settings-env").textContent = env?.summary ? `Installed: ${env.summary}` : "";
+  $("#game-settings-title").textContent = t("game-settings-title-game", { game: game.name });
+  $("#game-settings-env").textContent = env?.summary ? t("game-settings-env", { summary: env.summary }) : "";
   $("#game-settings-env").hidden = !env?.summary;
   savedGeneral = readGeneral();
 }
@@ -1149,7 +1172,7 @@ function readGeneral() {
   const path = settingsForm.elements.path.value.trim();
   // a game that isn't set up can still have its appearance changed
   if (!path && !shownInstall.path) return null;
-  if (!path) throw new Error("The install folder can't be empty.");
+  if (!path) throw new Error(t("game-settings-path-empty"));
   return {
     path,
     link: settingsForm.elements.link.value || null,

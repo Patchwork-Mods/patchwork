@@ -253,7 +253,7 @@ saving.watch($("#settings-sources"), (input) => {
   const found = settingOf(input);
   if (!found) return false;
   const { source, setting } = found;
-  const name = `${source.name} ${setting.label.toLowerCase()}`;
+  const name = t("settings-source-setting-label", { source: source.name, label: setting.label });
   return saving.change(
     name,
     async () => {

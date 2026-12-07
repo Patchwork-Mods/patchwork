@@ -19,7 +19,7 @@
 //       </header>
 //       <div data-panel="general">…</div>          shown with its tab
 //       <p class="error settings-error" hidden></p>
-//       (fields' labels say what changed, or data-label="…" where they don't read well)
+//       (fields' labels say what changed, or data-label="message-id" where they don't read well)
 //       <div class="row end">                     a dialog's (a page has Back instead)
 //         <small class="muted settings-saved"></small>   flashes "Saved ✓" on each save
 //         <button type="button" value="cancel">Close</button>
@@ -38,6 +38,7 @@
 import { h } from "./dom.js";
 import { errorText, status } from "./state.js";
 import { openPage } from "./page.js";
+import { t } from "./i18n.js";
 
 /** How many changes each history keeps to undo. */
 const KEPT = 100;
@@ -93,12 +94,12 @@ class Autosave {
 
     this.undoButton = h(
       "button",
-      { type: "button", class: "icon-action", "aria-label": "Undo", onclick: () => this.step(false) },
+      { type: "button", class: "icon-action", "aria-label": t("autosave-undo"), onclick: () => this.step(false) },
       icon("M9 14L4 9l5-5", "M4 9h10.5a5.5 5.5 0 0 1 0 11H11"),
     );
     this.redoButton = h(
       "button",
-      { type: "button", class: "icon-action", "aria-label": "Redo", onclick: () => this.step(true) },
+      { type: "button", class: "icon-action", "aria-label": t("autosave-redo"), onclick: () => this.step(true) },
       icon("M15 14l5-5-5-5", "M20 9H9.5a5.5 5.5 0 0 0 0 11H13"),
     );
     dialog
@@ -195,7 +196,8 @@ class Autosave {
   }
 
   /**
-   * Saves a change to `label` (what's changed, like "install folder") by
+   * Saves a change to `label` (what's changed, as a sentence has it, like
+   * "install folder"; see labelOf()) by
    * running `work` in turn. `work` resolves to null if there was nothing
    * to save, or else to how to take it back, `{ undo, redo }`, without
    * which it can't be undone; it can say what to show with `message` too,
@@ -212,13 +214,13 @@ class Autosave {
       saved = await this.queue(work);
     } catch (err) {
       this.showError(err);
-      status(`Couldn't save the ${label}`, true);
+      status(t("autosave-save-failed", { label }), true);
       return false;
     }
     if (!saved) return false;
     if (saved.undo) this.record({ label, tab, undo: saved.undo, redo: saved.redo }, history);
     else this.flashSaved();
-    status(saved.message ?? `Saved the ${label}`);
+    status(saved.message ?? t("autosave-saved", { label }));
     // its own errors are in the status bar already
     if (saved.afterwards) await this.queue(saved.afterwards).catch(() => {});
     return true;
@@ -260,10 +262,10 @@ class Autosave {
         to.push(change);
         return change;
       });
-      if (change) status(`${redo ? "Redid" : "Undid"} the change to the ${change.label}`);
+      if (change) status(t(redo ? "autosave-redid" : "autosave-undid", { label: change.label }));
     } catch (err) {
       this.showError(err);
-      status(`Couldn't ${redo ? "redo" : "undo"} that`, true);
+      status(t(redo ? "autosave-redo-failed" : "autosave-undo-failed"), true);
     } finally {
       this.showButtons();
     }
@@ -273,7 +275,7 @@ class Autosave {
   flashSaved() {
     if (!this.saved) return;
     clearTimeout(this.savedTimer);
-    this.saved.textContent = "Saved ✓";
+    this.saved.textContent = t("autosave-flash");
     this.saved.classList.remove("flash");
     // restarts the fade for a save straight after another
     void this.saved.offsetWidth;
@@ -289,10 +291,12 @@ class Autosave {
     const next = { undo: done.at(-1), redo: undone.at(-1) };
     this.undoButton.disabled = !next.undo;
     this.redoButton.disabled = !next.redo;
-    this.undoButton.title = next.undo ? `Undo the change to the ${next.undo.label} (Ctrl+Z)` : "Nothing to undo";
+    this.undoButton.title = next.undo
+      ? t("autosave-undo-title", { label: next.undo.label })
+      : t("autosave-nothing-to-undo");
     this.redoButton.title = next.redo
-      ? `Redo the change to the ${next.redo.label} (Ctrl+Shift+Z)`
-      : "Nothing to redo";
+      ? t("autosave-redo-title", { label: next.redo.label })
+      : t("autosave-nothing-to-redo");
   }
 
   /**
@@ -344,10 +348,11 @@ class Autosave {
     if (el && this.form.contains(el)) el.focus({ focusVisible: false });
   }
 
-  /** What `field` is called, for saying what changed: its data-label, or
-   *  else its label. */
+  /** What `field` is called, for saying what changed: its data-label (a
+   *  message's id), or else its label, as a sentence has it (see
+   *  autosave-field). */
   labelOf(field) {
-    if (field.dataset.label) return field.dataset.label;
+    if (field.dataset.label) return t(field.dataset.label);
     const label =
       (field.id && this.form.querySelector(`label[for="${CSS.escape(field.id)}"]`)) || field.closest("label");
     // the label's own words, not its notes or the field itself
@@ -356,7 +361,8 @@ class Autosave {
         .filter((n) => n.nodeType === Node.TEXT_NODE || !n.matches("small, input, select, textarea, button"))
         .map((n) => n.textContent)
         .join("");
-    const text = (label && words(label).trim()) || field.getAttribute("aria-label") || "setting";
-    return text.trim().replace(/\s+/g, " ").toLowerCase();
+    const text = (label && words(label).trim()) || field.getAttribute("aria-label");
+    if (!text) return t("autosave-setting");
+    return t("autosave-field", { label: text.trim().replace(/\s+/g, " ") });
   }
 }

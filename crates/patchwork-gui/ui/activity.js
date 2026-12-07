@@ -65,7 +65,7 @@ import { openGame } from "./games.js";
 import { issueAction, openProfile } from "./profile.js";
 import { go } from "./nav.js";
 import { revealMod } from "./mods.js";
-import { lang } from "./i18n.js";
+import { lang, t } from "./i18n.js";
 
 /** How many events are kept. */
 const KEPT = 100;
@@ -316,14 +316,11 @@ function renderButton() {
   button.querySelector(".activity-label").hidden = !!(needs.length || busy || news.length);
   const lines = [];
   if (needs.length) {
-    const what = errors
-      ? `${needs.length} problem${needs.length === 1 ? "" : "s"}, ${errors} stopping a deploy`
-      : `${needs.length} thing${needs.length === 1 ? "" : "s"} to look at`;
-    lines.push(`${what}: ${needs[0].message}${needs.length > 1 ? " …" : ""}`);
+    lines.push(t("status-activity-problems", { count: needs.length, errors, message: needs[0].message }));
   }
-  if (busy) lines.push(`${busy} download${busy === 1 ? "" : "s"} running or waiting on you`);
-  if (news.length) lines.push(`${news.length} new: ${news[0].message}${news.length > 1 ? " …" : ""}`);
-  button.title = lines.join("\n") || "Activity: what's happened lately, and what needs you";
+  if (busy) lines.push(t("status-activity-downloads", { count: busy }));
+  if (news.length) lines.push(t("status-activity-news", { count: news.length, message: news[0].message }));
+  button.title = lines.join("\n") || t("status-activity-title");
 }
 
 $("#status-activity").addEventListener("click", () => {

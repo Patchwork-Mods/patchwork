@@ -15,7 +15,7 @@
 // crash report it saved, if it says. Play's menu opens that for the last
 // start too.
 
-import { activity, errorText, invoke, invokeResolving, listen, run, state, status } from "./state.js";
+import { activity, Cancelled, errorText, invoke, invokeResolving, listen, run, state, status } from "./state.js";
 import { $, h } from "./dom.js";
 import { cancelJob, deployFirst } from "./deploy.js";
 import { signIn } from "./accounts.js";
@@ -204,7 +204,7 @@ async function play(option) {
   } catch (e) {
     // as run() would, but kept with the way to its log
     const message = errorText(e);
-    if (!message.startsWith("Cancelled")) {
+    if (!(e instanceof Cancelled)) {
       status(message, true, { record: false });
       const action = { type: "gameLog", game: p.game };
       activity.event({ kind: "game", game: p.game, profile: p.id, message, failed: true, action });

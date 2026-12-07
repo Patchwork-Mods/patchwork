@@ -6,7 +6,7 @@ import { $, h } from "./dom.js";
 import { openProfile } from "./profile.js";
 import { renderMods } from "./mods.js";
 import { asLink } from "./addlink.js";
-import { lang } from "./i18n.js";
+import { lang, t } from "./i18n.js";
 
 // Filtering. Mods with any of the profile's hiddenTags go in a collapsed
 // section under the rest, which keeps things like libraries out of the way
@@ -16,12 +16,12 @@ import { lang } from "./i18n.js";
 
 const filterMenu = $("#filter-menu");
 
-const lower = (tags) => tags.map((t) => t.toLowerCase());
+const lower = (tags) => tags.map((tag) => tag.toLowerCase());
 export const modTags = (m) => m.summary?.categories?.map((c) => c.name) ?? [];
 
 export function isHidden(m) {
   const hidden = lower(state.profile.hiddenTags);
-  return hidden.length > 0 && lower(modTags(m)).some((t) => hidden.includes(t));
+  return hidden.length > 0 && lower(modTags(m)).some((tag) => hidden.includes(tag));
 }
 
 /**
@@ -35,7 +35,7 @@ function renderFilterMenu() {
     // the same tag can be spelled differently by different sources
     for (const tag of new Set(lower(modTags(m)))) {
       const entry = counts.get(tag) ?? {
-        name: modTags(m).find((t) => t.toLowerCase() === tag),
+        name: modTags(m).find((name) => name.toLowerCase() === tag),
         n: 0,
       };
       entry.n++;
@@ -50,12 +50,12 @@ function renderFilterMenu() {
   const items = filterMenu.querySelector(".menu-items");
   if (!tags.length) {
     items.replaceChildren(
-      h("p", { class: "muted menu-note" }, "No tags yet. They show up once the mods' details have loaded."),
+      h("p", { class: "muted menu-note" }, t("mods-filter-no-tags")),
     );
     return;
   }
   items.replaceChildren(
-    h("p", { class: "muted menu-note" }, "Hide mods tagged:"),
+    h("p", { class: "muted menu-note" }, t("mods-filter-hide")),
     ...tags.map((tag) =>
       h(
         "label",
@@ -74,7 +74,7 @@ function renderFilterMenu() {
 
 async function setHidden(tag, hide) {
   const p = state.profile;
-  const tags = p.hiddenTags.filter((t) => t.toLowerCase() !== tag.toLowerCase());
+  const tags = p.hiddenTags.filter((name) => name.toLowerCase() !== tag.toLowerCase());
   if (hide) tags.push(tag);
   await run("set_hidden_tags", { id: p.id, tags });
   if (state.profile !== p) return;
@@ -175,19 +175,22 @@ document.addEventListener("keydown", (e) => {
 
 const sortMenu = $("#sort-menu");
 
-async function sortMods(keys, label) {
+/** Sorts by `keys`, which are also what the messages saying so go by. */
+async function sortMods(keys) {
   const id = state.profile.id;
+  // as a Fluent variant key: "updated:desc name" is updated-desc_name
+  const sort = keys.join("_").replaceAll(":", "-");
   sortMenu.open = false;
   sortMenu.setAttribute("aria-busy", "true");
-  status(`Sorting by ${label}…`);
+  status(t("mods-sorting", { sort }));
   try {
     const before = await run("sort_mods", { id, keys });
     await openProfile(id);
     if (!before) {
-      status(`Already sorted by ${label}`);
+      status(t("mods-sorted-already", { sort }));
       return;
     }
-    status(`Sorted by ${label}`);
+    status(t("mods-sorted", { sort }));
   } finally {
     sortMenu.removeAttribute("aria-busy");
   }
@@ -212,10 +215,7 @@ sortMenu.addEventListener("toggle", () => {
 });
 
 for (const item of sortMenu.querySelectorAll("[data-keys]")) {
-  const label = item.firstChild.textContent.trim().toLowerCase();
-  item.addEventListener("click", () =>
-    sortMods(item.dataset.keys.split(" "), label).catch(() => {}),
-  );
+  item.addEventListener("click", () => sortMods(item.dataset.keys.split(" ")).catch(() => {}));
 }
 
 // <details> doesn't close by itself when you click elsewhere or press Escape.

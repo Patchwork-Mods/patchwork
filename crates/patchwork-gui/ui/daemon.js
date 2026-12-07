@@ -10,7 +10,7 @@ import { activity, invoke, run, status } from "./state.js";
 import { $, ago, h } from "./dom.js";
 import { refresh } from "./profile.js";
 import { autosave } from "./autosave.js";
-import { lang } from "./i18n.js";
+import { lang, t } from "./i18n.js";
 
 /** Settings, where the Background tab is, for undoing its changes. */
 const saving = () => autosave($("#settings-dialog"));
@@ -149,8 +149,8 @@ function recordCheckbox(label, save, on) {
 
 /** What a task's checkbox is called, for undoing it. */
 const taskLabel = (input) => {
-  const name = input.closest("label")?.querySelector("span")?.textContent ?? "task";
-  return `“${name}” setting`;
+  const name = input.closest("label")?.querySelector("span")?.textContent;
+  return name ? t("daemon-task-label", { name }) : t("autosave-setting");
 };
 
 function setTask(id, input) {
@@ -179,7 +179,7 @@ $("#daemon-enabled").addEventListener("change", async (e) => {
   input.disabled = true;
   try {
     await saving().queue(() => save(input.checked));
-    recordCheckbox("“Work in the background” setting", save, input.checked);
+    recordCheckbox(t("daemon-task-label", { name: t("settings-daemon-enabled") }), save, input.checked);
     daemonChanged();
     status(input.checked ? "Turned on; it starts once Patchwork is closed" : "Turned off; it won't do anything in the background");
   } catch (err) {
@@ -190,7 +190,7 @@ $("#daemon-enabled").addEventListener("change", async (e) => {
   } finally {
     input.disabled = false;
     list.classList.toggle("off", !input.checked);
-    for (const t of tasks()) t.disabled = !input.checked || !!t.dataset.busy;
+    for (const task of tasks()) task.disabled = !input.checked || !!task.dataset.busy;
     greyNotifies();
   }
 });
@@ -229,10 +229,12 @@ function show({ installed, running, version }) {
   $("#daemon-log").textContent = running ? `Everything it does is logged to ${running.log}` : "";
 
   $("#daemon-install").hidden = !!installed && !!running;
-  $("#daemon-install").textContent = installed ? "Start" : "Install";
+  // what it does is kept apart from what it says, which is in the user's language
+  $("#daemon-install").dataset.action = installed ? "start" : "install";
+  $("#daemon-install").textContent = installed ? t("settings-daemon-start") : t("settings-daemon-install");
   $("#daemon-restart").hidden = !outdated;
   $("#daemon-uninstall").hidden = !installed && !running;
-  $("#daemon-uninstall").textContent = installed ? "Uninstall" : "Stop";
+  $("#daemon-uninstall").textContent = installed ? t("settings-daemon-uninstall") : t("settings-daemon-stop");
   $("#daemon-error").hidden = true;
 }
 
@@ -257,7 +259,7 @@ async function act(command, doing, done, failed) {
 }
 
 $("#daemon-install").addEventListener("click", () => {
-  if ($("#daemon-install").textContent === "Start") {
+  if ($("#daemon-install").dataset.action === "start") {
     act("daemon_restart", "Starting…", "Started background sync", "Couldn't start background sync");
   } else {
     act(

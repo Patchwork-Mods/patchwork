@@ -128,7 +128,8 @@ mod tests {
     }
 
     /// Every id the window asks for, with `t("…")` in its scripts or
-    /// `data-l10n-id="…"` in index.html, is in the English file.
+    /// `data-l10n-id="…"` in index.html (or `data-label="…"`, which names
+    /// a field for autosave.js), is in the English file.
     #[test]
     fn window_messages_are_there() {
         let ids = i18n::ids(GUI);
@@ -138,7 +139,7 @@ mod tests {
             let path = entry.unwrap().path();
             let used = match path.extension().and_then(|e| e.to_str()) {
                 Some("js") => ["t(", "\"data-l10n-id\": "].as_slice(),
-                Some("html") => ["data-l10n-id="].as_slice(),
+                Some("html") => ["data-l10n-id=", "data-label="].as_slice(),
                 _ => continue,
             };
             let source = std::fs::read_to_string(&path).unwrap();
