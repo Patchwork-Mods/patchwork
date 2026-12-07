@@ -330,6 +330,7 @@ impl ConfigFormat for BepInExConfig {
                     title: section.name.clone(),
                     kind: GroupKind::Fields { fields },
                     defaulted: true,
+                    within: Vec::new(),
                 }),
             }
         }

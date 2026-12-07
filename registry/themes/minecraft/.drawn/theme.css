@@ -689,6 +689,17 @@ fieldset {
   border-radius: 0;
 }
 
+/* The options dialog's groups (a mod's choices, a config file's or shader
+   pack's settings) are wells in the panel, not the page's dark ground
+   under the panel's dark text. Each one nested in another is a shade
+   deeper. */
+#options-dialog .options-group {
+  background: rgb(0 0 0 / 0.06);
+  border: 2px solid #8b8b8b;
+  border-radius: 0;
+  box-shadow: inset 1px 1px 0 rgb(0 0 0 / 0.12);
+}
+
 /* Settings pages (Settings, a game's settings, Activity) fill the window
    in place of the game, so they're the game's options screen rather than
    a panel: dirt behind white text, the header on darkened stone, and

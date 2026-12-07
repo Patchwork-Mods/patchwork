@@ -356,6 +356,7 @@ impl ModOptions for Manifest {
                             .collect(),
                     },
                     defaulted: !saved,
+                    within: Vec::new(),
                 });
                 answered.push(Answer::picks(VARIANT, pick.into_iter().collect()));
             }
@@ -372,6 +373,7 @@ impl ModOptions for Manifest {
                             .collect(),
                     },
                     defaulted: !saved,
+                    within: Vec::new(),
                 });
                 answered.push(Answer::picks(
                     OPTIONS,
@@ -404,6 +406,7 @@ impl ModOptions for Manifest {
                                     .collect(),
                             },
                             defaulted: !picked.picks.contains_key(&o.name),
+                            within: Vec::new(),
                         });
                     }
                     answered.push(Answer::picks(id, pick.into_iter().collect()));

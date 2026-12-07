@@ -86,6 +86,7 @@ fn answers_go_to_groups_in_order() {
         title: "G".to_owned(),
         kind: fields(max),
         defaulted: false,
+        within: Vec::new(),
     };
     let form = Form {
         pages: vec![Page {
@@ -117,6 +118,7 @@ fn frontends_get_plain_json() {
             })],
         },
         defaulted: true,
+        within: Vec::new(),
     };
     let json = serde_json::to_value(&group).unwrap();
     assert_eq!(json["kind"], "fields");
@@ -133,4 +135,56 @@ fn frontends_get_plain_json() {
     // and answers that only pick look as they did
     let picks = serde_json::to_string(&Answer::picks("g", vec!["a".to_owned()])).unwrap();
     assert_eq!(picks, r#"{"group":"g","items":["a"]}"#);
+}
+
+#[test]
+fn presets_match_the_fields_in_groups_with_their_id() {
+    let named = |id: &str, value: Value| Field {
+        id: id.to_owned(),
+        value,
+        ..field(FieldKind::Toggle)
+    };
+    let preset = |id: &str, values: &[(&str, bool)]| Preset {
+        id: id.to_owned(),
+        title: id.to_owned(),
+        description: None,
+        values: values
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), Value::Bool(*v)))
+            .collect(),
+    };
+    let presets = Field {
+        id: "preset".to_owned(),
+        value: text("stale"),
+        ..field(FieldKind::Preset {
+            presets: vec![
+                preset("off", &[("a", false), ("b", false)]),
+                preset("a", &[("a", true)]),
+                preset("all", &[("a", true), ("b", true)]),
+            ],
+        })
+    };
+    let group = |id: &str, fields: Vec<Field>| Group {
+        id: id.to_owned(),
+        title: String::new(),
+        kind: GroupKind::Fields { fields },
+        defaulted: false,
+        within: Vec::new(),
+    };
+    let matched = |a: bool, b: bool| {
+        let mut groups = vec![
+            group("", vec![presets.clone(), named("a", Value::Bool(a))]),
+            group("", vec![named("b", Value::Bool(b))]),
+            // another group's `a` doesn't count
+            group("other", vec![named("a", Value::Bool(!a))]),
+        ];
+        match_presets(&mut groups);
+        groups[0].fields()[0].value.clone()
+    };
+    assert_eq!(matched(false, false), text("off"));
+    // the first that matches
+    assert_eq!(matched(true, true), text("a"));
+    assert_eq!(matched(false, true), text(""));
+
+    assert!(presets.check(&text("off")).is_err());
 }

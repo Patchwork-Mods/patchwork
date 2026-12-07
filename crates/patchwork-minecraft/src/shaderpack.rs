@@ -21,16 +21,26 @@
 //! - `sliders=` in `shaders.properties` lists the options shown as
 //!   sliders, which frontends are told of ([`FieldKind::Choice`]'s
 //!   `slider`).
+//! - `profile.<NAME>=` in `shaders.properties` is a preset of option
+//!   values (`OPT:value`, `OPT=value`, `TOGGLE`, `!TOGGLE`, and
+//!   `profile.<OTHER>` for another preset's), named by `profile.<NAME>=`
+//!   in the lang file. They're a [`FieldKind::Preset`] where `<profile>`
+//!   is on a page (or at the top of the first, if it's on none), which
+//!   is the one whose values the options all have, as in game. Which
+//!   programs a preset turns off (`!program.<name>`) isn't something
+//!   patchwork can set, so it's left out.
 //!
 //! The settings are all in the one group, `""`, shown as a group for each
 //! page, so they're saved by option name alone, wherever they're shown.
+//! A page a link leads to is [`Group::within`] the pages leading there
+//! (other than the main one), so frontends can nest them as the menus are.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{Cursor, Read};
 use std::sync::{Arc, Mutex};
 
 use patchwork_core::config::{Beside, ConfigContext, ConfigFormat, Contents};
-use patchwork_core::options::{Answer, Choice, Field, FieldKind, Group, GroupKind, Value};
+use patchwork_core::options::{Answer, Choice, Field, FieldKind, Group, GroupKind, Preset, Value};
 use patchwork_core::{Error, Result};
 
 /// Reads and writes shader packs' settings files, as the
@@ -95,6 +105,10 @@ impl ConfigFormat for ShaderPackConfig {
     }
 }
 
+/// What a page's list of options has where the presets go, and the id
+/// of their field.
+const PROFILE: &str = "<profile>";
+
 /// What the files that declare options are called.
 const SOURCES: &[&str] = &["fsh", "vsh", "gsh", "csh", "tcs", "tes", "glsl"];
 
@@ -103,9 +117,10 @@ const SOURCES: &[&str] = &["fsh", "vsh", "gsh", "csh", "tcs", "tes", "glsl"];
 pub(crate) struct Pack {
     /// In the order they're declared in, by sorted file path.
     options: Vec<Opt>,
-    /// Each page's title and the options on it, in the order they're
+    /// Each page's title, after those of the pages that lead to it (the
+    /// main page's aside), and the options on it, in the order they're
     /// shown, each option on the first page it's on.
-    pages: Vec<(String, Vec<String>)>,
+    pages: Vec<(Vec<String>, Vec<String>)>,
     /// The page (in `pages`) that the options on no other page go on, if
     /// the pack says (with `*`). Otherwise they aren't shown, unless the
     /// pack has no pages at all.
@@ -114,6 +129,9 @@ pub(crate) struct Pack {
     lang: HashMap<String, String>,
     /// The options the pack shows as sliders (`sliders=`).
     sliders: BTreeSet<String>,
+    /// Its presets (`profile.<NAME>=`), by name, with what they say, in
+    /// the order the pack has them.
+    profiles: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -195,10 +213,18 @@ impl Pack {
             .flat_map(|(_, v)| v.split_whitespace())
             .map(str::to_owned)
             .collect();
+        let profiles = props
+            .iter()
+            .filter_map(|(k, v)| {
+                let name = k.strip_prefix("profile.").filter(|n| !n.contains('.'))?;
+                Some((name.to_owned(), v.clone()))
+            })
+            .collect();
         let mut pack = Self {
             options,
             lang,
             sliders,
+            profiles,
             ..Self::default()
         };
         pack.lay_out(&props);
@@ -221,8 +247,8 @@ impl Pack {
         let mut placed: BTreeSet<String> = BTreeSet::new();
         let mut seen: BTreeSet<&str> = BTreeSet::new();
         // From the main page, each page followed by those it links to.
-        let mut todo: Vec<(&str, String)> = vec![("", String::new())];
-        while let Some((screen, title)) = todo.pop() {
+        let mut todo: Vec<(&str, Vec<String>)> = vec![("", Vec::new())];
+        while let Some((screen, titles)) = todo.pop() {
             if !seen.insert(screen) {
                 continue;
             }
@@ -242,20 +268,20 @@ impl Pack {
                         .map(|n| n.trim_end_matches(['>', ' ']).to_owned())
                         .filter(|n| !n.is_empty())
                         .unwrap_or_else(|| link.to_owned());
-                    let title = match title.is_empty() {
-                        true => name,
-                        false => format!("{title} › {name}"),
-                    };
-                    links.push((link, title));
-                } else if known.contains(token) && placed.insert(token.to_owned()) {
+                    let mut titles = titles.clone();
+                    titles.push(name);
+                    links.push((link, titles));
+                } else if (known.contains(token) || token == PROFILE && !self.profiles.is_empty())
+                    && placed.insert(token.to_owned())
+                {
                     on_page.push(token.to_owned());
                 }
             }
-            let page_title = match title.is_empty() {
-                true => "Main".to_owned(),
-                false => title,
+            let titles = match titles.is_empty() {
+                true => vec!["Main".to_owned()],
+                false => titles,
             };
-            self.pages.push((page_title, on_page));
+            self.pages.push((titles, on_page));
             todo.extend(links.into_iter().rev());
         }
         let rest: Vec<String> = self
@@ -268,10 +294,90 @@ impl Pack {
         // something a pack sets for itself, like which world it's in.
         match self.rest {
             Some(page) => self.pages[page].1.extend(rest),
-            None if screens.is_empty() => self.pages.push(("Options".to_owned(), rest)),
+            None if screens.is_empty() => self.pages.push((vec!["Options".to_owned()], rest)),
             None => {}
         }
+        if !self.profiles.is_empty()
+            && !placed.contains(PROFILE)
+            && let Some((_, opts)) = self.pages.iter_mut().find(|(_, opts)| !opts.is_empty())
+        {
+            opts.insert(0, PROFILE.to_owned());
+        }
         self.pages.retain(|(_, opts)| !opts.is_empty());
+    }
+
+    /// What the preset `name` sets, by option name, with the presets it
+    /// includes (`profile.<OTHER>`) where it includes them and a later
+    /// value for an option winning. Options and values the pack hasn't
+    /// got are left out, as are the presets `seen` (being worked out
+    /// already, which would go round in circles).
+    fn profile_values(&self, name: &str, seen: &mut Vec<String>) -> BTreeMap<String, Value> {
+        let mut values = BTreeMap::new();
+        let Some((_, says)) = self.profiles.iter().find(|(n, _)| n == name) else {
+            return values;
+        };
+        if seen.iter().any(|s| s == name) {
+            return values;
+        }
+        seen.push(name.to_owned());
+        for token in says.split_whitespace() {
+            if let Some(other) = token.strip_prefix("profile.") {
+                values.extend(self.profile_values(other, seen));
+                continue;
+            }
+            let (name, value) = match token.split_once([':', '=']) {
+                Some((name, value)) => (name, value),
+                None => match token.strip_prefix('!') {
+                    Some(name) => (name, "false"),
+                    None => (token, "true"),
+                },
+            };
+            let parsed = self
+                .options
+                .iter()
+                .find(|o| o.name == name)
+                .and_then(|o| o.parse(value));
+            if let Some(value) = parsed {
+                values.insert(name.to_owned(), value);
+            }
+        }
+        seen.pop();
+        values
+    }
+
+    /// The field that picks one of the pack's presets, each setting only
+    /// options that are `shown`.
+    fn presets(&self, shown: &BTreeSet<&str>) -> Field {
+        let presets = self
+            .profiles
+            .iter()
+            .map(|(name, _)| {
+                let mut values = self.profile_values(name, &mut Vec::new());
+                values.retain(|n, _| shown.contains(n.as_str()));
+                Preset {
+                    id: name.clone(),
+                    title: self
+                        .label(&format!("profile.{name}"))
+                        .unwrap_or_else(|| name.clone()),
+                    description: self.label(&format!("profile.{name}.comment")),
+                    values,
+                }
+            })
+            .filter(|p| !p.values.is_empty())
+            .collect();
+        Field {
+            id: PROFILE.to_owned(),
+            title: "Preset".to_owned(),
+            description: Some(
+                "Sets many of the pack's options at once. It's Custom when the options \
+                 don't all match one of them."
+                    .to_owned(),
+            ),
+            kind: FieldKind::Preset { presets },
+            // core works out which matches
+            value: Value::Text(String::new()),
+            default: None,
+        }
     }
 
     /// What the lang file says for `key`, without formatting codes.
@@ -299,20 +405,36 @@ impl Pack {
                 ));
             }
         }
-        for (title, names) in &self.pages {
+        let shown: BTreeSet<&str> = self
+            .pages
+            .iter()
+            .flat_map(|(_, names)| names)
+            .map(String::as_str)
+            .collect();
+        for (titles, names) in &self.pages {
             let fields: Vec<Field> = names
                 .iter()
-                .filter_map(|n| by_name.get(n.as_str()))
-                .map(|opt| self.field(opt, settings.get(&opt.name)))
+                .filter_map(|n| match by_name.get(n.as_str()) {
+                    Some(opt) => Some(self.field(opt, settings.get(&opt.name))),
+                    None => (n == PROFILE).then(|| self.presets(&shown)).filter(
+                        |f| !matches!(&f.kind, FieldKind::Preset { presets } if presets.is_empty()),
+                    ),
+                })
                 .collect();
-            let defaulted = fields.iter().all(|f| f.default.as_ref() == Some(&f.value));
+            let defaulted = fields
+                .iter()
+                .filter(|f| f.default.is_some())
+                .all(|f| f.default.as_ref() == Some(&f.value));
+            let (title, within) = titles.split_last().expect("a page has a title");
             contents.groups.push(Group {
                 id: String::new(),
                 title: title.clone(),
                 kind: GroupKind::Fields { fields },
                 defaulted,
+                within: within.to_vec(),
             });
         }
+        patchwork_core::options::match_presets(&mut contents.groups);
         contents
     }
 

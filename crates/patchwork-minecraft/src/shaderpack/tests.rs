@@ -152,7 +152,7 @@ fn layout(contents: &Contents) -> Vec<(String, Vec<String>)> {
         .map(|g| {
             assert_eq!(g.id, "");
             let ids = g.fields().iter().map(|f| f.id.clone()).collect();
-            (g.title.clone(), ids)
+            (g.full_title(), ids)
         })
         .collect()
 }
@@ -174,6 +174,12 @@ fn options_are_found_in_the_shaders_and_laid_out_on_the_pages() {
             ("extras".to_owned(), ids(&["shadowHardwareFiltering"])),
         ]
     );
+    let effects = &contents.groups[2];
+    assert_eq!(
+        (effects.title.as_str(), &effects.within),
+        ("Éffects", &ids(&["Looks"]))
+    );
+    assert!(contents.groups[1].within.is_empty());
     // Not on any page, or on one nothing links to
     for id in ["shadowMapResolution", "sunPathRotation"] {
         assert!(contents.field("", id).is_none(), "{id}");
@@ -443,4 +449,115 @@ fn properties_files_go_on_past_backslashes_and_unescape() {
 #[test]
 fn formatting_codes_are_left_out_of_names() {
     assert_eq!(plain("§eby §lSixth§rSurge "), "by SixthSurge");
+}
+
+/// The standard pack with presets added to its properties, and their names
+/// to its lang file.
+fn with_presets(dir: &Path) -> Beside {
+    let properties = format!(
+        "{PROPERTIES}\
+profile.LOW = QUALITY:1 !SHADOWS !program.world0/composite1 NOT_THERE:2 QUALITY_TYPO=4
+profile.HIGH = profile.LOW QUALITY=4 SHADOWS BLOOM TONEMAP:nope
+profile.LOOP = profile.LOOP profile.HIGH sunPathRotation:40.0
+profile.NOTHING = NOT_THERE
+"
+    );
+    let lang = format!("{LANG}profile.LOW = §aLow\nprofile.LOW.comment = For slow computers\n");
+    folder(
+        dir,
+        &[
+            ("shaders/settings.glsl", SETTINGS),
+            ("shaders/world0/composite.fsh", USES),
+            ("shaders/shaders.properties", &properties),
+            ("shaders/lang/en_US.lang", &lang),
+        ],
+    )
+}
+
+#[test]
+fn presets_are_where_the_profile_is_with_what_they_set() {
+    let tmp = tempfile::tempdir().unwrap();
+    let contents = read(&with_presets(tmp.path()), "");
+    assert_eq!(layout(&contents)[0].1, ids(&["QUALITY", "<profile>"]));
+    let field = contents.field("", "<profile>").unwrap();
+    assert_eq!(field.default, None);
+    let FieldKind::Preset { presets } = &field.kind else {
+        panic!("{:?}", field.kind);
+    };
+    let found: Vec<_> = presets
+        .iter()
+        .map(|p| (p.id.as_str(), p.title.as_str(), p.values.clone()))
+        .collect();
+    let values = |vs: &[(&str, Value)]| -> BTreeMap<String, Value> {
+        vs.iter()
+            .map(|(k, v)| ((*k).to_owned(), v.clone()))
+            .collect()
+    };
+    let text = |t: &str| Value::Text(t.to_owned());
+    // Options the pack hasn't got, or doesn't show, and values it doesn't
+    // allow are left out; a preset that sets nothing it can is too.
+    let high = values(&[
+        ("QUALITY", text("4")),
+        ("SHADOWS", Value::Bool(true)),
+        ("BLOOM", Value::Bool(true)),
+    ]);
+    assert_eq!(
+        found,
+        vec![
+            (
+                "LOW",
+                "Low",
+                values(&[("QUALITY", text("1")), ("SHADOWS", Value::Bool(false))])
+            ),
+            ("HIGH", "HIGH", high.clone()),
+            ("LOOP", "LOOP", high),
+        ]
+    );
+    assert_eq!(
+        presets[0].description.as_deref(),
+        Some("For slow computers")
+    );
+}
+
+#[test]
+fn the_preset_is_the_one_the_options_all_match() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pack = with_presets(tmp.path());
+    let preset = |file: &str| contents_preset(&read(&pack, file));
+    // The defaults (QUALITY 2) aren't any of them.
+    assert_eq!(preset(""), "");
+    assert_eq!(preset("QUALITY=1\nSHADOWS=false\n"), "LOW");
+    // What a preset doesn't set can be anything.
+    assert_eq!(preset("QUALITY=1\nSHADOWS=false\nFOG=true\n"), "LOW");
+    assert_eq!(preset("QUALITY=4\nBLOOM=true\n"), "HIGH");
+}
+
+fn contents_preset(contents: &Contents) -> String {
+    match &contents.field("", "<profile>").unwrap().value {
+        Value::Text(id) => id.clone(),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn packs_with_presets_but_no_profile_on_a_page_have_them_first() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pack = folder(
+        tmp.path(),
+        &[
+            ("shaders/a.glsl", SETTINGS),
+            ("shaders/b.fsh", USES),
+            (
+                "shaders/shaders.properties",
+                "screen=QUALITY SHADOWS\nprofile.A=QUALITY:4\n",
+            ),
+        ],
+    );
+    let contents = read(&pack, "");
+    assert_eq!(
+        layout(&contents)[0].1,
+        ids(&["<profile>", "QUALITY", "SHADOWS"])
+    );
+    // Presets aren't settings, so they aren't among the file's values.
+    assert!(!contents.values()[""].contains_key("<profile>"));
 }

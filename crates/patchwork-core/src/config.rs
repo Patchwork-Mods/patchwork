@@ -128,11 +128,15 @@ impl Contents {
             .find_map(|g| g.fields().iter().find(|f| f.id == id))
     }
 
-    /// Each setting's value in the file, by group and field id.
+    /// Each setting's value in the file, by group and field id. Presets
+    /// aren't settings, so they're left out.
     pub fn values(&self) -> Edits {
         let mut values = Edits::new();
         for group in &self.groups {
             for field in group.fields() {
+                if matches!(field.kind, crate::options::FieldKind::Preset { .. }) {
+                    continue;
+                }
                 values
                     .entry(group.id.clone())
                     .or_default()

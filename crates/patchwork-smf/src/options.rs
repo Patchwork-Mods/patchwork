@@ -155,6 +155,7 @@ impl ModOptions for SmfOptions {
                     items: checkboxes.into_iter().map(chosen).collect(),
                 },
                 defaulted: defaulted(&layout.checkboxes),
+                within: Vec::new(),
             });
         }
         for name in &layout.selects {
@@ -171,6 +172,7 @@ impl ModOptions for SmfOptions {
                         .collect(),
                 },
                 defaulted: defaulted(name),
+                within: Vec::new(),
             });
         }
 
@@ -211,6 +213,7 @@ impl ModOptions for SmfOptions {
                     items: automatic,
                 },
                 defaulted: false,
+                within: Vec::new(),
             });
         }
 

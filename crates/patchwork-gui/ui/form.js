@@ -27,7 +27,8 @@ let open = null;
 let loads = 0;
 
 /** Past this many groups on a page, they fold away (all but the first),
- * like a shader pack's many pages. */
+ * like a shader pack's many pages. They do too when some are within
+ * others. */
 const FOLD_PAST = 3;
 /** Past this many settings on a page, there's a box to filter them. */
 const FILTER_PAST = 20;
@@ -166,10 +167,9 @@ function render() {
   // Each change draws the form again, so the field that had focus gets it
   // back, as tabbing out of one changes it.
   const focused = document.activeElement?.dataset?.field;
-  const fold = (page?.groups.length ?? 0) > FOLD_PAST;
   $("#options-groups").replaceChildren(
     ...(page
-      ? page.groups.map((g, i) => (g.kind === "fields" ? fieldsView(g, i, fold) : groupView(g, i)))
+      ? groupsView(page.groups)
       : [h("p", { class: "muted" }, "There aren't any options to pick.")]),
     h("p", { id: "options-no-match", class: "muted", hidden: true }, "No settings match."),
   );
@@ -355,16 +355,98 @@ function sharedNote(shared) {
  * pages are all `""`), so it's by title too. */
 const foldKey = (group, index) => JSON.stringify([index, group.id, group.title]);
 
+/** A page's groups, nested in the sections they're `within` (like a
+ * shader pack's menus within menus): a group goes in the one before it
+ * when that's the section it's in, or else in a section that's only a
+ * title, shared with the groups beside it in the same one. */
+function groupsView(groups) {
+  const fold = groups.length > FOLD_PAST || groups.some((g) => g.within?.length);
+  const top = [];
+  // The sections being filled, outermost first: their titles, after
+  // those of the sections they're in, and where what's in them goes.
+  const sections = [];
+  const add = (el) => (sections.length ? sections.at(-1).body.append(el) : top.push(el));
+  const starts = (path, within) =>
+    path.length <= within.length && path.every((t, i) => t === within[i]);
+  groups.forEach((group, index) => {
+    const within = group.within ?? [];
+    while (sections.length && !starts(sections.at(-1).path, within)) sections.pop();
+    for (let depth = sections.at(-1)?.path.length ?? 0; depth < within.length; depth++) {
+      const path = within.slice(0, depth + 1);
+      const section = foldView(JSON.stringify(["section", ...path]), path.at(-1), [], false);
+      add(section);
+      sections.push({ path, body: section.lastChild });
+    }
+    if (group.kind !== "fields") return add(groupView(group, index));
+    const el = fieldsView(group, index, fold, index === 0 && !within.length);
+    add(el);
+    if (el.tagName === "DETAILS") sections.push({ path: [...within, group.title], body: el.lastChild });
+  });
+  // what's changed in a folded group counts what's in those within it
+  for (const el of top.flatMap((t) => [t, ...t.querySelectorAll("details")])) {
+    const count = el.querySelectorAll("[data-changed]").length;
+    if (el.tagName === "DETAILS" && count > 0) {
+      el.firstChild.append(h("small", { class: "muted" }, `${count} changed`));
+    }
+  }
+  return top;
+}
+
+/** A group that folds away under `title`, remembering whether it's open by
+ * `key`, with `children` in it. */
+function foldView(key, title, children, openFirst) {
+  return h(
+    "details",
+    {
+      class: "options-group options-fields",
+      open: open.unfolded.get(key) ?? openFirst,
+      "data-fold": key,
+      "data-open-first": openFirst,
+      // Opening them to show what the filter finds isn't the person's.
+      ontoggle: (e) => {
+        if (!filtering()) open?.unfolded.set(key, e.target.open);
+      },
+    },
+    h("summary", {}, title),
+    h("div", { class: "options-group-body" }, ...children),
+  );
+}
+
+/** What picking `preset` field's preset `id` changes: the values it
+ * sets that the settings (in any group with `group`'s id) aren't at
+ * already. */
+function presetChanges(group, preset, id) {
+  const values = preset.presets.find((p) => p.id === id)?.values ?? {};
+  const now = new Map(
+    open.view.form.pages
+      .flatMap((p) => p.groups)
+      .filter((g) => g.id === group.id)
+      .flatMap((g) => g.fields ?? [])
+      .map((f) => [f.id, JSON.stringify(f.value)]),
+  );
+  return Object.fromEntries(
+    Object.entries(values).filter(([f, v]) => now.get(f) !== JSON.stringify(v)),
+  );
+}
+
 /** Whether a field's at something other than its default. */
 const changed = (field) =>
   field.default != null && JSON.stringify(field.value) !== JSON.stringify(field.default);
 
 /** A group's fields, each with something to set it with that suits it. When
- * `fold`, it folds away, showing how many of them are changed. */
-function fieldsView(group, index, fold) {
+ * `fold`, it folds away (open at first if `openFirst`), and groupsView()
+ * says how many of them are changed. */
+function fieldsView(group, index, fold, openFirst) {
   const fields = group.fields.map((field) => {
+    // A preset isn't a setting: picking one sets what it sets.
     const set = (value) =>
-      answer(group, (a) => ({ ...a, values: { ...a.values, [field.id]: value } }));
+      answer(group, (a) => ({
+        ...a,
+        values: {
+          ...a.values,
+          ...(field.type === "preset" ? presetChanges(group, field, value) : { [field.id]: value }),
+        },
+      }));
     const key = JSON.stringify([group.id, field.id]);
     const control = fieldControl(field, set, key);
     const toggle = field.type === "toggle";
@@ -375,6 +457,7 @@ function fieldsView(group, index, fold) {
       "label",
       {
         class: toggle ? "options-field options-item" : "options-field",
+        "data-changed": changed(field),
         "data-search": [field.title, field.id, field.description]
           .filter(Boolean)
           .join("\n")
@@ -405,27 +488,7 @@ function fieldsView(group, index, fold) {
       ...fields,
     );
   }
-  const key = foldKey(group, index);
-  const count = group.fields.filter(changed).length;
-  return h(
-    "details",
-    {
-      class: "options-group options-fields",
-      open: open.unfolded.get(key) ?? index === 0,
-      "data-fold": key,
-      // Opening them to show what the filter finds isn't the person's.
-      ontoggle: (e) => {
-        if (!filtering()) open?.unfolded.set(key, e.target.open);
-      },
-    },
-    h(
-      "summary",
-      {},
-      group.title,
-      count > 0 && h("small", { class: "muted" }, `${count} changed`),
-    ),
-    h("div", { class: "options-group-body" }, ...fields),
-  );
+  return foldView(foldKey(group, index), group.title, fields, openFirst);
 }
 
 /** The words being filtered by, if any. */
@@ -446,7 +509,7 @@ function filter() {
     any ||= shown > 0;
     if (group.dataset.fold) {
       const unfolded = open.unfolded.get(group.dataset.fold);
-      group.open = words.length ? true : (unfolded ?? group === group.parentNode.firstChild);
+      group.open = words.length ? true : (unfolded ?? "openFirst" in group.dataset);
     }
   }
   $("#options-no-match").hidden = any || !words.length;
@@ -511,6 +574,17 @@ function fieldControl(field, set, key) {
           h("option", { value: c.id, selected: c.id === value }, c.title),
         ),
       );
+    case "preset":
+      // Custom is what it is when the settings match none of them, which
+      // can't be picked.
+      return h(
+        "select",
+        { "data-field": key, onchange: (e) => set(e.target.value) },
+        ...field.presets.map((p) =>
+          h("option", { value: p.id, selected: p.id === value }, p.title),
+        ),
+        h("option", { value: "", selected: !value, disabled: true }, "Custom"),
+      );
     case "color": {
       const rgb = String(value).slice(0, 7);
       const alpha = String(value).slice(7) || "ff";
@@ -573,6 +647,8 @@ function preview(item) {
   if (src) picture.src = src;
   else picture.removeAttribute("src");
   let text = item ? item.description || "No description." : "";
+  const preset = item?.type === "preset" && item.presets.find((p) => p.id === item.value);
+  if (preset) text += `\n\n${preset.title}${preset.description ? `: ${preset.description}` : ""}`;
   if (item && "default" in item && item.default != null) {
     text += `\n\nDefault: ${shown(item, item.default)}`;
   }

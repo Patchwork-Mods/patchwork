@@ -2862,6 +2862,7 @@ impl crate::options::ModOptions for Looks {
                                 .into(),
                         },
                         defaulted: !ctx.saved(),
+                        within: Vec::new(),
                     },
                     Group {
                         id: "extras".to_owned(),
@@ -2881,6 +2882,7 @@ impl crate::options::ModOptions for Looks {
                             }],
                         },
                         defaulted: !ctx.saved(),
+                        within: Vec::new(),
                     },
                 ],
             }],
@@ -4002,6 +4004,7 @@ impl crate::config::ConfigFormat for KeyValues {
                     title: name.to_owned(),
                     kind: GroupKind::Fields { fields: Vec::new() },
                     defaulted: true,
+                    within: Vec::new(),
                 });
             } else if let Some((key, value)) = line.split_once(" = ")
                 && let Some(Group {
@@ -7161,6 +7164,7 @@ impl crate::config::ConfigFormat for BesideValues {
                 title: "Settings".to_owned(),
                 kind: GroupKind::Fields { fields },
                 defaulted: true,
+                within: Vec::new(),
             }],
             warnings: Vec::new(),
         })

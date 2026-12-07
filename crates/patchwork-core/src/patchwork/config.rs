@@ -269,7 +269,7 @@ impl Patchwork {
                 .into_iter()
                 .map(|p| format!("{p}, so it's left as it is")),
         );
-        let groups = contents
+        let mut groups: Vec<_> = contents
             .groups
             .into_iter()
             .map(|mut group| {
@@ -286,6 +286,7 @@ impl Patchwork {
                 group
             })
             .collect();
+        crate::options::match_presets(&mut groups);
         let changed = kept.values().map(BTreeMap::len).sum::<usize>();
         let own = own_config(&loaded);
         let own = edits_in(&own, &path);

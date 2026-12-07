@@ -99,6 +99,7 @@ fn contents() -> Contents {
                 ],
             },
             defaulted: true,
+            within: Vec::new(),
         }],
         warnings: Vec::new(),
     }
@@ -271,6 +272,7 @@ fn groups_can_share_an_id() {
         title: title.to_owned(),
         kind: GroupKind::Fields { fields },
         defaulted: true,
+        within: Vec::new(),
     };
     let contents = Contents {
         title: None,

@@ -177,6 +177,7 @@ fn value_as(kind: &FieldKind, raw: &str) -> Option<Value> {
             .any(|c| c.id == raw)
             .then(|| Value::Text(raw.to_owned())),
         FieldKind::Text { .. } | FieldKind::Color { .. } => Some(Value::Text(raw.to_owned())),
+        FieldKind::Preset { .. } => None,
     }
 }
 
@@ -253,6 +254,7 @@ fn group(id: String, fields: Vec<Field>) -> Group {
         id,
         kind: GroupKind::Fields { fields },
         defaulted: true,
+        within: Vec::new(),
     }
 }
 

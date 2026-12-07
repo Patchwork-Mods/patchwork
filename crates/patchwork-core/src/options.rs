@@ -326,9 +326,23 @@ pub struct Group {
     pub kind: GroupKind,
     /// Nothing's been picked or set in it, so it has the defaults.
     pub defaulted: bool,
+    /// The titles of the sections it's in, outermost first, like a shader
+    /// pack's menus within menus: frontends nest it under them, sharing
+    /// a section with the groups around it that start the same way. A
+    /// section needn't be a group itself.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub within: Vec<String>,
 }
 
 impl Group {
+    /// Its title after those of the sections it's in, like
+    /// `Lighting › Colours › Night`.
+    pub fn full_title(&self) -> String {
+        let mut titles = self.within.clone();
+        titles.push(self.title.clone());
+        titles.join(" › ")
+    }
+
     /// How many of its items can be picked, or `None` if it has fields
     /// instead.
     pub fn pick(&self) -> Option<Pick> {
@@ -485,6 +499,12 @@ impl Field {
                 }
                 Value::Text(text.to_ascii_lowercase())
             }
+            (FieldKind::Preset { .. }, _) => {
+                return Err(format!(
+                    "`{}` is a preset, which isn't set itself: set the settings it sets",
+                    self.title
+                ));
+            }
             _ => return wrong(),
         };
         Ok(checked)
@@ -524,6 +544,14 @@ pub enum FieldKind {
     /// A colour: a [`Value::Text`] like `#ff8800`, or `#ff880080` with
     /// `alpha`.
     Color { alpha: bool },
+    /// Several of the other settings in its group (by [`Group::id`], on any
+    /// page) at once, like a shader pack's Low/Medium/High profiles. It
+    /// isn't a setting itself: frontends set what a preset sets when it's
+    /// picked, and never send the preset's own value back. Its value is a
+    /// [`Value::Text`] that's the first of `presets` whose settings all
+    /// have the values it gives them, or `""` if none do, which core works
+    /// out ([`match_presets`]). It has no default.
+    Preset { presets: Vec<Preset> },
 }
 
 impl FieldKind {
@@ -548,6 +576,10 @@ impl FieldKind {
             }
             FieldKind::Color { alpha: false } => "a colour like #ff8800".to_owned(),
             FieldKind::Color { alpha: true } => "a colour like #ff8800 or #ff880080".to_owned(),
+            FieldKind::Preset { presets } => {
+                let ids: Vec<&str> = presets.iter().map(|p| p.id.as_str()).collect();
+                format!("a preset, one of {}", ids.join(", "))
+            }
         }
     }
 }
@@ -559,6 +591,54 @@ pub struct Choice {
     /// What the field's [`Value::Text`] is when it's chosen.
     pub id: String,
     pub title: String,
+}
+
+/// One of a [`FieldKind::Preset`]'s presets.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Preset {
+    /// What the preset field's [`Value::Text`] is when it's the one that
+    /// matches.
+    pub id: String,
+    pub title: String,
+    pub description: Option<String>,
+    /// What it sets, by [`Field::id`] in the preset's group.
+    pub values: BTreeMap<String, Value>,
+}
+
+/// Sets each [`FieldKind::Preset`] field in `groups` to the preset that
+/// matches the other fields as they are: the first whose values they all
+/// have, looking in every group with the preset's group's id, or `""` if
+/// none matches.
+pub fn match_presets(groups: &mut [Group]) {
+    let mut found: Vec<(usize, usize, Value)> = Vec::new();
+    for (g, group) in groups.iter().enumerate() {
+        for (f, field) in group.fields().iter().enumerate() {
+            let FieldKind::Preset { presets } = &field.kind else {
+                continue;
+            };
+            let value_of = |id: &str| {
+                groups
+                    .iter()
+                    .filter(|other| other.id == group.id)
+                    .flat_map(|other| other.fields())
+                    .find(|other| other.id == id && !matches!(other.kind, FieldKind::Preset { .. }))
+                    .map(|other| &other.value)
+            };
+            let matching = presets.iter().find(|p| {
+                p.values
+                    .iter()
+                    .all(|(id, value)| value_of(id).is_none_or(|v| v == value))
+            });
+            let id = matching.map_or_else(String::new, |p| p.id.clone());
+            found.push((g, f, Value::Text(id)));
+        }
+    }
+    for (g, f, value) in found {
+        if let GroupKind::Fields { fields } = &mut groups[g].kind {
+            fields[f].value = value;
+        }
+    }
 }
 
 /// What a [`Field`] is set to. Frontends send and get plain JSON values.

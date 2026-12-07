@@ -1,5 +1,7 @@
 //! Mod options, mod settings and config files.
 
+use std::collections::BTreeMap;
+
 use anyhow::{Context, Result, bail};
 use patchwork_core::deploy::Dest;
 use patchwork_core::options::{Answer, Field, FieldKind, Form, ItemState, Pick, Value};
@@ -75,9 +77,9 @@ pub(crate) fn find_pick(view: &ModOptionsView, pick: &str) -> Result<Answer> {
     Ok(Answer::picks(g.id.clone(), items))
 }
 
-/// The group and field a `--set` is for, with the value it sets, by the
-/// names the form shows.
-pub(crate) fn find_set(form: &Form, set: &str) -> Result<(String, String, Value)> {
+/// The group a `--set` is for, with the values it sets by field, by the
+/// names the form shows: one, or a preset's.
+pub(crate) fn find_set(form: &Form, set: &str) -> Result<(String, BTreeMap<String, Value>)> {
     let (at, text) = set
         .split_once('=')
         .with_context(|| format!("`{set}` should be SETTING=VALUE"))?;
@@ -94,7 +96,11 @@ pub(crate) fn find_set(form: &Form, set: &str) -> Result<(String, String, Value)
         .iter()
         .filter(|p| page.is_none_or(|page| p.title.eq_ignore_ascii_case(page)))
         .flat_map(|p| &p.groups)
-        .filter(|g| group.is_none_or(|group| g.title.eq_ignore_ascii_case(group)))
+        .filter(|g| {
+            group.is_none_or(|group| {
+                g.title.eq_ignore_ascii_case(group) || g.full_title().eq_ignore_ascii_case(group)
+            })
+        })
         .flat_map(|g| g.fields().iter().map(move |f| (g, f)))
         .filter(|(_, f)| f.title.eq_ignore_ascii_case(name) || f.id == name)
         .collect();
@@ -124,8 +130,18 @@ pub(crate) fn find_set(form: &Form, set: &str) -> Result<(String, String, Value)
             Value::Text(choice.id.clone())
         }
         FieldKind::Text { .. } | FieldKind::Color { .. } => Value::Text(text.to_owned()),
+        FieldKind::Preset { presets } => {
+            let preset = presets
+                .iter()
+                .find(|p| p.title.eq_ignore_ascii_case(text) || p.id == text)
+                .with_context(|| {
+                    let names: Vec<_> = presets.iter().map(|p| p.title.as_str()).collect();
+                    format!("`{}` should be one of {}", field.title, names.join(", "))
+                })?;
+            return Ok((g.id.clone(), preset.values.clone()));
+        }
     };
-    Ok((g.id.clone(), field.id.clone(), value))
+    Ok((g.id.clone(), [(field.id.clone(), value)].into()))
 }
 
 /// `value` as `field` shows it: a choice by its title.
@@ -135,6 +151,10 @@ pub(crate) fn shown(field: &Field, value: &Value) -> String {
             .iter()
             .find(|c| c.id == *id)
             .map_or_else(|| value.to_string(), |c| c.title.clone()),
+        (FieldKind::Preset { presets }, Value::Text(id)) => presets
+            .iter()
+            .find(|p| p.id == *id)
+            .map_or_else(|| "Custom".to_owned(), |p| p.title.clone()),
         _ => value.to_string(),
     }
 }
@@ -282,7 +302,7 @@ fn print_pages(form: &Form) {
         println!("{}", page.title);
         for group in &page.groups {
             let Some(pick) = group.pick() else {
-                println!("  {}:", group.title);
+                println!("  {}:", group.full_title());
                 for field in group.fields() {
                     let what = match &field.kind {
                         // A scale's first and last are enough to say
@@ -299,6 +319,10 @@ fn print_pages(form: &Form) {
                         FieldKind::Choice { choices, .. } => {
                             let names: Vec<_> = choices.iter().map(|c| c.title.as_str()).collect();
                             format!("one of {}", names.join(", "))
+                        }
+                        FieldKind::Preset { presets } => {
+                            let names: Vec<_> = presets.iter().map(|p| p.title.as_str()).collect();
+                            format!("sets several at once: {}", names.join(", "))
                         }
                         kind => kind.describe(),
                     };
@@ -422,12 +446,10 @@ pub(crate) fn options(pw: &Patchwork, explicit: &Option<String>, args: Options) 
         }
         for set in &sets {
             let now = pw.mod_options(&profile, &name, of, Some(&answers))?;
-            let (group, field, value) = find_set(&now.form, set)?;
+            let (group, values) = find_set(&now.form, set)?;
             match answers.iter_mut().find(|a| a.group == group) {
-                Some(a) => {
-                    a.values.insert(field, value);
-                }
-                None => answers.push(Answer::values(group, [(field, value)].into())),
+                Some(a) => a.values.extend(values),
+                None => answers.push(Answer::values(group, values)),
             }
         }
         pw.set_mod_options(&profile, &name, of, Some(&answers))?;
@@ -511,12 +533,10 @@ pub(crate) fn settings(pw: &Patchwork, explicit: &Option<String>, args: Settings
         let mut answers = pw.config_form(&profile, &path, None)?.form.answers;
         for set in &sets {
             let now = pw.config_form(&profile, &path, Some(&answers))?;
-            let (group, field, value) = find_set(&now.form, set)?;
+            let (group, values) = find_set(&now.form, set)?;
             match answers.iter_mut().find(|a| a.group == group) {
-                Some(a) => {
-                    a.values.insert(field, value);
-                }
-                None => answers.push(Answer::values(group, [(field, value)].into())),
+                Some(a) => a.values.extend(values),
+                None => answers.push(Answer::values(group, values)),
             }
         }
         pw.set_config(&profile, &path, Some(&answers), to)?;

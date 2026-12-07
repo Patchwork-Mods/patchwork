@@ -220,6 +220,7 @@ impl ModOptions for FomodInstaller {
                                     .collect(),
                             },
                             defaulted: g.defaulted,
+                            within: Vec::new(),
                         })
                         .collect(),
                     title: step.name,
