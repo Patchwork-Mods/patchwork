@@ -22,9 +22,9 @@ import { lang, t } from "./i18n.js";
 function originNote(setting) {
   switch (setting.origin?.from) {
     case "env":
-      return `Set by ${setting.origin.var}, which is used instead of anything saved here.`;
+      return t("setting-from-env", { var: setting.origin.var });
     case "keychain":
-      return "Saved in the system keychain.";
+      return t("setting-from-keychain");
     default:
       return null;
   }
@@ -35,7 +35,7 @@ function describe(setting, value) {
   if (setting.kind === "choice") {
     return setting.choices.find((c) => c.value === value)?.label ?? value;
   }
-  if (setting.kind === "bool") return value ? "On" : "Off";
+  if (setting.kind === "bool") return t(value ? "setting-on" : "setting-off");
   return String(value);
 }
 
@@ -54,11 +54,14 @@ export function settingField(setting, { idPrefix, onClear } = {}) {
     const choices =
       setting.kind === "bool"
         ? [
-            { value: "true", label: "On" },
-            { value: "false", label: "Off" },
+            { value: "true", label: t("setting-on") },
+            { value: "false", label: t("setting-off") },
           ]
         : setting.choices;
-    const fallback = setting.default != null ? `Default (${describe(setting, setting.default)})` : "Default";
+    const fallback =
+      setting.default != null
+        ? t("setting-default-value", { value: describe(setting, setting.default) })
+        : t("setting-default");
     input = h(
       "select",
       { id, name: setting.key, disabled: fromEnv },
@@ -77,7 +80,7 @@ export function settingField(setting, { idPrefix, onClear } = {}) {
       placeholder: fromEnv
         ? ""
         : setting.kind === "secret" && isSet
-          ? "Saved; type a new one to replace it"
+          ? t("setting-secret-saved")
           : (setting.default ?? ""),
     });
     // defaultValue is what's saved, so value differs from it while there's
@@ -87,10 +90,10 @@ export function settingField(setting, { idPrefix, onClear } = {}) {
 
   const controls = [input];
   if (setting.kind === "path") {
-    controls.push(h("button", { type: "button", onclick: () => pickFolder(input) }, "Browse…"));
+    controls.push(h("button", { type: "button", onclick: () => pickFolder(input) }, t("browse")));
   }
   if (setting.kind === "secret" && isSet && !fromEnv && onClear) {
-    controls.push(h("button", { type: "button", onclick: () => onClear(setting) }, "Remove"));
+    controls.push(h("button", { type: "button", onclick: () => onClear(setting) }, t("setting-remove")));
   }
   let field = controls.length > 1 ? h("div", { class: "row" }, ...controls) : input;
   let labelFor = id;
@@ -107,7 +110,7 @@ export function settingField(setting, { idPrefix, onClear } = {}) {
     h("label", { for: labelFor }, setting.label),
     field,
     notes || setting.link
-      ? h("small", { class: "muted" }, notes, notes && setting.link ? " " : null, setting.link ? link(setting.link, "Learn more") : null)
+      ? h("small", { class: "muted" }, notes, notes && setting.link ? " " : null, setting.link ? link(setting.link, t("learn-more")) : null)
       : null,
   );
 }
@@ -127,18 +130,18 @@ function suggestionPicker(setting, input, field, id, disabled) {
   const known = value === "" || suggestions.some((s) => s.value === value);
   const fallback =
     setting.default != null
-      ? `Default (${describe(setting, setting.default)})`
+      ? t("setting-default-value", { value: describe(setting, setting.default) })
       : setting.automatic
-        ? `Automatic (${setting.automatic})`
-        : "Automatic";
+        ? t("setting-automatic-value", { value: setting.automatic })
+        : t("setting-automatic");
   const select = h(
     "select",
     { id, disabled },
     h("option", { value: "" }, fallback),
     ...suggestions.map((s) =>
-      h("option", { value: s.value, title: s.value, selected: s.value === value }, `${s.label} — ${s.value}`),
+      h("option", { value: s.value, title: s.value, selected: s.value === value }, t("setting-suggestion", { name: s.label, value: s.value })),
     ),
-    h("option", { value: ANOTHER, selected: !known }, "Another…"),
+    h("option", { value: ANOTHER, selected: !known }, t("setting-another")),
   );
   field.hidden = known;
   select.addEventListener("change", () => {
@@ -211,7 +214,7 @@ async function checkSource(id) {
   const line = form.querySelector(`[data-check="${id}"]`);
   if (!line) return;
   line.classList.remove("error");
-  line.textContent = "Checking…";
+  line.textContent = t("settings-checking");
   try {
     line.textContent = (await invoke("check_source_settings", { source: id })) ?? "";
   } catch (err) {
@@ -227,7 +230,11 @@ async function clear(source, setting) {
     saving.showError(err);
     return;
   }
-  status(`Removed the ${source.name} ${setting.label.toLowerCase()}`);
+  status(
+    t("settings-source-removed", {
+      label: t("settings-source-setting-label", { source: source.name, label: setting.label }),
+    }),
+  );
   await render();
 }
 
@@ -267,8 +274,8 @@ saving.watch($("#settings-sources"), (input) => {
       await render();
       const message =
         setting.kind === "secret" && origin?.from === "file"
-          ? `There's no system keychain to keep the ${name} in, so it's saved in settings.toml.`
-          : `Saved the ${name}`;
+          ? t("settings-source-no-keychain", { label: name })
+          : t("autosave-saved", { label: name });
       if (setting.kind === "secret") return { message };
       return {
         message,
@@ -321,7 +328,7 @@ languageSelect.addEventListener("change", () =>
  * away and each part fills in as it loads, since some are slow (asking
  * xdg-mime about nxm:// links can take a second or more). */
 export async function openSettings(tab) {
-  $("#links-state").textContent = "Checking…";
+  $("#links-state").textContent = t("settings-checking");
   $("#links-handle").hidden = true;
   saving.open({ tab });
   const loads = [

@@ -12,6 +12,7 @@ import { openProfile, runProfileAction, showProfile } from "./profile.js";
 import { selectTab } from "./browse.js";
 import { autosave } from "./autosave.js";
 import { readSetting, settingField } from "./settings.js";
+import { t } from "./i18n.js";
 
 /** The tab's key, for selectTab() in browse.js. */
 export const SETTINGS_TAB = "settings";
@@ -49,7 +50,7 @@ function axisField(axis) {
     const select = h(
       "select",
       { id, name: axis.id },
-      h("option", { value: "" }, axis.default ? `Default (${axis.default})` : "Default"),
+      h("option", { value: "" }, axis.default ? t("setting-default-value", { value: axis.default }) : t("setting-default")),
       ...axis.choices.map((c) => h("option", { value: c, selected: c === axis.picked }, c)),
     );
     return h("div", { class: "field" }, h("label", { for: id }, axis.name), select);
@@ -61,7 +62,7 @@ function axisField(axis) {
     autocomplete: "off",
     spellcheck: "false",
     // core's EnvDefs::VERSION, which stands in for the version found
-    placeholder: axis.default ?? (axis.id === "version" ? "The installed game's" : "Not picked"),
+    placeholder: axis.default ?? t(axis.id === "version" ? "profile-settings-env-installed" : "profile-settings-env-none"),
   });
   // what's saved goes in as defaultValue (see autosave.js)
   input.defaultValue = axis.picked ?? "";
@@ -116,14 +117,14 @@ function fill(p) {
   $("#profile-settings-instance").hidden = !inst;
   if (inst) {
     const select = form.elements.instance;
-    select.options[0].textContent = `Default (${inst.default ? "a folder of its own" : "the game's folder"})`;
+    select.options[0].textContent = t("profile-settings-instance-default", { own: inst.default ? "yes" : "no" });
     select.value = instanceValue(p);
-    $("#profile-settings-dir").textContent = `Its own folder is ${inst.dir}`;
+    $("#profile-settings-dir").textContent = t("profile-settings-dir", { path: inst.dir });
   }
 
   const runner = p.setup.runner;
   $("#profile-settings-runner").hidden = !runner?.settings.length;
-  $("#profile-settings-runner-name").textContent = runner ? runner.name : "Starting it";
+  $("#profile-settings-runner-name").textContent = runner ? runner.name : t("profile-settings-runner");
   $("#profile-settings-runner-fields").replaceChildren(
     ...(runner?.settings ?? []).map((s) => settingField(runnerSetting(s), { idPrefix: "profile-runner" })),
   );
@@ -131,7 +132,7 @@ function fill(p) {
 
 $("#profile-settings-open").addEventListener("click", () =>
   invoke("open_profile_folder", { profile: state.profile.id }).catch(() =>
-    status("The profile's own folder isn't there yet; deploying it to its own folder makes it", true),
+    status(t("profile-settings-no-dir"), true),
   ),
 );
 
@@ -219,7 +220,7 @@ const setRunnerSetting = (id, key, value) =>
 
 /** Picks `value` (null for the default) for profile `id`'s env axis `axis`. */
 function setAxis(id, axis, value) {
-  status("Finding versions of the mods that suit…");
+  status(t("profile-settings-finding"));
   return update(id, () => invoke("set_profile_env", { id, picks: { [axis]: value } }));
 }
 

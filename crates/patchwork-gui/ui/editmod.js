@@ -12,6 +12,7 @@ import { gameInfo, invoke, state, status } from "./state.js";
 import { $, h } from "./dom.js";
 import { showProfile } from "./profile.js";
 import { changesOf, fieldView, resetAll, wireForm } from "./editfields.js";
+import { t } from "./i18n.js";
 
 const dialog = $("#edit-mod-dialog");
 const form = $("#edit-mod-form");
@@ -31,7 +32,7 @@ export async function showEditMod(m) {
     return;
   }
   const shown = m.summary?.name ?? m.name;
-  $("#edit-mod-title").textContent = `Edit ${shown}`;
+  $("#edit-mod-title").textContent = t("edit-mod-title", { mod: shown });
   open = { id, name: m.name, views: [], kind: null, channel: null };
   open.views = fields.map((f) => fieldView(f, "edit-mod", updateResetAll));
   open.kind = kindView(m, gameInfo(state.profile.game)?.kinds ?? []);
@@ -57,14 +58,14 @@ function kindView(m, kinds) {
   const control = h(
     "select",
     { id: "edit-mod-kind", name: "kind" },
-    h("option", { value: "" }, sourceName ? `${sourceName} (its source says)` : "Go by its files"),
+    h("option", { value: "" }, sourceName ? t("edit-mod-kind-source", { kind: sourceName }) : t("edit-mod-kind-files")),
     kinds.map((k) => h("option", { value: k.id }, k.name)),
   );
   // a kind the game no longer has is still shown, so it isn't lost silently
   if (m.kind && !known(m.kind)) control.append(h("option", { value: m.kind }, m.kind));
   control.value = m.kind && m.kind !== source ? m.kind : "";
   const help = h("small", { class: "muted" });
-  const badge = h("span", { class: "edit-mod-changed" }, "Changed");
+  const badge = h("span", { class: "edit-mod-changed" }, t("edit-field-changed"));
   const value = () => control.value || null;
   const changed = () => value() !== null;
   const resetButton = h(
@@ -72,18 +73,18 @@ function kindView(m, kinds) {
     {
       type: "button",
       class: "link edit-mod-reset",
-      title: "Go back to what the mod's source says",
+      title: t("edit-field-reset-mod-title"),
       onclick: () => {
         reset();
         control.focus();
       },
     },
-    "Reset",
+    t("edit-field-reset"),
   );
   const el = h(
     "div",
     { class: "field edit-mod-field edit-mod-kind", "data-field": "kind" },
-    h("div", { class: "edit-mod-label" }, h("label", { for: control.id }, "Kind"), badge, resetButton),
+    h("div", { class: "edit-mod-label" }, h("label", { for: control.id }, t("edit-mod-kind")), badge, resetButton),
     control,
     help,
   );
@@ -93,8 +94,8 @@ function kindView(m, kinds) {
     badge.hidden = resetButton.hidden = !isChanged;
     const picked = known(value() ?? source);
     help.textContent = [
-      "Says where its files go.",
-      picked?.description && `${picked.name}: ${picked.description}.`,
+      t("edit-mod-kind-help"),
+      picked?.description && t("edit-mod-kind-about", { kind: picked.name, description: picked.description }),
     ]
       .filter(Boolean)
       .join(" ");
@@ -111,11 +112,7 @@ function kindView(m, kinds) {
 }
 
 /** What each channel lets a mod move to on its own. */
-export const CHANNELS = [
-  { id: "release", name: "Release", about: "only full releases" },
-  { id: "beta", name: "Beta", about: "betas and full releases" },
-  { id: "alpha", name: "Alpha", about: "alphas, betas and full releases" },
-];
+export const CHANNELS = ["release", "beta", "alpha"].map((id) => ({ id, name: t(`channel-${id}`) }));
 
 /**
  * The Channel picker for mod `m`, whose profile is on `profileChannel`.
@@ -126,12 +123,12 @@ function channelView(m, profileChannel) {
   const control = h(
     "select",
     { id: "edit-mod-channel", name: "channel" },
-    h("option", { value: "" }, `${named(profileChannel)?.name ?? profileChannel} (the profile's)`),
+    h("option", { value: "" }, t("edit-mod-channel-profile", { channel: named(profileChannel)?.name ?? profileChannel })),
     CHANNELS.map((c) => h("option", { value: c.id }, c.name)),
   );
   control.value = m.channel ?? "";
   const help = h("small", { class: "muted" });
-  const badge = h("span", { class: "edit-mod-changed" }, "Changed");
+  const badge = h("span", { class: "edit-mod-changed" }, t("edit-field-changed"));
   const value = () => control.value || null;
   const changed = () => value() !== null;
   const resetButton = h(
@@ -139,18 +136,18 @@ function channelView(m, profileChannel) {
     {
       type: "button",
       class: "link edit-mod-reset",
-      title: "Follow the profile's channel",
+      title: t("edit-mod-channel-reset-title"),
       onclick: () => {
         reset();
         control.focus();
       },
     },
-    "Reset",
+    t("edit-field-reset"),
   );
   const el = h(
     "div",
     { class: "field edit-mod-field edit-mod-channel", "data-field": "channel" },
-    h("div", { class: "edit-mod-label" }, h("label", { for: control.id }, "Channel"), badge, resetButton),
+    h("div", { class: "edit-mod-label" }, h("label", { for: control.id }, t("edit-mod-channel")), badge, resetButton),
     control,
     help,
   );
@@ -158,8 +155,7 @@ function channelView(m, profileChannel) {
     const isChanged = changed();
     el.classList.toggle("changed", isChanged);
     badge.hidden = resetButton.hidden = !isChanged;
-    const picked = named(value() ?? profileChannel);
-    help.textContent = `Updates move it to ${picked?.about ?? "what its source picks"}. Mods only say if they're betas or alphas on some sites, like Modrinth and GitHub.`;
+    help.textContent = t("edit-mod-channel-help", { channel: named(value() ?? profileChannel)?.id ?? "other" });
     updateResetAll();
   };
   const reset = () => {
@@ -188,7 +184,7 @@ wireForm(dialog, form, errorEl, async () => {
   const profile = await invoke("set_mod_edits", { id, name, changes: changesOf(views) });
   dialog.close();
   if (state.profile?.id === id) showProfile(profile);
-  status(`Saved changes to ${name}`);
+  status(t("edit-mod-saved", { mod: name }));
 });
 
 $("#edit-mod-reset").addEventListener("click", () => {

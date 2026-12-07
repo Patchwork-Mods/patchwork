@@ -11,6 +11,7 @@
 import { invoke, status } from "./state.js";
 import { h } from "./dom.js";
 import { colorPicker, fullHex } from "./colorpick.js";
+import { t } from "./i18n.js";
 
 const PICTURE_TYPES = ["png", "jpg", "jpeg", "webp", "gif", "bmp", "avif", "svg"];
 
@@ -23,7 +24,7 @@ export const asText = (value) => (Array.isArray(value) ? value.join(", ") : (val
  */
 function parse(field, text) {
   if (field.kind === "list") {
-    const items = [...new Set(text.split(",").map((t) => t.trim()).filter(Boolean))];
+    const items = [...new Set(text.split(",").map((item) => item.trim()).filter(Boolean))];
     return items.length ? items : null;
   }
   const tidy = field.kind === "longText" ? text.replace(/^[\r\n]+/, "").trimEnd() : text.trim();
@@ -36,15 +37,15 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
  * A field's label, box and reset button, and how to read it back.
  * `onChange` is called whenever its box changes. With `noSource`, the
  * fields have nothing to go back to (a game the user added), so nothing is
- * marked as changed. `sourceName` is where the field's value comes from,
- * as in "Go back to what the mod's source says". `defaultColor` is what a
+ * marked as changed. `resetTitle` is the reset button's tooltip, saying
+ * where the field's value comes from. `defaultColor` is what a
  * color field with nothing set comes to, to show it.
  */
 export function fieldView(
   field,
   prefix,
   onChange,
-  { noSource = false, sourceName = "the mod's source", defaultColor = null } = {},
+  { noSource = false, resetTitle = t("edit-field-reset-mod-title"), defaultColor = null } = {},
 ) {
   if (field.kind === "color") return colorView(field, prefix, onChange, { noSource, defaultColor });
   const long = field.kind === "longText";
@@ -64,9 +65,9 @@ export function fieldView(
     field.source != null
       ? asText(field.source)
       : field.kind === "picture"
-        ? "A link, or choose a picture on this computer"
+        ? t("edit-field-picture-placeholder")
         : field.kind === "list"
-          ? "Separate several with commas"
+          ? t("edit-field-list-placeholder")
           : "";
   const changed = () => !same(parse(field, control.value), field.source ?? null);
   const reset = () => {
@@ -79,21 +80,21 @@ export function fieldView(
     {
       type: "button",
       class: `link ${prefix}-reset`,
-      title: field.source != null ? `Go back to what ${sourceName} says` : "",
+      title: field.source != null ? resetTitle : "",
       onclick: () => {
         reset();
         control.focus();
       },
     },
-    field.source != null ? "Reset" : "Clear",
+    t(field.source != null ? "edit-field-reset" : "edit-field-clear"),
   );
-  const badge = h("span", { class: `${prefix}-changed` }, "Changed");
+  const badge = h("span", { class: `${prefix}-changed` }, t("edit-field-changed"));
 
   let box = control;
   let preview = null;
   if (field.kind === "picture") {
     preview = h("div", { class: `${prefix}-preview`, "aria-hidden": "true" });
-    const choose = h("button", { type: "button", onclick: () => choosePicture(control) }, "Choose…");
+    const choose = h("button", { type: "button", onclick: () => choosePicture(control) }, t("edit-field-choose"));
     box = h("div", { class: `${prefix}-picture` }, preview, h("div", { class: "row" }, control, choose));
   }
 
@@ -144,9 +145,9 @@ function colorView(field, prefix, onChange, { noSource, defaultColor }) {
     autocomplete: "off",
     spellcheck: "false",
     maxlength: "7",
-    "aria-label": `${field.label} code`,
+    "aria-label": t("edit-field-color-code", { field: field.label }),
   });
-  const badge = h("span", { class: `${prefix}-changed` }, "Changed");
+  const badge = h("span", { class: `${prefix}-changed` }, t("edit-field-changed"));
 
   const value = () => (own.checked ? swatch.value : null);
   const changed = () => own.checked && swatch.value !== fullHex(field.source);
@@ -186,7 +187,7 @@ function colorView(field, prefix, onChange, { noSource, defaultColor }) {
   const box = h(
     "div",
     { class: `row ${prefix}-color` },
-    h("label", { class: `${prefix}-color-own` }, own, "Custom"),
+    h("label", { class: `${prefix}-color-own` }, own, t("edit-field-custom")),
     swatch,
     code,
   );
@@ -223,7 +224,7 @@ async function showPreview(el, picture) {
 }
 
 const previewMissing = (picture) =>
-  h("span", { class: "muted" }, picture ? "Can't show it" : "No picture");
+  h("span", { class: "muted" }, t(picture ? "edit-field-picture-failed" : "edit-field-no-picture"));
 
 /** Picks a picture on this computer with the system's picker and puts its path in `input`. */
 async function choosePicture(input) {
@@ -231,7 +232,7 @@ async function choosePicture(input) {
     const path = await window.__TAURI__.dialog.open({
       directory: false,
       multiple: false,
-      filters: [{ name: "Pictures", extensions: PICTURE_TYPES }],
+      filters: [{ name: t("edit-field-pictures"), extensions: PICTURE_TYPES }],
     });
     if (path) {
       input.value = path;

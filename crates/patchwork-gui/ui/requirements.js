@@ -12,6 +12,7 @@
 import { $, h, link } from "./dom.js";
 import { activity, listen, run, state, status } from "./state.js";
 import { showProfile } from "./profile.js";
+import { andList, lang, t } from "./i18n.js";
 
 /** What to call a soft dependency. */
 const labelOf = (d) => d.name ?? d.summary?.name ?? d.key ?? d.url ?? "?";
@@ -23,9 +24,7 @@ const unsure = (m) => (m.softDependencies ?? []).filter((d) => d.need === "unkno
 export function requirementsMark(m) {
   const missing = unsure(m);
   if (!missing.length) return null;
-  const title =
-    `Its page lists ${missing.map(labelOf).join(", ")} without saying whether ` +
-    `${missing.length === 1 ? "it's" : "they're"} required. Click to add or ignore ${missing.length === 1 ? "it" : "them"}.`;
+  const title = t("requirements-mark-title", { count: missing.length, mods: andList(missing.map(labelOf)) });
   return h(
     "button",
     {
@@ -39,7 +38,7 @@ export function requirementsMark(m) {
         showRequirements(m.name);
       },
     },
-    `${missing.length} maybe needed`,
+    t("requirements-mark", { count: missing.length }),
   );
 }
 
@@ -52,28 +51,37 @@ export function requirementsList(m) {
 
 function requirementRow(m, d) {
   const page = d.summary?.url ?? d.url;
-  const need = d.need === "optional" ? "optional" : "may be required";
+  const need = t(d.need === "optional" ? "requirements-optional" : "requirements-maybe");
+  const same = d.installed && d.installed.toLocaleLowerCase(lang) === labelOf(d).toLocaleLowerCase(lang);
   const have = d.installed
-    ? h("span", { class: "requirement-have" }, d.installed.toLowerCase() === labelOf(d).toLowerCase() ? "✓ in the profile" : `✓ as ${d.installed}`)
+    ? h(
+        "span",
+        { class: "requirement-have" },
+        same ? t("requirements-have") : t("requirements-have-as", { mod: d.installed }),
+      )
     : d.ignored
-      ? h("span", { class: "muted" }, "ignored")
-      : h("span", { class: d.need === "unknown" ? "requirement-missing" : "muted" }, "not in the profile");
+      ? h("span", { class: "muted" }, t("requirements-ignored"))
+      : h("span", { class: d.need === "unknown" ? "requirement-missing" : "muted" }, t("requirements-missing"));
   const actions = !d.installed && [
     !d.ignored &&
       d.key &&
       h(
         "button",
-        { type: "button", title: `Add ${labelOf(d)} to the list`, onclick: (e) => addRequirement(d, e.target) },
-        "Add",
+        {
+          type: "button",
+          title: t("requirements-add-title", { mod: labelOf(d) }),
+          onclick: (e) => addRequirement(d, e.target),
+        },
+        t("requirements-add"),
       ),
     h(
       "button",
       {
         type: "button",
-        title: d.ignored ? "Point it out again while it's missing" : "Stop pointing it out, because you've got it some other way or don't want it",
+        title: t(d.ignored ? "requirements-unignore-title" : "requirements-ignore-title"),
         onclick: (e) => setIgnored(m, d, !d.ignored, e.target),
       },
-      d.ignored ? "Unignore" : "Ignore",
+      t(d.ignored ? "requirements-unignore" : "requirements-ignore"),
     ),
   ];
   return h(
@@ -110,15 +118,14 @@ function fillDialog() {
     $("#requirements-dialog").close();
     return;
   }
-  $("#requirements-title").textContent = `What ${m.name} lists`;
+  $("#requirements-title").textContent = t("requirements-title-mod", { mod: m.name });
   const soft = m.softDependencies ?? [];
   const unsureToo = soft.some((d) => d.need === "unknown");
   const optionalToo = soft.some((d) => d.need === "optional");
   const intro = [
-    unsureToo &&
-      "Its page lists the ones marked \u201cmay be required\u201d without saying whether they really are, so they weren't installed with it.",
-    optionalToo && "Optional ones weren't installed either.",
-    "Add the ones you want, and ignore the rest so they aren't pointed out.",
+    unsureToo && t("requirements-intro-unsure"),
+    optionalToo && t("requirements-intro-optional"),
+    t("requirements-intro"),
   ].filter(Boolean);
   $("#requirements-body").replaceChildren(h("p", { class: "muted" }, intro.join(" ")), requirementsList(m));
 }
@@ -138,10 +145,10 @@ async function addRequirement(d, button) {
   const [source, ...rest] = d.key.split(":");
   button.disabled = true;
   const { id } = state.profile;
-  status(`Adding ${labelOf(d)}…`);
+  status(t("requirements-adding", { mod: labelOf(d) }));
   try {
     const added = await run("add_mod", { id, source, modId: rest.join(":") });
-    status(`Added ${added.name} to the list`);
+    status(t("requirements-added", { mod: added.name }));
     changed(added.profile);
   } catch {
     button.disabled = false;
@@ -152,7 +159,9 @@ async function setIgnored(m, d, ignored, button) {
   button.disabled = true;
   try {
     const profile = await run("set_ignored", { id: state.profile.id, name: m.name, ident: d.ident, ignored });
-    status(ignored ? `${m.name}: ignoring ${labelOf(d)}` : `${m.name}: pointing out ${labelOf(d)} again`);
+    status(
+      t(ignored ? "requirements-now-ignored" : "requirements-now-unignored", { mod: m.name, requirement: labelOf(d) }),
+    );
     changed(profile);
   } catch {
     button.disabled = false;
@@ -201,14 +210,14 @@ export function renderNotices() {
     items.push({
       severity: "notice",
       kind: "maybeNeeded",
-      message: `${n.name} may need ${missing.join(", ")}`,
+      message: t("requirements-notice", { mod: n.name, mods: andList(missing) }),
       profile: n.profile,
       mods: [n.name],
       buttons: () =>
         h(
           "button",
-          { type: "button", title: "Add or ignore them", onclick: () => showRequirements(n.name) },
-          "Review",
+          { type: "button", title: t("requirements-review-title"), onclick: () => showRequirements(n.name) },
+          t("requirements-review"),
         ),
       dismiss: () => {
         notices = notices.filter((o) => o !== n);

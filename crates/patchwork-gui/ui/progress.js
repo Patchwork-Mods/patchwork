@@ -10,6 +10,8 @@
 
 import { listen } from "./state.js";
 import { $ } from "./dom.js";
+import { t } from "./i18n.js";
+import { megabytes } from "./locations.js";
 
 /** Downloads seen since the bar last emptied, by mod name. */
 const downloads = new Map();
@@ -72,7 +74,6 @@ function clearRows(name) {
   for (const row of rowsOf(name)) clearBar(row);
 }
 
-const megabytes = (bytes) => `${(bytes / 1e6).toFixed(1)} MB`;
 
 /**
  * Shows all the downloads together: by bytes when every size is known, or
@@ -87,14 +88,20 @@ function showOverall() {
   if (sized) {
     const total = all.reduce((sum, d) => sum + d.total, 0);
     value = total ? downloaded / total : 0;
-    bar.title = `${megabytes(downloaded)} of ${megabytes(total)}`;
+    bar.title = t("downloads-overall", {
+      finished: all.filter((d) => d.done).length,
+      count: all.length,
+      done: megabytes(downloaded),
+      total: megabytes(total),
+    });
   } else {
     value = all.reduce((sum, d) => sum + (fraction(d) ?? 0), 0) / all.length;
-    bar.title = `${megabytes(downloaded)} so far`;
+    bar.title = t("downloads-overall-unsized", {
+      finished: all.filter((d) => d.done).length,
+      count: all.length,
+      done: megabytes(downloaded),
+    });
   }
-  const finished = all.filter((d) => d.done).length;
-  const of = `${finished} of ${all.length} ${all.length === 1 ? "download" : "downloads"} done`;
-  bar.title = `${of}, ${bar.title}`;
   bar.setAttribute("aria-valuenow", String(Math.round(value * 100)));
   bar.setAttribute("aria-valuetext", bar.title);
   // nothing's known about any of them yet

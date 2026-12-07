@@ -38,8 +38,8 @@ export function shownKindTab() {
 
 /**
  * How many mods a profile has on each kind tab, from its mods' counts by
- * kind (ProfileInfo::kinds, "" for none), as `{ n, single, plural }` in
- * lower case, in the tabs' order, leaving out tabs with none.
+ * kind (ProfileInfo::kinds, "" for none), as `{ n, single, plural }`, in
+ * the tabs' order, leaving out tabs with none.
  */
 export function tabCounts(kinds) {
   const tabs = kindTabs();
@@ -56,8 +56,8 @@ export function tabCounts(kinds) {
       const def = tab.kind && byId.get(tab.kind);
       return {
         n: counts.get(tab.key),
-        single: (def?.name ?? "Mod").toLowerCase(),
-        plural: tab.label.toLowerCase(),
+        single: def?.name ?? t("kind-mod"),
+        plural: tab.label,
       };
     });
 }

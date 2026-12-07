@@ -4,7 +4,7 @@
 // version starts with that one picked, or else the pack's default.
 
 import { $, ago, h } from "./dom.js";
-import { lang } from "./i18n.js";
+import { lang, t } from "./i18n.js";
 
 const dialog = $("#pack-version-dialog");
 const form = $("#pack-version-form");
@@ -32,7 +32,7 @@ function byNewest(a, b) {
 function fillFilter(select, all, values, countOf) {
   select.replaceChildren(
     h("option", { value: "" }, all),
-    ...values.map((v) => h("option", { value: v }, `${v} (${countOf(v)})`)),
+    ...values.map((v) => h("option", { value: v }, t("pack-version-filter-choice", { value: v, count: countOf(v) }))),
   );
   // a filter with one choice or none narrows nothing
   select.closest(".field").hidden = values.length < 2;
@@ -65,7 +65,8 @@ function applyFilters() {
     for (const r of open.rows) r.radio.checked = r === first;
   }
   const total = open.rows.length;
-  count.textContent = shown === total ? `${total} version${total === 1 ? "" : "s"}` : `${shown} of ${total} versions`;
+  count.textContent =
+    shown === total ? t("pack-version-count", { count: total }) : t("pack-version-count-shown", { shown, count: total });
   empty.hidden = shown > 0;
   form.querySelector("[type=submit]").disabled = !pickedNumber();
 }
@@ -100,7 +101,7 @@ export function pickPackVersion(found) {
   const chosen = found.pinned ?? found.default ?? versions[0]?.number;
   open = { found, rows: [] };
   form.reset();
-  $("#pack-version-title").textContent = `Import ${found.name}`;
+  $("#pack-version-title").textContent = t("pack-version-title-pack", { pack: found.name });
 
   const tally = (key) => {
     const counts = new Map();
@@ -108,9 +109,9 @@ export function pickPackVersion(found) {
     return counts;
   };
   const games = tally("gameVersions");
-  fillFilter(filters.game, "Any", [...games.keys()].sort(byNewest), (g) => games.get(g));
+  fillFilter(filters.game, t("pack-version-channel-any"), [...games.keys()].sort(byNewest), (g) => games.get(g));
   const loaders = tally("loaders");
-  fillFilter(filters.loader, "Any", [...loaders.keys()].sort(), (l) => loaders.get(l));
+  fillFilter(filters.loader, t("pack-version-channel-any"), [...loaders.keys()].sort(), (l) => loaders.get(l));
   filters.channel.closest(".field").hidden = versions.every((v) => v.channel === "release");
 
   open.rows = versions.map((v) => row(v, chosen));

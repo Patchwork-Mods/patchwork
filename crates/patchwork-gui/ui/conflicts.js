@@ -7,6 +7,7 @@
 
 import { $, h } from "./dom.js";
 import { run, state } from "./state.js";
+import { andList, t } from "./i18n.js";
 
 /** Each mod's conflicts by name, for the profile they were loaded for. */
 let loaded = { id: null, byName: new Map() };
@@ -41,12 +42,15 @@ function conflictsOf(name) {
   return loaded.id === state.profile?.id ? loaded.byName.get(name) : undefined;
 }
 
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const fileCount = (list) => list.reduce((n, m) => n + m.files.length, 0);
 
 /** The other mods in `list` by name, or just how many once there are more than two. */
 const mods = (list) =>
-  list.length <= 2 ? list.map((m) => m.mod).join(" and ") : `${list.length} mods`;
+  t("conflicts-mods", {
+    named: list.length <= 2 ? "yes" : "no",
+    count: list.length,
+    mods: andList(list.map((m) => m.mod)),
+  });
 
 /**
  * A mod's conflict mark, empty until there are conflicts to show. Only files
@@ -73,11 +77,10 @@ function fillMark(mark, name) {
   // red only when deploying it changes nothing; losing some files is normal
   mark.classList.toggle("lost", Boolean(c?.lost));
   // one short line each way, e.g. "Overwritten by SMIM Quality Addon (48 files)"
-  const line = (verb, list, n) =>
-    list.length > 0 && `${verb} ${mods(list)} (${plural(n, "file", "files")})`;
+  const line = (id, list, n) => list.length > 0 && t(id, { mods: mods(list), files: t("conflicts-files", { count: n }) });
   mark.title = [
-    line("Overwritten by", c?.overriddenBy ?? [], loses),
-    line("Overwrites", c?.overrides ?? [], wins),
+    line("conflicts-overwritten-by", c?.overriddenBy ?? [], loses),
+    line("conflicts-overwrites", c?.overrides ?? [], wins),
   ]
     .filter(Boolean)
     .join("\n");
@@ -89,7 +92,7 @@ function fillMark(mark, name) {
 function showConflicts(name) {
   const c = conflictsOf(name);
   if (!c) return;
-  $("#conflicts-title").textContent = `${name}: shared files`;
+  $("#conflicts-title").textContent = t("conflicts-title-mod", { mod: name });
   const section = (title, note, list) =>
     list.length > 0 &&
     h(
@@ -105,7 +108,7 @@ function showConflicts(name) {
             "summary",
             {},
             h("span", { class: "mod-name" }, other.mod),
-            h("span", { class: "muted" }, plural(other.files.length, "file", "files")),
+            h("span", { class: "muted" }, t("conflicts-files", { count: other.files.length })),
           ),
           h("ul", { class: "conflict-files" }, other.files.map((f) => h("li", {}, f))),
         ),
@@ -114,21 +117,12 @@ function showConflicts(name) {
   $("#conflicts-body").replaceChildren(
     ...[
       section(
-        "Overwritten by",
-        `Their copies are used. Move ${name} below them to use its own.`,
+        t("conflicts-overwritten-by-heading"),
+        t("conflicts-overwritten-by-note", { mod: name }),
         c.overriddenBy,
       ),
-      section(
-        "Overwrites",
-        `${name}'s copies are used, since it's below them.`,
-        c.overrides,
-      ),
-      c.identical > 0 &&
-        h(
-          "p",
-          { class: "muted" },
-          `${plural(c.identical, "other shared file is", "other shared files are")} identical in every mod, so it doesn't matter which copy is used.`,
-        ),
+      section(t("conflicts-overwrites-heading"), t("conflicts-overwrites-note", { mod: name }), c.overrides),
+      c.identical > 0 && h("p", { class: "muted" }, t("conflicts-identical", { count: c.identical })),
     ].filter(Boolean),
   );
   $("#conflicts-dialog").showModal();

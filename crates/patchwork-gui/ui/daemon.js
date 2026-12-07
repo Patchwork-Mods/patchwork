@@ -21,14 +21,8 @@ const OFFER_DISMISSED = "daemon-offer-dismissed";
 /** How many of the daemon's recent doings to show. */
 const SHOWN = 15;
 
-/** What each of the daemon's states means, for someone looking from the app. */
-const STATES = {
-  starting: "It's starting.",
-  running: "It's busy with what's below.",
-  paused: "It's paused while Patchwork is open, and picks up again once it's closed.",
-  waiting: "It's waiting for Patchwork to close.",
-  idle: "It has nothing to do for now.",
-};
+/** The daemon's states, each meaning daemon-state-<state> to someone looking from the app. */
+const STATES = new Set(["starting", "running", "paused", "waiting", "idle"]);
 
 export async function renderDaemon() {
   const [daemon, settings] = await Promise.all([run("daemon_status"), run("daemon_tasks")]);
@@ -87,8 +81,10 @@ function showTasks({ enabled, tasks }, running) {
     input.disabled = !on || !!input.dataset.busy;
     const now = running.find((t) => t.id === task.id);
     let note = "";
-    if (on && now?.running) note = "running now";
-    else if (on && now?.enabled && now.next) note = `next ${new Date(now.next).toLocaleString(lang)}`;
+    if (on && now?.running) note = t("daemon-task-running");
+    else if (on && now?.enabled && now.next) {
+      note = t("daemon-task-next", { time: new Date(now.next).toLocaleString(lang) });
+    }
     row.querySelector("small").textContent = note;
     const notify = list.querySelector(`[data-task="${task.id}.notify"] input`);
     if (notify) {
@@ -133,7 +129,7 @@ async function setCheckbox(input, label, save, done) {
     input.checked = !input.checked;
     $("#daemon-error").textContent = String(err);
     $("#daemon-error").hidden = false;
-    status("Couldn't change that", true);
+    status(t("daemon-change-failed"), true);
   } finally {
     delete input.dataset.busy;
     input.disabled = !$("#daemon-enabled").checked;
@@ -158,7 +154,7 @@ function setTask(id, input) {
     input,
     taskLabel(input),
     (enabled) => invoke("daemon_set_task", { id, enabled }),
-    (on) => (on ? "Turned on; it starts once Patchwork is closed" : "Turned off"),
+    (on) => t(on ? "daemon-task-on" : "daemon-task-off"),
   );
 }
 
@@ -167,7 +163,7 @@ function setNotify(id, input) {
     input,
     taskLabel(input),
     (notify) => invoke("daemon_set_notify", { id, notify }),
-    (on) => (on ? "Notifications on" : "Notifications off"),
+    (on) => t(on ? "daemon-notify-on" : "daemon-notify-off"),
   );
 }
 
@@ -181,12 +177,12 @@ $("#daemon-enabled").addEventListener("change", async (e) => {
     await saving().queue(() => save(input.checked));
     recordCheckbox(t("daemon-task-label", { name: t("settings-daemon-enabled") }), save, input.checked);
     daemonChanged();
-    status(input.checked ? "Turned on; it starts once Patchwork is closed" : "Turned off; it won't do anything in the background");
+    status(t(input.checked ? "daemon-task-on" : "daemon-off"));
   } catch (err) {
     input.checked = !input.checked;
     $("#daemon-error").textContent = String(err);
     $("#daemon-error").hidden = false;
-    status("Couldn't change that", true);
+    status(t("daemon-change-failed"), true);
   } finally {
     input.disabled = false;
     list.classList.toggle("off", !input.checked);
@@ -197,18 +193,18 @@ $("#daemon-enabled").addEventListener("change", async (e) => {
 
 function show({ installed, running, version }) {
   const lines = [];
-  if (installed) lines.push(`Installed as ${installed}, so it starts when you log in.`);
-  else if (running) lines.push("Running, but not installed, so it won't start again when you log in.");
-  else lines.push("Not installed. Profiles only sync while Patchwork is open.");
-  if (running) lines.push(STATES[running.state] ?? "");
-  else if (installed) lines.push("It isn't running right now.");
+  if (installed) lines.push(t("daemon-installed", { service: installed }));
+  else if (running) lines.push(t("daemon-not-installed-running"));
+  else lines.push(t("daemon-not-installed"));
+  if (running) lines.push(STATES.has(running.state) ? t(`daemon-state-${running.state}`) : "");
+  else if (installed) lines.push(t("daemon-not-running"));
   $("#daemon-state").textContent = lines.join(" ");
 
   const outdated = running && running.version !== version;
   $("#daemon-version").hidden = !outdated;
   if (outdated) {
     $("#daemon-version").textContent =
-      `It's running Patchwork ${running.version}, not ${version} like this app. Restart it to update it.`;
+      t("daemon-outdated", { running: running.version, version });
   }
 
   const activity = running?.activity ?? [];
@@ -226,7 +222,7 @@ function show({ installed, running, version }) {
         ),
       ),
   );
-  $("#daemon-log").textContent = running ? `Everything it does is logged to ${running.log}` : "";
+  $("#daemon-log").textContent = running ? t("daemon-log", { path: running.log }) : "";
 
   $("#daemon-install").hidden = !!installed && !!running;
   // what it does is kept apart from what it says, which is in the user's language
@@ -260,21 +256,16 @@ async function act(command, doing, done, failed) {
 
 $("#daemon-install").addEventListener("click", () => {
   if ($("#daemon-install").dataset.action === "start") {
-    act("daemon_restart", "Starting…", "Started background sync", "Couldn't start background sync");
+    act("daemon_restart", t("daemon-starting"), t("daemon-started"), t("daemon-start-failed"));
   } else {
-    act(
-      "daemon_install",
-      "Installing…",
-      "Installed background sync; it takes over once Patchwork is closed",
-      "Couldn't install background sync",
-    );
+    act("daemon_install", t("daemon-installing"), t("daemon-installed-now"), t("daemon-install-failed"));
   }
 });
 $("#daemon-restart").addEventListener("click", () =>
-  act("daemon_restart", "Restarting…", "Restarted background sync", "Couldn't restart background sync"),
+  act("daemon_restart", t("daemon-restarting"), t("daemon-restarted"), t("daemon-restart-failed")),
 );
 $("#daemon-uninstall").addEventListener("click", () =>
-  act("daemon_uninstall", "Stopping…", "Stopped background sync", "Couldn't stop background sync"),
+  act("daemon_uninstall", t("daemon-stopping"), t("daemon-stopped"), t("daemon-stop-failed")),
 );
 
 /** How often the Background tab refreshes itself while it's showing. */
@@ -328,15 +319,10 @@ export async function offerDaemon(slot, after = () => {}) {
   }
   if (daemon.installed || daemon.running) return false;
 
-  const text = h(
-    "p",
-    {},
-    "Patchwork only syncs while it's open. With background sync, changes still go back and forth, " +
-      "and others can still join, after you close it, whenever you're logged in.",
-  );
+  const text = h("p", {}, t("daemon-offer"));
   const error = h("p", { class: "error", hidden: true });
-  const later = h("button", { type: "button" }, "Not now");
-  const install = h("button", { type: "button", class: "primary" }, "Install background sync");
+  const later = h("button", { type: "button" }, t("daemon-offer-later"));
+  const install = h("button", { type: "button", class: "primary" }, t("daemon-offer-install"));
   const buttons = h("div", { class: "row end" }, later, install);
   later.addEventListener("click", () => {
     try {
@@ -350,20 +336,20 @@ export async function offerDaemon(slot, after = () => {}) {
   install.addEventListener("click", async () => {
     install.disabled = later.disabled = true;
     error.hidden = true;
-    status("Installing…");
+    status(t("daemon-installing"));
     try {
       await invoke("daemon_install");
       daemonChanged();
     } catch (err) {
       error.textContent = String(err);
       error.hidden = false;
-      status("Couldn't install background sync", true);
+      status(t("daemon-install-failed"), true);
       install.disabled = later.disabled = false;
       return;
     }
-    text.textContent = "Background sync is installed; it takes over whenever Patchwork is closed. It's under Settings.";
+    text.textContent = t("daemon-offer-done");
     buttons.remove();
-    status("Installed background sync");
+    status(t("daemon-offer-installed"));
     after(true);
   });
   slot.replaceChildren(h("div", { class: "daemon-offer stack" }, text, error, buttons));
@@ -373,7 +359,7 @@ export async function offerDaemon(slot, after = () => {}) {
 /** After joining a profile, offers background sync in a dialog of its own. */
 export async function offerDaemonAfterJoining(label) {
   const dialog = $("#daemon-offer-dialog");
-  $("#daemon-offer-title").textContent = `Joined ${label}`;
+  $("#daemon-offer-title").textContent = t("daemon-offer-joined", { profile: label });
   // long enough to see that it's installed
   const close = (installed) => setTimeout(() => dialog.close(), installed ? 1500 : 0);
   if (await offerDaemon($("#daemon-offer-slot"), close)) dialog.showModal();
@@ -396,10 +382,10 @@ export async function recordMissed() {
       profileName: m.label,
       time: m.at,
       message: m.created
-        ? "Arrived from another computer while Patchwork was closed"
+        ? t("daemon-missed-created")
         : m.changed
-          ? "Updated by another computer while Patchwork was closed; deploy to apply the changes"
-          : "Couldn't be synced fully while Patchwork was closed",
+          ? t("daemon-missed-changed")
+          : t("daemon-missed-failed"),
       details: m.warnings,
       failed: !m.created && !m.changed,
       unseen: true,
@@ -407,8 +393,6 @@ export async function recordMissed() {
   }
   const changed = missed.filter((m) => m.created || m.changed).length;
   if (changed) {
-    status(
-      `Background sync brought ${changed === 1 ? "a profile" : `${changed} profiles`} up to date while Patchwork was closed`,
-    );
+    status(t("daemon-missed", { count: changed }));
   }
 }

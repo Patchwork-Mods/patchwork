@@ -4,6 +4,8 @@
 // or, moving by keyboard, while focus is in it. See body[data-sidebar] in
 // default.css.
 
+import { t } from "./i18n.js";
+
 const KEY = "sidebarCollapsed";
 const button = document.querySelector("#sidebar-collapse");
 const sidebar = document.querySelector("#sidebar");
@@ -13,9 +15,7 @@ function set(collapsed) {
   if (collapsed) document.body.dataset.sidebar = "collapsed";
   else delete document.body.dataset.sidebar;
   button.setAttribute("aria-pressed", String(collapsed));
-  const label = collapsed
-    ? "Keep the sidebar open"
-    : "Collapse the sidebar: show it in full only while the pointer is over it";
+  const label = t(collapsed ? "sidebar-expand" : "sidebar-collapse");
   button.title = label;
   button.setAttribute("aria-label", label);
 }

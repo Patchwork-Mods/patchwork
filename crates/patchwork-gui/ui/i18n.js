@@ -59,6 +59,14 @@ try {
 export const lang = loaded.lang;
 document.documentElement.lang = lang;
 
+const andFormat = new Intl.ListFormat(lang);
+/** `items` as a list in the language in use: "A, B and C". */
+export const andList = (items) => andFormat.format(items);
+
+const orFormat = new Intl.ListFormat(lang, { type: "disjunction" });
+/** `items` as a list of choices in the language in use: "A, B or C". */
+export const orList = (items) => orFormat.format(items);
+
 /** One bundle per language, best first. */
 const bundles = [];
 for (const file of loaded.files) {

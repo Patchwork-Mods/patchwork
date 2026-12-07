@@ -24,6 +24,7 @@ import { invoke, listen, run, status } from "./state.js";
 import { $, h } from "./dom.js";
 import { colorPicker, fullHex } from "./colorpick.js";
 import { autosave } from "./autosave.js";
+import { t } from "./i18n.js";
 
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
 const systemReduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -331,12 +332,12 @@ function optionsGroup(theme, changed, set, reset) {
   const resetButton = h(
     "button",
     { type: "button", class: "link theme-options-reset", hidden: !changed, onclick: reset },
-    "Back to the theme's defaults",
+    t("theme-options-reset"),
   );
   return h(
     "div",
     { class: "theme-options stack", "data-theme-id": theme.id },
-    h("div", { class: "section-rule" }, `${theme.name} options`),
+    h("div", { class: "section-rule" }, t("theme-options", { theme: theme.name })),
     ...optionControls(theme, (option, value, done) => {
       set(option, value, done);
       if (done) resetButton.hidden = false;
@@ -409,7 +410,7 @@ function sample(theme) {
     h(
       "span",
       { class: "theme-sample-main" },
-      h("span", { class: "theme-sample-card" }, "Aa", h("span", { class: "row" }, h("s"), h("b", {}, "Play"))),
+      h("span", { class: "theme-sample-card" }, "Aa", h("span", { class: "row" }, h("s"), h("b", {}, t("theme-sample-play")))),
     ),
   );
   for (const [name, value] of Object.entries(vars)) el.style.setProperty(name, value);
@@ -419,7 +420,7 @@ function sample(theme) {
 /** Says which modes a theme has, if it doesn't have both. */
 function modesBadge(theme) {
   const modes = theme?.modes ?? [];
-  return modes.length === 1 ? h("span", { class: "badge" }, `${modes[0]} only`) : null;
+  return modes.length === 1 ? h("span", { class: "badge" }, t("theme-mode-only", { mode: modes[0] })) : null;
 }
 
 let hoverTimer;
@@ -449,8 +450,8 @@ function renderPicker() {
       h(
         "span",
         { class: "theme-choice-name" },
-        theme?.name ?? "Default",
-        theme?.origin === "user" ? h("span", { class: "badge" }, "yours") : null,
+        theme?.name ?? t("theme-default"),
+        theme?.origin === "user" ? h("span", { class: "badge" }, t("theme-yours")) : null,
         modesBadge(theme),
       ),
     );
@@ -465,7 +466,7 @@ function renderPicker() {
 /** The description under the picker, for the theme shown. */
 function describe(theme) {
   $("#theme-picker-description").textContent =
-    theme === null ? "Patchwork's own look." : (theme?.description ?? "");
+    theme === null ? t("theme-default-description") : (theme?.description ?? "");
 }
 
 /** Says so when the open game uses another theme than the picked one. */
@@ -475,14 +476,14 @@ function renderGameNote() {
   const inUse = game && !game.layer ? game : current?.global;
   note.hidden = !current || (inUse?.id ?? null) === (picked()?.id ?? null);
   if (!note.hidden) {
-    note.textContent = `While this game is open, it uses ${inUse ? `${inUse.name}` : "the default look"} instead.`;
+    note.textContent = inUse ? t("theme-game-uses", { theme: inUse.name }) : t("theme-game-uses-default");
   }
 }
 
 async function pick(theme) {
   clearTimeout(hoverTimer);
   previewing = undefined;
-  await savePrefs({ theme: theme?.id ?? null }, "theme");
+  await savePrefs({ theme: theme?.id ?? null }, t("autosave-label-theme"));
   renderPicker();
   renderThemeOptions();
   quiet = true;
@@ -548,14 +549,20 @@ function setOption(themeId, option, value, done) {
   if (!done) return;
   const options = { ...prefs.options };
   options[themeId] = { ...options[themeId], [option.id]: value };
-  savePrefs({ options }, `${theme.name} ${option.label.toLowerCase()}`).catch(() => {});
+  savePrefs({ options }, optionLabel(theme, option)).catch(() => {});
 }
+
+/** A theme's option, or all of them, as autosave's messages put it in a sentence. */
+const optionLabel = (theme, option) =>
+  option
+    ? t("autosave-label-theme-option", { theme: theme.name, option: option.label })
+    : t("autosave-label-theme-options", { theme: theme.name });
 
 async function resetOptions(themeId) {
   const options = { ...prefs.options };
   delete options[themeId];
-  const name = themes.find((t) => t.id === themeId)?.name ?? "theme's";
-  await savePrefs({ options }, `${name} options`);
+  const theme = themes.find((other) => other.id === themeId) ?? { name: themeId };
+  await savePrefs({ options }, optionLabel(theme));
   renderThemeOptions();
 }
 
@@ -565,7 +572,7 @@ function renderModeNote() {
   const only = current?.modes.length === 1 ? current.modes[0] : null;
   const name = current?.game?.name ?? current?.global?.name;
   note.hidden = !only;
-  if (only) note.textContent = `The theme in use${name ? ` (${name})` : ""} only has a ${only} look.`;
+  if (only) note.textContent = t("theme-mode-note", { mode: only, theme: name ?? t("theme-default") });
 }
 
 /** Settings → Appearance, as where a change to [theme] is undone: the
@@ -607,19 +614,21 @@ async function restorePrefs(change, where) {
 }
 
 modeSelect.addEventListener("change", () =>
-  savePrefs({ mode: modeSelect.value }, "mode")
+  savePrefs({ mode: modeSelect.value }, t("autosave-label-mode"))
     .then(renderPicker)
     .catch(() => {}),
 );
 gameThemesSelect.addEventListener("change", () =>
-  savePrefs({ game_themes: gameThemesSelect.value }, "game themes setting")
+  savePrefs({ game_themes: gameThemesSelect.value }, t("autosave-label-game-themes"))
     .then(() => {
       renderPicker();
       renderThemeOptions();
     })
     .catch(() => {}),
 );
-reduceMotion.addEventListener("change", () => savePrefs({ reduce_motion: reduceMotion.checked }, "reduce motion setting").catch(() => {}));
+reduceMotion.addEventListener("change", () =>
+  savePrefs({ reduce_motion: reduceMotion.checked }, t("autosave-label-reduce-motion")).catch(() => {}),
+);
 
 // A game's settings: the theme for just that game, a value of gui.toml's
 // [theme.games] ("" for Automatic), and its options. Each is saved as it's
@@ -653,35 +662,35 @@ export async function renderGameTheme(game) {
   ]);
   prefs = list.prefs;
   // The theme picked in Settings → Appearance, by name.
-  const usual = list.themes.find((t) => t.id === prefs.theme && !t.game)?.name ?? "Default";
-  const own = list.themes.filter((t) => t.game === game);
-  const others = list.themes.filter((t) => !t.game);
+  const usual = list.themes.find((th) => th.id === prefs.theme && !th.game)?.name ?? t("theme-default");
+  const own = list.themes.filter((th) => th.game === game);
+  const others = list.themes.filter((th) => !th.game);
 
   // Automatic says what it comes to right now.
   const gameTheme = automatic.game;
   const automaticShows = gameTheme
     ? gameTheme.layer
-      ? `${usual} with ${gameTheme.name}`
-      : gameTheme.name
+      ? t("theme-automatic-layer", { usual, theme: gameTheme.name })
+      : t("theme-automatic", { theme: gameTheme.name })
     : automatic.accent
-      ? `${usual} in the game's color`
-      : usual;
-  const option = (t) => h("option", { value: t.id }, t.name);
+      ? t("theme-automatic-accent", { usual })
+      : t("theme-automatic", { theme: usual });
+  const option = (th) => h("option", { value: th.id }, th.name);
   const set = prefs.games?.[game] ?? "";
-  const known = set === "" || set === "none" || set === "default" || list.themes.some((t) => t.id === set);
+  const known = set === "" || set === "none" || set === "default" || list.themes.some((th) => th.id === set);
   // Leaving the game's look out only differs from Automatic when there's some.
   const showNone = gameTheme || automatic.accent || set === "none";
   gameThemeSelect.replaceChildren(
-    h("option", { value: "" }, `Automatic: ${automaticShows}`),
-    showNone ? h("option", { value: "none" }, `Your theme (${usual})`) : null,
-    own.length ? h("optgroup", { label: "This game's themes" }, ...own.map(option)) : null,
+    h("option", { value: "" }, automaticShows),
+    showNone ? h("option", { value: "none" }, t("theme-yours-named", { theme: usual })) : null,
+    own.length ? h("optgroup", { label: t("theme-game-own") }, ...own.map(option)) : null,
     h(
       "optgroup",
-      { label: own.length || showNone ? "Other themes" : "Themes" },
-      h("option", { value: "default" }, "Default"),
+      { label: t(own.length || showNone ? "theme-others" : "theme-all") },
+      h("option", { value: "default" }, t("theme-default")),
       ...others.map(option),
     ),
-    known ? null : h("option", { value: set }, `${set} (missing)`),
+    known ? null : h("option", { value: set }, t("theme-missing", { theme: set })),
   );
   gameThemeSelect.value = set;
   await showGameOptions();
@@ -709,14 +718,14 @@ async function showGameOptions(show = false) {
           // Options belong to a theme, wherever it's used.
           const options = { ...prefs.options };
           options[theme.id] = { ...options[theme.id], [option.id]: value };
-          savePrefs({ options }, `${theme.name} ${option.label.toLowerCase()}`, inGame(game))
+          savePrefs({ options }, optionLabel(theme, option), inGame(game))
             .then(() => paint(gamePreview))
             .catch(() => {});
         },
         () => {
           const options = { ...prefs.options };
           delete options[theme.id];
-          savePrefs({ options }, `${theme.name} options`, inGame(game))
+          savePrefs({ options }, optionLabel(theme), inGame(game))
             .then(() => showGameOptions(true))
             .catch(() => {});
         },
@@ -732,7 +741,7 @@ gameThemeSelect.addEventListener("change", () => {
   const games = { ...prefs.games };
   if (gameThemeSelect.value) games[game] = gameThemeSelect.value;
   else delete games[game];
-  savePrefs({ games }, "theme", inGame(game))
+  savePrefs({ games }, t("autosave-label-theme"), inGame(game))
     .then(() => showGameOptions(true))
     .catch(() => {});
 });

@@ -14,6 +14,7 @@ import { openGame } from "./games.js";
 import { go } from "./nav.js";
 import { offerDaemon, offerDaemonAfterJoining } from "./daemon.js";
 import { openSettings } from "./settings.js";
+import { t } from "./i18n.js";
 
 // Each sync that changed a profile or warned is kept in Activity, as news:
 // it happened in the background. A sync that warns the same again isn't
@@ -23,14 +24,14 @@ listen("patchwork://synced", ({ payload: e }) => {
     activity.event({
       kind: "sync",
       profile: e.profile,
-      message: e.changed ? "Updated by another computer; deploy to apply the changes" : "Synced",
+      message: t(e.changed ? "sync-updated" : "sync-synced"),
       details: e.warnings,
       unseen: true,
     });
   }
   if (e.changed) {
     if (e.profile && e.profile === state.profile?.id) {
-      status("Updated by another computer; deploy to apply the changes");
+      status(t("sync-updated"));
     }
     refresh().catch(() => {});
   }
@@ -60,7 +61,7 @@ async function renderPeers(prefix, profile) {
     block.hidden = true;
     return;
   }
-  $(`#${prefix}-me`).textContent = `This computer is ${shortId(found.me)}`;
+  $(`#${prefix}-me`).textContent = t("sync-me", { id: shortId(found.me) });
   $(`#${prefix}-me`).title = found.me;
   list.replaceChildren(
     ...found.peers.map((peer) =>
@@ -74,7 +75,7 @@ async function renderPeers(prefix, profile) {
     ),
   );
   if (!found.peers.length) {
-    list.append(h("li", { class: "muted" }, "No one else yet; they appear here once they've joined."));
+    list.append(h("li", { class: "muted" }, t("sync-no-peers")));
   }
   block.hidden = false;
 }
@@ -89,11 +90,11 @@ function peerName(peer) {
     class: "peer-name",
     type: "text",
     value: saved,
-    placeholder: "Give them a name",
-    title: "Names stay on this computer",
+    placeholder: t("sync-peer-name-placeholder"),
+    title: t("sync-peer-name-title"),
     maxlength: 64,
     spellcheck: "false",
-    "aria-label": `Name for ${peer.id}`,
+    "aria-label": t("sync-peer-name-label", { id: peer.id }),
   });
   input.addEventListener("keydown", (e) => {
     // Enter would submit the dialog's form
@@ -119,51 +120,44 @@ function peerName(peer) {
     }
     saved = name;
     input.value = name;
-    status(name ? `Named ${shortId(peer.id)} ${name}` : `Forgot the name of ${shortId(peer.id)}`);
+    status(name ? t("sync-named", { id: shortId(peer.id), name }) : t("sync-unnamed", { id: shortId(peer.id) }));
   });
   return input;
 }
-
-const REMOVE_TITLE =
-  "Stop this computer syncing the profile with anyone. Everyone else moves to a new copy " +
-  "of it; whoever follows it needs a new ticket.";
 
 /** A button that removes `peer` from profile `profile`, once clicked twice. */
 function removeButton(profile, peer) {
   const who = peer.name || shortId(peer.id);
   let armed = false;
-  const attrs = { type: "button", class: "peer-remove", title: REMOVE_TITLE };
-  const button = h("button", attrs, "Remove");
+  const attrs = { type: "button", class: "peer-remove", title: t("sync-remove-title") };
+  const button = h("button", attrs, t("sync-remove"));
   const disarm = () => {
     armed = false;
-    button.textContent = "Remove";
+    button.textContent = t("sync-remove");
     button.classList.remove("danger");
   };
   button.addEventListener("blur", disarm);
   button.addEventListener("click", async () => {
     if (!armed) {
       armed = true;
-      button.textContent = `Remove ${who}?`;
+      button.textContent = t("sync-remove-sure", { peer: who });
       button.classList.add("danger");
       return;
     }
     button.disabled = true;
-    status(`Removing ${who}; moving everyone else to a new copy…`);
+    status(t("sync-removing", { peer: who }));
     let removed;
     try {
       removed = await invoke("sync_remove_peers", { id: profile, peers: [peer.id] });
     } catch (err) {
       $("#share-error").textContent = String(err);
       $("#share-error").hidden = false;
-      status(`Couldn't remove ${who}`, true);
+      status(t("sync-remove-failed", { peer: who }), true);
       button.disabled = false;
       disarm();
       return;
     }
-    const waiting = removed.toTell
-      ? `; ${removed.toTell} more are told when they're next online with a computer syncing it`
-      : "";
-    status(`Removed ${who}; told ${removed.told} of the others${waiting}`);
+    status(t("sync-removed", { peer: who, told: removed.told, waiting: removed.toTell ?? 0 }));
     renderPeers("share", profile).catch(() => {});
   });
   return button;
@@ -181,7 +175,7 @@ $("#share-profile").addEventListener("click", async () => {
   sharing = menuTarget();
   sharingStatus = await run("sync_status", { id: sharing.id });
   shareForm.reset();
-  $("#share-title").textContent = `Share ${sharing.label}`;
+  $("#share-title").textContent = t("share-title-profile", { profile: sharing.label });
   const following = sharingStatus && !sharingStatus.writable;
   // A profile this computer only follows can only be passed on to follow.
   shareForm.elements.mode.value = following ? "read" : "write";
@@ -189,8 +183,8 @@ $("#share-profile").addEventListener("click", async () => {
   const note = $("#share-state");
   note.hidden = !sharingStatus;
   note.textContent = following
-    ? "You follow this profile, so you can only pass it on read only."
-    : "Already synced; a new ticket lets more people join.";
+    ? t("share-following")
+    : t("share-already");
   $("#share-leave").hidden = !sharingStatus;
   $("#share-peers").hidden = true;
   if (sharingStatus) renderPeers("share", sharing.id).catch(() => {});
@@ -222,25 +216,25 @@ shareForm.addEventListener("submit", async (e) => {
   const writable = shareForm.elements.mode.value === "write";
   const submit = $("#share-submit");
   submit.disabled = true;
-  status(`Sharing ${profile.label}…`);
+  status(t("share-sharing", { profile: profile.label }));
   let ticket;
   try {
     ticket = await invoke("sync_share", { id: profile.id, writable });
   } catch (err) {
     $("#share-error").textContent = String(err);
     $("#share-error").hidden = false;
-    status(`Couldn't share ${profile.label}`, true);
+    status(t("share-failed", { profile: profile.label }), true);
     return;
   } finally {
     submit.disabled = false;
   }
   $("#share-note").textContent = writable
-    ? "Anyone with it can change this profile for good, so only send it to friends."
-    : "They get your changes, and only you can change what everyone gets.";
+    ? t("share-note-write")
+    : t("share-note-read");
   showTicket(ticket);
   sharingStatus ??= { writable };
   renderPeers("share", profile.id).catch(() => {});
-  status(`Sharing ${profile.label}; keep Patchwork open until they've joined`);
+  status(t("share-keep-open", { profile: profile.label }));
   state.overview = await run("overview");
   renderSidebar();
   await offerDaemon($("#share-offer"));
@@ -263,7 +257,7 @@ $("#share-leave").addEventListener("click", async () => {
     return;
   }
   $("#share-dialog").close();
-  status(`Stopped syncing ${profile.label}; it stays here as it is`);
+  status(t("share-left", { profile: profile.label }));
   state.overview = await run("overview");
   renderSidebar();
 });
@@ -274,11 +268,11 @@ $("#share-leave").addEventListener("click", async () => {
  * opens it.
  */
 export async function joinTicket(ticket) {
-  status("Waiting for the other computer…");
+  status(t("join-waiting"));
   try {
     return await invoke("sync_join", { ticket });
   } catch (err) {
-    status("Couldn't join the profile", true);
+    status(t("join-failed"), true);
     throw err;
   }
 }
@@ -295,7 +289,7 @@ export async function showJoined(joined) {
   await go(() => (profile.game === state.game ? openProfile(id) : openGame(profile.game, id)));
   renderSidebar();
   if (warnings.length) status(warnings.join("; "), true);
-  else status(`Joined ${profile.label}; deploy it to install its mods`);
+  else status(t("join-done", { profile: profile.label }));
   await offerDaemonAfterJoining(profile.label);
 }
 
@@ -340,20 +334,20 @@ function computersError(err) {
 $("#computers-create").addEventListener("click", async () => {
   const create = $("#computers-create");
   create.disabled = true;
-  status("Linking…");
+  status(t("computers-linking"));
   let ticket;
   try {
     ticket = await invoke("sync_link");
   } catch (err) {
     computersError(err);
-    status("Couldn't link this computer", true);
+    status(t("computers-link-failed"), true);
     return;
   } finally {
     create.disabled = false;
   }
   showComputers(true, ticket);
   renderPeers("computers", null).catch(() => {});
-  status("Keep Patchwork open until your other computer has linked");
+  status(t("computers-keep-open"));
   await refresh().catch(() => {});
   await offerDaemon($("#computers-offer"));
 });
@@ -363,18 +357,18 @@ $("#computers-copy").addEventListener("click", () => copyText($("#computers-text
 $("#computers-submit").addEventListener("click", async () => {
   const ticket = $("#computers-paste").value.trim();
   if (!ticket) {
-    computersError("Paste the ticket from your other computer, or create one here to paste there.");
+    computersError(t("computers-paste-first"));
     return;
   }
   const submit = $("#computers-submit");
   submit.disabled = true;
-  status("Waiting for your other computer…");
+  status(t("computers-waiting"));
   let joined;
   try {
     joined = await invoke("sync_join", { ticket });
   } catch (err) {
     computersError(err);
-    status("Couldn't link this computer", true);
+    status(t("computers-link-failed"), true);
     return;
   } finally {
     submit.disabled = false;
@@ -388,7 +382,7 @@ $("#computers-submit").addEventListener("click", async () => {
   } else {
     // a ticket from Share… works here too, for just that profile
     showComputers(false, null);
-    status("That was a ticket for one shared profile, which has been joined; it's under its game");
+    status(t("computers-was-profile"));
     await refresh().catch(() => {});
   }
 });
@@ -401,12 +395,11 @@ $("#computers-unlink").addEventListener("click", async () => {
     return;
   }
   showComputers(false, null);
-  status("Unlinked; profiles synced so far stay synced until you stop each one");
+  status(t("computers-unlinked"));
 });
 
 /** Says this computer's been linked to the user's others. */
 async function linked({ profiles }) {
-  const what = profiles === 1 ? "1 profile" : `${profiles} profiles`;
-  status(`Linked to your other computers; ${what} will appear as they arrive`);
+  status(t("computers-linked", { count: profiles }));
   await refresh().catch(() => {});
 }

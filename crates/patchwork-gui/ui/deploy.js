@@ -15,6 +15,7 @@ import {
 import { $, h, link } from "./dom.js";
 import { openProfile, renderDeploy, showProfile } from "./profile.js";
 import { renderEntries } from "./changelog.js";
+import { t } from "./i18n.js";
 
 // Deploying doesn't ask first: undeploying, or reverting to an earlier
 // deploy in History, takes it back. While one runs, the button that started
@@ -34,20 +35,18 @@ export function closeDeployMenus() {
  * either way.
  */
 export async function deployProfile(id, { verify = false, button = "#deploy", message } = {}) {
-  status(message ?? (verify ? "Checking deployed files…" : "Working out what to deploy…"));
+  status(message ?? t(verify ? "deploy-checking" : "deploy-planning"));
   const outcome = await job(button, () => run("deploy", { id, verify }), id);
   if (outcome.outcome === "cancelled") {
     status(
-      outcome.partway
-        ? "Deploy stopped partway; deploy again to finish it, or undeploy to take it back out"
-        : "Deploy cancelled; nothing in the game was changed",
+      t(outcome.partway ? "deploy-stopped" : "deploy-cancelled"),
     );
     return false;
   }
   const { changes, files, unchanged, warnings } = outcome;
   const done = changes
-    ? `Deployed ${changes} change${changes === 1 ? "" : "s"}, ${files} file${files === 1 ? "" : "s"} in place`
-    : `Nothing to deploy; ${unchanged} file${unchanged === 1 ? "" : "s"} already in place`;
+    ? t("deploy-done", { changes, files })
+    : t("deploy-nothing", { files: unchanged });
   showWarnings(done, warnings, { profile: id });
   return true;
 }
@@ -65,7 +64,7 @@ windowFixes.redeploy = async (fix, id) => {
 
 /** Deploys profile `id` before playing, with Play showing Cancel meanwhile. */
 export const deployFirst = (id) =>
-  deployProfile(id, { button: "#play", message: "Deploying before playing…" });
+  deployProfile(id, { button: "#play", message: t("deploy-before-play") });
 
 /**
  * Runs `work` as the job `button` cancels, and shows profile `id` again once
@@ -92,7 +91,7 @@ export function cancelJob() {
   if (!state.job || state.job.cancelled) return;
   state.job.cancelled = true;
   renderDeploy(state.profile);
-  status("Cancelling…");
+  status(t("job-cancelling"));
   run("cancel_job").catch(() => {});
 }
 
@@ -119,16 +118,14 @@ document.addEventListener("keydown", (e) => {
 $("#undeploy").addEventListener("click", async () => {
   closeDeployMenus();
   const game = gameInfo(state.game);
-  status("Working out what to undeploy…");
+  status(t("undeploy-planning"));
   const plan = await run("plan_undeploy", { game: game.id, id: state.profile?.id });
   const files = plan.ops.length;
   $("#plan-dialog [value=apply]").disabled = !files;
-  $("#plan-summary").textContent =
-    `Remove ${files} file${files === 1 ? "" : "s"} patchwork put in ${game.name}'s folder ` +
-    `and put back any of the game's own files they replaced? Your profiles stay as they are.`;
+  $("#plan-summary").textContent = t("undeploy-summary", { files, game: game.name });
   $("#plan-warnings").replaceChildren(...plan.warnings.map((w) => h("li", {}, w)));
   $("#plan-ops").replaceChildren(...plan.ops.map(opRow));
-  status("Ready");
+  status(t("status-ready"));
   $("#plan-dialog").returnValue = "";
   $("#plan-dialog").showModal();
 });
@@ -136,12 +133,12 @@ $("#undeploy").addEventListener("click", async () => {
 $("#plan-dialog").addEventListener("close", async () => {
   if ($("#plan-dialog").returnValue !== "apply") return;
   const name = gameInfo(state.game).name;
-  status("Undeploying…");
+  status(t("undeploy-running"));
   const outcome = await job("#deploy", () => run("apply_plan"), state.profile?.id);
   if (outcome.outcome === "cancelled") {
-    status("Undeploy stopped partway; undeploy again to finish it");
+    status(t("undeploy-stopped"));
   } else {
-    showWarnings(`Undeployed everything from ${name}`, outcome.warnings, { kind: "undeploy", profile: null });
+    showWarnings(t("undeploy-done", { game: name }), outcome.warnings, { kind: "undeploy", profile: null });
   }
 });
 
@@ -153,7 +150,7 @@ fixPreviews.undeploy = fixPreviews.redeploy = async (fix) => {
   return h(
     "div",
     { class: "stack" },
-    h("p", { class: "hint" }, `It takes out ${files} file${files === 1 ? "" : "s"}:`),
+    h("p", { class: "hint" }, t("undeploy-preview", { files })),
     plan.warnings.length > 0 && h("ul", { class: "warnings" }, plan.warnings.map((w) => h("li", {}, w))),
     h("ul", { class: "plan-ops" }, plan.ops.map(opRow)),
   );
@@ -164,7 +161,7 @@ function opRow(op) {
     case "remove":
       return h("li", { class: "remove" }, `− ${op.dst}`);
     case "backup":
-      return h("li", {}, `~ ${op.dst} (backing up original)`);
+      return h("li", {}, t("plan-op-backup", { path: op.dst }));
     case "place":
       return h("li", {}, op.modName ? `+ ${op.dst}  [${op.modName}]` : `+ ${op.dst}`);
   }
@@ -175,8 +172,7 @@ function opRow(op) {
 
 $("#revert").addEventListener("click", () => {
   const dialog = $("#revert-dialog");
-  $("#revert-summary").textContent =
-    `Undo every change made to ${state.profile.label} since it was last deployed?`;
+  $("#revert-summary").textContent = t("revert-summary", { profile: state.profile.label });
   dialog.returnValue = "";
   dialog.showModal();
 });
@@ -184,7 +180,7 @@ $("#revert").addEventListener("click", () => {
 $("#revert-dialog").addEventListener("close", async () => {
   if ($("#revert-dialog").returnValue !== "revert") return;
   showProfile(await run("revert_profile", { id: state.profile.id }));
-  status("Reverted to the last deploy");
+  status(t("reverted"));
 });
 
 // Update. Checks which mods that follow the latest version have newer ones
@@ -215,38 +211,40 @@ export function updateMods(mods) {
  */
 async function previewUpdates(keys, name) {
   const id = state.profile.id;
-  status(name ? `Checking for updates to ${name}…` : "Checking for updates…");
+  status(name ? t("update-checking-mod", { mod: name }) : t("update-checking"));
   try {
     const { updates, failures } = await run("preview_updates", { id, keys });
     for (const f of failures) console.warn(f);
     if (!updates.length) {
       if (failures.length) {
         const count = failures.length;
-        status(`Couldn't check ${count} mod${count === 1 ? "" : "s"} for updates`, true);
+        status(t("update-check-failed", { count }), true);
       } else {
-        status(name ? `${name} is already up to date` : "Everything's up to date");
+        status(name ? t("update-mod-up-to-date", { mod: name }) : t("update-up-to-date"));
       }
       return;
     }
     const picked = await confirmUpdates(updates, failures);
     if (!picked.length) {
-      status("Ready");
+      status(t("status-ready"));
       return;
     }
-    status(picked.length === 1 ? `Updating ${picked[0].name}…` : `Updating ${picked.length} mods…`);
+    status(
+      picked.length === 1
+        ? t("update-updating", { mod: picked[0].name })
+        : t("update-updating-many", { count: picked.length }),
+    );
     const changes = await run("update_mods", { id, keys: picked.map((u) => u.key) });
     const updated = changes.filter((c) => picked.some((u) => u.name === c.name));
     const extra = changes.length - updated.length;
     if (!changes.length) {
-      status("Nothing needed updating after all");
+      status(t("update-nothing"));
       return;
     }
     status(
-      (updated.length === 1
-        ? `Updated ${updated[0].name} to ${updated[0].to ?? "(no version)"}`
-        : `Updated ${updated.length} mods`) +
-        (extra ? `, and ${extra} more they need` : "") +
-        "; deploy to apply",
+      updated.length === 1
+        ? t("update-done", { mod: updated[0].name, version: updated[0].to ?? t("update-no-version"), extra })
+        : t("update-done-many", { count: updated.length, extra }),
     );
   } finally {
     // the mods that changed get their details again, and the versions just
@@ -267,22 +265,20 @@ function confirmUpdates(updates, failures) {
   const sync = () => {
     const ticked = boxes.filter((b) => b.checked).length;
     confirm.disabled = !ticked;
-    confirm.textContent = ticked === count ? "Update" : `Update ${ticked}`;
+    confirm.textContent = ticked === count ? t("update-update") : t("update-some", { count: ticked });
   };
-  $("#update-title").textContent = count === 1 ? `Update ${updates[0].name}?` : `Update ${count} mods?`;
-  $("#update-summary").textContent =
-    count === 1
-      ? "Here's what's changed. Nothing changes in the game until you deploy."
-      : "Here's what's changed in each. Untick any to leave as they are; nothing changes in the game until you deploy.";
+  $("#update-title").textContent =
+    count === 1 ? t("update-title-mod", { mod: updates[0].name }) : t("update-title-many", { count });
+  $("#update-summary").textContent = t(count === 1 ? "update-summary-one" : "update-summary-many");
   $("#update-warnings").replaceChildren(
-    ...failures.map((f) => h("li", {}, `Couldn't check ${f}`)),
+    ...failures.map((f) => h("li", {}, t("update-check-failed-mod", { mod: f }))),
   );
   $("#update-list").replaceChildren(
     ...updates.map((u) => {
       const box = h("input", {
         type: "checkbox",
         checked: true,
-        "aria-label": `Update ${u.name}`,
+        "aria-label": t("update-mod-label", { mod: u.name }),
         onchange: sync,
       });
       boxes.push(box);
@@ -293,9 +289,9 @@ function confirmUpdates(updates, failures) {
               "p",
               { class: "muted" },
               u.changelogError
-                ? `Couldn't get the changelog: ${u.changelogError}`
-                : "No changelog for these versions.",
-              u.url && [" ", link(u.url, "See the mod's page")],
+                ? t("update-changelog-failed", { error: u.changelogError })
+                : t("update-no-changelog"),
+              u.url && [" ", link(u.url, t("update-mod-page"))],
             ),
           ];
       return h(
@@ -310,7 +306,7 @@ function confirmUpdates(updates, failures) {
             "summary",
             {},
             h("span", { class: "mod-name" }, u.name),
-            h("span", { class: "muted" }, ` ${u.from ?? "(new)"} → ${u.to}`),
+            h("span", { class: "muted" }, ` ${u.from ?? t("update-new")} → ${u.to}`),
           ),
           h("div", { class: "changelog" }, notes),
         ),
@@ -345,9 +341,7 @@ export function markUpdates() {
   const button = $("#update");
   button.classList.toggle("has-updates", count > 0);
   $("#update-count").textContent = count || "";
-  const label = count
-    ? `Update ${count} mod${count === 1 ? "" : "s"} set to Auto`
-    : "Update all mods that are set to Auto";
+  const label = t("update-button", { count });
   button.title = label;
   button.setAttribute("aria-label", label);
 }
@@ -359,13 +353,13 @@ listen("patchwork://event", ({ payload: e }) => {
   if (state.job?.cancelled && e.kind !== "warning") return;
   switch (e.kind) {
     case "resolving":
-      return status(`Resolving ${e.name}…`);
+      return status(t("event-resolving", { name: e.name }));
     case "fetching":
-      return status(`Downloading ${e.name}…`);
+      return status(t("event-downloading", { name: e.name }));
     case "building":
-      return status(`Building ${e.step}…`);
+      return status(t("event-building", { step: e.step }));
     case "applying":
-      return status(`${e.op === "remove" ? "Removing" : "Deploying"} ${e.dst}`);
+      return status(t(e.op === "remove" ? "event-removing" : "event-deploying", { path: e.dst }));
     case "warning":
       return status(e.message, true);
   }

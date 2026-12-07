@@ -14,6 +14,7 @@
 // inspecting the page.
 
 import { copyString, h, openExternal } from "./dom.js";
+import { t } from "./i18n.js";
 
 /** The open menus, the outermost first: a submenu goes after its parent. */
 let open = [];
@@ -200,12 +201,12 @@ document.addEventListener("contextmenu", (e) => {
   const a = !groups.length && e.target.closest?.("a[href]");
   if (a && /^https?:/.test(a.href)) {
     groups.unshift([
-      { label: "Open link in your browser", run: () => openExternal(a.href) },
-      { label: "Copy link", run: () => copyString(a.href, "Copied the link") },
+      { label: t("menu-open-link"), run: () => openExternal(a.href) },
+      { label: t("menu-copy-link"), run: () => copyString(a.href, t("browse-copied-link")) },
     ]);
   }
   const selected = getSelection()?.toString().trim();
-  if (selected) groups.unshift([{ label: "Copy", run: () => copyString(selected, "Copied") }]);
+  if (selected) groups.unshift([{ label: t("copy"), run: () => copyString(selected, t("menu-copied")) }]);
   if (!groups.length) {
     closeMenus();
     return;

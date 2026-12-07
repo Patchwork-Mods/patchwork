@@ -8,7 +8,7 @@
 
 import { errorText, invoke, run, status, windowFixes } from "./state.js";
 import { $, copyString, h, openExternal } from "./dom.js";
-import { lang } from "./i18n.js";
+import { andList, lang, t, translate } from "./i18n.js";
 
 const dialog = $("#sign-in-dialog");
 
@@ -27,19 +27,23 @@ export const signInViews = {
   deviceCode(started) {
     const page = started.urlWithCode ?? started.url;
     const until = new Date(started.expires).toLocaleTimeString(lang, { hour: "numeric", minute: "2-digit" });
+    const goTo = h(
+      "p",
+      { "data-l10n-id": "sign-in-go-to", "data-l10n-args": JSON.stringify({ url: shortUrl(started.url) }) },
+      h("a", {
+        href: started.url,
+        "data-l10n-name": "link",
+        onclick: (e) => (e.preventDefault(), openExternal(started.url)),
+      }),
+    );
+    translate(goTo);
     return [
-      h(
-        "p",
-        {},
-        "Go to ",
-        h("a", { href: started.url, onclick: (e) => (e.preventDefault(), openExternal(started.url)) }, shortUrl(started.url)),
-        " on any device and enter this code:",
-      ),
+      goTo,
       h(
         "div",
         { class: "sign-in-code row" },
-        h("code", { "aria-label": "Sign-in code" }, started.code),
-        h("button", { type: "button", onclick: () => copyString(started.code, "Copied the code") }, "Copy"),
+        h("code", { "aria-label": t("sign-in-code") }, started.code),
+        h("button", { type: "button", onclick: () => copyString(started.code, t("sign-in-copied-code")) }, t("copy")),
       ),
       h(
         "div",
@@ -51,14 +55,14 @@ export const signInViews = {
             class: "primary",
             // the code's copied too, for pages that don't fill it in
             onclick: () => {
-              copyString(started.code, "Copied the code").catch(() => {});
+              copyString(started.code, t("sign-in-copied-code")).catch(() => {});
               openExternal(page);
             },
           },
-          "Open the page",
+          t("sign-in-open-page"),
         ),
       ),
-      h("p", { class: "muted", role: "status" }, `Waiting for you to sign in… The code works until ${until}.`),
+      h("p", { class: "muted", role: "status" }, t("sign-in-waiting", { time: until })),
     ];
   },
 
@@ -74,7 +78,7 @@ export const signInViews = {
     });
     let submit;
     const ready = new Promise((resolve) => (submit = resolve));
-    const add = h("button", { type: "button", class: "primary" }, "Add");
+    const add = h("button", { type: "button", class: "primary" }, t("sign-in-add"));
     const go = () => {
       lastName = input.value.trim();
       add.disabled = input.disabled = true;
@@ -103,8 +107,12 @@ export const signInViews = {
  * fixed rather than typed again. */
 let lastName = "";
 
-/** "a" or "an", to go before `word`. */
-const article = (word) => (/^[aeiou]/i.test(word) ? "an" : "a");
+/** Whether `word` starts with a vowel, as "yes" or "no", for messages
+ *  that want "a" or "an" before it in English. */
+const vowel = (word) => (/^[aeiou]/i.test(word) ? "yes" : "no");
+
+/** The games accounts in `group` are for, or its extension if none. */
+const gamesOf = (group) => (group.games.length ? andList(group.games) : group.ext);
 
 /** The sign-in that's showing, so a newer one can tell it's been replaced. */
 let current = 0;
@@ -128,15 +136,14 @@ export function signIn(group, kindId) {
     );
   });
   dialog.signedIn = null;
-  const what = group.games.length ? group.games.join(", ") : group.ext;
-  $("#sign-in-title").textContent = `Sign in to play ${what}`;
+  $("#sign-in-title").textContent = t("sign-in-title", { games: gamesOf(group) });
   // kinds that need another kind's account first can't be picked yet
   const open = group.kinds.filter((k) => !k.blocked);
   const kind = kindId ? group.kinds.find((k) => k.id === kindId) : open.length === 1 && open[0];
   if (kind) start(seq, kind);
   else {
     showBody(
-      h("p", {}, "Which account do you want to sign in with?"),
+      h("p", {}, t("sign-in-pick")),
       h(
         "div",
         { class: "row" },
@@ -151,18 +158,18 @@ export function signIn(group, kindId) {
 function showBody(...nodes) {
   $("#sign-in-body").replaceChildren(...nodes);
   $("#sign-in-error").hidden = true;
-  $("#sign-in-cancel").textContent = "Cancel";
+  $("#sign-in-cancel").textContent = t("cancel");
 }
 
 /** Signs in with `kind`, as sign-in number `seq` (see `current`). */
 async function start(seq, kind) {
   const stale = () => seq !== current || !dialog.open;
-  showBody(h("p", { class: "muted", role: "status" }, `Asking ${kind.title} how to sign in…`));
+  showBody(h("p", { class: "muted", role: "status" }, t("sign-in-asking", { kind: kind.title })));
   try {
     const started = await invoke("start_sign_in", { kind: kind.id });
     if (stale()) return;
     const view = signInViews[started.kind];
-    if (!view) throw new Error(`This version of Patchwork can't sign in to ${article(kind.title)} ${kind.title} that way; update it.`);
+    if (!view) throw new Error(t("sign-in-unknown-way", { kind: kind.title, vowel: vowel(kind.title) }));
     const shown = view(started);
     showBody(...(Array.isArray(shown) ? shown : shown.nodes));
     const filled = Array.isArray(shown) ? started : await shown.ready;
@@ -172,7 +179,7 @@ async function start(seq, kind) {
     dialog.signedIn = account;
     lastName = "";
     accountsChanged(kind.id.split(".")[0]);
-    status(`Signed in as ${account.name}${account.default ? "" : "; it isn't the default account"}`);
+    status(t(account.default ? "sign-in-done" : "sign-in-done-not-default", { account: account.name }));
     dialog.close();
   } catch (e) {
     if (stale()) return;
@@ -180,9 +187,9 @@ async function start(seq, kind) {
     error.textContent = errorText(e);
     error.hidden = false;
     $("#sign-in-body").replaceChildren(
-      h("div", { class: "row" }, h("button", { type: "button", class: "primary", onclick: () => start(seq, kind) }, "Try again")),
+      h("div", { class: "row" }, h("button", { type: "button", class: "primary", onclick: () => start(seq, kind) }, t("sign-in-try-again"))),
     );
-    $("#sign-in-cancel").textContent = "Close";
+    $("#sign-in-cancel").textContent = t("close");
   }
 }
 
@@ -196,7 +203,7 @@ export async function renderAccounts() {
 }
 
 function groupSection(group) {
-  const what = group.games.length ? group.games.join(", ") : group.ext;
+  const what = gamesOf(group);
   const several = group.accounts.length > 1;
   const rows = group.accounts.map((a) =>
     h(
@@ -206,22 +213,32 @@ function groupSection(group) {
       group.kinds.length > 1 && h("span", { class: "peer-id" }, group.kinds.find((k) => k.id === a.kind)?.title ?? a.kind),
       several &&
         (a.default
-          ? h("span", { class: "badge", title: `${what} starts signed in to this one` }, "Default")
+          ? h("span", { class: "badge", title: t("accounts-default-title", { games: what }) }, t("accounts-default"))
           : h(
               "button",
               {
                 type: "button",
-                onclick: () => change(group.ext, () => invoke("set_default_account", { ext: group.ext, id: a.id }), `${a.name} is the default now`),
+                onclick: () =>
+                  change(
+                    group.ext,
+                    () => invoke("set_default_account", { ext: group.ext, id: a.id }),
+                    t("accounts-made-default", { account: a.name }),
+                  ),
               },
-              "Make default",
+              t("accounts-make-default"),
             )),
       h(
         "button",
         {
           type: "button",
-          onclick: () => change(group.ext, () => invoke("remove_account", { ext: group.ext, id: a.id }), `Signed out of ${a.name}`),
+          onclick: () =>
+            change(
+              group.ext,
+              () => invoke("remove_account", { ext: group.ext, id: a.id }),
+              t("accounts-signed-out", { account: a.name }),
+            ),
         },
-        "Sign out",
+        t("accounts-sign-out"),
       ),
     ),
   );
@@ -239,10 +256,11 @@ function groupSection(group) {
       },
       label,
     );
+  const signInWith = (k) => t("accounts-sign-in-with", { kind: k.title, vowel: vowel(k.title) });
   const adds =
     group.kinds.length === 1
-      ? [add(group.kinds[0], group.accounts.length ? "Add another account" : `Sign in with ${article(group.kinds[0].title)} ${group.kinds[0].title}`)]
-      : group.kinds.map((k) => add(k, `Sign in with ${article(k.title)} ${k.title}`));
+      ? [add(group.kinds[0], group.accounts.length ? t("accounts-add-another") : signInWith(group.kinds[0]))]
+      : group.kinds.map((k) => add(k, signInWith(k)));
   return h(
     "fieldset",
     { class: "stack", "data-accounts": group.ext },
@@ -250,9 +268,9 @@ function groupSection(group) {
     h(
       "p",
       { class: "muted" },
-      group.accounts.length
-        ? `Patchwork starts ${what} signed in to ${several ? "the default account" : "this account"}.`
-        : `Sign in so Patchwork can start ${what} for you.`,
+      t(group.accounts.length ? (several ? "accounts-signed-in-many" : "accounts-signed-in-one") : "accounts-none", {
+        games: what,
+      }),
     ),
     rows.length > 0 && h("ul", { class: "peer-list" }, rows),
     h("div", { class: "row end" }, adds),
@@ -283,6 +301,6 @@ function accountsChanged(ext) {
 // user did.
 windowFixes.signIn = async (fix) => {
   const group = (await invoke("account_groups")).find((g) => g.ext === fix.ext);
-  if (!group) throw new Error(`Patchwork has no accounts for ${fix.game}`);
+  if (!group) throw new Error(t("accounts-no-group", { game: fix.game }));
   return !!(await signIn(group));
 };

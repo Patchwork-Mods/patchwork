@@ -16,6 +16,7 @@ import { colorPicker } from "./colorpick.js";
 import { run, state, status } from "./state.js";
 import { showProfile } from "./profile.js";
 import { refreshList } from "./list.js";
+import { t } from "./i18n.js";
 
 /**
  * The form being shown: the mod and choices it's for (or the config file's
@@ -33,19 +34,21 @@ const FOLD_PAST = 3;
 /** Past this many settings on a page, there's a box to filter them. */
 const FILTER_PAST = 20;
 
+/** The message saying how many of a group's choices can be picked. */
 const RULES = {
-  exactlyOne: "Pick one",
-  atMostOne: "Pick one or none",
-  atLeastOne: "Pick at least one",
-  all: "All of these are picked",
-  any: "Pick any",
+  exactlyOne: "options-rule-exactly-one",
+  atMostOne: "options-rule-at-most-one",
+  atLeastOne: "options-rule-at-least-one",
+  all: "options-rule-all",
+  any: "options-rule-any",
 };
 
+/** The message for each badge a choice can have. */
 const STATES = {
-  required: "Required",
-  recommended: "Recommended",
-  notUsable: "Can't be used",
-  couldBeUsable: "Might not work",
+  required: "options-state-required",
+  recommended: "options-state-recommended",
+  notUsable: "options-state-not-usable",
+  couldBeUsable: "options-state-could-be-usable",
 };
 
 /** Opens #options-dialog on `m`'s choices `options` (one of `m.options`),
@@ -64,9 +67,9 @@ export async function showOptions(m, options) {
     // closed
     unfolded: new Map(),
   };
-  $("#options-title").textContent = `${m.name} ${options.title.toLowerCase()}`;
+  $("#options-title").textContent = t("options-mod-title", { mod: m.name, title: options.title });
   $("#options-page").textContent = "";
-  $("#options-groups").replaceChildren(h("p", { class: "muted" }, "Loading…"));
+  $("#options-groups").replaceChildren(h("p", { class: "muted" }, t("options-loading")));
   $("#options-filter").value = "";
   $("#options-filter").hidden = true;
   preview(null);
@@ -87,7 +90,7 @@ export async function showConfig(file) {
     id: state.profile.id,
     name,
     path: file.path,
-    title: "Settings",
+    title: null,
     // where changes are saved: "profile" or a set's id; core's pick until
     // the first load
     to: null,
@@ -99,9 +102,9 @@ export async function showConfig(file) {
     // closed
     unfolded: new Map(),
   };
-  $("#options-title").textContent = `${name} settings`;
+  $("#options-title").textContent = t("config-title", { file: name });
   $("#options-page").textContent = file.path;
-  $("#options-groups").replaceChildren(h("p", { class: "muted" }, "Loading…"));
+  $("#options-groups").replaceChildren(h("p", { class: "muted" }, t("options-loading")));
   $("#options-filter").value = "";
   $("#options-filter").hidden = true;
   preview(null);
@@ -152,16 +155,18 @@ function render() {
   // from.
   if (open.path) {
     $("#options-title").textContent = view.mod
-      ? `${form.title} settings (from ${view.mod})`
-      : `${form.title} settings`;
+      ? t("config-title-from", { file: form.title, mod: view.mod })
+      : t("config-title", { file: form.title });
   } else {
-    const title = `${name} ${view.title.toLowerCase()}`;
-    $("#options-title").textContent =
-      form.title && form.title !== name ? `${title}: ${form.title}` : title;
+    const args = { mod: name, title: view.title, name: form.title };
+    $("#options-title").textContent = t(
+      form.title && form.title !== name ? "options-mod-title-named" : "options-mod-title",
+      args,
+    );
   }
   $("#options-page").textContent = page
     ? pages.length > 1
-      ? `Step ${at + 1} of ${pages.length}: ${page.title}`
+      ? t("options-step", { step: at + 1, steps: pages.length, page: page.title })
       : page.title
     : "";
   // Each change draws the form again, so the field that had focus gets it
@@ -170,8 +175,8 @@ function render() {
   $("#options-groups").replaceChildren(
     ...(page
       ? groupsView(page.groups)
-      : [h("p", { class: "muted" }, "There aren't any options to pick.")]),
-    h("p", { id: "options-no-match", class: "muted", hidden: true }, "No settings match."),
+      : [h("p", { class: "muted" }, t("options-none"))]),
+    h("p", { id: "options-no-match", class: "muted", hidden: true }, t("options-no-match")),
   );
   if (focused) {
     const again = [...$("#options-groups").querySelectorAll("[data-field]")].find(
@@ -188,15 +193,16 @@ function render() {
   $("#options-warnings").replaceChildren(
     ...form.warnings.map((w) => h("li", { class: "warning" }, w)),
   );
-  const summary = form.summary ? `${form.summary} ` : "";
-  $("#options-summary").textContent =
-    view.saved || open.path ? summary : `${summary}Until you save, deploys use the defaults.`;
+  // core's summary, then a sentence of the window's
+  $("#options-summary").textContent = [form.summary, view.saved || open.path ? "" : t("options-until-saved")]
+    .filter(Boolean)
+    .join(" ");
   renderSaveTo();
   $("#options-back").disabled = at === 0;
   // A form of one page, like a config file's, has nowhere to go back to.
   $("#options-back").hidden = pages.length <= 1;
   const last = at >= pages.length - 1;
-  $("#options-next").textContent = last ? "Save" : "Next";
+  $("#options-next").textContent = t(last ? "options-save" : "options-next");
   $("#options-next").disabled = false;
   renderReset();
 }
@@ -205,18 +211,17 @@ function render() {
 const savingIn = () =>
   open.path && open.to !== "profile" ? open.view.sets.find((s) => s.id === open.to) : null;
 
-/** Where personal settings are, as the folders say it. */
-const onYours = () =>
-  state.profile?.devicesLinked ? "only on your computers" : "only on this computer";
+/** "yes" if personal settings go to all the person's linked computers, for messages. */
+const devices = () => (state.profile?.devicesLinked ? "yes" : "no");
 
 /** What a set settings are saved in is called: the personal layer is the
  * person's own settings. */
 const setName = (s) =>
   s.personal
     ? s.id === open.id
-      ? `Just for you (${onYours()})`
-      : `${s.name} (${onYours()})`
-    : `${s.name} (shared folder)`;
+      ? t("options-just-for-you", { devices: devices() })
+      : t("options-personal-set", { set: s.name, devices: devices() })
+    : t("options-shared-set", { set: s.name });
 
 /** The Save changes in choice, for a config file when the profile includes
  * shared folders or is synced (so has the person's own settings). */
@@ -229,18 +234,16 @@ function renderSaveTo() {
     h(
       "option",
       { value: "profile", selected: open.to === "profile" },
-      state.profile?.synced ? "This profile, for everyone" : "This profile only",
+      t(state.profile?.synced ? "options-save-to-everyone" : "options-save-to-profile"),
     ),
     ...sets.map((s) => h("option", { value: s.id, selected: open.to === s.id }, setName(s))),
   );
   const set = savingIn();
   $("#options-save-to").title = !set
-    ? state.profile?.synced
-      ? "Saved in this profile, for everyone it's synced with, over what its shared folders have"
-      : "Saved in this profile only, over what its shared folders have"
+    ? t(state.profile?.synced ? "options-save-to-everyone-title" : "options-save-to-profile-title")
     : set.personal
-      ? `Saved ${onYours()}, over what the profile has, so no one else gets them`
-      : `Saved in ${set.name}, for every profile that includes it`;
+      ? t("options-save-to-personal-title", { devices: devices() })
+      : t("options-save-to-set-title", { set: set.name });
 }
 
 /** Undo all changes, for what's saved where changes are being saved. */
@@ -248,16 +251,14 @@ function renderReset() {
   const { view } = open;
   const set = savingIn();
   $("#options-reset").hidden = open.path ? !(set ? set.edited : view.own) : !view.saved;
-  $("#options-reset").textContent = open.path ? "Undo all changes" : "Use defaults";
+  $("#options-reset").textContent = t(open.path ? "options-undo-all" : "options-reset");
   $("#options-reset").title = !open.path
-    ? "Forget the options picked, and deploy with the defaults"
+    ? t("options-reset-title")
     : set?.personal
-      ? "Forget your own settings in this file, going back to what the profile has"
+      ? t("options-reset-personal-title")
       : set
-        ? `Forget the settings ${set.name} changes in this file, for every profile that includes it`
-        : view.sets.length
-        ? "Forget the settings this profile changes in this file, keeping its shared folders'"
-        : "Forget the settings changed in this file, and deploy it as it is";
+        ? t("options-reset-set-title", { set: set.name })
+        : t(view.sets.length ? "options-reset-sets-title" : "options-reset-config-title");
 }
 
 $("#options-save-to-select").addEventListener("change", (e) => {
@@ -292,7 +293,7 @@ function groupView(group, index) {
         onchange: () => pick(group, input),
       }),
       h("span", {}, item.title),
-      STATES[item.state] && h("span", { class: "badge" }, STATES[item.state]),
+      STATES[item.state] && h("span", { class: "badge" }, t(STATES[item.state])),
     );
   });
   if (group.pick === "atMostOne") {
@@ -307,7 +308,7 @@ function groupView(group, index) {
           checked: !group.items.some((i) => i.picked),
           onchange: () => pick(group, input),
         }),
-        h("span", { class: "muted" }, "None"),
+        h("span", { class: "muted" }, t("options-none-picked")),
       ),
     );
   }
@@ -315,7 +316,7 @@ function groupView(group, index) {
     "fieldset",
     { class: "options-group" },
     h("legend", {}, group.title),
-    h("p", { class: "muted" }, RULES[group.pick]),
+    h("p", { class: "muted" }, RULES[group.pick] && t(RULES[group.pick])),
     ...items,
   );
 }
@@ -343,11 +344,11 @@ function answer(group, change) {
 
 /** Where a setting's value comes from, when it isn't the profile's own. */
 function sharedNote(shared) {
-  if (!shared.personal) {
-    return shared.overridden ? `Changed here, over ${shared.set}` : `From ${shared.set}`;
-  }
-  const yours = shared.id === open.id ? "Yours" : `Yours, from ${shared.set}`;
-  return shared.overridden ? `${yours}, over the profile's` : yours;
+  const set = shared.set;
+  if (!shared.personal) return t(shared.overridden ? "options-over-set" : "options-from-set", { set });
+  const own = shared.id === open.id;
+  if (shared.overridden) return t(own ? "options-yours-over" : "options-yours-from-over", { set });
+  return own ? t("options-yours") : t("options-yours-from", { set });
 }
 
 /** What finds the `index`th group, `group`, again once the form's drawn
@@ -386,7 +387,7 @@ function groupsView(groups) {
   for (const el of top.flatMap((t) => [t, ...t.querySelectorAll("details")])) {
     const count = el.querySelectorAll("[data-changed]").length;
     if (el.tagName === "DETAILS" && count > 0) {
-      el.firstChild.append(h("small", { class: "muted" }, `${count} changed`));
+      el.firstChild.append(h("small", { class: "muted" }, t("options-changed-count", { count })));
     }
   }
   return top;
@@ -583,7 +584,7 @@ function fieldControl(field, set, key) {
         ...field.presets.map((p) =>
           h("option", { value: p.id, selected: p.id === value }, p.title),
         ),
-        h("option", { value: "", selected: !value, disabled: true }, "Custom"),
+        h("option", { value: "", selected: !value, disabled: true }, t("options-custom")),
       );
     case "color": {
       const rgb = String(value).slice(0, 7);
@@ -600,7 +601,7 @@ function fieldControl(field, set, key) {
         min: 0,
         max: 255,
         value: Number.parseInt(alpha, 16),
-        title: "Opacity",
+        title: t("options-opacity"),
         "data-field": `${key}alpha`,
         onchange: (e) => set(rgb + Number(e.target.value).toString(16).padStart(2, "0")),
       });
@@ -646,11 +647,11 @@ function preview(item) {
   picture.hidden = !src;
   if (src) picture.src = src;
   else picture.removeAttribute("src");
-  let text = item ? item.description || "No description." : "";
+  let text = item ? item.description || t("options-no-description") : "";
   const preset = item?.type === "preset" && item.presets.find((p) => p.id === item.value);
   if (preset) text += `\n\n${preset.title}${preset.description ? `: ${preset.description}` : ""}`;
   if (item && "default" in item && item.default != null) {
-    text += `\n\nDefault: ${shown(item, item.default)}`;
+    text += `\n\n${t("options-default", { value: shown(item, item.default) })}`;
   }
   $("#options-description").textContent = text;
 }
@@ -658,7 +659,7 @@ function preview(item) {
 /** `value` as `field` shows it: a choice by its title. */
 function shown(field, value) {
   if (field.type === "choice") return field.choices.find((c) => c.id === value)?.title ?? value;
-  if (field.type === "toggle") return value ? "On" : "Off";
+  if (field.type === "toggle") return t(value ? "options-on" : "options-off");
   return String(value);
 }
 
@@ -678,10 +679,10 @@ $("#options-next").addEventListener("click", async () => {
   await save(
     open.answers,
     !open.path
-      ? `Saved ${open.name}'s ${open.title.toLowerCase()} options`
+      ? t("options-saved", { mod: open.name, title: open.title })
       : savingIn()
-        ? `Saved ${open.name}'s settings in ${savingIn().name}; deploy to apply them`
-        : `Saved ${open.name}'s settings; deploy to apply them`,
+        ? t("config-saved-in", { file: open.name, set: savingIn().name })
+        : t("config-saved", { file: open.name }),
   );
 });
 
@@ -689,8 +690,8 @@ $("#options-reset").addEventListener("click", () =>
   save(
     null,
     open.path
-      ? `${open.name} is back to its own settings`
-      : `${open.name} is back to the default ${open.title.toLowerCase()} options`,
+      ? t("config-reset-done", { file: open.name })
+      : t("options-reset-done", { mod: open.name, title: open.title }),
   ),
 );
 

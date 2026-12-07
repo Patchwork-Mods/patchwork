@@ -7,6 +7,7 @@ import { run, state, status } from "./state.js";
 import { $, h } from "./dom.js";
 import { openProfile } from "./profile.js";
 import { closeDeployMenus, deployProfile } from "./deploy.js";
+import { andList, t } from "./i18n.js";
 
 const dialog = $("#capture-dialog");
 const form = $("#capture-form");
@@ -15,8 +16,6 @@ function showError(err) {
   $("#capture-error").textContent = String(err);
   $("#capture-error").hidden = !err;
 }
-
-const files = (n) => `${n} file${n === 1 ? "" : "s"}`;
 
 $("#capture").addEventListener("click", async () => {
   closeDeployMenus();
@@ -30,7 +29,7 @@ $("#capture").addEventListener("click", async () => {
   $("#capture-names").replaceChildren(
     ...p.mods.filter((m) => m.source === "local").map((m) => h("option", { value: m.name })),
   );
-  status("Looking for what tools wrote…");
+  status(t("capture-looking"));
   let output;
   try {
     output = await run("tool_output", { id: p.id });
@@ -39,26 +38,25 @@ $("#capture").addEventListener("click", async () => {
     showError(err);
     output = { files: [], changed: [] };
   }
-  status("Ready");
+  status(t("status-ready"));
   const count = output.files.length;
   $("#capture-summary").textContent = count
-    ? `Tools have written ${files(count)} into the game's folder since ${p.name} was deployed.`
+    ? t("capture-found", { count, profile: p.name })
     : $("#capture-error").hidden
-      ? `Nothing new in the game's folder since ${p.name} was deployed. Run the tool, then capture what it made.`
+      ? t("capture-nothing", { profile: p.name })
       : "";
   if (output.changed.length) {
     $("#capture-warnings").replaceChildren(
       h(
         "li",
         {},
-        `The game's own ${output.changed.length === 1 ? "file was" : "files were"} changed, ` +
-          `and can't be kept as a mod: ${output.changed.join(", ")}`,
+        t("capture-changed", { count: output.changed.length, files: andList(output.changed) }),
       ),
     );
   }
   $("#capture-files").replaceChildren(
     ...output.files.map((f) =>
-      h("li", {}, `+ ${f.path}`, f.replaces && h("span", { class: "muted" }, `  (replaces ${f.replaces}'s)`)),
+      h("li", {}, `+ ${f.path}`, f.replaces && h("span", { class: "muted" }, "  ", t("capture-replaces", { mod: f.replaces }))),
     ),
   );
   $("#capture-name-field").hidden = !count;
@@ -91,7 +89,12 @@ form.addEventListener("submit", async (e) => {
   // They were taken out of the game's folder, so they go back in from the
   // mod.
   const deployed = await deployProfile(p.id);
-  const where = captured.added ? `the new mod ${captured.name}` : captured.name;
-  const what = `Captured ${files(captured.output.files.length)} into ${where}`;
-  status(deployed ? `${what} and deployed it` : `${what}; deploy to put them back`);
+  status(
+    t("capture-done", {
+      count: captured.output.files.length,
+      mod: captured.name,
+      new: captured.added ? "yes" : "no",
+      deployed: deployed ? "yes" : "no",
+    }),
+  );
 });

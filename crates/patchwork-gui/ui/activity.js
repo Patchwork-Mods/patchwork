@@ -275,7 +275,7 @@ function problems() {
                     severity: "warning",
                     kind: "unchecked",
                     profile: pp.id,
-                    message: pp.id ? `Couldn't check for problems: ${pp.error}` : pp.error,
+                    message: pp.id ? t("activity-check-failed", { error: pp.error }) : pp.error,
                   },
                 ]
               : pp.issues.map((i) => issueProblem(pp, i)),
@@ -369,14 +369,6 @@ $("#activity-dialog").addEventListener("close", () => {
 
 // The page.
 
-const kindNames = {
-  deploy: "Deploy",
-  undeploy: "Undeploy",
-  sync: "Sync",
-  game: "Game",
-  error: "Error",
-  download: "Download",
-};
 
 /** Where an event happened: its game and profile, as far as it says. */
 function where(e) {
@@ -429,10 +421,10 @@ function buttons(e) {
         {
           type: "button",
           class: "link",
-          title: `Go to ${profile ? profile.name : gameNamed(e.game).name}`,
+          title: t("activity-go-to", { name: profile ? profile.name : gameNamed(e.game).name }),
           onclick: () => openAbout(e),
         },
-        "Open",
+        t("activity-open"),
       ),
     );
   }
@@ -452,7 +444,7 @@ function eventRow(e) {
     h(
       "div",
       { class: "row activity-line" },
-      h("span", { class: "activity-kind badge" }, kindNames[e.kind] ?? e.kind),
+      h("span", { class: "activity-kind badge" }, t("activity-kind", { kind: e.kind })),
       h("span", { class: "activity-message" }, e.message),
       ...buttons(e),
     ),
@@ -466,7 +458,7 @@ function eventRow(e) {
       ? h(
           "details",
           { class: "activity-details", open: e.unseen },
-          h("summary", {}, e.summary ?? `${count} warning${count === 1 ? "" : "s"}`),
+          h("summary", {}, e.summary ?? t("activity-warnings", { count })),
           h("ul", { class: "warnings" }, ...e.details.map(detailRow)),
         )
       : null,
@@ -501,8 +493,8 @@ function problemRow(p) {
       {
         type: "button",
         class: "dismiss",
-        title: "Dismiss",
-        "aria-label": "Dismiss",
+        title: t("activity-dismiss"),
+        "aria-label": t("activity-dismiss"),
         onclick: () => p.dismiss(),
       },
       "\u00d7",
@@ -527,7 +519,7 @@ function problemRow(p) {
               ? name
               : h(
                   "button",
-                  { type: "button", class: "link", title: `Show ${name} in the list`, onclick: () => goToMod(name) },
+                  { type: "button", class: "link", title: t("activity-show-mod", { mod: name }), onclick: () => goToMod(name) },
                   name,
                 ),
           ]),
@@ -569,14 +561,19 @@ function groups(list) {
 function groupRow([id, list]) {
   const profile = id && profileNamed(id);
   const game = profile && gameNamed(profile.game);
-  const name = !id ? "Patchwork" : profile ? profile.name : "A profile that's gone";
+  const name = !id ? t("activity-patchwork") : profile ? profile.name : t("activity-gone");
   const open =
     profile &&
     id !== state.profile?.id &&
     h(
       "button",
-      { type: "button", class: "link", title: `Go to ${profile.name}`, onclick: () => openAbout({ profile: id }) },
-      "Open",
+      {
+        type: "button",
+        class: "link",
+        title: t("activity-go-to", { name: profile.name }),
+        onclick: () => openAbout({ profile: id }),
+      },
+      t("activity-open"),
     );
   return h(
     "li",
@@ -621,8 +618,8 @@ function renderEvents() {
   empty.hidden = shown.length > 0;
   empty.textContent =
     filter === "failed" && all.length
-      ? "Nothing's gone wrong."
-      : "Nothing's happened yet. Deploys, syncs, downloads, and anything that goes wrong show up here.";
+      ? t("activity-empty-failed")
+      : t("activity-empty");
   $("#activity-clear").hidden = !all.length;
   $("#activity-filter").hidden = !all.length;
 }

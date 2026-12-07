@@ -8,7 +8,7 @@ import { closeDeployMenus } from "./deploy.js";
 import { $, h } from "./dom.js";
 import { invokeResolving, run, state, status, windowFixes } from "./state.js";
 import { showProfile } from "./profile.js";
-import { lang } from "./i18n.js";
+import { lang, t } from "./i18n.js";
 
 // Going back when shared sets have changed since: the blocker's fixes are
 // the choices, and each goes back with it rather than trying again.
@@ -23,7 +23,7 @@ windowFixes.goBack = async (fix, id) => {
 const when = (at) =>
   at
     ? new Date(at).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" })
-    : "Unknown time";
+    : t("history-unknown-time");
 
 const version = (v) => (v ? ` ${v}` : "");
 
@@ -36,38 +36,34 @@ function changeText(c) {
     case "updated":
       return `${c.name} ${c.from ?? "?"} → ${c.to ?? "?"}`;
     case "enabled":
-      return `Enabled ${c.name}`;
+      return t("history-enabled", { mod: c.name });
     case "disabled":
-      return `Disabled ${c.name}`;
+      return t("history-disabled", { mod: c.name });
     case "priority":
-      return `${c.name} priority ${c.from} → ${c.to}`;
+      return t("history-priority", { mod: c.name, from: c.from, to: c.to });
     case "reordered":
-      return "Reordered mods";
+      return t("history-reordered");
     case "list":
-      return `Rearranged ${c.title.toLowerCase()}`;
+      return t("history-list", { list: c.title });
     case "ext":
-      return `Changed what ${c.id} keeps`;
+      return t("history-ext", { ext: c.id });
   }
 }
 
 function entryRow(entry, oldest) {
   const rollback = entry.current
-    ? h("span", { class: "muted" }, "Current")
-    : h(
-        "button",
-        { type: "button", onclick: () => rollBack(entry.number) },
-        "Roll back",
-      );
-  const note = oldest ? "Oldest kept" : entry.changes.length ? null : "No changes";
+    ? h("span", { class: "muted" }, t("history-current"))
+    : h("button", { type: "button", onclick: () => rollBack(entry.number) }, t("history-roll-back"));
+  const note = oldest ? t("history-oldest") : entry.changes.length ? null : t("history-no-changes");
   return h(
     "li",
     {},
     h(
       "div",
       { class: "history-head" },
-      h("b", {}, `#${entry.number}`),
+      h("b", {}, t("history-number", { number: entry.number })),
       h("span", {}, when(entry.deployedAt)),
-      h("span", { class: "muted" }, `${entry.enabled} enabled`),
+      h("span", { class: "muted" }, t("history-enabled-count", { count: entry.enabled })),
       rollback,
     ),
     note ? h("p", { class: "muted" }, note) : null,
@@ -80,7 +76,7 @@ function entryRow(entry, oldest) {
 async function rollBack(number) {
   $("#history-dialog").close();
   showProfile(await run("rollback_profile", { id: state.profile.id, number }));
-  status(`Rolled back to deploy #${number}; deploy to apply it`);
+  status(t("history-rolled-back", { number }));
 }
 
 $("#history").addEventListener("click", async () => {
@@ -89,7 +85,7 @@ $("#history").addEventListener("click", async () => {
   $("#history-list").replaceChildren(
     ...(history.length
       ? history.map((e, i) => entryRow(e, i === history.length - 1 && history.length > 1))
-      : [h("li", { class: "muted" }, `${state.profile.label} hasn't been deployed yet.`)]),
+      : [h("li", { class: "muted" }, t("history-none", { profile: state.profile.label }))]),
   );
   $("#history-dialog").showModal();
 });

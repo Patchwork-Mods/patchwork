@@ -3,6 +3,7 @@
 
 import { run, state } from "./state.js";
 import { $, h, link, openExternal } from "./dom.js";
+import { t } from "./i18n.js";
 
 /**
  * Changelog entries (from changelog.rs) as elements. Their HTML has been
@@ -30,8 +31,8 @@ export async function showChangelog(m) {
   const key = m.key;
   showing = key;
   const body = $("#changelog-body");
-  $("#changelog-title").textContent = `${m.name} changelog`;
-  body.replaceChildren(h("p", { class: "muted" }, "Loading…"));
+  $("#changelog-title").textContent = t("changelog-title-mod", { mod: m.name });
+  body.replaceChildren(h("p", { class: "muted" }, t("changelog-loading")));
   $("#changelog-dialog").showModal();
   let entries;
   try {
@@ -49,8 +50,8 @@ export async function showChangelog(m) {
           h(
             "p",
             { class: "muted" },
-            `${m.name} doesn't have a changelog here.`,
-            url && [" ", link(url, "See the mod's page")],
+            t("changelog-none", { mod: m.name }),
+            url && [" ", link(url, t("update-mod-page"))],
           ),
         ]),
   );

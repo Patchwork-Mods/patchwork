@@ -19,6 +19,7 @@ import { activity, Cancelled, errorText, invoke, invokeResolving, listen, run, s
 import { $, h } from "./dom.js";
 import { cancelJob, deployFirst } from "./deploy.js";
 import { signIn } from "./accounts.js";
+import { t } from "./i18n.js";
 
 /** Whether the game's being started, which takes a few seconds. */
 let starting = false;
@@ -45,9 +46,9 @@ function renderPlayAs(p, shown) {
   as.hidden = !shown || !p.accounts;
   if (as.hidden) return;
   const who = playingAs(p);
-  as.textContent = who ? `as ${who.name}` : "Not signed in";
+  as.textContent = who ? t("play-as", { account: who.name }) : t("play-signed-out");
   as.classList.toggle("signed-out", !who);
-  as.title = who ? "Change who you play as" : "Sign in to play";
+  as.title = who ? t("play-as-title") : t("play-signed-out-title");
 }
 
 /** Play's menu's accounts part: a heading, each account, and signing in. */
@@ -57,7 +58,7 @@ function accountItems(p) {
   const several = group.kinds.length > 1;
   return [
     h("hr"),
-    group.accounts.length > 0 && h("p", { class: "menu-note muted" }, "Playing as"),
+    group.accounts.length > 0 && h("p", { class: "menu-note muted" }, t("play-as-heading")),
     ...group.accounts.map((a) =>
       h(
         "button",
@@ -88,7 +89,7 @@ function accountItems(p) {
         },
       },
       h("span", { class: "tick", "aria-hidden": "true" }),
-      group.accounts.length ? "Sign in with another account…" : "Sign in…",
+      t(group.accounts.length ? "play-sign-in-another" : "play-sign-in"),
     ),
   ].filter(Boolean); // spread into replaceChildren, which (unlike h) keeps `false`
 }
@@ -97,7 +98,7 @@ function accountItems(p) {
 async function playAs(group, a) {
   try {
     await invoke("set_default_account", { ext: group.ext, id: a.id });
-    status(`Playing as ${a.name}`);
+    status(t("play-playing-as", { account: a.name }));
   } catch (e) {
     status(errorText(e), true);
   }
@@ -125,14 +126,17 @@ export function renderPlay(p) {
   const play = $("#play");
   // Play deploying first shows Cancel for it, like Deploy does
   const busy = state.job?.button === "#play";
-  play.textContent = busy ? (state.job.cancelled ? "Cancelling…" : "Cancel") : "Play";
+  play.textContent = t(busy ? (state.job.cancelled ? "job-cancelling" : "play-cancel") : "profile-play");
   play.disabled = busy ? state.job.cancelled : !pick || !!state.job || starting;
   play.title = busy
-    ? "Stop deploying before the next file; the game won't start (Esc)"
+    ? t("play-cancel-title")
     : pick
-      ? `Play ${pick.name}${playingAs(p) ? ` as ${playingAs(p).name}` : ""}` +
-        (p.deployStatus === "deployed" ? "" : ", deploying the profile first")
-      : "None of the game's launch options can be used";
+      ? t("play-title", {
+          option: pick.name,
+          account: playingAs(p)?.name ?? "none",
+          deploy: p.deployStatus === "deployed" ? "no" : "yes",
+        })
+      : t("play-none-usable");
   $("#play-menu").inert = !!state.job;
   $("#play-options").replaceChildren(
     ...options.map((o) =>
@@ -153,8 +157,8 @@ export function renderPlay(p) {
         h("span", { class: "tick", "aria-hidden": "true" }, o.id === pick?.id ? "✓" : ""),
         o.name,
         o.unavailable
-          ? h("span", { class: "muted" }, "unavailable")
-          : o.default && h("span", { class: "muted" }, "default"),
+          ? h("span", { class: "muted" }, t("play-option-unavailable"))
+          : o.default && h("span", { class: "muted" }, t("play-option-default")),
       ),
     ),
     h(
@@ -168,7 +172,7 @@ export function renderPlay(p) {
         },
       },
       h("span", { class: "tick", "aria-hidden": "true" }),
-      "Launch settings…",
+      t("play-launch-settings"),
     ),
     h(
       "button",
@@ -181,7 +185,7 @@ export function renderPlay(p) {
         },
       },
       h("span", { class: "tick", "aria-hidden": "true" }),
-      "Last game log…",
+      t("play-last-log"),
     ),
     ...accountItems(p),
   );
@@ -199,7 +203,7 @@ async function play(option) {
   starting = true;
   renderPlay(state.profile);
   try {
-    status("Starting the game…");
+    status(t("play-starting"));
     status(await invokeResolving("launch_game", { id: p.id, option }));
   } catch (e) {
     // as run() would, but kept with the way to its log
@@ -231,13 +235,14 @@ $("#play").addEventListener("click", () => {
 
 // The game's log.
 
-const duration = (s) =>
-  s < 60 ? `${s} second${s === 1 ? "" : "s"}` : `${Math.round(s / 60)} minute${s < 90 ? "" : "s"}`;
 
 listen("patchwork://game-exited", ({ payload: e }) => {
   // quitting the game the usual way isn't news
   if (e.ok) return;
-  const message = `${e.name} stopped after ${duration(e.seconds)} (${e.status})`;
+  const message =
+    e.seconds < 60
+      ? t("play-exited-seconds", { game: e.name, seconds: e.seconds, status: e.status })
+      : t("play-exited-minutes", { game: e.name, minutes: Math.round(e.seconds / 60), status: e.status });
   status(message, true, { record: false });
   activity.event({ kind: "game", game: e.game, message, failed: true, action: { type: "gameLog", game: e.game } });
 });
@@ -245,8 +250,8 @@ listen("patchwork://game-exited", ({ payload: e }) => {
 // An event's Game log button (see activity.js): the log of the last start,
 // which is the one the event's about unless the game's been started since.
 activity.actions.gameLog = {
-  label: "Game log",
-  title: "See what the game printed the last time it was started",
+  label: t("game-log-button"),
+  title: t("game-log-button-title"),
   run: (action, event) => showGameLog(action.game, event.message),
 };
 
@@ -254,12 +259,12 @@ activity.actions.gameLog = {
  * started, under `summary` if given. */
 async function showGameLog(game, summary) {
   const log = await run("launch_log", { game });
-  if (!log) return status("The game hasn't been started from patchwork yet");
-  $("#game-log-summary").textContent = summary || `From ${log.path}`;
+  if (!log) return status(t("game-log-none"));
+  $("#game-log-summary").textContent = summary || t("game-log-from", { path: log.path });
   const excerpt = $("#game-log-excerpt");
   excerpt.textContent = log.excerpt.join("\n");
   excerpt.hidden = !log.excerpt.length || !log.text.trim();
-  const text = log.text.trim() ? log.text : "The game didn't print anything.";
+  const text = log.text.trim() ? log.text : t("game-log-empty");
   $("#game-log-text").textContent = (log.cut ? "…\n" : "") + text;
   // with nothing picked out, all of it is what there is to see
   $("#game-log-all").open = excerpt.hidden;
@@ -271,7 +276,7 @@ async function showGameLog(game, summary) {
   $("#game-log-copy").onclick = () =>
     navigator.clipboard
       .writeText(log.text)
-      .then(() => status("Copied the game's log"))
+      .then(() => status(t("game-log-copied")))
       .catch((err) => status(errorText(err), true));
   $("#game-log-dialog").showModal();
 }

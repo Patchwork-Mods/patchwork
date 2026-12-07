@@ -19,6 +19,7 @@
 import { $, h } from "./dom.js";
 import { state } from "./state.js";
 import { closeMenus, popupMenu } from "./menu.js";
+import { t } from "./i18n.js";
 
 /** The selected mods' names. */
 const selected = new Set();
@@ -109,7 +110,7 @@ export function showSelection() {
   for (const li of document.querySelectorAll(ITEMS)) li.classList.toggle("selected", selected.has(li.dataset.name));
   const bar = $("#mods-selection");
   bar.hidden = selected.size < 2;
-  $("#mods-selection-count").textContent = `${selected.size} selected`;
+  $("#mods-selection-count").textContent = t("mods-selection-count", { count: selected.size });
 }
 
 $("#mods-selection-actions").addEventListener("click", (e) => popupMenu(e.currentTarget, bulkMenu()));

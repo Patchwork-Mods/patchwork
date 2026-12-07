@@ -5,6 +5,8 @@
 import { invoke, status, windowFixes } from "./state.js";
 import { $, copyText, openExternal } from "./dom.js";
 import { renderEntries } from "./changelog.js";
+import { t } from "./i18n.js";
+import { megabytes } from "./locations.js";
 
 const { Channel } = window.__TAURI__.core;
 
@@ -42,7 +44,7 @@ function resetDialog() {
   later.hidden = false;
   install.hidden = !found.installable;
   install.disabled = false;
-  install.textContent = "Update and restart";
+  install.textContent = t("self-update-install");
 }
 
 button.addEventListener("click", async () => {
@@ -52,22 +54,21 @@ button.addEventListener("click", async () => {
     return;
   }
   button.disabled = true;
-  status("Checking for updates…");
+  status(t("self-update-checking"));
   try {
     await check();
   } catch (e) {
-    status(`Couldn't check for updates: ${e}`, true);
+    status(t("self-update-check-failed", { error: String(e) }), true);
     return;
   } finally {
     button.disabled = false;
   }
   if (!found.available) {
-    status(`Patchwork ${found.current} is up to date`);
+    status(t("self-update-up-to-date", { version: found.current }));
     return;
   }
-  status(`Patchwork ${found.latest} is available`);
-  $("#self-update-summary").textContent =
-    `Patchwork ${found.latest} is out. You have ${found.current}.`;
+  status(t("self-update-available", { version: found.latest }));
+  $("#self-update-summary").textContent = t("self-update-summary", { latest: found.latest, current: found.current });
   const notes = $("#self-update-notes");
   notes.replaceChildren(...(found.notesHtml ? renderEntries([{ html: found.notesHtml }]) : []));
   notes.hidden = !found.notesHtml;
@@ -76,9 +77,7 @@ button.addEventListener("click", async () => {
   const managed = found.managed;
   $("#self-update-managed").hidden = !managed;
   if (managed) {
-    $("#self-update-managed-text").textContent =
-      `Patchwork was installed with ${managed.manager}, so update it there. ` +
-      `New versions can take a little while to reach it.`;
+    $("#self-update-managed-text").textContent = t("self-update-managed", { manager: managed.manager });
     $("#self-update-command-row").hidden = !managed.updateCommand;
     $("#self-update-command").value = managed.updateCommand ?? "";
   }
@@ -101,7 +100,6 @@ dialog.addEventListener("cancel", (e) => {
   if (updating) e.preventDefault();
 });
 
-const megabytes = (bytes) => `${(bytes / 1e6).toFixed(1)} MB`;
 
 /** Shows how the update's going, in the dialog and the status bar. */
 function showProgress(p) {
@@ -110,32 +108,32 @@ function showProgress(p) {
     if (p.total) {
       bar.max = p.total;
       bar.value = p.downloaded;
-      text = `Downloading ${megabytes(p.downloaded)} of ${megabytes(p.total)}`;
+      text = t("self-update-downloading-of", { done: megabytes(p.downloaded), total: megabytes(p.total) });
     } else {
       bar.removeAttribute("value");
-      text = `Downloading ${megabytes(p.downloaded)}`;
+      text = t("self-update-downloading", { done: megabytes(p.downloaded) });
     }
   } else {
     // Past the point it can be stopped.
     stop.disabled = true;
     bar.removeAttribute("value");
-    text = "Installing; Patchwork will restart when it's done";
+    text = t("self-update-installing");
   }
   progressText.textContent = text;
-  status(`Updating Patchwork: ${text}`);
+  status(t("self-update-progress", { progress: text }));
 }
 
 install.addEventListener("click", async () => {
   updating = true;
   install.disabled = true;
-  install.textContent = "Updating…";
+  install.textContent = t("self-update-updating");
   error.hidden = true;
   later.hidden = true;
   stop.hidden = false;
   stop.disabled = false;
   progressBox.hidden = false;
   bar.removeAttribute("value");
-  progressText.textContent = "Starting download…";
+  progressText.textContent = t("self-update-starting");
   const progress = new Channel();
   progress.onmessage = showProgress;
   let outcome;
@@ -145,7 +143,7 @@ install.addEventListener("click", async () => {
   } catch (e) {
     error.textContent = String(e);
     error.hidden = false;
-    status(`Couldn't update Patchwork: ${e}`, true);
+    status(t("self-update-failed", { error: String(e) }), true);
     return;
   } finally {
     updating = false;
@@ -153,10 +151,10 @@ install.addEventListener("click", async () => {
   }
   dialog.close();
   if (outcome === "cancelled") {
-    status("Update cancelled");
+    status(t("self-update-cancelled"));
   } else {
     // It turned out there was nothing to install.
-    status(`Patchwork ${found.current} is up to date`);
+    status(t("self-update-up-to-date", { version: found.current }));
   }
 });
 

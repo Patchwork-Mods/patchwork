@@ -9,6 +9,7 @@ import { $, gearIcon, h } from "./dom.js";
 import { run, state } from "./state.js";
 import { showConfig, showOptions } from "./form.js";
 import { showProfile } from "./profile.js";
+import { andList, t } from "./i18n.js";
 
 /** The tab key for the Config tab. */
 export const CONFIG_TAB = "config";
@@ -23,7 +24,7 @@ export async function openConfig() {
   const p = state.profile;
   if (!p?.hasConfig) return;
   const seq = ++loads;
-  $("#config-files").replaceChildren(h("li", { class: "muted" }, "Looking for config files…"));
+  $("#config-files").replaceChildren(h("li", { class: "muted" }, t("config-looking")));
   let found;
   try {
     found = await run("config_files", { id: p.id });
@@ -62,9 +63,7 @@ function renderConfig() {
             type: "button",
             class: "config-open",
             disabled: f.missing,
-            title: f.missing
-              ? "It isn't there now, so the settings changed in it aren't applied"
-              : "Change its settings",
+            title: t(f.missing ? "config-missing-title" : "config-open-title"),
           },
           h("span", { class: "config-title" }, f.title ?? f.path.split("/").pop()),
           h("span", { class: "config-path muted" }, f.path),
@@ -74,17 +73,17 @@ function renderConfig() {
             "span",
             {
               class: "badge",
-              title: f.mod ? `${f.mod}'s copy` : `Named like ${f.owner}, so probably made by it`,
+              title: f.mod ? t("config-mod-copy", { mod: f.mod }) : t("config-owner-title", { mod: f.owner }),
             },
             f.mod ?? f.owner,
           ),
-        f.edited && h("span", { class: "badge config-edited" }, f.missing ? "Not there" : "Changed"),
+        f.edited && h("span", { class: "badge config-edited" }, t(f.missing ? "config-not-there" : "config-changed")),
         f.sets?.length > 0 &&
           h(
             "span",
             {
               class: "badge",
-              title: `Its settings are changed in the shared ${f.sets.length > 1 ? "folders" : "folder"} ${f.sets.join(", ")}, for every profile that includes ${f.sets.length > 1 ? "them" : "it"}`,
+              title: t("config-sets-title", { count: f.sets.length, sets: andList(f.sets) }),
             },
             f.sets.join(", "),
           ),
@@ -97,7 +96,7 @@ function renderConfig() {
               class: "config-forget",
               onclick: () => forget(f),
             },
-            "Forget",
+            t("config-forget"),
           ),
       ),
     ),
@@ -172,12 +171,12 @@ export function settingsOf(m) {
   const all = [
     ...(m.options ?? []).map((o) => ({
       label: o.title,
-      about: `Pick the options in its ${o.title.toLowerCase()}`,
+      about: t("config-pick-options", { title: o.title }),
       open: () => showOptions(m, o),
     })),
     ...(filesOwned().get(m.name) ?? []).map((f) => ({
       label: fileName(f),
-      about: f.edited ? `${f.path}, changed in this profile` : f.path,
+      about: f.edited ? t("config-changed-here", { path: f.path }) : f.path,
       edited: f.edited,
       open: () => showConfig(f),
       file: f.path.split("/").pop(),
@@ -185,8 +184,8 @@ export function settingsOf(m) {
   ];
   // two files with the same title are told apart by their names
   for (const s of all) {
-    if (s.file && all.filter((t) => t.label === s.label).length > 1) {
-      s.shown = `${s.label} (${s.file})`;
+    if (s.file && all.filter((other) => other.label === s.label).length > 1) {
+      s.shown = t("config-same-title", { title: s.label, file: s.file });
     }
   }
   for (const s of all) s.label = s.shown ?? s.label;
@@ -218,8 +217,8 @@ function fillSettings(button, m) {
   button.classList.toggle("edited", all.some((s) => s.edited));
   button.title =
     all.length === 1
-      ? `${m.name}'s settings: ${all[0].label} (${all[0].about})`
-      : `${m.name}'s settings: ${all.map((s) => s.label).join(", ")}`;
+      ? t("config-button-one", { mod: m.name, setting: all[0].label, about: all[0].about })
+      : t("config-button-many", { mod: m.name, settings: all.map((s) => s.label).join(", ") });
   button.setAttribute("aria-label", button.title);
 }
 

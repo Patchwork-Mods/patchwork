@@ -10,6 +10,7 @@ import { $, h } from "./dom.js";
 import { modQuery } from "./toolbar.js";
 import { addedMods, failures, openSearch, resultCard, searchAll, sourceNames, ticked } from "./browse.js";
 import { searchKinds } from "./kinds.js";
+import { t } from "./i18n.js";
 
 const more = $("#mods-more");
 
@@ -59,7 +60,7 @@ async function searchSources({ scroll = true } = {}) {
   const previous = found?.search ?? found?.previous ?? null;
   const mine = (found = { text, sources: list, kinds: searchKinds().join(), loading: true, search: null, previous });
   render();
-  status(`Searching ${names}…`);
+  status(t("browse-searching", { sources: names }));
   const search = await searchAll(list, text);
   if (found !== mine) return;
   mine.loading = false;
@@ -70,10 +71,10 @@ async function searchSources({ scroll = true } = {}) {
   if (!search) return;
   const failed = failures(search);
   if (failed.length === list.length) {
-    status(`Couldn't search ${names}: ${failed[0][1]}`, true);
+    status(t("browse-search-failed", { sources: names, error: failed[0][1] }), true);
     return;
   }
-  status(`${search.items.length} mods found on ${names}`);
+  status(t("source-search-found", { count: search.items.length, sources: names }));
   if (scroll) more.scrollIntoView({ block: "nearest" });
 }
 
@@ -85,9 +86,9 @@ function render() {
   const names = sourceNames(list);
   const search = found?.search ?? found?.previous;
   const head = (...rest) =>
-    h("div", { class: "row mods-more-head" }, h("strong", {}, `From ${names}`), ...rest);
+    h("div", { class: "row mods-more-head" }, h("strong", {}, t("source-search-from", { sources: names })), ...rest);
   if (!search) {
-    return more.replaceChildren(head(), h("p", { class: "muted" }, `Searching ${names}…`));
+    return more.replaceChildren(head(), h("p", { class: "muted" }, t("browse-searching", { sources: names })));
   }
   const failed = failures(search);
   if (failed.length === search.sources.length) {
@@ -96,8 +97,9 @@ function render() {
       h(
         "p",
         { class: "muted" },
-        `Couldn't search ${names}. `,
-        h("button", { type: "button", onclick: () => searchSources() }, "Try again"),
+        t("source-search-failed", { sources: names }),
+        " ",
+        h("button", { type: "button", onclick: () => searchSources() }, t("source-search-try-again")),
       ),
     );
   }
@@ -120,14 +122,14 @@ function render() {
         {
           type: "button",
           class: "mods-more-all",
-          title: "Open this search on the Add mods tab, to sort, filter and see every result",
+          title: t("source-search-all-title"),
           onclick: () => openSearch(search),
         },
-        anyMore ? "See all on Add mods" : "Open in Add mods",
+        t(anyMore ? "source-search-see-all" : "source-search-open"),
       ),
     ),
     failed.length
-      ? h("p", { class: "muted" }, failed.map(([s]) => `Couldn't search ${sourceName(s)}.`).join(" "))
+      ? h("p", { class: "muted" }, failed.map(([s]) => t("source-search-failed", { sources: sourceName(s) })).join(" "))
       : null,
     items.length
       ? h(
@@ -138,9 +140,10 @@ function render() {
       : h(
           "p",
           { class: "empty" },
-          search.items.length
-            ? `You already have everything ${names} found for “${search.text}”.`
-            : `Nothing on ${names} matches “${search.text}”.`,
+          t(search.items.length ? "source-search-have-all" : "source-search-none", {
+            sources: names,
+            query: search.text,
+          }),
         ),
   );
 }

@@ -6,6 +6,7 @@
 import { h } from "./dom.js";
 import { run, state, status } from "./state.js";
 import { openProfile, showProfile } from "./profile.js";
+import { t } from "./i18n.js";
 
 /** The drag going on, if any. */
 let drag = null;
@@ -27,7 +28,7 @@ export function dragHandle(
   m,
   {
     save = saveMods,
-    title = "Drag to move in the load order. Mods further down win when two change the same file, unless they have different priorities.",
+    title = t("drag-title"),
   } = {},
 ) {
   return h(
@@ -36,7 +37,7 @@ export function dragHandle(
       type: "button",
       class: "drag-handle",
       title,
-      "aria-label": `Move ${m.name}`,
+      "aria-label": t("drag-label", { mod: m.name }),
       onpointerdown: (e) => startDrag(e, save),
       onkeydown: (e) => moveByKey(e, save),
     },
@@ -297,5 +298,5 @@ export async function saveOrder(id, order, name) {
   const mods = new Map(state.profile.mods.map((m) => [m.key, m]));
   profile.mods = profile.mods.map((n) => Object.assign(mods.get(n.key) ?? n, n));
   showProfile(profile, { keepMods: true });
-  status(`Moved ${name}`);
+  status(t("drag-moved", { mod: name }));
 }

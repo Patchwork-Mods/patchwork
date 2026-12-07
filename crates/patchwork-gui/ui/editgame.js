@@ -10,6 +10,7 @@
 import { invoke } from "./state.js";
 import { $ } from "./dom.js";
 import { changesOf, fieldView } from "./editfields.js";
+import { t } from "./i18n.js";
 
 /** The game the tab is about, and its fields' views. */
 let shown = null;
@@ -35,7 +36,7 @@ export async function renderGameAppearance(id) {
     views: info.fields.map((f) =>
       fieldView(f, "game-appearance", () => {}, {
         noSource: info.added,
-        sourceName: "the game's definition",
+        resetTitle: t("edit-field-reset-game-title"),
         defaultColor,
       }),
     ),

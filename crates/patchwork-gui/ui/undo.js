@@ -22,50 +22,58 @@ import { $ } from "./dom.js";
 import { errorText, state, status, undoHooks } from "./state.js";
 import { openProfile } from "./profile.js";
 import { refreshList } from "./list.js";
+import { t } from "./i18n.js";
 
 /**
- * The commands that are changes to undo, each with what to call it, or a
- * function of the command's arguments that says (or gives null when that
- * use of it isn't one).
+ * The commands that are changes to undo, each with a function of the
+ * command's arguments that says what to call it (or gives null when that use
+ * of it isn't one).
  */
+const yes = (on) => (on ? "yes" : "no");
 const UNDOABLE = {
-  add_mod: "adding a mod",
-  remove_mod: (a) => `removing ${a.name}`,
-  remove_mods: (a) => `removing ${a.names.length} mods`,
-  copy_mods: (a) => (a.names.length === 1 ? `pasting ${a.names[0]}` : `pasting ${a.names.length} mods`),
-  set_enabled: (a) => `turning ${a.enabled ? "on" : "off"} ${a.name}`,
-  set_mods_enabled: (a) => `turning ${a.enabled ? "on" : "off"} ${a.names.length} mods`,
-  set_priority: (a) => `the priority of ${a.name}`,
-  set_version: (a) => `the version of ${a.name}`,
-  set_replaces: (a) => `what ${a.name} replaces`,
-  set_ignored: (a) => `a requirement of ${a.name}`,
-  set_mod_options: (a) => `the options of ${a.name}`,
-  set_mod_edits: (a) => `the changes to ${a.name}`,
-  set_mod_kind: (a) => `what kind of mod ${a.name} is`,
-  set_mod_channel: (a) => `${a.name}'s channel`,
-  set_profile_channel: () => "the profile's channel",
-  set_config: "the config",
-  set_hidden_tags: "the hidden tags",
-  dismiss_update: (a) => `dismissing an update to ${a.name}`,
-  update_mods: "updating mods",
-  reorder_mods: "moving mods",
-  sort_mods: "sorting the mods",
-  set_list: "rearranging the list",
-  run_action: "sorting the list",
-  revert_profile: "reverting",
-  rollback_profile: "rolling back",
-  add_folder: (a) => `making the folder ${a.name}`,
-  rename_folder: (a) => `renaming a folder to ${a.name}`,
-  remove_folder: "removing a folder",
-  set_mod_folder: (a) => `moving ${a.name} between folders`,
-  set_mods_folder: (a) => `moving ${a.names.length} mods between folders`,
-  set_folder_enabled: (a) => `turning ${a.enabled ? "on" : "off"} a folder`,
-  set_folder_optional: (a) => `making a folder ${a.optional ? "optional" : "required"}`,
-  set_personal: (a) => (a.personal ? "keeping a mod to yourself" : "sharing a mod with everyone"),
-  unlink_set: "unlinking a folder",
-  use_folder: "adding a folder from another profile",
+  add_mod: () => t("undo-change-add-mod"),
+  remove_mod: (a) => t("undo-change-remove-mod", { mod: a.name }),
+  remove_mods: (a) => t("undo-change-remove-mods", { count: a.names.length }),
+  copy_mods: (a) =>
+    a.names.length === 1
+      ? t("undo-change-paste-mod", { mod: a.names[0] })
+      : t("undo-change-paste-mods", { count: a.names.length }),
+  set_enabled: (a) => t("undo-change-enable", { enabled: yes(a.enabled), mod: a.name }),
+  set_mods_enabled: (a) => t("undo-change-enable-many", { enabled: yes(a.enabled), count: a.names.length }),
+  set_priority: (a) => t("undo-change-priority", { mod: a.name }),
+  set_version: (a) => t("undo-change-version", { mod: a.name }),
+  set_replaces: (a) => t("undo-change-replaces", { mod: a.name }),
+  set_ignored: (a) => t("undo-change-ignored", { mod: a.name }),
+  set_mod_options: (a) => t("undo-change-options", { mod: a.name }),
+  set_mod_edits: (a) => t("undo-change-edits", { mod: a.name }),
+  set_mod_kind: (a) => t("undo-change-kind", { mod: a.name }),
+  set_mod_channel: (a) => t("undo-change-mod-channel", { mod: a.name }),
+  set_profile_channel: () => t("undo-change-profile-channel"),
+  set_config: () => t("undo-change-config"),
+  set_hidden_tags: () => t("undo-change-hidden-tags"),
+  dismiss_update: (a) => t("undo-change-dismiss-update", { mod: a.name }),
+  update_mods: () => t("undo-change-update"),
+  reorder_mods: () => t("undo-change-reorder"),
+  sort_mods: () => t("undo-change-sort"),
+  set_list: () => t("undo-change-list"),
+  run_action: () => t("undo-change-action"),
+  revert_profile: () => t("undo-change-revert"),
+  rollback_profile: () => t("undo-change-rollback"),
+  add_folder: (a) => t("undo-change-add-folder", { folder: a.name }),
+  rename_folder: (a) => t("undo-change-rename-folder", { folder: a.name }),
+  remove_folder: () => t("undo-change-remove-folder"),
+  set_mod_folder: (a) => t("undo-change-move-mod", { mod: a.name }),
+  set_mods_folder: (a) => t("undo-change-move-mods", { count: a.names.length }),
+  set_folder_enabled: (a) => t("undo-change-folder-enabled", { enabled: yes(a.enabled) }),
+  set_folder_optional: (a) => t("undo-change-folder-optional", { optional: yes(a.optional) }),
+  set_personal: (a) => t(a.personal ? "undo-change-personal" : "undo-change-shared"),
+  unlink_set: () => t("undo-change-unlink"),
+  use_folder: () => t("undo-change-use-folder"),
   // only the fixes that just change the profile
-  apply_fix: ({ fix }) => (fix.type === "acceptRequirement" ? `accepting ${fix.name}'s version of ${fix.dependency}` : null),
+  apply_fix: ({ fix }) =>
+    fix.type === "acceptRequirement"
+      ? t("undo-change-accept-requirement", { mod: fix.name, dependency: fix.dependency })
+      : null,
 };
 
 /** How many changes each profile's history keeps. */
@@ -120,8 +128,7 @@ export function change(label, id, work) {
 
 /** Runs `work`, command `command` with `args`, as a change if it's one of UNDOABLE. */
 function tracked(command, args, work) {
-  const named = UNDOABLE[command];
-  const label = typeof named === "function" ? named(args) : named;
+  const label = UNDOABLE[command]?.(args);
   if (!label) return work();
   const id = args?.id ?? state.profile?.id;
   return change(label, id, work);
@@ -144,7 +151,7 @@ export function step(redo) {
     const [from, to] = redo ? [h.undone, h.done] : [h.done, h.undone];
     const c = from.pop();
     if (!c) {
-      status(`Nothing to ${redo ? "redo" : "undo"}`);
+      status(t(redo ? "redo-nothing" : "undo-nothing"));
       return;
     }
     try {
@@ -152,7 +159,7 @@ export function step(redo) {
     } catch (e) {
       // changed since, so it never can be
       forget([c]);
-      status(`Couldn't ${redo ? "redo" : "undo"} ${c.label}: ${errorText(e)}`, true);
+      status(t(redo ? "redo-failed" : "undo-failed", { change: c.label, error: errorText(e) }), true);
       return;
     }
     to.push(c);
@@ -160,7 +167,7 @@ export function step(redo) {
       await openProfile(id, { keepSearch: true }).catch(() => {});
       refreshList();
     }
-    status(`${redo ? "Redid" : "Undid"} ${c.label}`);
+    status(t(redo ? "redo-done" : "undo-done", { change: c.label }));
   });
   running = next.catch(() => {});
   return next;
@@ -175,7 +182,7 @@ function offerUndo(isError) {
   const c = !isError && fresh && state.profile && history(state.profile.id).done.at(-1);
   fresh = false;
   button.hidden = !c;
-  if (c) button.title = `Undo ${c.label} (Ctrl+Z)`;
+  if (c) button.title = t("undo-title", { change: c.label });
 }
 
 undoHooks.tracked = tracked;

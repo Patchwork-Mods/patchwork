@@ -24,7 +24,8 @@
 import { activity, invoke, listen, run, state, status } from "./state.js";
 import { $, h, openExternal } from "./dom.js";
 import { showProfile } from "./profile.js";
-import { lang } from "./i18n.js";
+import { lang, t } from "./i18n.js";
+import { megabytes } from "./locations.js";
 
 /**
  * The pending downloads, and whose they are. Each is `{ pending, done }`,
@@ -86,7 +87,7 @@ listen("patchwork://pending", ({ payload }) => {
   $("#downloads-status").hidden = true;
   activity.open();
   // so "Mod Manager Download" links come back here
-  invoke("handle_links").catch((err) => status(`Couldn't take links from the browser: ${err}`, true));
+  invoke("handle_links").catch((err) => status(t("downloads-take-links-failed", { error: String(err) }), true));
 });
 
 /** Says `text` in the status bar, and on the page while it's open, where
@@ -105,20 +106,20 @@ listen("patchwork://link", ({ payload: e }) => {
   const item = itemFor(e.file);
   switch (e.kind) {
     case "downloading":
-      if (!item) return say("Downloading from the browser…");
+      if (!item) return say(t("downloads-browser"));
       item.failed = null;
       item.progress = { name: e.name, downloaded: 0, total: null };
-      say(`Downloading ${item.pending.name}…`);
+      say(t("downloads-downloading", { mod: item.pending.name }));
       return renderWaiting();
     case "failed":
-      if (!item) return say(`Couldn't download from the browser: ${e.message}`, true);
+      if (!item) return say(t("downloads-browser-failed", { error: e.message }), true);
       item.progress = null;
       item.failed = e.message;
-      say(`Couldn't download ${item.pending.name}: ${e.message}`, true);
+      say(t("downloads-failed", { mod: item.pending.name, error: e.message }), true);
       return renderWaiting();
     case "downloaded":
       if (item) return markDone(item);
-      return say(`Downloaded ${e.file.source}:${e.file.id}; it's used whenever a profile needs it`);
+      return say(t("downloads-downloaded-file", { file: `${e.file.source}:${e.file.id}` }));
   }
 });
 
@@ -147,14 +148,13 @@ listen("patchwork://event", ({ payload: e }) => {
   }
 });
 
-const megabytes = (bytes) => `${(bytes / 1e6).toFixed(1)} MB`;
 
 function showProgress(row, { downloaded, total }) {
   const value = total ? Math.min(1, downloaded / total) : null;
   row.classList.add("downloading");
   row.classList.toggle("indeterminate", value === null);
   row.style.setProperty("--pw-download-progress", String(value ?? 0));
-  const text = total ? `${megabytes(downloaded)} of ${megabytes(total)}` : `${megabytes(downloaded)}`;
+  const text = total ? t("size-of", { done: megabytes(downloaded), total: megabytes(total) }) : megabytes(downloaded);
   const label = row.querySelector(".progress-text");
   if (label) label.textContent = text;
   row.setAttribute("aria-valuenow", String(Math.round((value ?? 0) * 100)));
@@ -191,13 +191,17 @@ function waitingRow(item) {
   const buttons = [
     h(
       "button",
-      { type: "button", title: "Open its page, then click Mod Manager Download there", onclick: () => openExternal(item.pending.page) },
-      "Open page",
+      {
+        type: "button",
+        title: t("downloads-open-page-title"),
+        onclick: () => openExternal(item.pending.page),
+      },
+      t("downloads-open-page"),
     ),
     h(
       "button",
-      { type: "button", title: "Or download it however you like and choose the file", onclick: () => chooseFile(item) },
-      "Choose file…",
+      { type: "button", title: t("downloads-choose-file-title"), onclick: () => chooseFile(item) },
+      t("downloads-choose-file"),
     ),
   ];
   if (item.done) {
@@ -205,7 +209,7 @@ function waitingRow(item) {
       "li",
       { class: "row done" },
       h("span", { class: "name" }, item.pending.name),
-      h("span", { class: "muted" }, "Downloaded"),
+      h("span", { class: "muted" }, t("downloads-done")),
     );
   }
   if (item.progress) {
@@ -226,7 +230,7 @@ function waitingRow(item) {
         "span",
         { class: "name" },
         item.pending.name,
-        h("span", { class: "error", title: item.failed }, `Couldn't download: ${item.failed}`),
+        h("span", { class: "error", title: item.failed }, t("downloads-row-failed", { error: item.failed })),
       ),
       ...buttons,
     );
@@ -248,7 +252,7 @@ async function chooseFile(item) {
 function markDone(item) {
   item.done = true;
   item.progress = item.failed = null;
-  say(`Downloaded ${item.pending.name}`);
+  say(t("downloads-downloaded", { mod: item.pending.name }));
   renderWaiting();
   if (waiting.every((w) => w.done)) finish().catch(() => {});
 }
@@ -268,12 +272,12 @@ async function finish() {
  * patchwork://pending.
  */
 async function relock(id) {
-  status("Locking…");
+  status(t("downloads-locking"));
   const profile = await run("lock_profile", { id });
   // it has everything it needs now
   settle(id);
   if (state.profile?.id === id) showProfile(profile);
-  say("Everything's downloaded; deploy to apply");
+  say(t("downloads-all-done"));
 }
 
 // Recent
@@ -325,7 +329,9 @@ function runs() {
 }
 
 function size(record) {
-  if (record.total && record.bytes < record.total) return `${megabytes(record.bytes)} of ${megabytes(record.total)}`;
+  if (record.total && record.bytes < record.total) {
+    return t("size-of", { done: megabytes(record.bytes), total: megabytes(record.total) });
+  }
   return megabytes(record.total ?? record.bytes);
 }
 
@@ -333,13 +339,13 @@ function size(record) {
 function line(record) {
   const title = new Date(record.finished).toLocaleString(lang);
   if (record.error) {
-    const why = record.resumable
-      ? `stopped at ${megabytes(record.bytes)}: ${record.error}. Retry carries on from there.`
-      : `couldn't download: ${record.error}`;
-    return { text: `${record.name}: ${why}`, failed: true, title: `${title}\n${record.error}` };
+    const text = record.resumable
+      ? t("downloads-stopped-at", { mod: record.name, size: megabytes(record.bytes), error: record.error })
+      : t("downloads-line-failed", { mod: record.name, error: record.error });
+    return { text, failed: true, title: `${title}\n${record.error}` };
   }
   const parts = [record.name, record.host, size(record)];
-  if (record.resumed) parts.push(`carried on from ${megabytes(record.resumed)}`);
+  if (record.resumed) parts.push(t("downloads-resumed", { size: megabytes(record.resumed) }));
   return { text: parts.filter(Boolean).join(" · "), title };
 }
 
@@ -349,9 +355,9 @@ function entry(group) {
   const count = group.length;
   const first = group[0];
   let message;
-  if (count === 1) message = `${first.error ? "Couldn't download" : "Downloaded"} ${first.name}`;
-  else if (failed.length) message = `Couldn't download ${failed.length} of ${count} mods`;
-  else message = `Downloaded ${count} mods`;
+  if (count === 1) message = t(first.error ? "downloads-failed-mod" : "downloads-downloaded", { mod: first.name });
+  else if (failed.length) message = t("downloads-failed-some", { failed: failed.length, count });
+  else message = t("downloads-downloaded-many", { count });
   return {
     kind: "download",
     time: first.finished,
@@ -360,7 +366,7 @@ function entry(group) {
     message,
     failed: failed.length > 0,
     details: [...failed, ...group.filter((r) => !r.error)].map(line),
-    summary: count === 1 ? "Details" : `${count} downloads`,
+    summary: count === 1 ? t("downloads-details") : t("downloads-count", { count }),
     action: failed.length && first.profile ? { type: "retryDownloads", profile: first.profile } : null,
   };
 }
@@ -399,8 +405,8 @@ function failures() {
     profile: id,
     message:
       failed.length === 1
-        ? `Couldn't download ${failed[0].name}: ${failed[0].error}`
-        : `Couldn't download ${failed.length} mods`,
+        ? t("downloads-failed", { mod: failed[0].name, error: failed[0].error })
+        : t("downloads-failed-many", { count: failed.length }),
     mods: failed.map((r) => r.name),
     buttons: () =>
       h(
@@ -408,10 +414,10 @@ function failures() {
         {
           type: "button",
           disabled: retrying.has(id),
-          title: "Lock the profile again, which downloads what it's missing",
+          title: t("downloads-retry-title"),
           onclick: () => retry([id]),
         },
-        retrying.has(id) ? "Retrying…" : "Retry",
+        t(retrying.has(id) ? "downloads-retrying" : "downloads-retry"),
       ),
     dismiss: () => settle(id),
   }));
@@ -425,9 +431,9 @@ async function clearHistory() {
 
 // A failed run's Retry button in Recent.
 activity.actions.retryDownloads = {
-  label: "Retry",
-  busyLabel: "Retrying…",
-  title: "Lock the profile again, which downloads what it's missing",
+  label: t("downloads-retry"),
+  busyLabel: t("downloads-retrying"),
+  title: t("downloads-retry-title"),
   disabled: (action) => retrying.has(action.profile),
   // not for a profile that's been deleted since
   hidden: (action) => !profileOf(action),

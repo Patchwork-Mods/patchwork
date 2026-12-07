@@ -22,7 +22,7 @@ import { tabCounts } from "./kinds.js";
 import { go } from "./nav.js";
 import { gameArt, showGames } from "./games.js";
 import { openNewProfile } from "./profilestart.js";
-import { lang } from "./i18n.js";
+import { lang, t } from "./i18n.js";
 
 const page = $("#profile-overview");
 
@@ -60,7 +60,8 @@ $("#overview-back").addEventListener("click", () => go(showGames));
 $("#overview-settings").addEventListener("click", () => $("#game-settings").click());
 
 /** "Played 3 days ago", from Unix seconds, or that it hasn't been. */
-const playedText = (at) => (at ? `Played ${ago(new Date(at * 1000).toISOString())}` : "Not played from patchwork yet");
+const playedText = (at) =>
+  at ? t("overview-played", { ago: ago(new Date(at * 1000).toISOString()) }) : t("overview-not-played");
 
 /** Opens profile `p`, then starts it as Play in its header would. */
 async function playProfile(p) {
@@ -91,13 +92,15 @@ function iconStrip(d) {
  */
 function readiness(d) {
   if (!d) return ["", "", ""];
-  const n = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
-  if (d.errors) return ["error", n(d.errors, "problem"), "Open the profile to see what's wrong"];
-  const warn = d.warnings ? ` · ${n(d.warnings, "warning")}` : "";
-  if (d.deployStatus === "deployed" && !d.hasChanges) return ["ready", `Ready to play${warn}`, "Deployed as it is now"];
-  if (d.deployStatus === "deployed" || d.deployStatus === "stale")
-    return ["stale", `Changed since deployed${warn}`, "Play deploys it again first"];
-  return ["", `Not deployed${warn}`, "Play deploys it first"];
+  if (d.errors) return ["error", t("overview-problems", { count: d.errors }), t("overview-problems-title")];
+  const warnings = { warnings: d.warnings ?? 0 };
+  if (d.deployStatus === "deployed" && !d.hasChanges) {
+    return ["ready", t("overview-ready", warnings), t("overview-ready-title")];
+  }
+  if (d.deployStatus === "deployed" || d.deployStatus === "stale") {
+    return ["stale", t("overview-stale", warnings), t("overview-stale-title")];
+  }
+  return ["", t("overview-not-deployed", warnings), t("overview-not-deployed-title")];
 }
 
 function card(p) {
@@ -118,12 +121,12 @@ function card(p) {
     h(
       "div",
       { class: "profile-card-head" },
-      h("button", { type: "button", class: "profile-card-name", onclick: open, title: `Open ${p.name}` }, p.name),
+      h("button", { type: "button", class: "profile-card-name", onclick: open, title: t("overview-open", { profile: p.name }) }, p.name),
       p.updates > 0 &&
         h(
           "span",
-          { class: "badge", title: "Mods set to Auto with a newer version out" },
-          `${p.updates} update${p.updates === 1 ? "" : "s"}`,
+          { class: "badge", title: t("overview-updates-title") },
+          t("overview-updates", { count: p.updates }),
         ),
     ),
     p.summary && h("p", { class: "profile-card-summary" }, p.summary),
@@ -131,7 +134,9 @@ function card(p) {
     h(
       "p",
       { class: "profile-card-counts muted" },
-      counts.length ? counts.map(({ n, single, plural }) => `${n} ${n === 1 ? single : plural}`).join(" · ") : "No mods yet",
+      counts.length
+        ? counts.map(({ n, single, plural }) => t("overview-kind-count", { count: n, single, plural })).join(" · ")
+        : t("overview-no-mods"),
     ),
     h("p", { class: "profile-card-status", "data-ready": ready, title: readyTitle }, readyText),
     h(
@@ -143,11 +148,11 @@ function card(p) {
         {
           type: "button",
           class: "primary",
-          title: `Open ${p.name} and play it`,
+          title: t("overview-play-title", { profile: p.name }),
           disabled: !!state.job,
           onclick: () => go(() => playProfile(p)).catch(() => {}),
         },
-        "Play",
+        t("profile-play"),
       ),
     ),
   );
@@ -162,8 +167,8 @@ const newProfileCard = (game) =>
       "button",
       { type: "button", class: "new-profile-card", onclick: () => openNewProfile(game.id) },
       h("span", { class: "new-profile-plus", "aria-hidden": "true" }, "+"),
-      h("b", {}, "New profile"),
-      h("small", { class: "muted" }, "Empty, imported, or shared with you"),
+      h("b", {}, t("overview-new")),
+      h("small", { class: "muted" }, t("overview-new-note")),
     ),
   );
 
@@ -177,7 +182,7 @@ export function renderOverview() {
   $("#overview-title").textContent = game.name;
   $("#overview-art").replaceWith(gameArt(game, "overview-art"));
   const count = profilesOf(game.id).length;
-  $("#overview-meta").textContent = `${count} profile${count === 1 ? "" : "s"}`;
+  $("#overview-meta").textContent = t("overview-profiles", { count });
   drawCards(game);
   const fetch = ++fetches;
   invoke("profile_cards", { game: game.id })

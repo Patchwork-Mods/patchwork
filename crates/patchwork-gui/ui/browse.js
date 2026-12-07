@@ -24,7 +24,7 @@ import { MODS_TAB, isKindTab, kindTabs, searchKinds, shownKindTab } from "./kind
 import { asLink } from "./addlink.js";
 import { sourcesChanged } from "./sourcesearch.js";
 import { askForProfile } from "./profilestart.js";
-import { lang, t } from "./i18n.js";
+import { andList, lang, t } from "./i18n.js";
 
 /** The Add mods tab's key in state.tab. */
 export const ADD_TAB = "add";
@@ -89,8 +89,7 @@ export function ticked() {
 
 /** Names `list` of sources, like "Thunderstore, GitHub and mod.io". */
 export function sourceNames(list) {
-  const names = list.map(sourceName);
-  return names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  return andList(list.map(sourceName));
 }
 
 /**
@@ -164,8 +163,8 @@ const kindsNow = () => (state.profile ? searchKinds() : []);
 function showSearch() {
   const list = sources();
   form.hidden = !list.length;
-  const what = state.profile ? shownKindTab().label.toLowerCase() : "mods";
-  box.placeholder = list.length ? `Search ${what} or paste a link` : "Paste a link to a mod";
+  const kind = state.profile ? shownKindTab().label : t("kind-mods");
+  box.placeholder = list.length ? t("mods-search-kind", { kind }) : t("browse-paste-link");
   renderSourcePicker();
   renderSorts();
   renderFilterCount();
@@ -192,11 +191,10 @@ function renderSourcePicker() {
           type: "button",
           class: "source-toggle",
           "aria-pressed": String(on.includes(s)),
-          title: on.includes(s)
-            ? on.length > 1
-              ? `Leave ${sourceName(s)} out of searches`
-              : `${sourceName(s)} is the only source being searched`
-            : `Search ${sourceName(s)} too`,
+          title: t(
+            on.includes(s) ? (on.length > 1 ? "browse-source-off" : "browse-source-only") : "browse-source-on",
+            { source: sourceName(s) },
+          ),
           onclick: () => toggleSource(s),
         },
         sourceName(s),
@@ -241,7 +239,7 @@ function renderSorts() {
  */
 export function renderTabs() {
   const p = state.profile;
-  const kinds = p ? kindTabs() : [{ key: MODS_TAB, label: "Mods" }];
+  const kinds = p ? kindTabs() : [{ key: MODS_TAB, label: t("kind-mods") }];
   const lists = p?.lists ?? [];
   const config = !!p?.hasConfig;
   const add = !!p || sources().length > 0;
@@ -250,9 +248,9 @@ export function renderTabs() {
   $("#tabs").replaceChildren(
     ...kinds.map((k) => tab(k.key, k.label)),
     ...lists.map((l) => tab(listTab(l.id), l.title)),
-    ...(config ? [tab(CONFIG_TAB, "Config")] : []),
-    ...(!p && add ? [tab(ADD_TAB, "Add mods")] : []),
-    ...(p ? [tab(SETTINGS_TAB, "Settings")] : []),
+    ...(config ? [tab(CONFIG_TAB, t("tab-config"))] : []),
+    ...(!p && add ? [tab(ADD_TAB, t("tab-add"))] : []),
+    ...(p ? [tab(SETTINGS_TAB, t("tab-settings"))] : []),
   );
   $("#browse-back").hidden = !p;
   if (!kinds.some((k) => k.key === state.kindTab)) state.kindTab = MODS_TAB;
@@ -392,7 +390,7 @@ async function search() {
   if (!state.game || !list.length) return;
   const seq = ++searchSeq;
   const sort = form.elements.sort.value || null;
-  status(`Searching ${sourceNames(list)}…`);
+  status(t("browse-searching", { sources: sourceNames(list) }));
   const started = performance.now();
   const found = await searchAll(list, boxText(), sort);
   const fetched = performance.now();
@@ -402,12 +400,15 @@ async function search() {
   await nextFrame();
   const failed = failures(found);
   if (failed.length === list.length) {
-    return status(`Couldn't search ${sourceNames(list)}: ${failed[0][1]}`, true);
+    return status(t("browse-search-failed", { sources: sourceNames(list), error: failed[0][1] }), true);
   }
   const total = totalOf(found);
   status(
-    `${total ?? found.items.length} mods · fetched in ${ms(fetched - started)}, ` +
-      `rendered in ${ms(performance.now() - fetched)}`,
+    t("browse-searched", {
+      count: total ?? found.items.length,
+      fetched: ms(fetched - started),
+      rendered: ms(performance.now() - fetched),
+    }),
   );
 }
 
@@ -416,7 +417,7 @@ async function loadMore() {
   const found = state.search;
   if (!found || found.loading || !hasMore(found)) return;
   found.loading = true;
-  status("Loading more…");
+  status(t("browse-loading-more"));
   try {
     await Promise.all(
       found.sources.map(async (s) => {
@@ -452,7 +453,7 @@ async function loadMore() {
     renderHiddenToggle();
     showMore(found);
   }
-  status(`${totalOf(found) ?? found.items.length} mods · showing ${found.items.length}`);
+  status(t("browse-showing", { count: totalOf(found) ?? found.items.length, shown: found.items.length }));
 }
 
 /** The search whose results #results shows. */
@@ -475,7 +476,7 @@ function renderResults(found) {
   const shown = found.items.filter(shows);
   $("#results").replaceChildren(...shown.map((item) => resultCard(item, added, { labelled })));
   if (!shown.length) {
-    $("#results").append(h("p", { class: "empty" }, found.items.length ? "Every mod found is hidden." : "No mods found."));
+    $("#results").append(h("p", { class: "empty" }, t(found.items.length ? "browse-all-hidden" : "browse-none-found")));
   }
   renderHiddenToggle();
   const failed = failures(found);
@@ -483,7 +484,7 @@ function renderResults(found) {
   errors.replaceChildren(
     ...failed.flatMap(([s, err], i) => [
       i ? h("br") : null,
-      `Couldn't search ${sourceName(s)}: ${err}`,
+      t("browse-search-failed", { sources: sourceName(s), error: err }),
     ]),
   );
   // a new search starts at the top; the same one redrawn stays where it was
@@ -529,8 +530,8 @@ export function resultCard(item, added, { labelled = false } = {}) {
       {
         type: "button",
         class: "hide-toggle",
-        title: item.hidden ? "Unhide this mod" : "Hide this mod from searches",
-        "aria-label": item.hidden ? `Unhide ${item.name}` : `Hide ${item.name}`,
+        title: t(item.hidden ? "browse-unhide-title" : "browse-hide-title"),
+        "aria-label": t(item.hidden ? "browse-unhide-label" : "browse-hide-label", { mod: item.name }),
         onclick: () => setHidden(item, card, !item.hidden),
       },
       item.hidden ? eyeIcon() : eyeOffIcon(),
@@ -546,8 +547,8 @@ export function resultCard(item, added, { labelled = false } = {}) {
           type: "button",
           class: "add-options",
           "aria-expanded": "false",
-          title: "Pick a version and more before adding it",
-          "aria-label": `Options for adding ${item.name}`,
+          title: t("browse-options-title"),
+          "aria-label": t("browse-options-label", { mod: item.name }),
           onclick: () => toggleOptions(item, card),
         },
         chevronIcon(),
@@ -562,17 +563,25 @@ export function resultCard(item, added, { labelled = false } = {}) {
     return [
       { label: add.textContent, disabled: add.disabled || add.hidden, run: () => add.click() },
       !options.hidden && {
-        label: card.querySelector(".result-options") ? "Hide add options" : "Add with options…",
+        label: t(card.querySelector(".result-options") ? "browse-options-hide" : "browse-options-show"),
         run: () => options.click(),
       },
       {
-        label: item.hidden ? "Unhide" : "Hide from searches",
+        label: t(item.hidden ? "browse-unhide" : "browse-hide"),
         run: () => setHidden(item, card, !item.hidden),
       },
       "-",
-      item.url && { label: `View on ${sourceName(item.source)}`, title: item.url, run: () => openExternal(item.url) },
-      item.author_url && { label: "Open the author's page", title: item.author_url, run: () => openExternal(item.author_url) },
-      item.url && { label: "Copy link", run: () => copyString(item.url, "Copied the link") },
+      item.url && {
+        label: t("browse-view-on", { source: sourceName(item.source) }),
+        title: item.url,
+        run: () => openExternal(item.url),
+      },
+      item.author_url && {
+        label: t("browse-author-page"),
+        title: item.author_url,
+        run: () => openExternal(item.author_url),
+      },
+      item.url && { label: t("browse-copy-link"), run: () => copyString(item.url, t("browse-copied-link")) },
     ];
   });
   return card;
@@ -591,16 +600,20 @@ function renderAddState(card, item, added = addedMods()) {
   card.classList.toggle("is-added", isAdded);
   card.classList.toggle("is-dependency", !!dep);
   add.disabled = isAdded;
-  add.textContent = isAdded ? "Added" : dep ? "Add to list" : "Add";
+  add.textContent = t(isAdded ? "browse-added" : dep ? "browse-add-to-list" : "browse-add");
   add.title = dep
-    ? "It's installed already, because other mods need it. Add it to the main list, so you can pick its version or turn it off"
+    ? t("browse-add-to-list-title")
     : !isAdded && fileAdded(item, added)
-      ? "Add another of its files"
+      ? t("browse-add-another")
       : "";
   options.hidden = isAdded;
   note.hidden = !dep;
   note.textContent = dep
-    ? `Installed${dep.version ? ` (${dep.version})` : ""}, needed by ${dep.neededBy.join(", ") || "nothing any more"}`
+    ? t("browse-dependency", {
+        version: dep.version || "none",
+        count: dep.neededBy.length,
+        mods: andList(dep.neededBy),
+      })
     : "";
   if (isAdded) closeOptions(card);
 }
@@ -627,12 +640,12 @@ async function haveProfile(card) {
 /** Adds mod `modId` of search result `item`, with `options`; returns whether it was. */
 async function addFile(item, modId, { version = null, enabled = true, channel = null } = {}) {
   const p = state.profile;
-  status(`Adding ${item.name}…`);
+  status(t("browse-adding", { mod: item.name }));
   const added = await run("add_mod", { id: p.id, source: item.source, modId, version, enabled, channel }).catch(
     () => null,
   );
   if (!added) return false;
-  status(enabled ? `Added ${added.name}` : `Added ${added.name}, turned off`);
+  status(t(enabled ? "browse-added-mod" : "browse-added-off", { mod: added.name }));
   if (state.profile?.id === p.id) {
     state.profile = added.profile;
     renderProfile();
@@ -666,7 +679,7 @@ async function addResult(item, card) {
     else button.disabled = false;
     return;
   }
-  status(`Looking up ${item.name}…`);
+  status(t("browse-looking-up", { mod: item.name }));
   const choices = await fileChoices(item);
   if (!choices) {
     button.disabled = false;
@@ -677,12 +690,12 @@ async function addResult(item, card) {
     else button.disabled = false;
     return;
   }
-  status("Pick the files to add");
+  status(t("browse-pick-files"));
   const added = addedMods();
   const files = h(
     "div",
     { class: "result-files stack" },
-    h("small", { class: "muted" }, "Which files?"),
+    h("small", { class: "muted" }, t("browse-which-files")),
     ...choices.map((c) => {
       const isAdded = added.has(`${item.source}:${c.id}`);
       return h(
@@ -732,7 +745,7 @@ async function toggleOptions(item, card) {
     if (fresh && fresh !== card) return fresh.querySelector("button.add-options").click();
   }
   toggle.setAttribute("aria-expanded", "true");
-  const panel = h("div", { class: "result-options stack" }, h("small", { class: "muted" }, "Loading…"));
+  const panel = h("div", { class: "result-options stack" }, h("small", { class: "muted" }, t("browse-loading")));
   card.querySelector(".result-actions").before(panel);
   const choices = await fileChoices(item);
   if (!panel.isConnected) return;
@@ -748,23 +761,23 @@ async function toggleOptions(item, card) {
           h(
             "option",
             { value: c.id, title: c.description ?? null, disabled: added.has(`${item.source}:${c.id}`) },
-            added.has(`${item.source}:${c.id}`) ? `${c.name} (added)` : c.name,
+            added.has(`${item.source}:${c.id}`) ? t("browse-file-added", { file: c.name }) : c.name,
           ),
         ),
       )
     : null;
   if (files) files.value = choices.find((c) => !added.has(`${item.source}:${c.id}`))?.id ?? choices[0].id;
-  const version = h("select", { name: "version" }, h("option", { value: "" }, "Loading versions…"));
-  const versionField = field("Version", version);
+  const version = h("select", { name: "version" }, h("option", { value: "" }, t("browse-loading-versions")));
+  const versionField = field(t("browse-version"), version);
   const profileChannel = state.profile.channel ?? "release";
   const named = (id) => CHANNELS.find((c) => c.id === id)?.name ?? id;
   const channel = h(
     "select",
-    { name: "channel", title: "Which new versions it updates to, unless a version's picked above" },
-    h("option", { value: "" }, `${named(profileChannel)} (the profile's)`),
+    { name: "channel", title: t("browse-channel-title") },
+    h("option", { value: "" }, t("browse-channel-profile", { channel: named(profileChannel) })),
     CHANNELS.map((c) => h("option", { value: c.id }, c.name)),
   );
-  const channelField = field("Updates", channel);
+  const channelField = field(t("browse-updates"), channel);
   const enabled = h("input", { type: "checkbox", name: "enabled", checked: true });
 
   panel.fileId = () => files?.value ?? choices[0]?.id ?? item.id;
@@ -779,7 +792,7 @@ async function toggleOptions(item, card) {
   const loadVersions = async () => {
     const seq = ++asked;
     version.disabled = true;
-    version.replaceChildren(h("option", { value: "" }, "Loading versions…"));
+    version.replaceChildren(h("option", { value: "" }, t("browse-loading-versions")));
     const versions = await run("mod_versions", {
       id: state.profile.id,
       source: item.source,
@@ -790,7 +803,7 @@ async function toggleOptions(item, card) {
     versionField.hidden = channelField.hidden = versions === null || !versions?.length;
     version.disabled = false;
     version.replaceChildren(
-      h("option", { value: "" }, versions?.length ? `Latest (${versionLabel(versions[0])})` : "Latest"),
+      h("option", { value: "" }, versions?.length ? t("browse-latest-version", { version: versionLabel(versions[0]) }) : t("browse-latest")),
       ...(versions ?? []).map((v) => h("option", { value: v.number, title: v.short ? v.number : null }, versionLabel(v))),
     );
   };
@@ -799,10 +812,10 @@ async function toggleOptions(item, card) {
   version.addEventListener("change", () => (channel.disabled = !!version.value));
 
   panel.replaceChildren(
-    files ? field("File", files) : "",
+    files ? field(t("browse-file"), files) : "",
     versionField,
     channelField,
-    h("label", { class: "row" }, enabled, h("span", {}, "Turn it on")),
+    h("label", { class: "row" }, enabled, h("span", {}, t("browse-turn-on"))),
   );
   loadVersions();
   (files ?? version).focus();
@@ -835,9 +848,8 @@ function renderHiddenToggle() {
   const n = state.search?.items.filter((item) => item.hidden).length ?? 0;
   button.setAttribute("aria-pressed", String(showHidden));
   button.replaceChildren(showHidden ? eyeIcon() : eyeOffIcon(), n ? h("span", { class: "count" }, String(n)) : null);
-  const some = n ? ` (${n} in these results)` : "";
-  button.title = showHidden ? `Leave hidden mods out again${some}` : `Show hidden mods${some}`;
-  button.setAttribute("aria-label", showHidden ? "Hide hidden mods" : "Show hidden mods");
+  button.title = t(showHidden ? "browse-leave-hidden-title" : "browse-show-hidden-title", { count: n });
+  button.setAttribute("aria-label", t(showHidden ? "browse-leave-hidden-label" : "browse-show-hidden-label"));
 }
 
 $("#show-hidden").addEventListener("click", () => {
@@ -858,7 +870,7 @@ async function setHidden(item, card, hidden) {
     .catch(() => false);
   if (!ok) return;
   item.hidden = hidden;
-  status(hidden ? `Hid ${item.name}` : `Unhid ${item.name}`);
+  status(t(hidden ? "browse-hid" : "browse-unhid", { mod: item.name }));
   // the Mods tab's results never show hidden mods
   if (hidden && !(showHidden && card.closest("#results"))) {
     const next = card.nextElementSibling ?? card.previousElementSibling;
@@ -941,7 +953,7 @@ function filterCount() {
 
 function renderFilterCount() {
   const n = filterCount();
-  filterMenu.querySelector("summary").textContent = n ? `Filter (${n})` : "Filter";
+  filterMenu.querySelector("summary").textContent = n ? t("browse-filter-count", { count: n }) : t("browse-filter");
 }
 
 /**
@@ -952,7 +964,7 @@ function renderFilterCount() {
 async function renderSourceFilter() {
   const list = ticked();
   const items = filterMenu.querySelector(".menu-items");
-  items.replaceChildren(h("p", { class: "muted menu-note" }, "Loading categories…"));
+  items.replaceChildren(h("p", { class: "muted menu-note" }, t("browse-loading-categories")));
   const loaded = await Promise.all(
     list.map(async (s) => {
       try {
@@ -968,9 +980,9 @@ async function renderSourceFilter() {
   const sections = list.map((source, i) => {
     const categories = loaded[i];
     const head = named && h("div", { class: "muted menu-note category-source" }, sourceName(source));
-    if (!categories) return [head, h("p", { class: "muted menu-note" }, "Couldn't load the categories.")];
+    if (!categories) return [head, h("p", { class: "muted menu-note" }, t("browse-categories-failed"))];
     if (!categories.length) {
-      return named ? [] : [h("p", { class: "muted menu-note" }, "This source has no categories.")];
+      return named ? [] : [h("p", { class: "muted menu-note" }, t("browse-no-categories"))];
     }
     const filter = state.filters[source];
     // Buttons are updated in place rather than redrawn, since a click on one
@@ -992,19 +1004,19 @@ async function renderSourceFilter() {
         "div",
         { class: "category", "data-source": source, "data-id": c.id },
         h("span", {}, c.name),
-        toggle("only", "Only", `Only show mods in ${c.name}, or in other categories shown only`),
-        toggle("hide", "Hide", `Leave out mods in ${c.name}`),
+        toggle("only", t("browse-category-only"), t("browse-category-only-title", { category: c.name })),
+        toggle("hide", t("browse-category-hide"), t("browse-category-hide-title", { category: c.name })),
       );
     });
     return [head, ...rows];
   });
-  const clear = h("button", { type: "button", class: "clear", onclick: clearFilter }, "Clear");
+  const clear = h("button", { type: "button", class: "clear", onclick: clearFilter }, t("browse-clear"));
   const all = sections.flat().filter(Boolean);
   items.replaceChildren(
-    h("div", { class: "menu-head" }, h("span", { class: "muted menu-note" }, "Categories"), clear),
+    h("div", { class: "menu-head" }, h("span", { class: "muted menu-note" }, t("browse-categories")), clear),
     all.length
       ? h("div", { class: "categories" }, all)
-      : h("p", { class: "muted menu-note" }, "These sources have no categories."),
+      : h("p", { class: "muted menu-note" }, t("browse-no-categories-many")),
   );
   updateSourceFilter();
 }

@@ -16,13 +16,8 @@ import { refreshDetails } from "./details.js";
 import { boxChanged } from "./sourcesearch.js";
 import { browseChanged } from "./browse.js";
 import { askForProfile } from "./profilestart.js";
-
-function size(bytes) {
-  if (bytes == null) return "";
-  if (bytes < 1000) return `${bytes} B`;
-  if (bytes < 1e6) return `${(bytes / 1e3).toFixed(0)} KB`;
-  return `${(bytes / 1e6).toFixed(1)} MB`;
-}
+import { t } from "./i18n.js";
+import { size } from "./locations.js";
 
 /**
  * The link `text` is, when it looks like one rather than words to search
@@ -31,10 +26,10 @@ function size(bytes) {
  * spaces, or a bare domain, aren't links.
  */
 export function asLink(text) {
-  const t = text.trim();
-  if (!t || /\s/.test(t)) return null;
-  if (/^[a-z][a-z0-9+.-]*:\/\/./i.test(t)) return t;
-  if (/^(?:[a-z0-9-]+\.)+[a-z]{2,}\/\S/i.test(t)) return `https://${t}`;
+  const trimmed = text.trim();
+  if (!trimmed || /\s/.test(trimmed)) return null;
+  if (/^[a-z][a-z0-9+.-]*:\/\/./i.test(trimmed)) return trimmed;
+  if (/^(?:[a-z0-9-]+\.)+[a-z]{2,}\/\S/i.test(trimmed)) return `https://${trimmed}`;
   return null;
 }
 
@@ -105,11 +100,7 @@ function linkBox(form, onChange) {
     if (lookup !== lookups) return;
     const from = source === "url" ? site(link) : source && sourceName(source);
     showHint(
-      source === null
-        ? "Not a link patchwork recognizes"
-        : from
-          ? `Add the mod from ${from}`
-          : "Add the mod from this link",
+      source === null ? t("add-link-unknown") : from ? t("add-link-from", { site: from }) : t("add-link-this"),
     );
   }
 
@@ -139,7 +130,7 @@ function linkBox(form, onChange) {
         {},
         c.name,
         c.size != null && h("small", { class: "muted" }, ` ${size(c.size)}`),
-        c.notMod && h("small", { class: "muted" }, " (probably not a mod)"),
+        c.notMod && h("small", { class: "muted" }, " ", t("add-link-not-mod")),
         c.description && h("br"),
         c.description && h("small", { class: "muted" }, c.description),
       ),
@@ -159,7 +150,7 @@ function linkBox(form, onChange) {
           toggle.setAttribute("aria-expanded", String(open));
           list.hidden = !open;
           if (!open || list.childElementCount) return;
-          list.append(h("small", { class: "muted" }, "Looking in the folder…"));
+          list.append(h("small", { class: "muted" }, t("add-link-looking-in-folder")));
           const choices = await run("file_choices", {
             id: state.profile.id,
             source: linked.source,
@@ -170,7 +161,7 @@ function linkBox(form, onChange) {
           });
           if (!choices) return;
           list.replaceChildren(
-            ...(choices.length ? choices.map(choiceRow) : [h("small", { class: "muted" }, "Nothing in it")]),
+            ...(choices.length ? choices.map(choiceRow) : [h("small", { class: "muted" }, t("add-link-folder-empty"))]),
           );
         },
       },
@@ -211,25 +202,25 @@ function linkBox(form, onChange) {
       if (linked) {
         modId = new FormData(form).get("file");
       } else {
-        status("Looking up the link…");
+        status(t("add-link-looking-up"));
         const found = await run("parse_link", { id: p.id, link });
         if (found.choices.length > 1 || found.choices[0]?.folder) {
           linked = found;
           showChoices(found.choices);
-          status("Pick a file to add");
+          status(t("add-link-pick-file"));
           return;
         }
         linked = found;
         modId = found.choices[0]?.id ?? found.id;
       }
-      status("Adding…");
+      status(t("add-link-adding"));
       const added = await run("add_mod", {
         id: p.id,
         source: linked.source,
         modId,
         version: linked.version,
       });
-      status(`Added ${added.name}`);
+      status(t("add-link-added", { mod: added.name }));
       if (state.profile?.id !== p.id) return;
       clear();
       input.focus();

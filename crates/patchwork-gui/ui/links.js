@@ -4,22 +4,21 @@
 
 import { invoke, run, status } from "./state.js";
 import { $ } from "./dom.js";
+import { t } from "./i18n.js";
 
 /** What to say about each handler (see LinkHandler in links.rs). */
 function describe(handler) {
   switch (handler.kind) {
     case "patchwork":
-      return "Patchwork opens them.";
+      return t("links-patchwork");
     case "otherCopy":
-      return `Another copy of Patchwork opens them, at ${handler.exec}.`;
+      return t("links-other-copy", { path: handler.exec });
     case "other":
-      return handler.name
-        ? `Another program opens them (${handler.name}).`
-        : "Another program opens them, or nothing does.";
+      return handler.name ? t("links-other", { program: handler.name }) : t("links-other-unknown");
     case "nothing":
-      return "Nothing opens them yet.";
+      return t("links-nothing");
     case "bundled":
-      return "Patchwork opens them; that comes with installing it.";
+      return t("links-bundled");
   }
 }
 
@@ -39,11 +38,11 @@ $("#links-handle").addEventListener("click", async () => {
   } catch (err) {
     $("#links-error").textContent = String(err);
     $("#links-error").hidden = false;
-    status("Couldn't make Patchwork open nxm:// links", true);
+    status(t("links-handle-failed"), true);
     return;
   } finally {
     button.disabled = false;
   }
-  status("Patchwork opens nxm:// links now");
+  status(t("links-handled"));
   await renderLinks().catch(() => {});
 });

@@ -5,6 +5,7 @@
 import { invoke, state, status } from "./state.js";
 import { $ } from "./dom.js";
 import { showProfile } from "./profile.js";
+import { orList, t } from "./i18n.js";
 
 const form = $("#game-versions-form");
 const dialog = $("#game-versions-dialog");
@@ -20,20 +21,19 @@ export function gameVersionsOf(m) {
 }
 
 /** `["1.5.97", "1.6.*"]` as "1.5.97 or 1.6.*". */
-export const describeVersions = (versions) => versions.join(" or ");
+export const describeVersions = (versions) => orList(versions);
 
 /** Opens the dialog for mod `m` of the open profile. */
 export function showGameVersions(m) {
   open = { id: state.profile.id, name: m.name };
   form.reset();
-  $("#game-versions-title").textContent = `Game versions for ${m.name}`;
-  const source = m.sourceGameVersions?.length
-    ? `Its source says it works with ${describeVersions(m.sourceGameVersions)}.`
-    : "Its source doesn't say which versions it works with.";
-  $("#game-versions-source").textContent =
-    m.game_versions?.length && m.sourceGameVersions?.length
-      ? `${source} The profile says otherwise.`
-      : source;
+  $("#game-versions-title").textContent = t("game-versions-title-mod", { mod: m.name });
+  const overridden = m.game_versions?.length > 0;
+  $("#game-versions-source").textContent = m.sourceGameVersions?.length
+    ? t(overridden ? "game-versions-source-overridden" : "game-versions-source", {
+        versions: describeVersions(m.sourceGameVersions),
+      })
+    : t("game-versions-no-source");
   form.elements.versions.value = (m.game_versions ?? []).join(", ");
   $("#game-versions-reset").hidden = !m.game_versions?.length;
   $("#game-versions-error").hidden = true;
@@ -49,8 +49,8 @@ async function save(versions) {
   if (state.profile?.id === id) showProfile(profile);
   status(
     versions
-      ? `${name} works with ${describeVersions(versions)}`
-      : `${name} goes by what its source says about game versions`,
+      ? t("game-versions-saved", { mod: name, versions: describeVersions(versions) })
+      : t("game-versions-cleared", { mod: name }),
   );
 }
 

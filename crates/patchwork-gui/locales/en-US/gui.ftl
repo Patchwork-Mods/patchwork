@@ -31,6 +31,8 @@ learn-more = Learn more
 open = Open
 copied = Copied to the clipboard
 copied-path = Copied the path
+# How much of something's been downloaded or moved, like "1.5 MB of 20 MB".
+size-of = { $done } of { $total }
 page-back =
     .title = Back (Esc)
 page-back-label = Back
@@ -228,6 +230,64 @@ keep-outcome =
        *[off] { $name } isn't kept up to date
     }
 
+## A game's profiles, as cards (overview.js)
+
+overview-played = Played { $ago }
+overview-not-played = Not played from patchwork yet
+overview-problems =
+    { $count ->
+        [one] 1 problem
+       *[other] { $count } problems
+    }
+overview-problems-title = Open the profile to see what's wrong
+# Whether it's ready to play, then how many warnings it has, if any.
+overview-ready =
+    { $warnings ->
+        [0] Ready to play
+        [one] Ready to play · 1 warning
+       *[other] Ready to play · { $warnings } warnings
+    }
+overview-ready-title = Deployed as it is now
+overview-stale =
+    { $warnings ->
+        [0] Changed since deployed
+        [one] Changed since deployed · 1 warning
+       *[other] Changed since deployed · { $warnings } warnings
+    }
+overview-stale-title = Play deploys it again first
+overview-not-deployed =
+    { $warnings ->
+        [0] Not deployed
+        [one] Not deployed · 1 warning
+       *[other] Not deployed · { $warnings } warnings
+    }
+overview-not-deployed-title = Play deploys it first
+overview-open = Open { $profile }
+overview-updates =
+    { $count ->
+        [one] 1 update
+       *[other] { $count } updates
+    }
+overview-updates-title = Mods set to Auto with a newer version out
+# How many of a kind of mod the profile has: $single and $plural are the
+# kind's names, like Resource pack and Resource packs.
+overview-kind-count =
+    { $count ->
+        [one] 1 { LOWER($single) }
+       *[other] { $count } { LOWER($plural) }
+    }
+overview-no-mods = No mods yet
+overview-play-title = Open { $profile } and play it
+overview-new = New profile
+overview-new-note = Empty, imported, or shared with you
+overview-profiles =
+    { $count ->
+        [one] 1 profile
+       *[other] { $count } profiles
+    }
+# A kind of mod, for games whose kinds don't say.
+kind-mod = Mod
+
 ## Sidebar: the game's profiles
 
 sidebar-profiles =
@@ -240,6 +300,8 @@ sidebar-game-title =
 sidebar-following = Following someone's profile; mods you add stay on this computer
 sidebar-synced = Synced with your other computers or friends
 sidebar-no-profiles = No profiles yet.
+sidebar-expand = Keep the sidebar open
+sidebar-collapse = Collapse the sidebar: show it in full only while the pointer is over it
 
 ## A profile: its header, with Deploy and Play
 
@@ -267,6 +329,54 @@ profile-play-more =
     .aria-label = Launch options
 profile-play-as =
     .title = Change who you play as
+# Beside Play, for a game that's started signed in to an account.
+play-as = as { $account }
+play-as-title = Change who you play as
+play-signed-out = Not signed in
+play-signed-out-title = Sign in to play
+play-as-heading = Playing as
+play-sign-in-another = Sign in with another account…
+play-sign-in = Sign in…
+play-playing-as = Playing as { $account }
+play-cancel = Cancel
+play-cancel-title = Stop deploying before the next file; the game won't start (Esc)
+# Play's tooltip: the launch option, who it signs in as, and whether the
+# profile's deployed first.
+play-title =
+    { $deploy ->
+        [yes] { $account ->
+            [none] Play { $option }, deploying the profile first
+           *[other] Play { $option } as { $account }, deploying the profile first
+        }
+       *[no] { $account ->
+            [none] Play { $option }
+           *[other] Play { $option } as { $account }
+        }
+    }
+play-none-usable = None of the game's launch options can be used
+# Beside a launch option.
+play-option-unavailable = unavailable
+play-option-default = default
+play-launch-settings = Launch settings…
+play-last-log = Last game log…
+play-starting = Starting the game…
+# The game stopped on its own, with an error: how long it ran, and its exit status.
+play-exited-seconds =
+    { $seconds ->
+        [one] { $game } stopped after 1 second ({ $status })
+       *[other] { $game } stopped after { $seconds } seconds ({ $status })
+    }
+play-exited-minutes =
+    { $minutes ->
+        [one] { $game } stopped after 1 minute ({ $status })
+       *[other] { $game } stopped after { $minutes } minutes ({ $status })
+    }
+game-log-button = Game log
+game-log-button-title = See what the game printed the last time it was started
+game-log-none = The game hasn't been started from patchwork yet
+game-log-from = From { $path }
+game-log-empty = The game didn't print anything.
+game-log-copied = Copied the game's log
 game-path-question = Where is this game installed?
 # Saves the folder typed in as where the game is installed.
 game-path-set = Set
@@ -391,6 +501,7 @@ mods-new-folder = Add folder
     .title = Group mods in a folder, to keep them together and turn them on or off at once; or use a folder from another of the game's profiles
 mods-selection-actions = Actions
 mods-selection-clear = Clear
+mods-selection-count = { $count } selected
     .title = Clear the selection (Esc)
 mods-view =
     .aria-label = Layout
@@ -658,10 +769,229 @@ remove-summary-many =
        *[other] Their files leave the game on the next deploy.
     }
 
+## Folders of mods in a profile (folders.js)
+
+# What changing a shared folder's mods means, in several messages below.
+-folder-same = adding, removing or reordering its mods changes it in every profile that has it, while turning them on or off is each profile's own
+folder-empty = Empty. Put mods in it with each mod's folder button.
+folder-switch = Enable the mods in { $folder }
+folder-switch-optional = Use { $folder }, just for you
+folder-switch-title = Turn all of this folder's mods on or off
+folder-switch-title-optional = Turn this folder's mods on or off, just for you
+folder-expand = Show the mods in { $folder }
+folder-rename = Rename…
+folder-unlink-personal = Stop sharing, keeping its mods in Personal
+folder-unlink-keep = Stop sharing, keeping its mods here
+folder-unlink-remove = Remove from this profile
+folder-make-required = Make required
+folder-make-optional = Make optional
+folder-remove = Remove folder
+folder-menu-linked = Rename this shared folder, or stop sharing it
+folder-menu-synced = Rename or remove this folder, or make it optional
+folder-menu = Rename or remove this folder
+folder-menu-label = { $folder } options
+# A badge on a folder kept off the profile's sync.
+folder-only-here =
+    { $devices ->
+        [yes] 💻 Your computers only
+       *[no] 💻 This computer only
+    }
+folder-personal-title =
+    { $devices ->
+        [yes] Goes to your linked computers, not to anyone the profile's shared with
+       *[no] Not synced to anyone the profile's shared with
+    }
+folder-personal-set-title = In this profile just for you, so no one it's shared with gets it
+folder-optional-badge = 👥 Everyone turns on
+folder-optional-badge-title = Everyone the profile's shared with gets it, and turns it on for themselves
+# A badge on a folder that's in other profiles too: $count of them, named in
+# $profiles (0 when it's not known which).
+folder-linked-badge =
+    { $count ->
+        [0] 🔗 Shared
+        [one] 🔗 Shared with 1 profile
+       *[other] 🔗 Shared with { $count } profiles
+    }
+# $synced is how many synced profiles have it, named in $people's place:
+# everyone they're shared with gets changes to it too.
+folder-linked-badge-title =
+    { $count ->
+        [0] Also in other profiles
+       *[other] Also in { $profiles }
+    }: changing what's in it changes it there too{ $synced ->
+        [0] {""}
+        [one] , and everyone { $people } is shared with
+       *[other] , and everyone { $people } are shared with
+    }
+folder-drag = Drag to move the whole folder in the load order.
+folder-show-mods = Show its mods
+folder-hide-mods = Hide its mods
+folder-mods-on = Turn its mods on
+folder-mods-off = Turn its mods off
+# A folder's mods, shown with how many are off and hidden by search, between dots.
+folder-count =
+    { $count ->
+        [one] 1 mod
+       *[other] { $count } mods
+    }
+folder-count-off = { $count } off
+folder-count-hidden = { $count } hidden
+folder-turned =
+    { $enabled ->
+        [yes] { $optional ->
+            [yes] Turned on the mods in { $folder }, just for you
+           *[no] Turned on the mods in { $folder }
+        }
+       *[no] { $optional ->
+            [yes] Turned off the mods in { $folder }, just for you
+           *[no] Turned off the mods in { $folder }
+        }
+    }
+# A mod's button for putting it in a folder.
+folder-button = Folder
+folder-button-title = Folder: put it in a folder, or take it out of one
+folder-share-everyone = Share with everyone
+folder-keep-personal =
+    { $devices ->
+        [yes] Keep on your computers only
+       *[no] Keep on this computer only
+    }
+folder-move-to =
+    { $kind ->
+        [shared] Move to { $folder } (shared)
+        [optional] Move to { $folder } (optional)
+       *[other] Move to { $folder }
+    }
+folder-take-out =
+    { $linked ->
+        [yes] Take out of { $folder }, in every profile
+       *[no] Take out of { $folder }
+    }
+folder-take-out-all = Take out of their folders
+folder-new = New folder…
+folder-from-other = From another profile…
+folder-moved-many =
+    { $count ->
+        [one] Put 1 mod in { $folder }
+       *[other] Put { $count } mods in { $folder }
+    }
+folder-took-out-many =
+    { $count ->
+        [one] Took 1 mod out of its folder
+       *[other] Took { $count } mods out of their folders
+    }
+folder-moved = Put { $mod } in { $folder }
+folder-took-out = Took { $mod } out of its folder
+folder-personal-on =
+    { $devices ->
+        [yes] { $mod } stays on your computers now; it isn't synced to anyone else
+       *[no] { $mod } stays on this computer now; it isn't synced to anyone else
+    }
+folder-personal-off = { $mod } is synced to everyone now
+folder-new-title = New folder
+folder-create = Create
+folder-made = Made folder { $folder }
+folder-rename-title = Rename { $folder }
+folder-rename-go = Rename
+# Renaming a shared folder. See folder-linked-badge-title.
+folder-rename-note =
+    { $count ->
+        [0] It's renamed in the other profiles that have it
+       *[other] It's renamed in every profile that has it ({ $profiles })
+    }{ $synced ->
+        [0] {""}
+        [one] , and everyone { $people } is shared with
+       *[other] , and everyone { $people } are shared with
+    }.
+folder-renamed = Renamed { $old } to { $new }
+folder-unlinked-personal = { $folder }'s mods are in Personal now; the other profiles still have the folder
+folder-unlinked-keep = { $folder } is this profile's own now; the other profiles still have theirs
+folder-unlinked-remove = Took { $folder } out of this profile; add it again from Add folder
+folder-optional-on = { $folder } is optional now: everyone gets its mods, and turns them on for themselves
+folder-optional-off = { $folder } is required now: everyone has its mods as you do
+folder-removed = Removed folder { $folder }; its mods are still in the profile
+# Add folder → From another profile, when there's nothing to add.
+folder-others-none = The game's other profiles have no folders this one doesn't.
+folder-whose =
+    { $count ->
+        [0] Not in any profile
+        [one] From { $profiles }
+       *[other] Shared by { $profiles }
+    }
+folder-already = Already in this profile: { $profiles }
+folder-others-empty = Empty
+folder-copy = Copy
+folder-copy-title = Copy its mods in as a folder of this profile's own, which changes apart from the other's
+folder-share-me = Share just for me
+folder-share-me-title =
+    { $devices ->
+        [yes] Use the same folder here, only on your computers: no one else this profile's shared with gets it; { -folder-same }
+       *[no] Use the same folder here, only on this computer: no one else this profile's shared with gets it; { -folder-same }
+    }
+folder-share = Share
+folder-share-title = Use the same folder here: { -folder-same }
+folder-share-everyone-title = Use the same folder here, and everyone this profile's shared with gets it too; { -folder-same }. What they change in it stays in this profile until you say otherwise.
+folder-share-followed-title =
+    { $devices ->
+        [yes] Use the same folder here, only on your computers, since you follow this profile; { -folder-same }
+       *[no] Use the same folder here, only on this computer, since you follow this profile; { -folder-same }
+    }
+# $count is how many profiles it's in, named in $profiles; $only is yes
+# when it's kept off the profile's sync.
+folder-added =
+    { $only ->
+        [yes] { $devices ->
+            [yes] { $count ->
+                [0] Added { $folder }, shared with this profile, only on your computers
+               *[other] Added { $folder }, shared with { $profiles }, only on your computers
+            }
+           *[no] { $count ->
+                [0] Added { $folder }, shared with this profile, only on this computer
+               *[other] Added { $folder }, shared with { $profiles }, only on this computer
+            }
+        }
+       *[no] { $count ->
+            [0] Added { $folder }, shared with this profile
+           *[other] Added { $folder }, shared with { $profiles }
+        }
+    }
+folder-copied = Copied { $folder } in as a folder
+
 ## A profile's ordered lists, like plugins
 
 # For mods not downloaded yet, so the list can show what's in them.
 list-lock = Download them
+list-unlocked-one = { $mod } hasn't been downloaded yet, so what it has isn't here.
+list-unlocked-many = { $count } mods haven't been downloaded yet, so what they have isn't here.
+# Items a game always puts first, folded up.
+list-fixed =
+    { $count ->
+        [one] 1 always comes first
+       *[other] { $count } always come first
+    }
+# $list is the list's name, like Plugins.
+list-empty = None of this profile's mods have anything for { LOWER($list) }.
+list-drag = Drag to change where it comes. Further down comes later.
+# The mod an item's from.
+list-from = from { $mod }
+list-switch-title = Turned off, its files are still deployed, but it's left out of the list
+list-switch-fixed-title = This one can't be turned off
+list-use = Use { $item }
+list-moved = Moved { $item }
+list-turned-on = Turned on { $item }
+list-turned-off = Turned off { $item }
+# An action, like sorting the list, while it runs.
+list-action-running = { $action }…
+# $said is what the action said it did, or its name.
+list-action-moved =
+    { $count ->
+        [one] { $said }; moved 1 item
+       *[other] { $said }; moved { $count } items
+    }
+list-action-in-order = { $said }; it was already in order
+list-action-warned = { $message } ({ $warnings })
+list-downloading = Downloading mods…
+list-downloaded = Downloaded mods
 
 ## A profile's config files
 
@@ -669,6 +999,27 @@ config-intro = Settings changed here are kept in the profile and applied when yo
 config-filter =
     .placeholder = Filter config files
 config-empty = No config files yet. Mods often make theirs the first time the game starts with them.
+config-looking = Looking for config files…
+config-missing-title = It isn't there now, so the settings changed in it aren't applied
+config-open-title = Change its settings
+config-mod-copy = { $mod }'s copy
+config-owner-title = Named like { $mod }, so probably made by it
+config-not-there = Not there
+config-changed = Changed
+# $sets are the shared folders' names.
+config-sets-title =
+    { $count ->
+        [one] Its settings are changed in the shared folder { $sets }, for every profile that includes it
+       *[other] Its settings are changed in the shared folders { $sets }, for every profile that includes them
+    }
+config-forget = Forget
+# A mod's settings, in its settings menu: what its options are called, like Installer.
+config-pick-options = Pick the options in its { LOWER($title) }
+config-changed-here = { $path }, changed in this profile
+# Two of a mod's config files with the same title, told apart by their names.
+config-same-title = { $title } ({ $file })
+config-button-one = { $mod }'s settings: { $setting } ({ $about })
+config-button-many = { $mod }'s settings: { $settings }
 
 ## Add mods
 
@@ -696,6 +1047,121 @@ browse-back-title = Back to the profile's { LOWER($kind) }
 # For a kind tab other than Mods, like Resource packs.
 mods-search-kind = Search { LOWER($kind) } or paste a link
 mods-add-kind = Add { LOWER($kind) }
+# The search box on Add mods, with nowhere to search.
+browse-paste-link = Paste a link to a mod
+tab-config = Config
+tab-add = Add mods
+tab-settings = Settings
+browse-source-off = Leave { $source } out of searches
+browse-source-only = { $source } is the only source being searched
+browse-source-on = Search { $source } too
+# $sources are the sources' names, like "Thunderstore and mod.io".
+browse-searching = Searching { $sources }…
+browse-search-failed = Couldn't search { $sources }: { $error }
+# After a search: how many mods it found, and how long it took.
+browse-searched =
+    { $count ->
+        [one] 1 mod · fetched in { $fetched }, rendered in { $rendered }
+       *[other] { $count } mods · fetched in { $fetched }, rendered in { $rendered }
+    }
+browse-showing =
+    { $count ->
+        [one] 1 mod · showing { $shown }
+       *[other] { $count } mods · showing { $shown }
+    }
+browse-all-hidden = Every mod found is hidden.
+browse-none-found = No mods found.
+browse-unhide-title = Unhide this mod
+browse-hide-title = Hide this mod from searches
+browse-unhide-label = Unhide { $mod }
+browse-hide-label = Hide { $mod }
+browse-options-title = Pick a version and more before adding it
+browse-options-label = Options for adding { $mod }
+browse-options-hide = Hide add options
+browse-options-show = Add with options…
+browse-unhide = Unhide
+browse-hide = Hide from searches
+browse-view-on = View on { $source }
+browse-author-page = Open the author's page
+browse-copy-link = Copy link
+browse-copied-link = Copied the link
+# A search result's button, for a mod in the profile already, one that's
+# there as another's dependency, or one that isn't.
+browse-added = Added
+browse-add-to-list = Add to list
+browse-add = Add
+browse-add-to-list-title = It's installed already, because other mods need it. Add it to the main list, so you can pick its version or turn it off
+browse-add-another = Add another of its files
+# Under a mod that's installed as a dependency: its version, if known, and
+# the mods that need it, if any.
+browse-dependency =
+    { $version ->
+        [none] { $count ->
+            [0] Installed, needed by nothing any more
+           *[other] Installed, needed by { $mods }
+        }
+       *[other] { $count ->
+            [0] Installed ({ $version }), needed by nothing any more
+           *[other] Installed ({ $version }), needed by { $mods }
+        }
+    }
+browse-adding = Adding { $mod }…
+browse-added-mod = Added { $mod }
+browse-added-off = Added { $mod }, turned off
+browse-looking-up = Looking up { $mod }…
+browse-pick-files = Pick the files to add
+browse-which-files = Which files?
+browse-loading = Loading…
+browse-loading-versions = Loading versions…
+browse-file = File
+browse-file-added = { $file } (added)
+browse-version = Version
+browse-latest = Latest
+browse-latest-version = Latest ({ $version })
+browse-updates = Updates
+browse-channel-title = Which new versions it updates to, unless a version's picked above
+browse-channel-profile = { $channel } (the profile's)
+browse-turn-on = Turn it on
+# The eye button: $count of the results are hidden.
+browse-show-hidden-title =
+    { $count ->
+        [0] Show hidden mods
+       *[other] Show hidden mods ({ $count } in these results)
+    }
+browse-leave-hidden-title =
+    { $count ->
+        [0] Leave hidden mods out again
+       *[other] Leave hidden mods out again ({ $count } in these results)
+    }
+browse-show-hidden-label = Show hidden mods
+browse-leave-hidden-label = Hide hidden mods
+browse-hid = Hid { $mod }
+browse-unhid = Unhid { $mod }
+browse-filter-count = Filter ({ $count })
+browse-loading-categories = Loading categories…
+browse-categories-failed = Couldn't load the categories.
+browse-no-categories = This source has no categories.
+browse-no-categories-many = These sources have no categories.
+browse-category-only = Only
+browse-category-only-title = Only show mods in { $category }, or in other categories shown only
+browse-category-hide = Hide
+browse-category-hide-title = Leave out mods in { $category }
+browse-categories = Categories
+browse-clear = Clear
+# Searching sources from the Mods tab's search box, under the profile's mods.
+source-search-found =
+    { $count ->
+        [one] 1 mod found on { $sources }
+       *[other] { $count } mods found on { $sources }
+    }
+source-search-from = From { $sources }
+source-search-failed = Couldn't search { $sources }.
+source-search-try-again = Try again
+source-search-all-title = Open this search on the Add mods tab, to sort, filter and see every result
+source-search-see-all = See all on Add mods
+source-search-open = Open in Add mods
+source-search-have-all = You already have everything { $sources } found for “{ $query }”.
+source-search-none = Nothing on { $sources } matches “{ $query }”.
 
 ## A profile's settings, and its menu in the sidebar
 
@@ -726,6 +1192,17 @@ profile-settings-instance-note = Only on this computer. Undeploy first to change
 # Replaced by what runs the game, like Proton.
 profile-settings-runner = Starting it
 profile-settings-runner-note = Only on this computer, and only for this profile. Left empty, it's what the game's settings say.
+# Left empty, an env axis (like the game's version) is the installed game's.
+profile-settings-env-installed = The installed game's
+profile-settings-env-none = Not picked
+profile-settings-instance-default =
+    { $own ->
+        [yes] Default (a folder of its own)
+       *[no] Default (the game's folder)
+    }
+profile-settings-dir = Its own folder is { $path }
+profile-settings-no-dir = The profile's own folder isn't there yet; deploying it to its own folder makes it
+profile-settings-finding = Finding versions of the mods that suit…
 profile-rename = Rename…
 profile-duplicate = Duplicate…
 profile-export = Export…
@@ -759,6 +1236,65 @@ status-downloads =
     .aria-label = Downloads
 status-ready = Ready
 status-undo = Undo
+# Undoing a change to a profile (undo.js): $change is one of the
+# undo-change- messages below, as these sentences put it.
+undo-nothing = Nothing to undo
+redo-nothing = Nothing to redo
+undo-failed = Couldn't undo { $change }: { $error }
+redo-failed = Couldn't redo { $change }: { $error }
+undo-done = Undid { $change }
+redo-done = Redid { $change }
+undo-title = Undo { $change } (Ctrl+Z)
+undo-change-add-mod = adding a mod
+undo-change-remove-mod = removing { $mod }
+undo-change-remove-mods = removing { $count } mods
+undo-change-paste-mod = pasting { $mod }
+undo-change-paste-mods = pasting { $count } mods
+undo-change-enable = { $enabled ->
+        [yes] turning on { $mod }
+       *[no] turning off { $mod }
+    }
+undo-change-enable-many = { $enabled ->
+        [yes] turning on { $count } mods
+       *[no] turning off { $count } mods
+    }
+undo-change-priority = the priority of { $mod }
+undo-change-version = the version of { $mod }
+undo-change-replaces = what { $mod } replaces
+undo-change-ignored = a requirement of { $mod }
+undo-change-options = the options of { $mod }
+undo-change-edits = the changes to { $mod }
+undo-change-kind = what kind of mod { $mod } is
+undo-change-mod-channel = { $mod }'s channel
+undo-change-profile-channel = the profile's channel
+undo-change-config = the config
+undo-change-hidden-tags = the hidden tags
+undo-change-dismiss-update = dismissing an update to { $mod }
+undo-change-update = updating mods
+undo-change-reorder = moving mods
+undo-change-sort = sorting the mods
+undo-change-list = rearranging the list
+undo-change-action = sorting the list
+undo-change-revert = reverting
+undo-change-rollback = rolling back
+undo-change-add-folder = making the folder { $folder }
+undo-change-rename-folder = renaming a folder to { $folder }
+undo-change-remove-folder = removing a folder
+undo-change-move-mod = moving { $mod } between folders
+undo-change-move-mods = moving { $count } mods between folders
+undo-change-folder-enabled = { $enabled ->
+        [yes] turning on a folder
+       *[no] turning off a folder
+    }
+undo-change-folder-optional = { $optional ->
+        [yes] making a folder optional
+       *[no] making a folder required
+    }
+undo-change-personal = keeping a mod to yourself
+undo-change-shared = sharing a mod with everyone
+undo-change-unlink = unlinking a folder
+undo-change-use-folder = adding a folder from another profile
+undo-change-accept-requirement = accepting { $mod }'s version of { $dependency }
 status-activity = Activity
 # A message about something that's done, and how many warnings it came with.
 status-with-warnings =
@@ -810,6 +1346,49 @@ activity-browser-step-open = <b>Open page</b> → click <b>Mod Manager Download<
 activity-browser-step-choose = or <b>Choose file…</b> you downloaded
 activity-downloading = Downloading
 activity-recent = Recent
+# Downloads (downloads.js): the ones Nexus Mods makes you start from the
+# browser, and what's been downloaded lately.
+downloads-browser = Downloading from the browser…
+downloads-downloading = Downloading { $mod }…
+downloads-browser-failed = Couldn't download from the browser: { $error }
+downloads-failed = Couldn't download { $mod }: { $error }
+# Downloaded with nothing waiting for it; $file is its source and id.
+downloads-downloaded-file = Downloaded { $file }; it's used whenever a profile needs it
+downloads-take-links-failed = Couldn't take links from the browser: { $error }
+downloads-open-page = Open page
+downloads-open-page-title = Open its page, then click Mod Manager Download there
+downloads-choose-file = Choose file…
+downloads-choose-file-title = Or download it however you like and choose the file
+downloads-done = Downloaded
+downloads-row-failed = Couldn't download: { $error }
+downloads-downloaded = Downloaded { $mod }
+downloads-locking = Locking…
+downloads-all-done = Everything's downloaded; deploy to apply
+# A download in Recent.
+downloads-stopped-at = { $mod }: stopped at { $size }: { $error }. Retry carries on from there.
+downloads-line-failed = { $mod }: couldn't download: { $error }
+downloads-resumed = carried on from { $size }
+downloads-failed-mod = Couldn't download { $mod }
+downloads-failed-some = Couldn't download { $failed } of { $count } mods
+downloads-downloaded-many = Downloaded { $count } mods
+downloads-details = Details
+downloads-count = { $count } downloads
+downloads-failed-many = Couldn't download { $count } mods
+downloads-retry = Retry
+downloads-retrying = Retrying…
+downloads-retry-title = Lock the profile again, which downloads what it's missing
+# The bar under the status bar for every download going on: how many
+# are done, and how much is downloaded.
+downloads-overall =
+    { $count ->
+        [one] { $finished } of 1 download done, { $done } of { $total }
+       *[other] { $finished } of { $count } downloads done, { $done } of { $total }
+    }
+downloads-overall-unsized =
+    { $count ->
+        [one] { $finished } of 1 download done, { $done } so far
+       *[other] { $finished } of { $count } downloads done, { $done } so far
+    }
 activity-filter =
     .aria-label = Show
 activity-filter-all = All
@@ -817,6 +1396,31 @@ activity-filter-failed = Failed
 activity-clear = Clear
     .title = Forget everything listed here; downloaded mods stay downloaded
 activity-empty = Nothing's happened yet. Deploys, syncs, downloads, and anything that goes wrong show up here.
+activity-empty-failed = Nothing's gone wrong.
+activity-check-failed = Couldn't check for problems: { $error }
+activity-warnings =
+    { $count ->
+        [one] 1 warning
+       *[other] { $count } warnings
+    }
+activity-show-mod = Show { $mod } in the list
+# What an entry in Activity is about.
+activity-kind =
+    { $kind ->
+        [deploy] Deploy
+        [undeploy] Undeploy
+        [sync] Sync
+        [game] Game
+        [error] Error
+        [download] Download
+       *[other] { $kind }
+    }
+activity-open = Open
+activity-go-to = Go to { $name }
+activity-dismiss = Dismiss
+# Problems that aren't any profile's.
+activity-patchwork = Patchwork
+activity-gone = A profile that's gone
 
 ## Add a game
 
@@ -889,6 +1493,47 @@ game-settings-root-found =
     }
 game-settings-root-open-title = Open the { $root } folder
 
+## Signing in to games' accounts (accounts.js)
+
+# $games are the games the account's for, like Minecraft.
+sign-in-title = Sign in to play { $games }
+sign-in-pick = Which account do you want to sign in with?
+# $url is a link to the page.
+sign-in-go-to = Go to <a data-l10n-name="link">{ $url }</a> on any device and enter this code:
+sign-in-code =
+    .aria-label = Sign-in code
+sign-in-copied-code = Copied the code
+sign-in-open-page = Open the page
+sign-in-waiting = Waiting for you to sign in… The code works until { $time }.
+sign-in-add = Add
+sign-in-asking = Asking { $kind } how to sign in…
+# $kind is a kind of account, like Microsoft account; $vowel is yes when it
+# starts with a vowel, for English's "a" or "an".
+sign-in-unknown-way =
+    { $vowel ->
+        [yes] This version of Patchwork can't sign in to an { $kind } that way; update it.
+       *[no] This version of Patchwork can't sign in to a { $kind } that way; update it.
+    }
+sign-in-done = Signed in as { $account }
+sign-in-done-not-default = Signed in as { $account }; it isn't the default account
+sign-in-try-again = Try again
+accounts-default = Default
+accounts-default-title = { $games } starts signed in to this one
+accounts-make-default = Make default
+accounts-made-default = { $account } is the default now
+accounts-sign-out = Sign out
+accounts-signed-out = Signed out of { $account }
+accounts-add-another = Add another account
+accounts-sign-in-with =
+    { $vowel ->
+        [yes] Sign in with an { $kind }
+       *[no] Sign in with a { $kind }
+    }
+accounts-signed-in-one = Patchwork starts { $games } signed in to this account.
+accounts-signed-in-many = Patchwork starts { $games } signed in to the default account.
+accounts-none = Sign in so Patchwork can start { $games } for you.
+accounts-no-group = Patchwork has no accounts for { $game }
+
 ## Settings
 
 settings-tab-appearance = Appearance
@@ -900,6 +1545,15 @@ settings-tab-folders = Folders
 settings-links = Links from the browser
 settings-links-intro = So Nexus Mods' <b>Mod Manager Download</b> buttons send their downloads to Patchwork, it has to be the program your system opens <code>nxm://</code> links with.
 settings-links-handle = Use Patchwork for these links
+# Which program opens nxm:// links now.
+links-patchwork = Patchwork opens them.
+links-other-copy = Another copy of Patchwork opens them, at { $path }.
+links-other = Another program opens them ({ $program }).
+links-other-unknown = Another program opens them, or nothing does.
+links-nothing = Nothing opens them yet.
+links-bundled = Patchwork opens them; that comes with installing it.
+links-handle-failed = Couldn't make Patchwork open nxm:// links
+links-handled = Patchwork opens nxm:// links now
 settings-computers = My computers
 settings-computers-intro = Link the computers you play on so they all have the same profiles.
 settings-computers-about-everywhere = Every profile on a linked computer shows up on the others, including ones you make later.
@@ -920,6 +1574,27 @@ settings-computers-link = Link
 settings-computers-unlink = Unlink
 # A source's setting, for saying it was changed: "Saved the Nexus Mods API key".
 settings-source-setting-label = { $source } { LOWER($label) }
+# Under a setting, where its value came from: $var is an environment variable.
+setting-from-env = Set by { $var }, which is used instead of anything saved here.
+setting-from-keychain = Saved in the system keychain.
+setting-on = On
+setting-off = Off
+setting-default = Default
+# The choice that leaves a setting unset, with what that comes to.
+setting-default-value = Default ({ $value })
+setting-automatic = Automatic
+setting-automatic-value = Automatic ({ $value })
+# A saved password or key, which isn't shown.
+setting-secret-saved = Saved; type a new one to replace it
+setting-remove = Remove
+# The choice for typing in a value that isn't one of those found.
+setting-another = Another…
+# One of the values found, like a Java: its name, and where it is.
+setting-suggestion = { $name } — { $value }
+settings-checking = Checking…
+# $label is settings-source-setting-label.
+settings-source-removed = Removed the { $label }
+settings-source-no-keychain = There's no system keychain to keep the { $label } in, so it's saved in settings.toml.
 settings-daemon = Background
 settings-daemon-intro = Keeps syncing and checking for updates after Patchwork closes.
 # Headings in Background: its settings, then what it's done lately.
@@ -935,6 +1610,55 @@ settings-daemon-start = Start
 settings-daemon-stop = Stop
 # A task's checkbox, for saying it was changed: "Undid the change to the “Sync” setting".
 daemon-task-label = “{ $name }” setting
+# What background sync is doing, after whether it's installed.
+daemon-state-starting = It's starting.
+daemon-state-running = It's busy with what's below.
+daemon-state-paused = It's paused while Patchwork is open, and picks up again once it's closed.
+daemon-state-waiting = It's waiting for Patchwork to close.
+daemon-state-idle = It has nothing to do for now.
+daemon-installed = Installed as { $service }, so it starts when you log in.
+daemon-not-installed-running = Running, but not installed, so it won't start again when you log in.
+daemon-not-installed = Not installed. Profiles only sync while Patchwork is open.
+daemon-not-running = It isn't running right now.
+daemon-outdated = It's running Patchwork { $running }, not { $version } like this app. Restart it to update it.
+daemon-log = Everything it does is logged to { $path }
+# Beside a task: it's running, or when it next runs.
+daemon-task-running = running now
+daemon-task-next = next { $time }
+daemon-task-on = Turned on; it starts once Patchwork is closed
+daemon-task-off = Turned off
+daemon-notify-on = Notifications on
+daemon-notify-off = Notifications off
+daemon-off = Turned off; it won't do anything in the background
+daemon-change-failed = Couldn't change that
+daemon-starting = Starting…
+daemon-started = Started background sync
+daemon-start-failed = Couldn't start background sync
+daemon-installing = Installing…
+daemon-installed-now = Installed background sync; it takes over once Patchwork is closed
+daemon-install-failed = Couldn't install background sync
+daemon-restarting = Restarting…
+daemon-restarted = Restarted background sync
+daemon-restart-failed = Couldn't restart background sync
+daemon-stopping = Stopping…
+daemon-stopped = Stopped background sync
+daemon-stop-failed = Couldn't stop background sync
+# Offered after sharing or linking a profile.
+daemon-offer = Patchwork only syncs while it's open. With background sync, changes still go back and forth, and others can still join, after you close it, whenever you're logged in.
+daemon-offer-later = Not now
+daemon-offer-install = Install background sync
+daemon-offer-done = Background sync is installed; it takes over whenever Patchwork is closed. It's under Settings.
+daemon-offer-installed = Installed background sync
+daemon-offer-joined = Joined { $profile }
+# In Activity, for what background sync did while Patchwork was closed.
+daemon-missed-created = Arrived from another computer while Patchwork was closed
+daemon-missed-changed = Updated by another computer while Patchwork was closed; deploy to apply the changes
+daemon-missed-failed = Couldn't be synced fully while Patchwork was closed
+daemon-missed =
+    { $count ->
+        [one] Background sync brought a profile up to date while Patchwork was closed
+       *[other] Background sync brought { $count } profiles up to date while Patchwork was closed
+    }
 settings-folders = Folders
 settings-folders-intro = Where Patchwork keeps its own files. Each game's folders are in its own settings.
 settings-appearance = Appearance
@@ -953,6 +1677,45 @@ settings-game-themes = Game themes
 settings-game-themes-on = Full: the game's own theme replaces yours
 settings-game-themes-accent = Accent only: yours, in the game's color
 settings-game-themes-off = Off: always yours
+theme-options-reset = Back to the theme's defaults
+theme-options = { $theme } options
+# The sample of a theme in the picker, with a button on it.
+theme-sample-play = Play
+theme-default = Default
+theme-default-description = Patchwork's own look.
+# A badge on a theme the user made.
+theme-yours = yours
+# A badge on a theme that has only a light or only a dark look.
+theme-mode-only =
+    { $mode ->
+        [light] light only
+        [dark] dark only
+       *[other] { $mode } only
+    }
+theme-game-uses = While this game is open, it uses { $theme } instead.
+theme-game-uses-default = While this game is open, it uses the default look instead.
+theme-mode-note =
+    { $mode ->
+        [light] The theme in use ({ $theme }) only has a light look.
+        [dark] The theme in use ({ $theme }) only has a dark look.
+       *[other] The theme in use ({ $theme }) only has a { $mode } look.
+    }
+# A game's Theme: what Automatic comes to now, with the theme picked in
+# Appearance ($usual).
+theme-automatic = Automatic: { $theme }
+theme-automatic-layer = Automatic: { $usual } with { $theme }
+theme-automatic-accent = Automatic: { $usual } in the game's color
+theme-yours-named = Your theme ({ $theme })
+theme-game-own = This game's themes
+theme-others = Other themes
+theme-all = Themes
+theme-missing = { $theme } (missing)
+autosave-label-theme = theme
+autosave-label-mode = mode
+autosave-label-game-themes = game themes setting
+autosave-label-reduce-motion = reduce motion setting
+autosave-label-theme-options = { $theme } options
+autosave-label-theme-option = { $theme } { LOWER($option) }
 
 ## New profile
 
@@ -973,6 +1736,53 @@ new-profile-join-ticket-note = Their Patchwork has to be open. The profile keeps
 new-profile-name-optional = optional
 new-profile-replace = Update the profile if it's already here, rather than failing
 new-profile-create = Create
+# Why a name can't be a profile's.
+profile-name-empty = A profile needs a name
+profile-name-slash = Names can't have a /
+profile-name-long = Names can't be longer than { $max } characters
+# What pasting something in the New profile box does.
+new-profile-hint-ticket = Joins the profile shared with this ticket
+new-profile-hint-code = Imports the r2modman profile with this code
+new-profile-hint-links =
+    { $count ->
+        [one] Imports a profile with this mod
+       *[other] Imports a profile with these { $count } mods
+    }
+new-profile-hint-empty = Creates an empty profile called { $name }
+new-profile-part-ticket = That looks like part of a sync ticket
+new-profile-only-links = Paste only links, separated by spaces or commas
+# A name suggested for a game's next profile.
+profile-numbered = Profile { $number }
+new-profile-imported = Imported { $profile }; deploy it to install its mods
+new-profile-title-game = New { $game } profile
+new-profile-importing = Importing…
+new-profile-import-nothing = Paste a code or links, or choose a file
+new-profile-join-nothing = Paste the ticket you were sent
+new-profile-name-placeholder = Name, or paste a code, links or ticket
+new-profile-name = Name
+new-profile-name-label = Profile name
+new-profile-join-go = Join…
+new-profile-import-go = Import…
+new-profile-looking = Looking at the link…
+new-profile-ask = Make a profile to add mods to
+new-profile-name-shared = The name it was shared with
+new-profile-submit-import = Import
+new-profile-submit-join = Join
+new-profile-import-failed = Couldn't import the profile
+
+## Adding a mod from a link (addlink.js)
+
+add-link-unknown = Not a link patchwork recognizes
+add-link-from = Add the mod from { $site }
+add-link-this = Add the mod from this link
+add-link-looking-in-folder = Looking in the folder…
+add-link-folder-empty = Nothing in it
+add-link-looking-up = Looking up the link…
+add-link-pick-file = Pick a file to add
+add-link-adding = Adding…
+add-link-added = Added { $mod }
+# Beside a file in a mod's files.
+add-link-not-mod = (probably not a mod)
 
 ## Sharing a profile
 
@@ -991,6 +1801,52 @@ share-computers-hint = Just for your own computers? Use <button data-l10n-name="
 share-ticket-label = Send this ticket; they choose <b>New profile</b>, then <b>Join</b>, and paste it
 share-leave = Stop syncing
 share-submit = Create ticket
+sync-updated = Updated by another computer; deploy to apply the changes
+sync-synced = Synced
+# $id is the start of this computer's id.
+sync-me = This computer is { $id }
+sync-no-peers = No one else yet; they appear here once they've joined.
+sync-peer-name-placeholder = Give them a name
+sync-peer-name-title = Names stay on this computer
+sync-peer-name-label = Name for { $id }
+sync-named = Named { $id } { $name }
+sync-unnamed = Forgot the name of { $id }
+sync-remove = Remove
+sync-remove-title = Stop this computer syncing the profile with anyone. Everyone else moves to a new copy of it; whoever follows it needs a new ticket.
+# Asked on the Remove button, to click again.
+sync-remove-sure = Remove { $peer }?
+sync-removing = Removing { $peer }; moving everyone else to a new copy…
+sync-remove-failed = Couldn't remove { $peer }
+# $told of the others were told; $waiting more will be later.
+sync-removed =
+    { $waiting ->
+        [0] Removed { $peer }; told { $told } of the others
+       *[other] Removed { $peer }; told { $told } of the others; { $waiting } more are told when they're next online with a computer syncing it
+    }
+share-title-profile = Share { $profile }
+share-following = You follow this profile, so you can only pass it on read only.
+share-already = Already synced; a new ticket lets more people join.
+share-sharing = Sharing { $profile }…
+share-failed = Couldn't share { $profile }
+share-note-write = Anyone with it can change this profile for good, so only send it to friends.
+share-note-read = They get your changes, and only you can change what everyone gets.
+share-keep-open = Sharing { $profile }; keep Patchwork open until they've joined
+share-left = Stopped syncing { $profile }; it stays here as it is
+join-waiting = Waiting for the other computer…
+join-failed = Couldn't join the profile
+join-done = Joined { $profile }; deploy it to install its mods
+computers-linking = Linking…
+computers-link-failed = Couldn't link this computer
+computers-keep-open = Keep Patchwork open until your other computer has linked
+computers-paste-first = Paste the ticket from your other computer, or create one here to paste there.
+computers-waiting = Waiting for your other computer…
+computers-was-profile = That was a ticket for one shared profile, which has been joined; it's under its game
+computers-unlinked = Unlinked; profiles synced so far stay synced until you stop each one
+computers-linked =
+    { $count ->
+        [one] Linked to your other computers; 1 profile will appear as they arrive
+       *[other] Linked to your other computers; { $count } profiles will appear as they arrive
+    }
 # After joining a profile someone shared.
 daemon-offer-title = Joined
 
@@ -1020,6 +1876,16 @@ pack-version-list =
     .aria-label = Versions
 pack-version-empty = No versions match these filters.
 pack-version-import = Import
+pack-version-title-pack = Import { $pack }
+# How many of the pack's versions the filters show.
+pack-version-count =
+    { $count ->
+        [one] 1 version
+       *[other] { $count } versions
+    }
+pack-version-count-shown = { $shown } of { $count } versions
+# A filter's choice, with how many versions have it.
+pack-version-filter-choice = { $value } ({ $count })
 other-folders-title = Add a folder from another profile
 
 ## Patchwork's folders
@@ -1037,6 +1903,56 @@ data-move-conflicts = That folder already has things with the same names as Patc
 data-move-stop = Stop
 data-move-restart = Restart Patchwork
 data-move-go = Move and restart
+# Each of Patchwork's folders, with what's in it.
+app-folder-config = Settings
+app-folder-config-about = Your games, themes and preferences
+app-folder-data = Data
+app-folder-data-about = Profiles, mods, backups
+app-folder-store = Mod files
+app-folder-store-about = Each mod's files, kept once
+app-folder-profiles = Profiles
+app-folder-profiles-about = Mod lists and lockfiles
+app-folder-backups = Backups
+app-folder-backups-about = Game files mods replaced
+app-folder-cache = Cache
+app-folder-cache-about = Downloads and lookups; safe to delete
+# Titles of the folder pickers and dialogs for moving them.
+data-move-pick-data = Where should Patchwork's data go?
+data-move-pick-store = Where should the mods' files go?
+data-move-title-store = Move mods' files
+app-folders-home = PATCHWORK_HOME puts everything in { $path }.
+app-folder-moved = (moved)
+app-folder-not-made = Not made yet
+app-folder-move-back = Move back
+app-folder-move-back-title = Back to { $path }
+app-folder-move = Move…
+app-folder-clean = Clean up…
+app-folder-copy-path = Copy path
+store-clean-working = Working out what isn't used…
+store-clean-nothing = Nothing to clean up: every mod's files are in use.
+store-clean-found =
+    { $count ->
+        [one] { $size } isn't used, the files of 1 mod.
+       *[other] { $size } isn't used, the files of { $count } mods.
+    }
+store-clean-go-size = Remove { $size }
+store-clean-removing = Removing…
+store-cleaned = Freed { $size }
+data-move-working = Working out how much there is…
+data-move-summary =
+    { $files ->
+        [one] Moves { $size } (1 file) from { $from }.
+       *[other] Moves { $size } ({ $files } files) from { $from }.
+    }
+data-move-same-drive = It's on the same drive, so this is quick.
+data-move-other-drive = It's on another drive, so everything is copied, which can take a while. The old folder is removed once Patchwork has restarted.
+data-move-maybe-other-drive = If it's on another drive, everything is copied, which can take a while.
+data-move-hard-links = Hard links can't reach another drive, so games set to deploy by hard link get copies from then on.
+data-move-after = Deployed mods stay deployed. Syncing and background work stop while it moves, and Patchwork restarts afterwards.
+data-move-starting = Starting…
+data-move-stopped = Stopped. Everything is back where it was.
+data-move-failed = { $error }. Everything is back where it was.
+data-move-stopping = Stopping and putting things back…
 
 ## Deploying, undeploying and going back
 
@@ -1050,6 +1966,24 @@ revert-title = Revert changes
 revert-revert = Revert
 history-title = History
 history-intro = Roll back to an earlier deploy.
+history-unknown-time = Unknown time
+# What changed in a deploy.
+history-enabled = Enabled { $mod }
+history-disabled = Disabled { $mod }
+history-priority = { $mod } priority { $from } → { $to }
+history-reordered = Reordered mods
+# $list is an ordered list's name, like Plugins.
+history-list = Rearranged { LOWER($list) }
+# $ext is an extension, like minecraft, that keeps something of its own.
+history-ext = Changed what { $ext } keeps
+history-current = Current
+history-roll-back = Roll back
+history-oldest = Oldest kept
+history-no-changes = No changes
+history-number = #{ $number }
+history-enabled-count = { $count } enabled
+history-rolled-back = Rolled back to deploy #{ $number }; deploy to apply it
+history-none = { $profile } hasn't been deployed yet.
 capture-title = Capture tool output
 capture-name-label = Keep them in the mod
 # An example name for the mod.
@@ -1057,6 +1991,136 @@ capture-name =
     .placeholder = DynDOLOD output
 capture-name-note = Taken out of the game folder and deployed from this mod.
 capture-submit = Capture and deploy
+capture-looking = Looking for what tools wrote…
+capture-found =
+    { $count ->
+        [one] Tools have written 1 file into the game's folder since { $profile } was deployed.
+       *[other] Tools have written { $count } files into the game's folder since { $profile } was deployed.
+    }
+capture-nothing = Nothing new in the game's folder since { $profile } was deployed. Run the tool, then capture what it made.
+# $files are the game's own files.
+capture-changed =
+    { $count ->
+        [one] The game's own file was changed, and can't be kept as a mod: { $files }
+       *[other] The game's own files were changed, and can't be kept as a mod: { $files }
+    }
+# A file the tool wrote that's also another mod's.
+capture-replaces = (replaces { $mod }'s)
+# $new is yes when it made a new mod.
+capture-done =
+    { $deployed ->
+        [yes] { $new ->
+            [yes] { $count ->
+                [one] Captured 1 file into the new mod { $mod } and deployed it
+               *[other] Captured { $count } files into the new mod { $mod } and deployed it
+            }
+           *[no] { $count ->
+                [one] Captured 1 file into { $mod } and deployed it
+               *[other] Captured { $count } files into { $mod } and deployed it
+            }
+        }
+       *[no] { $new ->
+            [yes] { $count ->
+                [one] Captured 1 file into the new mod { $mod }; deploy to put it back
+               *[other] Captured { $count } files into the new mod { $mod }; deploy to put them back
+            }
+           *[no] { $count ->
+                [one] Captured 1 file into { $mod }; deploy to put it back
+               *[other] Captured { $count } files into { $mod }; deploy to put them back
+            }
+        }
+    }
+deploy-checking = Checking deployed files…
+deploy-planning = Working out what to deploy…
+deploy-before-play = Deploying before playing…
+deploy-stopped = Deploy stopped partway; deploy again to finish it, or undeploy to take it back out
+deploy-cancelled = Deploy cancelled; nothing in the game was changed
+# $changes files changed, leaving $files in the game.
+deploy-done =
+    { $changes ->
+        [one] { $files ->
+            [one] Deployed 1 change, 1 file in place
+           *[other] Deployed 1 change, { $files } files in place
+        }
+       *[other] { $files ->
+            [one] Deployed { $changes } changes, 1 file in place
+           *[other] Deployed { $changes } changes, { $files } files in place
+        }
+    }
+deploy-nothing =
+    { $files ->
+        [one] Nothing to deploy; 1 file already in place
+       *[other] Nothing to deploy; { $files } files already in place
+    }
+undeploy-planning = Working out what to undeploy…
+undeploy-summary =
+    { $files ->
+        [one] Remove 1 file patchwork put in { $game }'s folder and put back any of the game's own files it replaced? Your profiles stay as they are.
+       *[other] Remove { $files } files patchwork put in { $game }'s folder and put back any of the game's own files they replaced? Your profiles stay as they are.
+    }
+undeploy-running = Undeploying…
+undeploy-stopped = Undeploy stopped partway; undeploy again to finish it
+undeploy-done = Undeployed everything from { $game }
+# Under a fix that undeploys, before the files it takes out.
+undeploy-preview =
+    { $files ->
+        [one] It takes out 1 file:
+       *[other] It takes out { $files } files:
+    }
+# A file the undeploy puts back from its backup.
+plan-op-backup = ~ { $path } (backing up original)
+revert-summary = Undo every change made to { $profile } since it was last deployed?
+reverted = Reverted to the last deploy
+update-checking = Checking for updates…
+update-checking-mod = Checking for updates to { $mod }…
+update-check-failed =
+    { $count ->
+        [one] Couldn't check 1 mod for updates
+       *[other] Couldn't check { $count } mods for updates
+    }
+update-up-to-date = Everything's up to date
+update-mod-up-to-date = { $mod } is already up to date
+update-updating = Updating { $mod }…
+update-updating-many = Updating { $count } mods…
+update-nothing = Nothing needed updating after all
+# After updating: the mod, or how many, and $extra more that they need.
+update-done =
+    { $extra ->
+        [0] Updated { $mod } to { $version }; deploy to apply
+       *[other] Updated { $mod } to { $version }, and { $extra } more they need; deploy to apply
+    }
+update-done-many =
+    { $extra ->
+        [0] Updated { $count } mods; deploy to apply
+       *[other] Updated { $count } mods, and { $extra } more they need; deploy to apply
+    }
+# A version that's not known.
+update-no-version = (no version)
+update-new = (new)
+# The Update button in the dialog, when only some are ticked.
+update-some = Update { $count }
+update-title-mod = Update { $mod }?
+update-title-many = Update { $count } mods?
+update-summary-one = Here's what's changed. Nothing changes in the game until you deploy.
+update-summary-many = Here's what's changed in each. Untick any to leave as they are; nothing changes in the game until you deploy.
+update-check-failed-mod = Couldn't check { $mod }
+update-mod-label = Update { $mod }
+update-changelog-failed = Couldn't get the changelog: { $error }
+update-no-changelog = No changelog for these versions.
+update-mod-page = See the mod's page
+# The Update button in the profile's header.
+update-button =
+    { $count ->
+        [0] Update all mods that are set to Auto
+        [one] Update 1 mod set to Auto
+       *[other] Update { $count } mods set to Auto
+    }
+# What a long-running command is doing, in the status bar.
+event-resolving = Resolving { $name }…
+event-downloading = Downloading { $name }…
+event-building = Building { $step }…
+event-removing = Removing { $path }
+event-deploying = Deploying { $path }
 
 ## A mod: removing, editing, their versions and choices
 
@@ -1066,10 +2130,110 @@ game-versions-works-with = Works with
 game-versions-input =
     .title = Versions or ranges, separated by commas
 game-versions-reset = Use what its source says
+game-versions-title-mod = Game versions for { $mod }
+# $versions are versions or ranges, as "1.5.97 or 1.6.*".
+game-versions-source = Its source says it works with { $versions }.
+game-versions-source-overridden = Its source says it works with { $versions }. The profile says otherwise.
+game-versions-no-source = Its source doesn't say which versions it works with.
+game-versions-saved = { $mod } works with { $versions }
+game-versions-cleared = { $mod } goes by what its source says about game versions
 edit-mod-reset = Reset all
     .title = Go back to what the mod's source says for everything
+edit-mod-title = Edit { $mod }
+# The Kind picker: what the mod's source says it is, or nothing.
+edit-mod-kind = Kind
+edit-mod-kind-source = { $kind } (its source says)
+edit-mod-kind-files = Go by its files
+edit-mod-kind-help = Says where its files go.
+edit-mod-kind-about = { $kind }: { $description }.
+edit-mod-channel = Channel
+edit-mod-channel-profile = { $channel } (the profile's)
+edit-mod-channel-reset-title = Follow the profile's channel
+edit-mod-channel-help =
+    { $channel ->
+        [release] Updates move it to only full releases. Mods only say if they're betas or alphas on some sites, like Modrinth and GitHub.
+        [beta] Updates move it to betas and full releases. Mods only say if they're betas or alphas on some sites, like Modrinth and GitHub.
+        [alpha] Updates move it to alphas, betas and full releases. Mods only say if they're betas or alphas on some sites, like Modrinth and GitHub.
+       *[other] Updates move it to what its source picks. Mods only say if they're betas or alphas on some sites, like Modrinth and GitHub.
+    }
+edit-mod-saved = Saved changes to { $mod }
+# Update channels.
+channel-release = Release
+channel-beta = Beta
+channel-alpha = Alpha
+# A field that's been changed from what its source says.
+edit-field-changed = Changed
+edit-field-reset = Reset
+edit-field-clear = Clear
+edit-field-reset-mod-title = Go back to what the mod's source says
+edit-field-reset-game-title = Go back to what the game's definition says
+edit-field-picture-placeholder = A link, or choose a picture on this computer
+edit-field-list-placeholder = Separate several with commas
+edit-field-choose = Choose…
+# A color field's own color, rather than the source's.
+edit-field-custom = Custom
+edit-field-color-code = { $field } code
+edit-field-picture-failed = Can't show it
+edit-field-no-picture = No picture
+edit-field-pictures = Pictures
 conflicts-title = Conflicts
+# Other mods that share files with one: named when there are one or two.
+conflicts-mods =
+    { $named ->
+        [yes] { $mods }
+       *[no] { $count } mods
+    }
+conflicts-files =
+    { $count ->
+        [one] 1 file
+       *[other] { $count } files
+    }
+# The mark's tooltip, a line each way: "Overwritten by SMIM (48 files)".
+conflicts-overwritten-by = Overwritten by { $mods } ({ $files })
+conflicts-overwrites = Overwrites { $mods } ({ $files })
+conflicts-title-mod = { $mod }: shared files
+conflicts-overwritten-by-heading = Overwritten by
+conflicts-overwritten-by-note = Their copies are used. Move { $mod } below them to use its own.
+conflicts-overwrites-heading = Overwrites
+conflicts-overwrites-note = { $mod }'s copies are used, since it's below them.
+conflicts-identical =
+    { $count ->
+        [one] 1 other shared file is identical in every mod, so it doesn't matter which copy is used.
+       *[other] { $count } other shared files are identical in every mod, so it doesn't matter which copy is used.
+    }
 requirements-title = Requirements
+# A mark on a mod whose page lists mods ($mods) without saying whether
+# they're required.
+requirements-mark = { $count } maybe needed
+requirements-mark-title =
+    { $count ->
+        [one] Its page lists { $mods } without saying whether it's required. Click to add or ignore it.
+       *[other] Its page lists { $mods } without saying whether they're required. Click to add or ignore them.
+    }
+requirements-optional = optional
+requirements-maybe = may be required
+requirements-have = ✓ in the profile
+# The profile has it under another name.
+requirements-have-as = ✓ as { $mod }
+requirements-ignored = ignored
+requirements-missing = not in the profile
+requirements-add = Add
+requirements-add-title = Add { $mod } to the list
+requirements-ignore = Ignore
+requirements-ignore-title = Stop pointing it out, because you've got it some other way or don't want it
+requirements-unignore = Unignore
+requirements-unignore-title = Point it out again while it's missing
+requirements-title-mod = What { $mod } lists
+requirements-intro-unsure = Its page lists the ones marked “may be required” without saying whether they really are, so they weren't installed with it.
+requirements-intro-optional = Optional ones weren't installed either.
+requirements-intro = Add the ones you want, and ignore the rest so they aren't pointed out.
+requirements-adding = Adding { $mod }…
+requirements-added = Added { $mod } to the list
+requirements-now-ignored = { $mod }: ignoring { $requirement }
+requirements-now-unignored = { $mod }: pointing out { $requirement } again
+requirements-notice = { $mod } may need { $mods }
+requirements-review = Review
+requirements-review-title = Add or ignore them
 options-title = Options
 options-filter =
     .placeholder = Filter settings
@@ -1079,11 +2243,107 @@ options-reset = Use defaults
     .title = Forget the options picked, and deploy with the defaults
 options-back = Back
 options-next = Next
+# How many of a group's choices can be picked.
+options-rule-exactly-one = Pick one
+options-rule-at-most-one = Pick one or none
+options-rule-at-least-one = Pick at least one
+options-rule-all = All of these are picked
+options-rule-any = Pick any
+# A badge on a choice.
+options-state-required = Required
+options-state-recommended = Recommended
+options-state-not-usable = Can't be used
+options-state-could-be-usable = Might not work
+options-loading = Loading…
+# The dialog's title: a mod's name and what its choices are called, like
+# its Options or Installer.
+options-mod-title = { $mod } { LOWER($title) }
+# Along with the name the choices give the mod, if that's something else.
+options-mod-title-named = { $mod } { LOWER($title) }: { $name }
+config-title = { $file } settings
+config-title-from = { $file } settings (from { $mod })
+options-step = Step { $step } of { $steps }: { $page }
+options-none = There aren't any options to pick.
+options-no-match = No settings match.
+options-until-saved = Until you save, deploys use the defaults.
+options-save = Save
+# Where config settings are saved: the person's own, or a shared folder.
+options-just-for-you =
+    { $devices ->
+        [yes] Just for you (only on your computers)
+       *[no] Just for you (only on this computer)
+    }
+options-personal-set =
+    { $devices ->
+        [yes] { $set } (only on your computers)
+       *[no] { $set } (only on this computer)
+    }
+options-shared-set = { $set } (shared folder)
+options-save-to-everyone = This profile, for everyone
+options-save-to-profile = This profile only
+options-save-to-everyone-title = Saved in this profile, for everyone it's synced with, over what its shared folders have
+options-save-to-profile-title = Saved in this profile only, over what its shared folders have
+options-save-to-personal-title =
+    { $devices ->
+        [yes] Saved only on your computers, over what the profile has, so no one else gets them
+       *[no] Saved only on this computer, over what the profile has, so no one else gets them
+    }
+options-save-to-set-title = Saved in { $set }, for every profile that includes it
+options-undo-all = Undo all changes
+options-reset-title = Forget the options picked, and deploy with the defaults
+options-reset-personal-title = Forget your own settings in this file, going back to what the profile has
+options-reset-set-title = Forget the settings { $set } changes in this file, for every profile that includes it
+options-reset-sets-title = Forget the settings this profile changes in this file, keeping its shared folders'
+options-reset-config-title = Forget the settings changed in this file, and deploy it as it is
+options-none-picked = None
+# Beside a folded group: how many of its settings are changed.
+options-changed-count = { $count } changed
+# Where a setting's value comes from, when it isn't the profile's own.
+options-from-set = From { $set }
+options-over-set = Changed here, over { $set }
+options-yours = Yours
+options-yours-from = Yours, from { $set }
+options-yours-over = Yours, over the profile's
+options-yours-from-over = Yours, from { $set }, over the profile's
+# A preset that isn't one of them, as the settings are.
+options-custom = Custom
+options-opacity = Opacity
+options-no-description = No description.
+options-default = Default: { $value }
+options-on = On
+options-off = Off
+options-saved = Saved { $mod }'s { LOWER($title) } options
+config-saved = Saved { $file }'s settings; deploy to apply them
+config-saved-in = Saved { $file }'s settings in { $set }; deploy to apply them
+options-reset-done = { $mod } is back to the default { LOWER($title) } options
+config-reset-done = { $file } is back to its own settings
 game-log-title = Game log
 game-log-all = Everything it printed
 game-log-crash = Open crash report
 game-log-open = Open log file
 changelog-title = Changelog
+changelog-none = { $mod } doesn't have a changelog here.
+changelog-title-mod = { $mod } changelog
+changelog-loading = Loading…
+# Adding mods from files on this computer, or dropped on the window.
+add-file-busy = Still adding the last files
+add-file-adding = Adding…
+add-file-adding-of = Adding { $done } of { $count }…
+add-file-failed = Couldn't add { $files }
+add-file-added = Added { $mod }
+add-file-added-many = Added { $count } mods
+add-file-title = Add mods from files
+# A right-click menu on a link, or on text that's picked.
+menu-open-link = Open link in your browser
+menu-copy-link = Copy link
+menu-copied = Copied
+# The color picker.
+color-hue = Hue
+color-pick = Pick a color
+# A mod's handle for dragging it.
+drag-title = Drag to move in the load order. Mods further down win when two change the same file, unless they have different priorities.
+drag-label = Move { $mod }
+drag-moved = Moved { $mod }
 
 ## Updating Patchwork
 
@@ -1094,6 +2354,21 @@ self-update-command =
 self-update-later = Not now
 self-update-download = Open download page
 self-update-install = Update and restart
+self-update-checking = Checking for updates…
+self-update-check-failed = Couldn't check for updates: { $error }
+self-update-up-to-date = Patchwork { $version } is up to date
+self-update-available = Patchwork { $version } is available
+self-update-summary = Patchwork { $latest } is out. You have { $current }.
+# $manager is a package manager, like Flatpak or Homebrew.
+self-update-managed = Patchwork was installed with { $manager }, so update it there. New versions can take a little while to reach it.
+self-update-downloading-of = Downloading { $done } of { $total }
+self-update-downloading = Downloading { $done }
+self-update-installing = Installing; Patchwork will restart when it's done
+self-update-progress = Updating Patchwork: { $progress }
+self-update-updating = Updating…
+self-update-starting = Starting download…
+self-update-failed = Couldn't update Patchwork: { $error }
+self-update-cancelled = Update cancelled
 
 ## Settings that save as they change, with undo (autosave.js)
 

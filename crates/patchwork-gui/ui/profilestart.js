@@ -17,6 +17,7 @@ import { pickPackVersion } from "./packpick.js";
 import { openProfile, renderSidebar } from "./profile.js";
 import { joinTicket, showJoined } from "./sync.js";
 import { go } from "./nav.js";
+import { t } from "./i18n.js";
 
 /** The longest a profile name can be; core's `MAX_NAME`. */
 const MAX_NAME = 64;
@@ -33,10 +34,10 @@ function linksIn(text) {
 
 /** Why `name` can't be a profile name (see core's `profile_name`), or null. */
 export function nameProblem(name) {
-  const t = name.trim().replace(/\s+/g, " ");
-  if (!t) return "A profile needs a name";
-  if (t.includes("/")) return "Names can't have a /";
-  if ([...t].length > MAX_NAME) return `Names can't be longer than ${MAX_NAME} characters`;
+  const tidy = name.trim().replace(/\s+/g, " ");
+  if (!tidy) return t("profile-name-empty");
+  if (tidy.includes("/")) return t("profile-name-slash");
+  if ([...tidy].length > MAX_NAME) return t("profile-name-long", { max: MAX_NAME });
   return null;
 }
 
@@ -46,17 +47,14 @@ export function nameProblem(name) {
  * `{ error }` if it looks like one but isn't a whole one. Null otherwise.
  */
 export function classify(text) {
-  const t = text.trim();
-  if (TICKET.test(t)) return { kind: "ticket", hint: "Joins the profile shared with this ticket" };
-  if (CODE.test(t)) return { kind: "code", hint: "Imports the r2modman profile with this code" };
-  const links = linksIn(t);
-  if (links) {
-    const n = links.length;
-    return { kind: "links", hint: `Imports a profile with ${n === 1 ? "this mod" : `these ${n} mods`}` };
-  }
+  const trimmed = text.trim();
+  if (TICKET.test(trimmed)) return { kind: "ticket", hint: t("new-profile-hint-ticket") };
+  if (CODE.test(trimmed)) return { kind: "code", hint: t("new-profile-hint-code") };
+  const links = linksIn(trimmed);
+  if (links) return { kind: "links", hint: t("new-profile-hint-links", { count: links.length }) };
   // anything else is a name, unless it's a broken version of one of those
-  if (/^doc[a-zA-Z2-7]{20,}$/.test(t)) return { error: "That looks like part of a sync ticket" };
-  if (/:\/\//.test(t)) return { error: "Paste only links, separated by spaces or commas" };
+  if (/^doc[a-zA-Z2-7]{20,}$/.test(trimmed)) return { error: t("new-profile-part-ticket") };
+  if (/:\/\//.test(trimmed)) return { error: t("new-profile-only-links") };
   return null;
 }
 
@@ -73,7 +71,8 @@ export function freeName(game, base, numbered = (n) => `${base} ${n}`) {
 /** What to call a game's next profile, to begin with. */
 function suggestName(game) {
   const count = profilesOf(game).length;
-  return count ? freeName(game, `Profile ${count + 1}`, (n) => `Profile ${count + n}`) : "Default";
+  const numbered = (n) => t("profile-numbered", { number: count + n });
+  return count ? freeName(game, numbered(1), numbered) : t("profile-default-name");
 }
 
 /** Opens a profile started here, the usual way. */
@@ -81,7 +80,7 @@ async function openStarted(id, from) {
   state.overview = await run("overview");
   await go(() => openProfile(id));
   renderSidebar();
-  if (from === "import") status(`Imported ${state.profile.label}; deploy it to install its mods`);
+  if (from === "import") status(t("new-profile-imported", { profile: state.profile.label }));
 }
 
 // The New profile dialog.
@@ -99,7 +98,7 @@ const from = () => form.elements.from.value;
 
 function showImportFile(path) {
   importFile = path;
-  $("#new-profile-file-name").textContent = path ?? "or a profile exported to a file";
+  $("#new-profile-file-name").textContent = path ?? t("new-profile-file-none");
 }
 
 /** Shows the parts of the dialog for how the profile's being started. */
@@ -113,8 +112,10 @@ function showFrom() {
   $("#new-profile-name-hint").hidden = way !== "import";
   if (way === "import" && nameInput.value === suggested) nameInput.value = "";
   if (way === "empty" && !nameInput.value.trim()) nameInput.value = suggested;
-  nameInput.placeholder = way === "import" ? "The name it was shared with" : "";
-  $("#new-profile-submit").textContent = { empty: "Create", import: "Import", join: "Join" }[way];
+  nameInput.placeholder = way === "import" ? t("new-profile-name-shared") : "";
+  $("#new-profile-submit").textContent = t(
+    { empty: "new-profile-create", import: "new-profile-submit-import", join: "new-profile-submit-join" }[way],
+  );
   $("#new-profile-error").hidden = true;
 }
 
@@ -142,7 +143,7 @@ export function openNewProfile(game, { from: way = "empty", text = "" } = {}) {
   showImportFile(null);
   suggested = suggestName(game);
   nameInput.value = suggested;
-  $("#new-profile-title").textContent = `New ${gameInfo(game).name} profile`;
+  $("#new-profile-title").textContent = t("new-profile-title-game", { game: gameInfo(game).name });
   form.elements.from.value = way;
   const what = text && classify(text);
   if (what?.kind) startFrom(text, what);
@@ -205,12 +206,12 @@ async function startFromDialog(game) {
     }
     case "import": {
       const text = form.elements.text.value.trim();
-      if (!importFile && !text) throw new Error("Paste a code or links, or choose a file");
+      if (!importFile && !text) throw new Error(t("new-profile-import-nothing"));
       if (name && nameProblem(name)) throw new Error(nameProblem(name));
       // a link to a pack asks which of its versions to import
       const packVersion = importFile ? null : await askPackVersion(game, text);
       if (packVersion === false) return false;
-      status("Importing…");
+      status(t("new-profile-importing"));
       return invokeResolving("import_profile", {
         input: importFile ? { path: importFile } : { text },
         game,
@@ -221,7 +222,7 @@ async function startFromDialog(game) {
     }
     case "join": {
       const ticket = form.elements.ticket.value.trim();
-      if (!ticket) throw new Error("Paste the ticket you were sent");
+      if (!ticket) throw new Error(t("new-profile-join-nothing"));
       return joinTicket(ticket);
     }
   }
@@ -240,7 +241,7 @@ form.addEventListener("submit", async (e) => {
   } catch (err) {
     error.textContent = errorText(err);
     error.hidden = false;
-    if (way === "import") status("Couldn't import the profile", true);
+    if (way === "import") status(t("new-profile-import-failed"), true);
     return;
   } finally {
     submit.disabled = false;
@@ -267,14 +268,14 @@ export function profileStarter(game, options = {}) {
   const { value = "", id = null, more = false, onStarted = (id) => openStarted(id, "empty") } = options;
   const input = h("input", {
     name: "name",
-    placeholder: more ? "Name, or paste a code, links or ticket" : "Name",
+    placeholder: t(more ? "new-profile-name-placeholder" : "new-profile-name"),
     autocomplete: "off",
     spellcheck: "false",
     maxlength: String(MAX_NAME),
-    "aria-label": "Profile name",
+    "aria-label": t("new-profile-name-label"),
   });
   input.value = value;
-  const submit = h("button", { type: "submit", class: "primary" }, "Create");
+  const submit = h("button", { type: "submit", class: "primary" }, t("new-profile-create"));
   const hint = h("small", { class: "muted profile-start-hint" });
   const error = h("p", { class: "error", hidden: true });
   const form = h(
@@ -287,17 +288,19 @@ export function profileStarter(game, options = {}) {
 
   /** What submitting would do: `{ hint, kind? }`, `{ error }` or null. */
   function read() {
-    const t = input.value.trim();
-    if (!t) return null;
-    const what = more ? classify(t) : null;
+    const name = input.value.trim();
+    if (!name) return null;
+    const what = more ? classify(name) : null;
     if (what) return what;
-    const problem = nameProblem(t);
-    return problem ? { error: problem } : { hint: `Creates an empty profile called ${t}` };
+    const problem = nameProblem(name);
+    return problem ? { error: problem } : { hint: t("new-profile-hint-empty", { name }) };
   }
 
   function render() {
     const what = read();
-    submit.textContent = what?.kind ? (what.kind === "ticket" ? "Join…" : "Import…") : "Create";
+    submit.textContent = t(
+      what?.kind ? (what.kind === "ticket" ? "new-profile-join-go" : "new-profile-import-go") : "new-profile-create",
+    );
     submit.disabled = !what || !!what.error;
     hint.textContent = what ? (what.error ?? what.hint) : "";
     hint.classList.toggle("error", !!what?.error);
@@ -362,7 +365,7 @@ export function profileStarter(game, options = {}) {
  */
 export async function askPackVersion(game, text) {
   if (/[\s,]/.test(text.trim())) return null;
-  status("Looking at the link…");
+  status(t("new-profile-looking"));
   const found = await invokeResolving("find_pack", { game, text });
   status("");
   if (!found?.versions.length) return null;
@@ -376,7 +379,7 @@ export async function askPackVersion(game, text) {
  * user cancels. Only makes empty ones: anything else would replace the
  * mod being added.
  */
-export function askForProfile(container, { after = false, text = "Make a profile to add mods to" } = {}) {
+export function askForProfile(container, { after = false, text = t("new-profile-ask") } = {}) {
   // only one at a time: asking again elsewhere cancels the last one
   document.querySelector(".profile-ask")?.cancel();
   return new Promise((resolve) => {
@@ -391,7 +394,7 @@ export function askForProfile(container, { after = false, text = "Make a profile
         "div",
         { class: "row" },
         h("small", {}, text),
-        h("button", { type: "button", class: "link", onclick: () => done(null) }, "Cancel"),
+        h("button", { type: "button", class: "link", onclick: () => done(null) }, t("cancel")),
       ),
       profileStarter(state.game, {
         value: suggestName(state.game),

@@ -7,40 +7,58 @@
 import { invoke, listen, status } from "./state.js";
 import { $, copyString, h } from "./dom.js";
 import { onContext } from "./menu.js";
-import { lang } from "./i18n.js";
+import { lang, t } from "./i18n.js";
 
+/** Each folder's name and what's in it are the messages app-folder-<id>
+ *  and app-folder-<id>-about. */
 const FOLDERS = {
-  config: { name: "Settings", about: "Your games, themes and preferences" },
+  config: {},
   data: {
-    name: "Data",
-    about: "Profiles, mods, backups",
-    movable: "Where should Patchwork's data go?",
-    title: "Move Patchwork's data",
+    movable: "data-move-pick-data",
+    title: "data-move-title",
     // a folder of its own, in a folder with other things in
     own: "patchwork",
   },
   store: {
-    name: "Mod files",
-    about: "Each mod's files, kept once",
     // it's most of Data's size, so it can move on its own
-    movable: "Where should the mods' files go?",
-    title: "Move mods' files",
+    movable: "data-move-pick-store",
+    title: "data-move-title-store",
     own: "patchwork-mods",
     in: "data",
   },
-  profiles: { name: "Profiles", about: "Mod lists and lockfiles", in: "data" },
-  backups: { name: "Backups", about: "Game files mods replaced", in: "data" },
-  cache: { name: "Cache", about: "Downloads and lookups; safe to delete" },
+  profiles: { in: "data" },
+  backups: { in: "data" },
+  cache: {},
 };
 
 /** The order folders are listed in, with what's in Data under it. */
 const ORDER = ["config", "data", "store", "profiles", "backups", "cache"];
 
+/** Formats for sizes in each unit, with as many decimals as each shows. */
+const SIZES = [
+  [1, "byte", 0],
+  [1e3, "kilobyte", 0],
+  [1e6, "megabyte", 1],
+  [1e9, "gigabyte", 2],
+].map(([scale, unit, digits]) => ({
+  scale,
+  format: new Intl.NumberFormat(lang, {
+    style: "unit",
+    unit,
+    unitDisplay: "short",
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  }),
+}));
+
+/** `bytes` in megabytes, with one decimal, like "1.5 MB": for a size
+ *  that's going up, so its unit doesn't keep changing. */
+export const megabytes = (bytes) => SIZES[2].format.format(bytes / 1e6);
+
+/** `bytes` as a size in the language in use, like "1.5 MB". */
 export function size(bytes) {
-  if (bytes < 1e3) return `${bytes} B`;
-  if (bytes < 1e6) return `${(bytes / 1e3).toFixed(0)} KB`;
-  if (bytes < 1e9) return `${(bytes / 1e6).toFixed(1)} MB`;
-  return `${(bytes / 1e9).toFixed(2)} GB`;
+  const { scale, format } = SIZES.findLast((s) => bytes >= s.scale) ?? SIZES[0];
+  return format.format(bytes / scale);
 }
 
 /** Each folder's size once it's worked out, for the bars. */
@@ -52,7 +70,7 @@ export async function renderFolders() {
   const { folders, home } = await invoke("app_folders");
   const homeNote = $("#app-folders-home");
   homeNote.hidden = !home;
-  homeNote.textContent = home ? `PATCHWORK_HOME puts everything in ${home}.` : "";
+  homeNote.textContent = home ? t("app-folders-home", { path: home }) : "";
   sizes = new Map();
   const rank = (f) => {
     const i = ORDER.indexOf(f.id);
@@ -84,7 +102,9 @@ function showBars() {
 }
 
 function folderRow(f) {
-  const about = FOLDERS[f.id] ?? { name: f.id, about: "" };
+  const about = FOLDERS[f.id] ?? {};
+  const known = f.id in FOLDERS;
+  const name = known ? t(`app-folder-${f.id}`) : f.id;
   // mods' files moved out of Data are a folder of their own
   const inside = about.in && !f.moved;
   const open = () => invoke("open_app_folder", { id: f.id }).catch((err) => status(String(err), true));
@@ -96,33 +116,41 @@ function folderRow(f) {
     h(
       "span",
       { class: "app-folder-name" },
-      h("b", {}, about.name),
-      f.moved ? h("small", { class: "muted" }, " (moved)") : null,
-      h("small", { class: "muted app-folder-about" }, about.about),
+      h("b", {}, name),
+      f.moved ? h("small", { class: "muted" }, " ", t("app-folder-moved")) : null,
+      h("small", { class: "muted app-folder-about" }, known ? t(`app-folder-${f.id}-about`) : ""),
     ),
     h("span", { class: "app-folder-bar", "aria-hidden": "true" }),
-    h("small", { class: "muted app-folder-size", "data-size": f.id }, f.exists ? "…" : "Not made yet"),
+    h("small", { class: "muted app-folder-size", "data-size": f.id }, f.exists ? "…" : t("app-folder-not-made")),
     h(
       "span",
       { class: "app-folder-actions" },
-      inside ? null : h("button", { type: "button", onclick: open }, "Open"),
+      inside ? null : h("button", { type: "button", onclick: open }, t("open")),
       f.usual
         ? h(
             "button",
-            { type: "button", title: `Back to ${f.usual}`, onclick: () => startMove(f.id, f.usual) },
-            "Move back",
+            {
+              type: "button",
+              title: t("app-folder-move-back-title", { path: f.usual }),
+              onclick: () => startMove(f.id, f.usual),
+            },
+            t("app-folder-move-back"),
           )
         : null,
-      move ? h("button", { type: "button", onclick: () => startMove(f.id) }, "Move…") : null,
-      clean ? h("button", { type: "button", onclick: startClean }, "Clean up…") : null,
+      move ? h("button", { type: "button", onclick: () => startMove(f.id) }, t("app-folder-move")) : null,
+      clean ? h("button", { type: "button", onclick: startClean }, t("app-folder-clean")) : null,
     ),
   );
   onContext(li, () => [
-    { label: "Open", run: open },
-    { label: "Copy path", run: () => copyString(f.path, "Copied the path") },
-    f.usual && { label: "Move back", title: `Back to ${f.usual}`, run: () => startMove(f.id, f.usual) },
-    move && { label: "Move…", run: () => startMove(f.id) },
-    clean && { label: "Clean up…", run: startClean },
+    { label: t("open"), run: open },
+    { label: t("app-folder-copy-path"), run: () => copyString(f.path, t("copied-path")) },
+    f.usual && {
+      label: t("app-folder-move-back"),
+      title: t("app-folder-move-back-title", { path: f.usual }),
+      run: () => startMove(f.id, f.usual),
+    },
+    move && { label: t("app-folder-move"), run: () => startMove(f.id) },
+    clean && { label: t("app-folder-clean"), run: startClean },
   ]);
   return li;
 }
@@ -136,19 +164,18 @@ let cleaning = false;
 async function startClean() {
   const go = $("#store-clean-go");
   go.disabled = true;
-  go.textContent = "Remove";
+  go.textContent = t("store-clean-go");
   $("#store-clean-error").hidden = true;
-  $("#store-clean-summary").textContent = "Working out what isn't used…";
+  $("#store-clean-summary").textContent = t("store-clean-working");
   cleanDialog.showModal();
   try {
     const found = await invoke("clean_store", { remove: false });
     if (!found.bytes) {
-      $("#store-clean-summary").textContent = "Nothing to clean up: every mod's files are in use.";
+      $("#store-clean-summary").textContent = t("store-clean-nothing");
       return;
     }
-    const mods = `${found.mods.toLocaleString(lang)} mod${found.mods === 1 ? "" : "s"}`;
-    $("#store-clean-summary").textContent = `${size(found.bytes)} isn't used, the files of ${mods}.`;
-    go.textContent = `Remove ${size(found.bytes)}`;
+    $("#store-clean-summary").textContent = t("store-clean-found", { size: size(found.bytes), count: found.mods });
+    go.textContent = t("store-clean-go-size", { size: size(found.bytes) });
     go.disabled = false;
   } catch (err) {
     $("#store-clean-summary").textContent = "";
@@ -167,14 +194,14 @@ $("#store-clean-go").addEventListener("click", async () => {
   cleaning = true;
   const go = $("#store-clean-go");
   go.disabled = true;
-  go.textContent = "Removing…";
+  go.textContent = t("store-clean-removing");
   try {
     const removed = await invoke("clean_store", { remove: true });
     cleanDialog.close();
-    status(`Freed ${size(removed.bytes)}`);
+    status(t("store-cleaned", { size: size(removed.bytes) }));
     renderFolders();
   } catch (err) {
-    go.textContent = "Remove";
+    go.textContent = t("store-clean-go");
     showCleanError(err);
   } finally {
     cleaning = false;
@@ -201,7 +228,7 @@ let plan = null;
 let moving = false;
 
 async function pick() {
-  const picked = await window.__TAURI__.dialog.open({ directory: true, title: FOLDERS[what].movable });
+  const picked = await window.__TAURI__.dialog.open({ directory: true, title: t(FOLDERS[what].movable) });
   return picked || null;
 }
 
@@ -219,8 +246,8 @@ async function startMove(id, to = null) {
 function resetDialog() {
   plan = null;
   moving = false;
-  $("#data-move-title").textContent = FOLDERS[what].title;
-  $("#data-move-summary").textContent = "Working out how much there is…";
+  $("#data-move-title").textContent = t(FOLDERS[what].title);
+  $("#data-move-summary").textContent = t("data-move-working");
   $("#data-move-to").value = "";
   $("#data-move-how").textContent = "";
   $("#data-move-conflicts").hidden = true;
@@ -264,19 +291,20 @@ async function showPlan(picked) {
     showError(err);
     return;
   }
-  const files = `${plan.files.toLocaleString(lang)} file${plan.files === 1 ? "" : "s"}`;
-  $("#data-move-summary").textContent = `Moves ${size(plan.bytes)} (${files}) from ${plan.from}.`;
+  $("#data-move-summary").textContent = t("data-move-summary", {
+    size: size(plan.bytes),
+    files: plan.files,
+    from: plan.from,
+  });
   $("#data-move-to").value = plan.to;
   $("#data-move-how").textContent = [
     plan.sameDrive === true
-      ? "It's on the same drive, so this is quick."
+      ? t("data-move-same-drive")
       : plan.sameDrive === false
-        ? "It's on another drive, so everything is copied, which can take a while. The old folder is removed once Patchwork has restarted."
-        : "If it's on another drive, everything is copied, which can take a while.",
-    what === "store" && plan.sameDrive !== true
-      ? "Hard links can't reach another drive, so games set to deploy by hard link get copies from then on."
-      : "",
-    "Deployed mods stay deployed. Syncing and background work stop while it moves, and Patchwork restarts afterwards.",
+        ? t("data-move-other-drive")
+        : t("data-move-maybe-other-drive"),
+    what === "store" && plan.sameDrive !== true ? t("data-move-hard-links") : "",
+    t("data-move-after"),
   ]
     .filter(Boolean)
     .join(" ");
@@ -300,7 +328,7 @@ $("#data-move-go").addEventListener("click", async () => {
   $("#data-move-stop").hidden = false;
   $("#data-move-progress").hidden = false;
   $("#data-move-bar").value = 0;
-  $("#data-move-progress-text").textContent = "Starting…";
+  $("#data-move-progress-text").textContent = t("data-move-starting");
   try {
     // restarts the app once it's done, so this only returns if it failed
     await invoke("move_data", { what, to: plan.to });
@@ -310,25 +338,23 @@ $("#data-move-go").addEventListener("click", async () => {
     $("#data-move-stop").hidden = true;
     const cancelled = String(err).toLowerCase().includes("cancel");
     showError(
-      cancelled
-        ? "Stopped. Everything is back where it was."
-        : `${err}. Everything is back where it was.`,
+      cancelled ? t("data-move-stopped") : t("data-move-failed", { error: String(err) }),
     );
     // syncing and the daemon were stopped for it
     $("#data-move-restart").hidden = false;
     $("#data-move-close").hidden = false;
-    $("#data-move-close").textContent = "Close";
+    $("#data-move-close").textContent = t("close");
   }
 });
 
 listen("patchwork://data-move", ({ payload: p }) => {
   if (!moving) return;
   $("#data-move-bar").value = p.total ? p.done / p.total : 0;
-  $("#data-move-progress-text").textContent = `${size(p.done)} of ${size(p.total)}`;
+  $("#data-move-progress-text").textContent = t("size-of", { done: size(p.done), total: size(p.total) });
 });
 
 $("#data-move-stop").addEventListener("click", () => {
-  $("#data-move-progress-text").textContent = "Stopping and putting things back…";
+  $("#data-move-progress-text").textContent = t("data-move-stopping");
   invoke("cancel_job").catch(() => {});
 });
 

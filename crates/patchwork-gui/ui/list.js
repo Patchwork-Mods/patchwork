@@ -8,6 +8,7 @@ import { $, h } from "./dom.js";
 import { run, state, status } from "./state.js";
 import { dragHandle } from "./reorder.js";
 import { showProfile } from "./profile.js";
+import { lang, t } from "./i18n.js";
 
 /** The tab key for list `id`. */
 export const listTab = (id) => `list:${id}`;
@@ -38,8 +39,7 @@ export function refreshList() {
   if (id) openList(id);
 }
 
-const plural = (n, one, many) => (n === 1 ? one : many);
-const capitalized = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const capitalized = (s) => s.charAt(0).toLocaleUpperCase(lang) + s.slice(1);
 
 function renderList(list) {
   state.list = list;
@@ -69,13 +69,12 @@ function renderList(list) {
   $("#list-unlocked").hidden = !unlocked.length;
   $("#list-unlocked-text").textContent =
     unlocked.length === 1
-      ? `${unlocked[0]} hasn't been downloaded yet, so what it has isn't here.`
-      : `${unlocked.length} mods haven't been downloaded yet, so what they have isn't here.`;
+      ? t("list-unlocked-one", { mod: unlocked[0] })
+      : t("list-unlocked-many", { count: unlocked.length });
 
   const fixed = list.fixed;
   $("#list-fixed").hidden = !fixed.length;
-  $("#list-fixed summary").textContent =
-    `${fixed.length} always ${plural(fixed.length, "comes", "come")} first`;
+  $("#list-fixed summary").textContent = t("list-fixed", { count: fixed.length });
   $("#list-fixed-list").textContent = fixed.map((i) => i.name).join(", ");
 
   const tiers = [...new Set(list.items.map((i) => i.tier))].sort((a, b) => a - b);
@@ -89,8 +88,7 @@ function renderList(list) {
       ];
     }),
   );
-  $("#list-empty").textContent =
-    `None of this profile's mods have anything for ${list.title.toLowerCase()}.`;
+  $("#list-empty").textContent = t("list-empty", { list: list.title });
   $("#list-empty").hidden = !!list.items.length || !!unlocked.length;
 }
 
@@ -101,7 +99,7 @@ function itemRow(i) {
     { class: i.enabled ? "mod-row list-row" : "mod-row list-row disabled", "data-name": i.name },
     dragHandle(i, {
       save: saveOrder,
-      title: "Drag to change where it comes. Further down comes later.",
+      title: t("list-drag"),
     }),
     h(
       "div",
@@ -115,23 +113,21 @@ function itemRow(i) {
           h("span", { class: "mod-title" }, i.name),
           ...i.badges.map((b) => h("span", { class: "badge list-badge" }, capitalized(b))),
         ),
-        i.modName && h("span", { class: "muted" }, `from ${i.modName}`),
+        i.modName && h("span", { class: "muted" }, t("list-from", { mod: i.modName })),
       ),
     ),
     h(
       "label",
       {
         class: "switch",
-        title: i.canDisable
-          ? "Turned off, its files are still deployed, but it's left out of the list"
-          : "This one can't be turned off",
+        title: t(i.canDisable ? "list-switch-title" : "list-switch-fixed-title"),
       },
       h("input", {
         type: "checkbox",
         role: "switch",
         checked: i.enabled,
         disabled: !i.canDisable,
-        "aria-label": `Use ${i.name}`,
+        "aria-label": t("list-use", { item: i.name }),
         onchange: (e) => toggle(i.name, e.target.checked),
       }),
     ),
@@ -147,11 +143,11 @@ const shown = () =>
 
 /** Saves the items dragged around in one of the tiers. */
 async function saveOrder(_after, _before, name) {
-  await save(shown(), `Moved ${name}`);
+  await save(shown(), t("list-moved", { item: name }));
 }
 
 async function toggle(name, enabled) {
-  await save(shown(), `${enabled ? "Turned on" : "Turned off"} ${name}`).catch(() => {});
+  await save(shown(), t(enabled ? "list-turned-on" : "list-turned-off", { item: name })).catch(() => {});
 }
 
 /** Saves `entries` as the open list's order. */
@@ -173,7 +169,7 @@ async function save(entries, message) {
 async function runAction(action, button) {
   const { id } = state.profile;
   button.disabled = true;
-  status(`${action.title}…`);
+  status(t("list-action-running", { action: action.title }));
   let report;
   try {
     report = await run("run_action", { id, action: action.id });
@@ -185,24 +181,26 @@ async function runAction(action, button) {
   const changed = report.lists.filter((l) => l.moved.length);
   const moved = changed.reduce((n, l) => n + l.moved.length, 0);
   const said = report.message ?? action.title;
-  const message = changed.length
-    ? `${said}; moved ${moved} ${plural(moved, "item", "items")}`
-    : `${said}; it was already in order`;
-  const warned = report.warnings.length ? ` (${report.warnings.join(" ")})` : "";
+  const done = changed.length
+    ? t("list-action-moved", { said, count: moved })
+    : t("list-action-in-order", { said });
+  const message = report.warnings.length
+    ? t("list-action-warned", { message: done, warnings: report.warnings.join(" ") })
+    : done;
   if (state.profile?.id === id) {
     showProfile(await run("profile", { id }), { keepMods: true });
     refreshList();
   }
-  status(message + warned);
+  status(message);
 }
 
 $("#list-lock").addEventListener("click", async (e) => {
   const { id } = state.profile;
   e.target.disabled = true;
-  status("Downloading mods…");
+  status(t("list-downloading"));
   try {
     showProfile(await run("lock_profile", { id }), { keepMods: true });
-    status("Downloaded mods");
+    status(t("list-downloaded"));
   } catch {
     // run() has said what went wrong
   } finally {

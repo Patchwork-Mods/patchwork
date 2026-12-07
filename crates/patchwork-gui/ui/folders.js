@@ -29,6 +29,7 @@ import { errorText, invoke, run, state, status } from "./state.js";
 import { showProfile } from "./profile.js";
 import { dragHandle, saveOrder } from "./reorder.js";
 import { onContext, popupMenu } from "./menu.js";
+import { andList, t } from "./i18n.js";
 
 /** The folders shown closed, by id; the viewer's own, kept between runs. */
 const collapsed = new Set();
@@ -50,19 +51,22 @@ const TOKEN = "folder:";
 /** The folder `m` is shown in, if it's in one the profile has. */
 export const folderOf = (m) => state.profile.folders.find((f) => f.id === m.folder);
 
-/** Where else a linked folder's set is, for telling the user. */
-const elsewhere = (folder) =>
-  (folder.alsoIn.length ? `every profile that has it (${folder.alsoIn.join(", ")})` : "the other profiles that have it") +
-  friends(folder);
-
 /**
- * For a change to a linked folder, who else gets it: everyone the synced
- * profiles that have it for everyone are shared with. Empty if none are.
+ * Who else a change to a linked folder reaches, as arguments for its
+ * messages: the other profiles that have it (`count`, named in `profiles`),
+ * and everyone the synced ones that have it for everyone are shared with
+ * (`synced`, named in `people`).
  */
-export const friends = (folder) =>
-  folder.syncedIn?.length
-    ? `, and everyone ${folder.syncedIn.join(" and ")} ${folder.syncedIn.length === 1 ? "is" : "are"} shared with`
-    : "";
+const elsewhere = (folder) => ({
+  folder: folder.name,
+  count: folder.alsoIn.length,
+  profiles: andList(folder.alsoIn),
+  synced: folder.syncedIn?.length ?? 0,
+  people: andList(folder.syncedIn ?? []),
+});
+
+/** "yes" if the profile's personal mods go to all the person's linked computers, for messages. */
+const devices = () => (state.profile.devicesLinked ? "yes" : "no");
 
 /**
  * `mods` (in the profile's order) as the Mods tab shows them: each mod not
@@ -130,17 +134,17 @@ export function folderSection({ folder, mods, all }, { item, layout, movable }) 
   const empty = h(
     "p",
     { class: "folder-empty muted" },
-    "Empty. Put mods in it with each mod's folder button.",
+    t("folder-empty"),
   );
   const toggle = h("input", {
     type: "checkbox",
     role: "switch",
-    "aria-label": folder.optional ? `Use ${folder.name}, just for you` : `Enable the mods in ${folder.name}`,
+    "aria-label": t(folder.optional ? "folder-switch-optional" : "folder-switch", { folder: folder.name }),
     onchange: (e) => setEnabled(folder, e.target),
   });
   const arrow = h(
     "button",
-    { type: "button", class: "expand", "aria-label": `Show the mods in ${folder.name}` },
+    { type: "button", class: "expand", "aria-label": t("folder-expand", { folder: folder.name }) },
     chevronIcon(),
   );
   const section = h("li", {
@@ -163,35 +167,37 @@ export function folderSection({ folder, mods, all }, { item, layout, movable }) 
     ? []
     : folder.linked
     ? [
-        { label: "Rename…", run: () => renameFolder(folder) },
+        { label: t("folder-rename"), run: () => renameFolder(folder) },
         "-",
         {
-          label: folder.personalSet ? "Stop sharing, keeping its mods in Personal" : "Stop sharing, keeping its mods here",
+          label: t(folder.personalSet ? "folder-unlink-personal" : "folder-unlink-keep"),
           run: () => unlink(folder, true),
         },
-        { label: "Remove from this profile", danger: true, run: () => unlink(folder, false) },
+        { label: t("folder-unlink-remove"), danger: true, run: () => unlink(folder, false) },
       ]
     : [
-        { label: "Rename…", run: () => renameFolder(folder) },
+        { label: t("folder-rename"), run: () => renameFolder(folder) },
         // only whoever shares it picks; one can be made required anywhere
         !state.profile.following &&
           (folder.optional
-            ? { label: "Make required", run: () => setOptional(folder, false) }
-            : state.profile.synced && { label: "Make optional", run: () => setOptional(folder, true) }),
+            ? { label: t("folder-make-required"), run: () => setOptional(folder, false) }
+            : state.profile.synced && { label: t("folder-make-optional"), run: () => setOptional(folder, true) }),
         "-",
-        { label: "Remove folder", danger: true, run: () => removeFolder(folder) },
+        { label: t("folder-remove"), danger: true, run: () => removeFolder(folder) },
       ];
   const menu = items.length > 0 && h(
     "button",
     {
       type: "button",
       class: "folder-menu",
-      title: folder.linked
-        ? "Rename this shared folder, or stop sharing it"
-        : state.profile.synced && !state.profile.following
-        ? "Rename or remove this folder, or make it optional"
-        : "Rename or remove this folder",
-      "aria-label": `${folder.name} options`,
+      title: t(
+        folder.linked
+          ? "folder-menu-linked"
+          : state.profile.synced && !state.profile.following
+          ? "folder-menu-synced"
+          : "folder-menu",
+      ),
+      "aria-label": t("folder-menu-label", { folder: folder.name }),
       "aria-haspopup": "menu",
       onclick: (e) => popupMenu(e.currentTarget, items),
     },
@@ -201,35 +207,22 @@ export function folderSection({ folder, mods, all }, { item, layout, movable }) 
   // computers), 👥 everyone gets it but turns it on themselves, 🔗 the same
   // folder in other profiles. Their tooltips say the rest.
   const onlyHere = (title) =>
-    h(
-      "span",
-      { class: "badge folder-shared", title },
-      state.profile.devicesLinked ? "💻 Your computers only" : "💻 This computer only",
-    );
+    h("span", { class: "badge folder-shared", title }, t("folder-only-here", { devices: devices() }));
   const shared = folder.personal
-    ? onlyHere(
-        state.profile.devicesLinked
-          ? "Goes to your linked computers, not to anyone the profile's shared with"
-          : "Not synced to anyone the profile's shared with",
-      )
+    ? onlyHere(t("folder-personal-title", { devices: devices() }))
     : folder.optional
     ? h(
         "span",
-        { class: "badge folder-shared", title: "Everyone the profile's shared with gets it, and turns it on for themselves" },
-        "👥 Everyone turns on",
+        { class: "badge folder-shared", title: t("folder-optional-badge-title") },
+        t("folder-optional-badge"),
       )
     : folder.linked && [
       h(
         "span",
-        {
-          class: "badge folder-shared",
-          title: `${folder.alsoIn.length ? `Also in ${folder.alsoIn.join(", ")}` : "Also in other profiles"}: changing what's in it changes it there too${friends(folder)}`,
-        },
-        folder.alsoIn.length
-          ? `🔗 Shared with ${folder.alsoIn.length} ${folder.alsoIn.length === 1 ? "profile" : "profiles"}`
-          : "🔗 Shared",
+        { class: "badge folder-shared", title: t("folder-linked-badge-title", elsewhere(folder)) },
+        t("folder-linked-badge", { count: folder.alsoIn.length }),
       ),
-      folder.personalSet && onlyHere("In this profile just for you, so no one it's shared with gets it"),
+      folder.personalSet && onlyHere(t("folder-personal-set-title")),
     ];
   const head = h(
     "div",
@@ -237,7 +230,7 @@ export function folderSection({ folder, mods, all }, { item, layout, movable }) 
     // an empty folder has no place in the order to move
     movable && all.length > 0 && dragHandle(
       { name: folder.name },
-      { save: saveTop, title: "Drag to move the whole folder in the load order." },
+      { save: saveTop, title: t("folder-drag") },
     ),
     arrow,
     h(
@@ -252,9 +245,7 @@ export function folderSection({ folder, mods, all }, { item, layout, movable }) 
       "label",
       {
         class: "switch",
-        title: folder.optional
-          ? "Turn this folder's mods on or off, just for you"
-          : "Turn all of this folder's mods on or off",
+        title: t(folder.optional ? "folder-switch-title-optional" : "folder-switch-title"),
       },
       toggle,
     ),
@@ -262,11 +253,11 @@ export function folderSection({ folder, mods, all }, { item, layout, movable }) 
   );
   onContext(head, () => [
     {
-      label: section.classList.contains("collapsed") ? "Show its mods" : "Hide its mods",
+      label: t(section.classList.contains("collapsed") ? "folder-show-mods" : "folder-hide-mods"),
       run: flip,
     },
     {
-      label: toggle.checked ? "Turn its mods off" : "Turn its mods on",
+      label: t(toggle.checked ? "folder-mods-off" : "folder-mods-on"),
       run: () => toggle.click(),
     },
     "-",
@@ -297,9 +288,9 @@ export function refreshFolder(section) {
   else toggle.removeAttribute("aria-checked");
   section.classList.toggle("disabled", all.length > 0 && on === 0);
   section.querySelector(".folder-count").textContent = [
-    `${all.length} ${all.length === 1 ? "mod" : "mods"}`,
-    on > 0 && off > 0 && `${off} off`,
-    hidden > 0 && `${hidden} hidden`,
+    t("folder-count", { count: all.length }),
+    on > 0 && off > 0 && t("folder-count-off", { count: off }),
+    hidden > 0 && t("folder-count-hidden", { count: hidden }),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -314,8 +305,13 @@ async function setEnabled(folder, input) {
       enabled,
     });
     showProfile(profile);
-    const mine = folder.optional ? ", just for you" : "";
-    status(`Turned ${enabled ? "on" : "off"} the mods in ${folder.name}${mine}`);
+    status(
+      t("folder-turned", {
+        enabled: enabled ? "yes" : "no",
+        optional: folder.optional ? "yes" : "no",
+        folder: folder.name,
+      }),
+    );
   } catch {
     input.checked = !enabled;
   }
@@ -326,9 +322,9 @@ async function setEnabled(folder, input) {
  * out of its own, or a new one.
  */
 export function folderButton(m, iconAction) {
-  return iconAction(folderIcon(), "Folder", {
+  return iconAction(folderIcon(), t("folder-button"), {
     class: "mod-folder-button",
-    title: "Folder: put it in a folder, or take it out of one",
+    title: t("folder-button-title"),
     "aria-haspopup": "menu",
     onclick: (e) => popupMenu(e.currentTarget, folderItems(m)),
   });
@@ -344,25 +340,29 @@ export function folderItems(m) {
   const personal = state.profile.following
     ? null
     : own?.personal
-    ? { label: "Share with everyone", run: () => setPersonal(m, false) }
+    ? { label: t("folder-share-everyone"), run: () => setPersonal(m, false) }
     : state.profile.synced &&
-      !own?.linked && { label: `Keep on ${where()} only`, run: () => setPersonal(m, true) };
+      !own?.linked && { label: t("folder-keep-personal", { devices: devices() }), run: () => setPersonal(m, true) };
   return [
-    ...others.map((f) => ({
-      label: f.linked ? `Move to ${f.name} (shared)` : f.optional ? `Move to ${f.name} (optional)` : `Move to ${f.name}`,
-      run: () => moveTo(m, f),
-    })),
+    ...others.map((f) => ({ label: moveLabel(f), run: () => moveTo(m, f) })),
     own &&
       !own.personal && {
-        label: own.linked ? `Take out of ${own.name}, in every profile` : `Take out of ${own.name}`,
+        label: t("folder-take-out", { linked: own.linked ? "yes" : "no", folder: own.name }),
         run: () => moveTo(m, null),
       },
     "-",
-    { label: "New folder…", run: () => newFolder([m.name]) },
+    { label: t("folder-new"), run: () => newFolder([m.name]) },
     "-",
     personal,
   ];
 }
+
+/** The menu item for moving mods to `folder`. */
+const moveLabel = (folder) =>
+  t("folder-move-to", {
+    kind: folder.linked ? "shared" : folder.optional ? "optional" : "other",
+    folder: folder.name,
+  });
 
 /** Where several mods can go at once: any folder not all of them are in, out of theirs, or a new one. */
 export function folderItemsForAll(mods) {
@@ -370,22 +370,19 @@ export function folderItemsForAll(mods) {
   const owns = mods.map(folderOf);
   // a personal or shared set's mods are moved from their own menus
   const movable = owns.every((f) => !f?.personal);
-  const count = `${mods.length} mods`;
+  const count = mods.length;
   const moveAll = async (folder) => {
     const profile = await run("set_mods_folder", { id: state.profile.id, names, folder: folder?.id ?? null });
     showProfile(profile);
-    status(folder ? `Put ${count} in ${folder.name}` : `Took ${count} out of their folders`);
+    status(folder ? t("folder-moved-many", { count, folder: folder.name }) : t("folder-took-out-many", { count }));
   };
   return [
     ...state.profile.folders
       .filter((f) => !f.personal && movable && owns.some((own) => own !== f))
-      .map((f) => ({
-        label: f.linked ? `Move to ${f.name} (shared)` : f.optional ? `Move to ${f.name} (optional)` : `Move to ${f.name}`,
-        run: () => moveAll(f),
-      })),
-    movable && owns.some(Boolean) && { label: "Take out of their folders", run: () => moveAll(null) },
+      .map((f) => ({ label: moveLabel(f), run: () => moveAll(f) })),
+    movable && owns.some(Boolean) && { label: t("folder-take-out-all"), run: () => moveAll(null) },
     "-",
-    { label: "New folder…", run: () => newFolder(names) },
+    { label: t("folder-new"), run: () => newFolder(names) },
   ];
 }
 
@@ -396,12 +393,7 @@ async function moveTo(m, folder) {
     folder: folder?.id ?? null,
   });
   showProfile(profile);
-  status(folder ? `Put ${m.name} in ${folder.name}` : `Took ${m.name} out of its folder`);
-}
-
-/** Where the profile's personal mods are kept: this computer, or all of the person's linked ones. */
-function where() {
-  return state.profile.devicesLinked ? "your computers" : "this computer";
+  status(folder ? t("folder-moved", { mod: m.name, folder: folder.name }) : t("folder-took-out", { mod: m.name }));
 }
 
 /** Moves `m` into the profile's personal mods, or with `personal` false out of them. */
@@ -409,31 +401,30 @@ async function setPersonal(m, personal) {
   const profile = await run("set_personal", { id: state.profile.id, names: [m.name], personal });
   showProfile(profile);
   status(
-    personal
-      ? `${m.name} stays on ${where()} now; it isn't synced to anyone else`
-      : `${m.name} is synced to everyone now`,
+    personal ? t("folder-personal-on", { mod: m.name, devices: devices() }) : t("folder-personal-off", { mod: m.name }),
   );
 }
 
 /** Asks for a name and makes a folder with `mods` in it. */
 export function newFolder(mods = []) {
-  askFolderName("New folder", "Create", "", null, async (name) => {
+  askFolderName(t("folder-new-title"), t("folder-create"), "", null, async (name) => {
     const id = state.profile.id;
     const profile = await invoke("add_folder", { id, name, mods });
     // it's shown open, even if one of that name was closed before
     const made = profile.folders.find((f) => f.name.toLowerCase() === name.toLowerCase());
     if (made) setCollapsed(made.id, false);
     showProfile(profile);
-    status(`Made folder ${name}`);
+    status(t("folder-made", { folder: name }));
   });
 }
 
 function renameFolder(folder) {
-  const note = folder.linked && `It's renamed in ${elsewhere(folder)}.`;
-  askFolderName(`Rename ${folder.name}`, "Rename", folder.name, note, async (name) => {
+  const note = folder.linked && t("folder-rename-note", elsewhere(folder));
+  const title = t("folder-rename-title", { folder: folder.name });
+  askFolderName(title, t("folder-rename-go"), folder.name, note, async (name) => {
     const profile = await invoke("rename_folder", { id: state.profile.id, folder: folder.id, name });
     showProfile(profile);
-    status(`Renamed ${folder.name} to ${name}`);
+    status(t("folder-renamed", { old: folder.name, new: name }));
   });
 }
 
@@ -445,13 +436,8 @@ function renameFolder(folder) {
 async function unlink(folder, keep) {
   const profile = await run("unlink_set", { id: state.profile.id, set: folder.id, keep });
   showProfile(profile);
-  status(
-    keep
-      ? folder.personalSet
-        ? `${folder.name}'s mods are in Personal now; the other profiles still have the folder`
-        : `${folder.name} is this profile's own now; the other profiles still have theirs`
-      : `Took ${folder.name} out of this profile; add it again from Add folder`,
-  );
+  const id = keep ? (folder.personalSet ? "folder-unlinked-personal" : "folder-unlinked-keep") : "folder-unlinked-remove";
+  status(t(id, { folder: folder.name }));
 }
 
 /**
@@ -461,18 +447,14 @@ async function unlink(folder, keep) {
 async function setOptional(folder, optional) {
   const profile = await run("set_folder_optional", { id: state.profile.id, folder: folder.id, optional });
   showProfile(profile);
-  status(
-    optional
-      ? `${folder.name} is optional now: everyone gets its mods, and turns them on for themselves`
-      : `${folder.name} is required now: everyone has its mods as you do`,
-  );
+  status(t(optional ? "folder-optional-on" : "folder-optional-off", { folder: folder.name }));
 }
 
 async function removeFolder(folder) {
   const profile = await run("remove_folder", { id: state.profile.id, folder: folder.id });
   setCollapsed(folder.id, false);
   showProfile(profile);
-  status(`Removed folder ${folder.name}; its mods are still in the profile`);
+  status(t("folder-removed", { folder: folder.name }));
 }
 
 // The name dialog. Errors (a name that's taken, say) show in it, so it
@@ -520,8 +502,8 @@ nameForm.addEventListener("submit", async (e) => {
 $("#new-folder").addEventListener("click", (e) => {
   const button = e.currentTarget;
   popupMenu(button, [
-    { label: "New folder…", run: () => newFolder() },
-    { label: "From another profile…", run: () => showOtherFolders() },
+    { label: t("folder-new"), run: () => newFolder() },
+    { label: t("folder-from-other"), run: () => showOtherFolders() },
   ]);
 });
 
@@ -531,39 +513,27 @@ async function showOtherFolders() {
   $("#other-folders-list").replaceChildren(
     ...(others.length
       ? others.map(otherRow)
-      : [h("li", { class: "muted" }, "The game's other profiles have no folders this one doesn't.")]),
+      : [h("li", { class: "muted" }, t("folder-others-none"))]),
   );
   const dialog = $("#other-folders-dialog");
   if (!dialog.open) dialog.showModal();
 }
 
 /** Where a folder another profile has is from, for its row. */
-function whose(other) {
-  switch (other.profiles.length) {
-    case 0:
-      return "Not in any profile";
-    case 1:
-      return `From ${other.profiles[0]}`;
-    default:
-      return `Shared by ${other.profiles.join(", ")}`;
-  }
-}
+const whose = (other) => t("folder-whose", { count: other.profiles.length, profiles: andList(other.profiles) });
 
 function otherRow(other) {
-  const count = `${other.mods.length} ${other.mods.length === 1 ? "mod" : "mods"}`;
+  const count = t("folder-count", { count: other.mods.length });
   const act = (label, link, personal, attrs = {}) =>
     h(
       "button",
       { type: "button", ...attrs, onclick: () => useFolder(other, link, personal).catch(() => {}) },
       label,
     );
-  const already = other.already.length
-    ? `Already in this profile: ${other.already.join(", ")}`
-    : null;
+  const already = other.already.length ? t("folder-already", { profiles: andList(other.already) }) : null;
   // A synced profile asks who gets it, unless it's only followed here, when
   // it's just for this person whatever.
   const ask = state.profile.synced && !other.personal;
-  const same = "adding, removing or reordering its mods changes it in every profile that has it, while turning them on or off is each profile's own";
   return h(
     "li",
     {},
@@ -575,27 +545,21 @@ function otherRow(other) {
       h(
         "span",
         { class: "set-actions" },
-        act("Copy", false, false, {
-          title: "Copy its mods in as a folder of this profile's own, which changes apart from the other's",
-        }),
+        act(t("folder-copy"), false, false, { title: t("folder-copy-title") }),
         ask &&
-          act("Share just for me", true, true, {
-            title: `Use the same folder here, only on ${where()}: no one else this profile's shared with gets it; ${same}`,
-          }),
-        act(ask ? "Share with everyone" : "Share", true, false, {
+          act(t("folder-share-me"), true, true, { title: t("folder-share-me-title", { devices: devices() }) }),
+        act(t(ask ? "folder-share-everyone" : "folder-share"), true, false, {
           class: "primary",
           title: other.personal
-            ? `Use the same folder here, only on ${where()}, since you follow this profile; ${same}`
-            : ask
-            ? `Use the same folder here, and everyone this profile's shared with gets it too; ${same}. What they change in it stays in this profile until you say otherwise.`
-            : `Use the same folder here: ${same}`,
+            ? t("folder-share-followed-title", { devices: devices() })
+            : t(ask ? "folder-share-everyone-title" : "folder-share-title"),
         }),
       ),
     ),
     h(
       "p",
       { class: "set-info muted" },
-      other.mods.length ? other.mods.join(", ") : "Empty",
+      other.mods.length ? other.mods.join(", ") : t("folder-others-empty"),
       h("br"),
       whose(other),
       already && [h("br"), already],
@@ -618,10 +582,16 @@ async function useFolder(other, link, personal) {
     personal,
   });
   showProfile(profileDetail);
-  const only = other.personal || (personal && state.profile.synced) ? `, only on ${where()}` : "";
+  const only = other.personal || (personal && state.profile.synced);
   status(
     link
-      ? `Added ${other.name}, shared with ${other.profiles.join(", ") || "this profile"}${only}`
-      : `Copied ${other.name} in as a folder`,
+      ? t("folder-added", {
+          folder: other.name,
+          count: other.profiles.length,
+          profiles: andList(other.profiles),
+          only: only ? "yes" : "no",
+          devices: devices(),
+        })
+      : t("folder-copied", { folder: other.name }),
   );
 }

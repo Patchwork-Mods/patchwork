@@ -12,6 +12,7 @@ import { renderProfile } from "./profile.js";
 import { refreshDetails } from "./details.js";
 import { askForProfile } from "./profilestart.js";
 import { addedKind } from "./kinds.js";
+import { t } from "./i18n.js";
 
 /** Whether files are being added, so a second drop waits its turn. */
 let adding = false;
@@ -23,7 +24,7 @@ let adding = false;
  */
 export async function addFiles(paths, form) {
   if (!paths.length || !state.game) return;
-  if (adding) return status("Still adding the last files", true);
+  if (adding) return status(t("add-file-busy"), true);
   if (!state.profile && !(await askForProfile(form, { after: true }))) return;
   const p = state.profile;
   const kind = addedKind();
@@ -32,7 +33,11 @@ export async function addFiles(paths, form) {
   const failed = [];
   try {
     for (const path of paths) {
-      status(paths.length > 1 ? `Adding ${added.length + failed.length + 1} of ${paths.length}…` : "Adding…");
+      status(
+        paths.length > 1
+          ? t("add-file-adding-of", { done: added.length + failed.length + 1, count: paths.length })
+          : t("add-file-adding"),
+      );
       try {
         const result = await run("add_mod", { id: p.id, source: "local", modId: path });
         added.push(result.name);
@@ -53,9 +58,9 @@ export async function addFiles(paths, form) {
     refreshDetails();
   }
   if (failed.length) {
-    status(`Couldn't add ${failed.join("; ")}`, true);
+    status(t("add-file-failed", { files: failed.join("; ") }), true);
   } else {
-    status(added.length === 1 ? `Added ${added[0]}` : `Added ${added.length} mods`);
+    status(added.length === 1 ? t("add-file-added", { mod: added[0] }) : t("add-file-added-many", { count: added.length }));
   }
 }
 
@@ -75,7 +80,7 @@ for (const form of [$("#mods-link"), $("#browse-link")]) {
       picked = await window.__TAURI__.dialog.open({
         directory: false,
         multiple: true,
-        title: "Add mods from files",
+        title: t("add-file-title"),
       });
     } catch (err) {
       return status(String(err), true);

@@ -11,6 +11,7 @@
 
 import { h } from "./dom.js";
 import { invoke } from "./state.js";
+import { t } from "./i18n.js";
 
 /** Whether to use the system's picker; until the backend says, not. */
 let native = false;
@@ -97,7 +98,7 @@ function openFor(button) {
     class: "color-pick-hue",
     min: 0,
     max: 359,
-    "aria-label": "Hue",
+    "aria-label": t("color-hue"),
   });
   const presets = h(
     "div",
@@ -118,7 +119,7 @@ function openFor(button) {
   );
   const el = h(
     "div",
-    { class: "color-pick-popover", role: "dialog", "aria-label": "Pick a color" },
+    { class: "color-pick-popover", role: "dialog", "aria-label": t("color-pick") },
     area,
     hueRange,
     presets,
