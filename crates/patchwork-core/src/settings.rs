@@ -13,8 +13,9 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::error::IoContext;
+use crate::i18n::{and_list, or_list};
 use crate::paths::Paths;
-use crate::{Error, Result, fsutil};
+use crate::{Error, Result, fsutil, tr};
 
 /// A setting a source or deployer takes.
 ///
@@ -106,19 +107,21 @@ impl SettingSpec {
             return Ok(());
         }
         let wanted = match &self.kind {
-            SettingKind::Bool => "true or false".to_owned(),
+            SettingKind::Bool => tr!("field-toggle"),
             SettingKind::Choice { choices } => {
                 let values: Vec<_> = choices.iter().map(|c| c.value).collect();
-                format!("one of {}", values.join(", "))
+                tr!("field-choice", choices = or_list(&values))
             }
-            _ => "some text".to_owned(),
+            _ => tr!("setting-text"),
         };
         let shown = value
             .as_str()
             .map_or_else(|| value.to_string(), str::to_owned);
-        Err(Error::invalid(format!(
-            "`{shown}` won't do for “{}”; it should be {wanted}",
-            self.label
+        Err(Error::invalid(tr!(
+            "setting-wrong",
+            value = shown,
+            label = self.label,
+            should = wanted
         )))
     }
 
@@ -140,11 +143,13 @@ impl SettingSpec {
     pub fn find<'a>(specs: &'a [SettingSpec], owner: &str, key: &str) -> Result<&'a SettingSpec> {
         specs.iter().find(|s| s.key == key).ok_or_else(|| {
             let keys: Vec<_> = specs.iter().map(|s| s.key).collect();
-            Error::invalid(if keys.is_empty() {
-                format!("{owner} doesn't have any settings")
-            } else {
-                format!("{owner} has no setting `{key}`; it has {}", keys.join(", "))
-            })
+            Error::invalid(tr!(
+                "setting-not-found",
+                owner = owner,
+                key = key,
+                count = keys.len(),
+                has = and_list(&keys)
+            ))
         })
     }
 }
@@ -267,9 +272,12 @@ impl Settings {
                     match keychain_get(&name) {
                         Ok(value) => Some((toml::Value::String(value), Origin::Keychain)),
                         Err(e) => {
-                            settings
-                                .problems
-                                .push(format!("couldn't read {source}'s {}: {e}", spec.label));
+                            settings.problems.push(tr!(
+                                "setting-keychain",
+                                owner = source.to_string(),
+                                label = spec.label,
+                                error = e.to_string()
+                            ));
                             None
                         }
                     }

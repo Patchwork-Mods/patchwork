@@ -8,6 +8,7 @@ use crate::compat::{EnvSupport, GameVersions};
 use crate::hash::ContentHash;
 use crate::provided::Provided;
 use crate::source::{ArtifactFormat, ArtifactLocation, SoftDependency, VersionReq};
+use crate::tr;
 
 /// Schema 2 added [`ArtifactLocation::Source`] artifacts. Schema 3 added
 /// [`ArtifactLocation::Local`] ones, which replaced paths, and dropped the
@@ -360,22 +361,37 @@ pub struct UnmetRequirement {
 }
 
 impl fmt::Display for UnmetRequirement {
+    /// It in a sentence, in the language in use.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let needs = match &self.req {
-            VersionReq::Any => "any version".to_owned(),
-            VersionReq::AtLeast(v) => format!("{v} or newer"),
-            VersionReq::Exact(v) => format!("exactly {v}"),
+        let (name, dependency, found) = (
+            self.name.as_str(),
+            self.dependency.as_str(),
+            self.found.as_str(),
+        );
+        let (needs, version) = match &self.req {
+            VersionReq::Any => ("any", ""),
+            VersionReq::AtLeast(v) => ("at-least", v.as_str()),
+            VersionReq::Exact(v) => ("exact", v.as_str()),
         };
-        write!(
-            f,
-            "`{}` needs `{}` {needs}, but ",
-            self.name, self.dependency
-        )?;
-        if self.pinned {
-            write!(f, "the profile pins it to {}", self.found)
-        } else {
-            write!(f, "{} is the newest available", self.found)
-        }
+        let text = match self.pinned {
+            true => tr!(
+                "unmet-requirement-pinned",
+                name = name,
+                dependency = dependency,
+                needs = needs,
+                version = version,
+                found = found
+            ),
+            false => tr!(
+                "unmet-requirement",
+                name = name,
+                dependency = dependency,
+                needs = needs,
+                version = version,
+                found = found
+            ),
+        };
+        f.write_str(&text)
     }
 }
 

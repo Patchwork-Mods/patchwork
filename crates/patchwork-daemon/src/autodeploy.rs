@@ -29,6 +29,7 @@ use patchwork_core::issue::{Issue, IssueKind, Severity};
 use patchwork_core::keep::{self, KeepOutcome, KeptUpdate};
 use patchwork_core::paths::Paths;
 use patchwork_core::profile::ProfileRef;
+use patchwork_core::tr;
 
 use crate::DaemonSettings;
 use crate::task::{Cx, Every, Job, Periodic, Schedule, Task, Wanted};
@@ -48,16 +49,16 @@ impl Task for Autodeploy {
         "autodeploy"
     }
 
-    fn description(&self) -> &'static str {
-        "Keeping profiles up to date in the background"
+    fn description(&self) -> String {
+        tr!("task-autodeploy")
     }
 
     fn default_enabled(&self) -> bool {
         true
     }
 
-    fn notifies(&self) -> Option<&'static str> {
-        Some("Tell me when mods are updated")
+    fn notifies(&self) -> Option<String> {
+        Some(tr!("task-autodeploy-notify"))
     }
 
     fn wanted(&self, cx: &Cx) -> Wanted {
@@ -104,15 +105,13 @@ fn off_given(installed: bool, settings: &DaemonSettings) -> Option<Fix> {
     }
 }
 
-/// Why `fix` (from [`background_off`]) is needed, as the end of a
-/// sentence.
+/// Why `fix` (from [`background_off`]) is needed: what of the daemon's
+/// off, as [`IssueKind::NotInBackground`] says it.
 fn why_off(fix: &Fix) -> &'static str {
     match fix {
-        Fix::KeepInBackground { install: true, .. } => {
-            "Patchwork's background daemon isn't set up to start when you log in"
-        }
-        Fix::KeepInBackground { turn_on: true, .. } => "Patchwork's background daemon is off",
-        _ => "the background daemon's task that keeps profiles up to date is off",
+        Fix::KeepInBackground { install: true, .. } => "notInstalled",
+        Fix::KeepInBackground { turn_on: true, .. } => "off",
+        _ => "taskOff",
     }
 }
 
@@ -123,7 +122,7 @@ pub fn background_issue(fix: Fix) -> Issue {
     Issue {
         severity: Severity::Warning,
         mods: Vec::new(),
-        message: format!("It's only kept up to date while Patchwork is open: {reason}"),
+        message: tr!("issue-not-in-background", reason = reason),
         kind: IssueKind::NotInBackground {
             reason: reason.to_owned(),
         },
@@ -136,16 +135,9 @@ pub fn background_issue(fix: Fix) -> Issue {
 /// profile's set to be kept up to date. Leaving it means keeping it up to
 /// date only while patchwork's open.
 pub fn background_blocker(fix: Fix) -> Blocker {
-    let reason = why_off(&fix);
     Blocker::new(
-        "Background updates are off",
-        format!(
-            "{}{}, so this profile will only be kept up to date while Patchwork is open. \
-             Turn background updates on to keep it up to date when you start the game \
-             from somewhere else, such as Steam.",
-            reason[..1].to_uppercase(),
-            &reason[1..]
-        ),
+        tr!("background-off-title"),
+        tr!("background-off-detail", reason = why_off(&fix)),
         fix,
     )
 }
@@ -158,7 +150,7 @@ impl Job for Passes {
         Autodeploy.id()
     }
 
-    fn description(&self) -> &'static str {
+    fn description(&self) -> String {
         Autodeploy.description()
     }
 
@@ -166,7 +158,7 @@ impl Job for Passes {
         Autodeploy.default_enabled()
     }
 
-    fn notifies(&self) -> Option<&'static str> {
+    fn notifies(&self) -> Option<String> {
         Autodeploy.notifies()
     }
 
@@ -231,7 +223,11 @@ async fn pass_all(
         let outcome = match outcome {
             Ok(outcome) => outcome,
             Err(e) => {
-                cx.record_error(format!("{label}: couldn't keep it up to date: {e:#}"));
+                cx.record_error(tr!(
+                    "keep-failed",
+                    profile = label.as_str(),
+                    error = format!("{e:#}")
+                ));
                 continue;
             }
         };
@@ -242,18 +238,11 @@ async fn pass_all(
                 let to = skip.to.clone().unwrap_or_default();
                 held.insert(about.clone());
                 if told.first(about, &to) {
-                    cx.record_error(format!(
-                        "{label}: couldn't update {}: {}",
-                        skip.name, skip.error
-                    ));
-                    cx.notify(
-                        &format!("Couldn't update {} in {label}", skip.name),
-                        &format!(
-                            "{}. It was left as it is, and the rest were kept up to date.",
-                            skip.error
-                        ),
-                    )
-                    .await;
+                    let (name, error) = (skip.name.as_str(), skip.error.as_str());
+                    let summary = tr!("keep-skipped", profile = label.as_str(), name = name);
+                    cx.record_error(format!("{summary}: {error}"));
+                    cx.notify(&summary, &tr!("keep-skipped-detail", error = error))
+                        .await;
                 }
             }
         }
@@ -265,15 +254,13 @@ async fn pass_all(
                 cx.notify(&summary, &body).await;
             }
             KeepOutcome::NeedsYou { .. } | KeepOutcome::Failed { .. } => {
-                let why = held_back(&outcome);
+                let why = held_back(&outcome, &label);
                 held.insert(profile.uuid.to_string());
                 if told.first(profile.uuid.to_string(), &why) {
-                    cx.record_error(format!("{label}: {why}"));
-                    cx.notify(
-                        &format!("{label} isn't being kept up to date"),
-                        &format!("{why}. Open Patchwork to fix it."),
-                    )
-                    .await;
+                    let summary = tr!("keep-held-back", profile = label.as_str());
+                    let body = tr!("open-to-fix", why = why.as_str());
+                    cx.record_error(format!("{summary}: {why}"));
+                    cx.notify(&summary, &body).await;
                 }
             }
             _ => {}
@@ -312,13 +299,11 @@ async fn watch(pw: &Patchwork, cx: &Cx, watched: Vec<Watched>, until: Timestamp)
             match &w.outcome {
                 KeepOutcome::WaitingForGame { .. } if now == Some(false) => return true,
                 outcome if outcome.held_back() && started => {
-                    let why = held_back(outcome);
-                    cx.record_error(format!("{}: started while held back: {why}", w.label));
-                    cx.notify_always(
-                        &format!("{} is running without its latest mods", w.label),
-                        &format!("{why}. Open Patchwork to fix it."),
-                    )
-                    .await;
+                    let why = held_back(outcome, &w.label);
+                    let summary = tr!("keep-started-held-back", profile = w.label.as_str());
+                    let body = tr!("open-to-fix", why = why.as_str());
+                    cx.record_error(format!("{summary}: {why}"));
+                    cx.notify_always(&summary, &body).await;
                 }
                 _ => {}
             }
@@ -331,23 +316,23 @@ async fn watch(pw: &Patchwork, cx: &Cx, watched: Vec<Watched>, until: Timestamp)
 fn deployed(label: &str, updated: &[KeptUpdate]) -> (String, String) {
     if updated.is_empty() {
         return (
-            format!("{label} was deployed again"),
-            "It had changes that weren't deployed yet.".to_owned(),
+            tr!("keep-redeployed", profile = label),
+            tr!("keep-redeployed-detail"),
         );
     }
     let names: Vec<&str> = updated.iter().map(|u| u.name.as_str()).collect();
     (
-        format!("{label} is up to date"),
-        format!("Updated {} and deployed it.", list(&names)),
+        tr!("keep-updated", profile = label),
+        tr!("keep-updated-detail", names = list(&names)),
     )
 }
 
-/// Why a profile is held back, in a sentence without its full stop.
-fn held_back(outcome: &KeepOutcome) -> String {
+/// Why profile `label` is held back, in a sentence without its full stop.
+fn held_back(outcome: &KeepOutcome, label: &str) -> String {
     match outcome {
         KeepOutcome::NeedsYou { blocker } => blocker.title.clone(),
-        KeepOutcome::Failed { error } => format!("Deploying it failed: {error}"),
-        other => other.describe(),
+        KeepOutcome::Failed { error } => tr!("keep-deploy-failed", error = error.as_str()),
+        other => other.describe(label),
     }
 }
 

@@ -18,6 +18,16 @@ class BlockedError extends Error {
   }
 }
 
+/**
+ * A command's error for having been called off (see blockers.rs), which
+ * reads as its message like BlockedError.
+ */
+export class CommandCancelled extends Error {
+  toString() {
+    return this.message;
+  }
+}
+
 /** The messages of Cancelled errors, which status() doesn't keep in Activity. */
 const cancellations = new Set();
 
@@ -47,14 +57,17 @@ export const undoHooks = {
 
 /**
  * Runs a command in main.rs, as a change to undo if it's one (see
- * undo.js). Errors with blockers come as BlockedErrors.
+ * undo.js). Errors with blockers come as BlockedErrors, and ones for
+ * having been called off as CommandCancelled.
  */
 export function invoke(command, args) {
   return undoHooks.tracked(command, args, async () => {
     try {
       return await window.__TAURI__.core.invoke(command, args);
     } catch (e) {
-      throw e?.blocker ? new BlockedError(e) : e;
+      if (e?.blocker) throw new BlockedError(e);
+      if (e?.cancelled) throw new CommandCancelled(e.message);
+      throw e;
     }
   });
 }

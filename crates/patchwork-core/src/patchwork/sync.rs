@@ -29,7 +29,7 @@ use crate::personal;
 use crate::profile::{Include, Profile, ProfileMod, ProfileRef};
 use crate::set::{self, Set};
 use crate::sync::{self, Entries};
-use crate::{Error, Result};
+use crate::{Error, Result, tr};
 
 /// A profile or its lockfile was saved, or the profile was removed, or its
 /// game was set up here, so its mods can be downloaded.
@@ -365,11 +365,11 @@ impl Patchwork {
     pub fn add_synced_file(&self, m: &LockedMod, path: &std::path::Path) -> Result<()> {
         let hash = self.store.ingest_path(path, m.format)?;
         if hash != m.hash {
-            return Err(Error::invalid(format!(
-                "the file received for `{}` isn't the one that was locked (expected {}, got {})",
-                m.name,
-                m.hash.short(),
-                hash.short()
+            return Err(Error::invalid(tr!(
+                "sync-wrong-file",
+                name = m.name.as_str(),
+                expected = m.hash.short(),
+                got = hash.short()
             )));
         }
         Ok(())

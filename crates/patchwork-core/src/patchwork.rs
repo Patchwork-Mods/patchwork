@@ -28,6 +28,7 @@ use crate::fix::Fix;
 use crate::fsutil::{self, StateLock};
 use crate::game::{EnvDefs, GAME_SCHEMA, GameDef, LinkMethod, validate_game_id};
 use crate::hash::ContentHash;
+use crate::i18n::{and_list, or_list};
 use crate::issue::{Issue, IssueKind, Severity};
 use crate::launch::{self, Launch, LaunchOption};
 use crate::list::{List, OrderedList};
@@ -55,7 +56,7 @@ use crate::source::{
 use crate::store::Store;
 use crate::sync::dedupe_names;
 use crate::versions::{Channel, Versions};
-use crate::{Error, Result};
+use crate::{Error, Result, tr};
 use local::LOCAL;
 
 /// A game's settings on this machine, as opposed to its [`GameDef`], which is
@@ -362,7 +363,11 @@ impl FoundPack {
         let find = |number: &str| versions.iter().find(|v| v.number == number);
         if let Some(wanted) = wanted {
             return find(wanted).ok_or_else(|| {
-                Error::invalid(format!("{} has no version {wanted}", self.pack.name))
+                Error::invalid(tr!(
+                    "pack-no-version",
+                    name = self.pack.name.as_str(),
+                    version = wanted.to_string()
+                ))
             });
         }
         self.pinned
@@ -370,7 +375,7 @@ impl FoundPack {
             .and_then(find)
             .or_else(|| self.pack.default.as_deref().and_then(find))
             .or_else(|| versions.first())
-            .ok_or_else(|| Error::invalid(format!("{} has no versions", self.pack.name)))
+            .ok_or_else(|| Error::invalid(tr!("pack-no-versions", name = self.pack.name.as_str())))
     }
 }
 
@@ -682,14 +687,13 @@ impl Patchwork {
             .map(|(id, dir)| {
                 if def.roots.get(&id).is_none() {
                     let has: Vec<_> = def.roots.iter().map(|(id, _)| id.as_str()).collect();
-                    return Err(Error::invalid(match has.as_slice() {
-                        [] => format!("{} has no folders besides its own", def.name),
-                        has => format!(
-                            "{} has no folder called `{id}`; it has {}",
-                            def.name,
-                            has.join(", ")
-                        ),
-                    }));
+                    return Err(Error::invalid(tr!(
+                        "game-no-folder",
+                        game = def.name.as_str(),
+                        id = id.to_string(),
+                        count = has.len(),
+                        has = and_list(&has)
+                    )));
                 }
                 Ok((id, existing_dir(&dir)?))
             })
@@ -722,10 +726,11 @@ impl Patchwork {
             let options = launch::options(def, &path, None);
             if !options.iter().any(|o| o.id == *id) {
                 let ids: Vec<_> = options.iter().map(|o| o.id.as_str()).collect();
-                return Err(Error::invalid(format!(
-                    "{} can't be launched as `{id}`; it can be {}",
-                    def.name,
-                    ids.join(", ")
+                return Err(Error::invalid(tr!(
+                    "game-no-launch",
+                    game = def.name.as_str(),
+                    id = id.to_string(),
+                    ids = or_list(&ids)
                 )));
             }
         }
@@ -762,13 +767,11 @@ impl Patchwork {
                 return Err(self.redeploy_after(
                     &target,
                     state.profile.as_deref(),
-                    format!("mods are still deployed to {}", was.display()),
-                    &format!(
-                        "Mods are still deployed to {}, so they have to come out of there \
-                         before {}'s folder can change. Otherwise Patchwork would lose track \
-                         of them.",
-                        was.display(),
-                        def.name
+                    tr!("folder-change-deployed", path = was.display().to_string()),
+                    &tr!(
+                        "folder-change-deployed-why",
+                        path = was.display().to_string(),
+                        game = def.name.as_str()
                     ),
                 )?);
             }
@@ -780,12 +783,11 @@ impl Patchwork {
                 return Err(self.redeploy_after(
                     &target,
                     state.profile.as_deref(),
-                    format!(
-                        "mods are still deployed to {}, so how they're linked can't change",
-                        state.root.display()
+                    tr!(
+                        "link-change-deployed",
+                        path = state.root.display().to_string()
                     ),
-                    "Files Patchwork already placed stay the way they were placed, so how \
-                     they're linked can only change while nothing's deployed.",
+                    &tr!("link-change-deployed-why"),
                 )?);
             }
         }
@@ -1007,13 +1009,10 @@ impl Patchwork {
     pub fn add_game(&self, mut def: GameDef) -> Result<()> {
         validate_game_id(&def.id)?;
         if def.name.trim().is_empty() {
-            return Err(Error::invalid("the game needs a name"));
+            return Err(Error::invalid(tr!("game-needs-name")));
         }
         if self.registry().game(&def.id).is_ok() {
-            return Err(Error::invalid(format!(
-                "there's already a game with the id `{}`",
-                def.id
-            )));
+            return Err(Error::invalid(tr!("game-id-taken", id = def.id.as_str())));
         }
         if !self.deployers.contains_key(&def.deployer.kind) {
             return Err(Error::UnknownDeployer(def.deployer.kind.clone()));
@@ -1064,7 +1063,7 @@ impl Patchwork {
                 .transpose()?
                 .flatten();
             if value.is_none() && !defined && field.key == "name" {
-                return Err(Error::invalid("the game needs a name"));
+                return Err(Error::invalid(tr!("game-needs-name")));
             }
             file.set(field, value);
         }
@@ -1097,8 +1096,9 @@ impl Patchwork {
         }
         match spec.split_once(':') {
             Some((source, _)) => Err(Error::UnknownSource(source.to_owned())),
-            None => Err(Error::invalid(format!(
-                "`{spec}` isn't a path or a `source:id`"
+            None => Err(Error::invalid(tr!(
+                "not-a-mod-spec",
+                spec = spec.to_string()
             ))),
         }
     }
@@ -1120,9 +1120,7 @@ impl Patchwork {
                 version: None,
             });
         }
-        Err(Error::invalid(format!(
-            "`{link}` isn't a link patchwork recognizes"
-        )))
+        Err(Error::invalid(tr!("unknown-link", link = link.to_string())))
     }
 
     /// The mod that `link` is a page of, asking each source but the `url`
@@ -1215,9 +1213,9 @@ impl Patchwork {
             .iter()
             .any(|m| m.source == spec.source && m.id == id)
         {
-            return Err(Error::invalid(format!(
-                "{} already has that mod",
-                loaded.label()
+            return Err(Error::invalid(tr!(
+                "mod-already-there",
+                profile = loaded.label()
             )));
         }
         let taken = |name: &str| loaded.mods.iter().any(|m| m.name == name);
@@ -1231,9 +1229,10 @@ impl Patchwork {
             None => resolved.name,
         };
         if taken(&name) {
-            return Err(Error::invalid(format!(
-                "{} already has a mod named `{name}`; pick another with --name",
-                loaded.label()
+            return Err(Error::invalid(tr!(
+                "mod-name-taken",
+                profile = loaded.label(),
+                name = name.to_string()
             )));
         }
         let version = match spec.version {
@@ -1431,22 +1430,27 @@ impl Patchwork {
                 Some(m) => m.key(),
                 None if wanted.contains(':') => wanted.clone(),
                 None => {
-                    return Err(Error::invalid(format!(
-                        "no dependency named `{wanted}` is locked; give it as `source:id`"
+                    return Err(Error::invalid(tr!(
+                        "replace-no-dependency",
+                        name = wanted.to_string()
                     )));
                 }
             };
             if key == own {
-                return Err(Error::invalid(format!("`{name}` can't replace itself")));
+                return Err(Error::invalid(tr!(
+                    "replace-itself",
+                    name = name.to_string()
+                )));
             }
             if let Some(m) = loaded
                 .mods
                 .iter()
                 .find(|m| mod_key(&m.source, &m.id) == key)
             {
-                return Err(Error::invalid(format!(
-                    "`{}` is in {label} itself; remove it first to replace it",
-                    m.name
+                return Err(Error::invalid(tr!(
+                    "replace-in-profile",
+                    name = m.name.as_str(),
+                    profile = label.to_string()
                 )));
             }
             if let Some(m) = loaded
@@ -1454,9 +1458,10 @@ impl Patchwork {
                 .iter()
                 .find(|m| m.name != name && m.replaces.contains(&key))
             {
-                return Err(Error::invalid(format!(
-                    "`{}` already replaces `{key}`",
-                    m.name
+                return Err(Error::invalid(tr!(
+                    "replace-already",
+                    name = m.name.as_str(),
+                    key = key.to_string()
                 )));
             }
             if !keys.contains(&key) {
@@ -1504,9 +1509,10 @@ impl Patchwork {
             .find_mut(name)
             .ok_or_else(|| no_such_mod(&label, name))?;
         if version.is_some() && !self.source(&m.source)?.lists_versions() {
-            return Err(Error::invalid(format!(
-                "`{name}` comes from {}, which doesn't have versions to pick from",
-                m.source
+            return Err(Error::invalid(tr!(
+                "no-versions-to-pick",
+                name = name.to_string(),
+                source = m.source.to_string()
             )));
         }
         m.seen = version.as_ref().and_then(|version| {
@@ -1530,9 +1536,7 @@ impl Patchwork {
             .find_mut(name)
             .ok_or_else(|| no_such_mod(&label, name))?;
         if m.version.is_none() {
-            return Err(Error::invalid(format!(
-                "`{name}` isn't pinned, so it's updated rather than told about updates"
-            )));
+            return Err(Error::invalid(tr!("not-pinned", name = name.to_string())));
         }
         m.seen = Some(version.to_owned());
         self.save_profile(profile, &loaded)
@@ -1599,15 +1603,13 @@ impl Patchwork {
             let game = &registry.game(&loaded.game)?.value;
             if !game.kinds.contains_key(kind) {
                 let known: Vec<&str> = game.kinds.keys().map(String::as_str).collect();
-                return Err(Error::invalid(if known.is_empty() {
-                    format!("{} has no kinds of mod to pick from", game.name)
-                } else {
-                    format!(
-                        "{} has no kind of mod `{kind}`; it has {}",
-                        game.name,
-                        known.join(", ")
-                    )
-                }));
+                return Err(Error::invalid(tr!(
+                    "game-no-kind",
+                    game = game.name.as_str(),
+                    kind = kind.to_string(),
+                    count = known.len(),
+                    has = and_list(&known)
+                )));
             }
         }
         let m = loaded
@@ -1666,17 +1668,19 @@ impl Patchwork {
             loaded.mods.drain(..).map(|m| (m.name.clone(), m)).collect();
         for name in names {
             let m = by_name.remove(name).ok_or_else(|| {
-                Error::invalid(format!(
-                    "`{name}` is listed twice or isn't in {}",
-                    loaded.label()
+                Error::invalid(tr!(
+                    "order-unknown",
+                    name = name.to_string(),
+                    profile = loaded.label()
                 ))
             })?;
             loaded.mods.push(m);
         }
         if let Some(name) = by_name.keys().next() {
-            return Err(Error::invalid(format!(
-                "the new order for {} leaves out `{name}`",
-                loaded.label()
+            return Err(Error::invalid(tr!(
+                "order-leaves-out",
+                name = name.to_string(),
+                profile = loaded.label()
             )));
         }
         self.save_profile(profile, &loaded)
@@ -2169,10 +2173,11 @@ impl Patchwork {
                 Some(sort) => Some(sort.id.to_string()),
                 None => {
                     let ids: Vec<_> = sorts.iter().map(|s| &*s.id).collect();
-                    return Err(Error::invalid(format!(
-                        "{} can't sort by {wanted}; it can sort by {}",
-                        source.id(),
-                        ids.join(", ")
+                    return Err(Error::invalid(tr!(
+                        "source-no-sort",
+                        source = source.id(),
+                        sort = wanted.to_string(),
+                        ids = or_list(&ids)
                     )));
                 }
             },
@@ -2205,10 +2210,11 @@ impl Patchwork {
                         .or_else(|| known.iter().find(|c| c.name.eq_ignore_ascii_case(wanted)))
                         .map(|c| c.id.clone())
                         .ok_or_else(|| {
-                            Error::invalid(format!(
-                                "{} has no category `{wanted}` for {}",
-                                source.id(),
-                                game.id
+                            Error::invalid(tr!(
+                                "source-no-category",
+                                source = source.id(),
+                                category = wanted.to_string(),
+                                game = game.id.as_str()
                             ))
                         })
                 })
@@ -2228,7 +2234,7 @@ impl Patchwork {
         if source.search_sorts().is_empty() {
             return Err(Error::Source {
                 source_id: id.to_owned(),
-                message: "can't be searched".to_owned(),
+                message: tr!("source-no-search"),
             });
         }
         Ok(source)
@@ -2293,10 +2299,7 @@ impl Patchwork {
     ) -> Result<Vec<String>> {
         let loaded = self.load_profile(profile)?;
         let Some(mut lock) = self.load_lock(profile)? else {
-            return Err(Error::invalid(format!(
-                "{} isn't locked yet",
-                loaded.label()
-            )));
+            return Err(Error::invalid(tr!("not-locked", profile = loaded.label())));
         };
         let mut accepted = Vec::new();
         for key in keys {
@@ -2305,7 +2308,11 @@ impl Patchwork {
                 .iter_mut()
                 .find(|m| &m.key() == key)
                 .ok_or_else(|| {
-                    Error::invalid(format!("`{key}` isn't locked in {}", loaded.label()))
+                    Error::invalid(tr!(
+                        "mod-not-locked",
+                        key = key.to_string(),
+                        profile = loaded.label()
+                    ))
                 })?;
             self.reporter.report(Event::Fetching {
                 name: m.name.clone(),
@@ -2540,10 +2547,10 @@ impl Patchwork {
             issues.push(Issue {
                 severity: Severity::Warning,
                 mods: Vec::new(),
-                message: format!(
-                    "{} includes a shared set that isn't on this computer ({})",
-                    loaded.label(),
-                    include.set
+                message: crate::tr!(
+                    "issue-missing-set",
+                    profile = loaded.label(),
+                    set = include.set.to_string()
                 ),
                 kind: IssueKind::MissingSet {
                     set: include.set.to_string(),
@@ -3114,8 +3121,9 @@ impl Patchwork {
         format: ArtifactFormat,
     ) -> Result<ContentHash> {
         if format == ArtifactFormat::Dir {
-            return Err(Error::invalid(format!(
-                "{url} can't be downloaded as a directory"
+            return Err(Error::invalid(tr!(
+                "download-is-folder",
+                url = url.to_string()
             )));
         }
         // downloads run side by side while locking, so each gets a file of
@@ -3295,10 +3303,10 @@ impl Patchwork {
         let registry = self.registry();
         let game = &registry.game(&loaded.game)?.value;
         if !format.supports(game) || !format.exports() {
-            return Err(Error::invalid(format!(
-                "{} profiles can't be exported as {}",
-                game.name,
-                format.id()
+            return Err(Error::invalid(tr!(
+                "cant-export-as",
+                game = game.name.as_str(),
+                format = format.id()
             )));
         }
         // linked folders go as ordinary ones; whoever imports it doesn't
@@ -3450,17 +3458,20 @@ impl Patchwork {
                 {
                     Download::Url(url) => url,
                     Download::NeedsUser { page } => {
-                        return Err(Error::invalid(format!(
-                            "{} has to be downloaded from {page} by hand, then imported from the file",
-                            found.pack.name
+                        return Err(Error::invalid(tr!(
+                            "pack-by-hand",
+                            name = found.pack.name.as_str(),
+                            page = page.to_string()
                         )));
                     }
                 }
             }
             other => {
-                return Err(Error::invalid(format!(
-                    "{} {} can't be downloaded from {other:?}",
-                    found.pack.name, version.number
+                return Err(Error::invalid(tr!(
+                    "pack-cant-download",
+                    name = found.pack.name.as_str(),
+                    version = version.number.as_str(),
+                    from = format!("{other:?}")
                 )));
             }
         };
@@ -3476,9 +3487,10 @@ impl Patchwork {
             .and_then(reqwest::Response::error_for_status)
             .map_err(reqwest_error)?;
         if crate::is_web_page(&response) {
-            return Err(Error::invalid(format!(
-                "{url} sent a web page instead of {}",
-                found.pack.name
+            return Err(Error::invalid(tr!(
+                "pack-web-page",
+                url = url.to_string(),
+                name = found.pack.name.as_str()
             )));
         }
         Ok(response.bytes().await.map_err(reqwest_error)?.to_vec())
@@ -3508,21 +3520,20 @@ impl Patchwork {
         };
         let format = match options.format {
             Some(id) => self.format(id)?,
-            None => self.formats().find(|f| f.detect(input)).ok_or_else(|| {
-                Error::invalid(
-                    "couldn't tell what format that is; pass --format (see `patchwork profile formats`)",
-                )
-            })?,
+            None => self
+                .formats()
+                .find(|f| f.detect(input))
+                .ok_or_else(|| Error::invalid(tr!("import-unknown-format")))?,
         };
         let registry = self.registry();
         let explicit = match options.game {
             Some(id) => {
                 let game = &registry.game(id)?.value;
                 if !format.supports(game) {
-                    return Err(Error::invalid(format!(
-                        "{} profiles can't be imported from {}",
-                        game.name,
-                        format.id()
+                    return Err(Error::invalid(tr!(
+                        "cant-import-from",
+                        game = game.name.as_str(),
+                        format = format.id()
                     )));
                 }
                 Some(game)
@@ -3564,17 +3575,16 @@ impl Patchwork {
     ) -> Result<Imported> {
         let game = match (shared.game.take(), game) {
             (Some(theirs), Some(ours)) if explicit_game && theirs != ours.id => {
-                return Err(Error::invalid(format!(
-                    "that's a {theirs} profile, not {}",
-                    ours.id
+                return Err(Error::invalid(tr!(
+                    "import-other-game",
+                    theirs = theirs.to_string(),
+                    game = ours.id.as_str()
                 )));
             }
             (Some(theirs), _) => theirs,
             (None, Some(ours)) => ours.id.clone(),
             (None, None) => {
-                return Err(Error::invalid(
-                    "couldn't tell which game this profile is for; pass --game",
-                ));
+                return Err(Error::invalid(tr!("import-unknown-game")));
             }
         };
         self.registry().game(&game)?;
@@ -3583,15 +3593,17 @@ impl Patchwork {
         }
         if let Some(lock) = &shared.lock {
             if lock.schema > LOCK_SCHEMA {
-                return Err(Error::invalid(format!(
-                    "the imported lockfile uses schema {}, but this build only supports up to {LOCK_SCHEMA}; update patchwork",
-                    lock.schema
+                return Err(Error::invalid(tr!(
+                    "import-lock-schema",
+                    found = lock.schema,
+                    supported = LOCK_SCHEMA
                 )));
             }
             if lock.game.id != game {
-                return Err(Error::invalid(format!(
-                    "the imported lockfile is for {}, not {game}",
-                    lock.game.id
+                return Err(Error::invalid(tr!(
+                    "import-lock-other-game",
+                    theirs = lock.game.id.as_str(),
+                    game = game.to_string()
                 )));
             }
         }
@@ -3608,14 +3620,14 @@ impl Patchwork {
         let target = if options.replace {
             same_id.or(same_label)
         } else if let Some((_, existing)) = same_label {
-            return Err(Error::invalid(format!(
-                "{} already exists; pass --name to import it under another name, or --replace to overwrite it",
-                existing.label()
+            return Err(Error::invalid(tr!(
+                "import-name-taken",
+                profile = existing.label()
             )));
         } else if let Some((_, existing)) = same_id.filter(|_| options.name.is_none()) {
-            return Err(Error::invalid(format!(
-                "that profile is already here as {}; pass --replace to update it, or --name to import a separate copy",
-                existing.label()
+            return Err(Error::invalid(tr!(
+                "import-already-here",
+                profile = existing.label()
             )));
         } else {
             None
@@ -3624,10 +3636,11 @@ impl Patchwork {
         let (profile_ref, mut profile) = match target {
             Some((r, existing)) => {
                 if existing.game != game {
-                    return Err(Error::invalid(format!(
-                        "{} is a {} profile, not {game}",
-                        existing.label(),
-                        existing.game
+                    return Err(Error::invalid(tr!(
+                        "import-replace-other-game",
+                        profile = existing.label(),
+                        theirs = existing.game.as_str(),
+                        game = game.to_string()
                     )));
                 }
                 (r.clone(), existing.clone())
@@ -3658,9 +3671,9 @@ impl Patchwork {
                 };
                 let hash = self.store.ingest_path(&bundled.path, locked.format)?;
                 if hash != locked.hash {
-                    return Err(Error::invalid(format!(
-                        "the file that came with `{}` isn't the one it was locked to",
-                        locked.name
+                    return Err(Error::invalid(tr!(
+                        "import-file-not-locked",
+                        name = locked.name.as_str()
                     )));
                 }
             }
@@ -3688,9 +3701,9 @@ impl Patchwork {
             .map(|(m, hash, bundled)| {
                 let format = ArtifactFormat::of_path(&bundled.path);
                 if self.store.ingest_path(&bundled.path, format)? != hash {
-                    return Err(Error::invalid(format!(
-                        "the files that came with `{}` aren't the ones it was added with",
-                        m.name
+                    return Err(Error::invalid(tr!(
+                        "import-files-not-added",
+                        name = m.name.as_str()
                     )));
                 }
                 Ok(LockedMod {
@@ -3897,24 +3910,32 @@ impl Patchwork {
         if prev.files.is_empty() {
             prev = DeployState::empty(&loaded.game, &roots);
         } else if let Some((moved, was)) = prev.moved_root(&roots) {
-            let now = roots
-                .get(&moved)
-                .map_or_else(|| "nowhere".to_owned(), |p| p.display().to_string());
-            return Err(self.undeploy_first(
-                &target,
-                format!(
-                    "mods are deployed to {}, but {} is now set to {now}",
-                    was.display(),
-                    game.name
+            let was = was.display().to_string();
+            let game = game.name.as_str();
+            let (message, why) = match roots.get(&moved) {
+                Some(now) => {
+                    let now = now.display().to_string();
+                    (
+                        tr!(
+                            "root-moved",
+                            path = was.as_str(),
+                            game = game,
+                            now = now.as_str()
+                        ),
+                        tr!(
+                            "root-moved-why",
+                            path = was.as_str(),
+                            game = game,
+                            now = now
+                        ),
+                    )
+                }
+                None => (
+                    tr!("root-gone", path = was.as_str(), game = game),
+                    tr!("root-gone-why", path = was, game = game),
                 ),
-                &format!(
-                    "Mods are deployed to {}, but {} is now set to {now}. They have to come \
-                     out of the old place before deploying to the new one, or Patchwork would \
-                     lose track of them.",
-                    was.display(),
-                    game.name
-                ),
-            )?);
+            };
+            return Err(self.undeploy_first(&target, message, &why)?);
         } else {
             prev.set_roots(&roots);
         }
@@ -4390,17 +4411,17 @@ fn windows_build(def: &GameDef, install: &Path) -> bool {
 
 /// The error for a game that hasn't been set up, saying how to.
 fn not_installed(game: &GameDef) -> Error {
-    let message = format!("patchwork doesn't know where {} is installed", game.name);
-    let title = format!("Where's {} installed?", game.name);
+    let name = game.name.as_str();
+    let message = tr!("not-installed", game = name);
+    let title = tr!("not-installed-title", game = name);
     match Locator::scan().find(game).as_slice() {
         [found] => Error::blocked(
             message,
             title,
-            format!(
-                "Patchwork hasn't been told where {} is installed yet, but it looks to be in \
-                 {}. Use that folder, or choose where it is from the game's settings.",
-                game.name,
-                found.path.display()
+            tr!(
+                "not-installed-found",
+                game = name,
+                path = found.path.display().to_string()
             ),
             Fix::SetGamePath {
                 game: game.id.clone(),
@@ -4410,11 +4431,7 @@ fn not_installed(game: &GameDef) -> Error {
         _ => Error::blocked(
             message,
             title,
-            format!(
-                "Patchwork hasn't been told where {} is installed yet, and couldn't find it. \
-                 Choose the folder it's installed in.",
-                game.name
-            ),
+            tr!("not-installed-detail", game = name),
             Fix::ChooseGamePath {
                 game: game.id.clone(),
             },
@@ -4426,9 +4443,9 @@ fn not_installed(game: &GameDef) -> Error {
 fn existing_dir(path: &Path) -> Result<PathBuf> {
     let path = path.canonicalize().at(path)?;
     if !path.is_dir() {
-        return Err(Error::invalid(format!(
-            "{} isn't a directory",
-            path.display()
+        return Err(Error::invalid(tr!(
+            "not-a-folder",
+            path = path.display().to_string()
         )));
     }
     Ok(path)
@@ -4550,21 +4567,20 @@ fn personal_needs_newer(loaded: &Profile, unmet: &[&UnmetRequirement]) -> Error 
     names.sort();
     names.dedup();
     let needs: Vec<String> = unmet.iter().map(|u| u.to_string()).collect();
-    let (them, it) = match names.len() {
-        1 => (format!("`{}`", names[0]), "it"),
-        _ => ("they".to_owned(), "them"),
-    };
+    let label = loaded.label();
     Error::blocked(
-        format!(
-            "{} (personal mods can't change what {} shares)",
-            needs.join("; "),
-            loaded.label()
+        tr!(
+            "personal-needs-newer",
+            needs = needs.join("; "),
+            profile = label.as_str()
         ),
-        "A personal mod needs a newer version",
-        format!(
-            "{}. Personal mods go on top of what everyone shares, so {them} can't change the versions it's locked to. Remove {it}, or ask whoever shares {} to update.",
-            needs.join(". "),
-            loaded.label()
+        tr!("personal-needs-newer-title"),
+        tr!(
+            "personal-needs-newer-detail",
+            needs = needs.join(". "),
+            count = names.len(),
+            name = names[0].as_str(),
+            profile = label.as_str()
         ),
         Fix::RemoveMods { names },
     )

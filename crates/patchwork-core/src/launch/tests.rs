@@ -476,7 +476,7 @@ fn options_have_to_exist_and_be_available() {
     let setup = steam_setup(tmp.path(), &["Game.exe"]);
     let game = game("[launch.skse]\nexe = \"skse64_loader.exe\"");
     let err = plan(&game, Some("nope"), &setup).unwrap_err().to_string();
-    assert!(err.contains("it can be game, skse"), "{err}");
+    assert!(err.contains("it can be game or skse"), "{err}");
     let err = plan(&game, Some("skse"), &setup).unwrap_err().to_string();
     assert!(
         err.contains("skse64_loader.exe isn't in the game's folder"),

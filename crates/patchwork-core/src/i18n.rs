@@ -202,6 +202,56 @@ macro_rules! tr {
     }};
 }
 
+/// `items` as a list in the language in use: "A, B and C".
+pub fn and_list<S: AsRef<str>>(items: &[S]) -> String {
+    list(items, "list-and")
+}
+
+/// `items` as a list of choices in the language in use: "A, B or C".
+pub fn or_list<S: AsRef<str>>(items: &[S]) -> String {
+    list(items, "list-or")
+}
+
+/// `items` as a list in the language in use, naming only the first
+/// `named` and then saying how many more there are: "A, B, C and 2 more".
+pub fn and_list_more<S: AsRef<str>>(items: &[S], named: usize) -> String {
+    if items.len() <= named {
+        return and_list(items);
+    }
+    let localizer = localizer();
+    let separator = localizer.format_part("list-separator", None);
+    let names: Vec<&str> = items[..named].iter().map(AsRef::as_ref).collect();
+    let mut args = FluentArgs::new();
+    args.set("names", names.join(&separator));
+    args.set("count", items.len() - named);
+    localizer.format_part("list-and-more", Some(&args))
+}
+
+/// `items` joined with `<kind>-pair` for two, or else `<kind>-end` for
+/// the last two and `<kind>-middle` and `<kind>-start` before them, as
+/// CLDR's list patterns are.
+fn list<S: AsRef<str>>(items: &[S], kind: &str) -> String {
+    let join = |part: &str, first: &str, rest: String| {
+        let mut args = FluentArgs::new();
+        args.set("first", first);
+        args.set("rest", rest);
+        // not bracketed in [`PSEUDO`], being part of another message
+        localizer().format_part(&format!("{kind}-{part}"), Some(&args))
+    };
+    match items {
+        [] => String::new(),
+        [one] => one.as_ref().to_owned(),
+        [a, b] => join("pair", a.as_ref(), b.as_ref().to_owned()),
+        [start @ .., a, b] => {
+            let mut text = join("end", a.as_ref(), b.as_ref().to_owned());
+            for (i, item) in start.iter().enumerate().rev() {
+                text = join(if i == 0 { "start" } else { "middle" }, item.as_ref(), text);
+            }
+            text
+        }
+    }
+}
+
 static CURRENT: RwLock<Option<Arc<Localizer>>> = RwLock::new(None);
 
 /// English, for when no frontend has picked a language.
@@ -235,6 +285,13 @@ impl Localizer {
                 if chain.pseudo {
                     bundle.set_transform(Some(pseudo));
                 }
+                // a name put mid-sentence, where the language wants it in
+                // lower case, as the window's bundles have it
+                let _ = bundle.add_function("LOWER", |args, _| match args.first() {
+                    Some(FluentValue::String(s)) => FluentValue::from(s.to_lowercase()),
+                    Some(other) => other.clone(),
+                    None => FluentValue::None,
+                });
                 for (_, source) in catalog.iter().filter(|(l, _)| l == tag) {
                     // a file with mistakes still has the messages around them,
                     // and the tests catch the mistakes
@@ -254,18 +311,33 @@ impl Localizer {
     /// Message `id` from the first language that has it, or `id` if none
     /// does.
     pub fn format(&self, id: &str, args: Option<&FluentArgs>) -> String {
+        match self.find(id, args) {
+            Some(text) if self.chain.pseudo => format!("[{text}]"),
+            Some(text) => text,
+            None => id.to_owned(),
+        }
+    }
+
+    /// [`Localizer::format`], but without [`PSEUDO`]'s brackets, for a
+    /// piece that goes inside another message.
+    fn format_part(&self, id: &str, args: Option<&FluentArgs>) -> String {
+        self.find(id, args).unwrap_or_else(|| id.to_owned())
+    }
+
+    /// Message `id` from the first language that has it.
+    fn find(&self, id: &str, args: Option<&FluentArgs>) -> Option<String> {
         for bundle in &self.bundles {
             let Some(pattern) = bundle.get_message(id).and_then(|m| m.value()) else {
                 continue;
             };
             let mut errors = Vec::new();
-            let text = bundle.format_pattern(pattern, args, &mut errors);
-            return match self.chain.pseudo {
-                true => format!("[{text}]"),
-                false => text.into_owned(),
-            };
+            return Some(
+                bundle
+                    .format_pattern(pattern, args, &mut errors)
+                    .into_owned(),
+            );
         }
-        id.to_owned()
+        None
     }
 }
 

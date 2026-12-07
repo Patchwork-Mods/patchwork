@@ -33,7 +33,7 @@ use crate::options::{ModOptions, ModTransform};
 use crate::provision::Provisioner;
 use crate::share::ProfileFormat;
 use crate::source::Source;
-use crate::{Error, Result};
+use crate::{Error, Result, tr};
 
 /// What extensions keep, by extension id. Kept as TOML so it round-trips
 /// through builds that don't have the extension.
@@ -72,7 +72,7 @@ pub trait Extension: Send + Sync {
         let _ = state;
         Err(Error::Extension {
             id: self.id().to_owned(),
-            message: format!("can't read state saved at version {from}"),
+            message: tr!("ext-old-state", version = from),
         })
     }
 

@@ -3,8 +3,10 @@ use std::path::{Path, PathBuf};
 
 use crate::fix::{Blocker, Fix};
 use crate::hash::ContentHash;
+use crate::i18n::and_list;
 use crate::lock::LockedMod;
 use crate::source::PendingDownload;
+use crate::tr;
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
@@ -19,8 +21,14 @@ pub enum Error {
     #[error("{}: {message}", path.display())]
     Parse { path: PathBuf, message: String },
     #[error(
-        "{} uses {kind} schema {found}, but this build only supports up to {supported}; update patchwork",
-        path.display()
+        "{}",
+        tr!(
+            "error-schema",
+            path = path.display().to_string(),
+            kind = *kind,
+            found = *found,
+            supported = *supported
+        )
     )]
     Schema {
         kind: &'static str,
@@ -34,40 +42,40 @@ pub enum Error {
         #[source]
         result: reqwest::Error,
     },
-    #[error("error decoding json!")]
+    #[error("{}", tr!("error-json", error = .0.to_string()))]
     JsonDecode(#[from] serde_json::Error),
-    #[error("unknown game `{0}`")]
+    #[error("{}", tr!("error-unknown-game", id = .0.as_str()))]
     UnknownGame(String),
-    #[error("unknown source `{0}`")]
+    #[error("{}", tr!("error-unknown-source", id = .0.as_str()))]
     UnknownSource(String),
-    #[error("unknown deployer `{0}`")]
+    #[error("{}", tr!("error-unknown-deployer", id = .0.as_str()))]
     UnknownDeployer(String),
-    #[error("unknown profile format `{0}`")]
+    #[error("{}", tr!("error-unknown-format", id = .0.as_str()))]
     UnknownFormat(String),
     #[error("{format_id}: {message}")]
     Format { format_id: String, message: String },
-    #[error("source `{source_id}`: {message}")]
+    #[error("{}", tr!("error-source", id = source_id.as_str(), error = message.as_str()))]
     Source { source_id: String, message: String },
     /// Nothing of a mod suits the profile: no version for its game
     /// version, loader or system. Locking finds every mod like this before
     /// it gives up, and says so as one [`Error::Blocked`]; see
     /// [`Error::no_fit`].
-    #[error("source `{source_id}`: {message}")]
+    #[error("{}", tr!("error-source", id = source_id.as_str(), error = message.as_str()))]
     NoFit { source_id: String, message: String },
-    #[error("uuid error: {0}")]
+    #[error("{}", tr!("error-uuid", error = .0.to_string()))]
     UuidError(#[from] uuid::Error),
-    #[error("deployer `{kind}`: {message}")]
+    #[error("{}", tr!("error-deployer", id = kind.as_str(), error = message.as_str()))]
     Deployer { kind: String, message: String },
-    #[error("extension `{id}`: {message}")]
+    #[error("{}", tr!("error-extension", id = id.as_str(), error = message.as_str()))]
     Extension { id: String, message: String },
-    #[error("another patchwork process is running (lock held on {})", .0.display())]
+    #[error("{}", tr!("error-busy", path = .0.display().to_string()))]
     Busy(PathBuf),
     #[error("{}", needs_download(.0))]
     NeedsDownload(Vec<PendingDownload>),
-    #[error("updating patchwork: {0}")]
+    #[error("{}", tr!("error-self-update", error = .0.as_str()))]
     SelfUpdate(String),
     /// Called off through a [`crate::cancel::Cancel`].
-    #[error("cancelled")]
+    #[error("{}", tr!("error-cancelled"))]
     Cancelled,
     /// Locked mods' files came back different from the ones they were
     /// locked with, at the same version. Usually the mod's host repackaged
@@ -87,9 +95,13 @@ pub enum Error {
 /// What [`Error::ArtifactChanged`] says changed.
 #[derive(Debug, Clone, thiserror::Error)]
 #[error(
-    "`{name}` changed since it was locked (expected {}, got {})",
-    expected.short(),
-    got.short()
+    "{}",
+    tr!(
+        "error-changed",
+        name = name.as_str(),
+        expected = expected.short(),
+        got = got.short()
+    )
 )]
 pub struct ArtifactChanged {
     /// The mod's key, `<source>:<id>`.
@@ -147,12 +159,13 @@ impl Error {
                 found,
                 supported,
             } => Some(Blocker::new(
-                "Patchwork needs updating",
-                format!(
-                    "{} was saved by a newer version of Patchwork, most likely on another PC \
-                     it syncs with. It's {kind} schema {found}, and this version only reads up \
-                     to {supported}. Update Patchwork to use it here.",
-                    path.display()
+                tr!("schema-title"),
+                tr!(
+                    "schema-detail",
+                    path = path.display().to_string(),
+                    kind = *kind,
+                    found = *found,
+                    supported = *supported
                 ),
                 Fix::UpdatePatchwork,
             )),
@@ -225,9 +238,14 @@ fn reqwest_cause(e: &reqwest::Error) -> String {
 fn changed_message(changed: &[ArtifactChanged]) -> String {
     match changed {
         [one] => one.to_string(),
-        _ => format!(
-            "{} changed since they were locked",
-            and_list(changed.iter().map(|c| format!("`{}`", c.name)))
+        _ => tr!(
+            "error-changed-many",
+            names = and_list(
+                &changed
+                    .iter()
+                    .map(|c| format!("`{}`", c.name))
+                    .collect::<Vec<_>>()
+            )
         ),
     }
 }
@@ -240,33 +258,17 @@ fn changed_blocker(changed: &[ArtifactChanged]) -> Blocker {
     let names: Vec<String> = changed.iter().map(|c| c.name.clone()).collect();
     let (title, detail) = match changed {
         [ArtifactChanged { name, version, .. }] => {
-            let at = version
-                .as_deref()
-                .map(|v| format!(" {v}"))
-                .unwrap_or_default();
-            (
-                format!("{name} changed since it was locked"),
-                format!(
-                    "{name}{at} downloads as a different file now than the one this profile was \
-                     locked with, here or on a PC it syncs with. That usually means its author \
-                     or the site it's from repackaged it. Using the new file keeps {name} at the \
-                     same version, and PCs this profile syncs with will use it too."
-                ),
-            )
+            let name = name.as_str();
+            let detail = match version {
+                Some(v) => tr!("changed-detail-version", name = name, version = v.as_str()),
+                None => tr!("changed-detail", name = name),
+            };
+            (tr!("changed-title", name = name), detail)
         }
-        _ => {
-            let list = and_list(names.iter().cloned());
-            (
-                format!("{} mods changed since they were locked", changed.len()),
-                format!(
-                    "{list} download as different files now than the ones this profile was \
-                     locked with, here or on a PC it syncs with. That usually means their \
-                     authors or the sites they're from repackaged them. Using the new files \
-                     keeps them at the same versions, and PCs this profile syncs with will use \
-                     them too."
-                ),
-            )
-        }
+        _ => (
+            tr!("changed-title-many", count = changed.len()),
+            tr!("changed-detail-many", names = and_list(&names)),
+        ),
     };
     let mut fixes = vec![Fix::AcceptChanged {
         keys: keys.clone(),
@@ -284,18 +286,8 @@ fn changed_blocker(changed: &[ArtifactChanged]) -> Blocker {
     Blocker::with_fixes(title, detail, fixes)
 }
 
-/// `a`, `a and b`, `a, b and c`.
-fn and_list(items: impl IntoIterator<Item = String>) -> String {
-    let items: Vec<String> = items.into_iter().collect();
-    match items.as_slice() {
-        [] => String::new(),
-        [one] => one.clone(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
-    }
-}
-
 fn needs_download(pending: &[PendingDownload]) -> String {
-    let mut message = "these mods have to be downloaded from their pages first:".to_owned();
+    let mut message = tr!("error-needs-download", count = pending.len());
     for p in pending {
         message.push_str(&format!("\n  {}: {}", p.name, p.page));
     }

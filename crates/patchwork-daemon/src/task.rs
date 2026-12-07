@@ -27,16 +27,17 @@ pub trait Task: Send + Sync {
     fn id(&self) -> &'static str;
 
     /// Names what it does, as a setting, for listing tasks, such as
-    /// "Automatic mod update checks".
-    fn description(&self) -> &'static str;
+    /// "Automatic mod update checks", in the language in use.
+    fn description(&self) -> String;
 
     /// Whether it's on when `daemon.toml` doesn't say.
     fn default_enabled(&self) -> bool;
 
     /// If it sends desktop notifications, names what they're about, as a
-    /// setting, such as "Notify me about mods I follow". They can be turned
-    /// off on their own (see [`TaskSettings::notify`]).
-    fn notifies(&self) -> Option<&'static str> {
+    /// setting, such as "Notify me about mods I follow", in the language in
+    /// use. They can be turned off on their own (see
+    /// [`TaskSettings::notify`]).
+    fn notifies(&self) -> Option<String> {
         None
     }
 
@@ -192,10 +193,10 @@ impl Schedule for Every {
 /// Something a [`Periodic`] task runs now and then.
 pub trait Job: Send + Sync {
     fn id(&self) -> &'static str;
-    fn description(&self) -> &'static str;
+    fn description(&self) -> String;
     fn default_enabled(&self) -> bool;
     /// See [`Task::notifies`].
-    fn notifies(&self) -> Option<&'static str> {
+    fn notifies(&self) -> Option<String> {
         None
     }
     /// How often it runs unless `daemon.toml` says (see
@@ -258,7 +259,7 @@ impl<J: Job> Task for Periodic<J> {
         self.0.id()
     }
 
-    fn description(&self) -> &'static str {
+    fn description(&self) -> String {
         self.0.description()
     }
 
@@ -266,7 +267,7 @@ impl<J: Job> Task for Periodic<J> {
         self.0.default_enabled()
     }
 
-    fn notifies(&self) -> Option<&'static str> {
+    fn notifies(&self) -> Option<String> {
         self.0.notifies()
     }
 

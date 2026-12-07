@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use crate::error::IoContext;
 use crate::relpath::RelPath;
-use crate::{Error, Result};
+use crate::{Error, Result, tr};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -45,10 +45,7 @@ pub(super) fn unpack(archive: &Path, dest: &Path) -> Result<()> {
         Some(Kind::Zip) => zip(archive, dest),
         Some(Kind::SevenZip) => seven_zip(archive, dest),
         Some(Kind::Rar) => rar(archive, dest),
-        None => Err(Error::parse(
-            archive,
-            "isn't a zip, 7z or RAR archive, which are the kinds patchwork can unpack",
-        )),
+        None => Err(Error::parse(archive, tr!("unpack-unknown"))),
     }
 }
 
@@ -57,7 +54,8 @@ pub(super) fn unpack(archive: &Path, dest: &Path) -> Result<()> {
 /// of mod archives use `\` as the separator, and so that none of them can
 /// write outside `dest`.
 fn target(archive: &Path, dest: &Path, name: &str) -> Result<PathBuf> {
-    let rel = RelPath::new(name).map_err(|e| Error::parse(archive, format!("bad entry: {e}")))?;
+    let rel = RelPath::new(name)
+        .map_err(|e| Error::parse(archive, tr!("unpack-bad-entry", error = e.to_string())))?;
     let target = rel.under(dest);
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent).at(parent)?;
@@ -82,10 +80,7 @@ fn write_entry(archive: &Path, mut data: impl Read, target: &Path) -> Result<()>
 }
 
 fn password_protected(archive: &Path) -> Error {
-    Error::parse(
-        archive,
-        "is password-protected, which patchwork can't unpack",
-    )
+    Error::parse(archive, tr!("unpack-password"))
 }
 
 fn zip(archive: &Path, dest: &Path) -> Result<()> {

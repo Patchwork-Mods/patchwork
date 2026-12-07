@@ -15,7 +15,7 @@ use crate::account::{Account, AccountGroup, AccountInfo, AccountKind, AccountKin
 use crate::cancel::Cancel;
 use crate::ext::{Hook, hook_id};
 use crate::settings::{keychain_delete, keychain_get, keychain_set, write_private};
-use crate::{Error, Result, fsutil};
+use crate::{Error, Result, fsutil, tr};
 
 /// `<config>/accounts/<extension>.toml`.
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
@@ -45,7 +45,13 @@ impl AccountsFile {
         self.accounts
             .iter()
             .position(|a| a.id == id)
-            .ok_or_else(|| Error::invalid(format!("{ext} has no account `{id}`")))
+            .ok_or_else(|| {
+                Error::invalid(tr!(
+                    "account-not-found",
+                    ext = ext.to_string(),
+                    id = id.to_string()
+                ))
+            })
     }
 }
 
@@ -91,7 +97,7 @@ impl Patchwork {
             .account_kinds
             .get(&hook_id(hook.ext, needed))
             .map_or(needed, |h| h.hook.title());
-        Ok(Some(format!("Sign in with a {title} first")))
+        Ok(Some(tr!("sign-in-with", kind = title)))
     }
 
     /// Every extension with kinds of account, with its accounts and the
@@ -129,7 +135,7 @@ impl Patchwork {
     fn account_kind(&self, id: &str) -> Result<&Hook<dyn AccountKind>> {
         self.account_kinds
             .get(id)
-            .ok_or_else(|| Error::invalid(format!("unknown kind of account `{id}`")))
+            .ok_or_else(|| Error::invalid(tr!("account-unknown-kind", id = id.to_string())))
     }
 
     /// Extension `ext`, if it has kinds of account.
@@ -137,9 +143,7 @@ impl Patchwork {
         if self.account_kinds.values().any(|h| h.ext == ext) {
             Ok(ext)
         } else {
-            Err(Error::invalid(format!(
-                "`{ext}` isn't an extension with accounts"
-            )))
+            Err(Error::invalid(tr!("account-no-ext", ext = ext.to_string())))
         }
     }
 
@@ -156,10 +160,11 @@ impl Patchwork {
             for name in &file.keychain {
                 if let Some(secret) = name.strip_prefix(&prefix) {
                     let value = keychain_get(name).map_err(|e| {
-                        Error::invalid(format!(
-                            "couldn't read the {secret} of account {} from the keychain: {e}; \
-                             sign in again",
-                            account.name
+                        Error::invalid(tr!(
+                            "account-keychain",
+                            secret = secret.to_string(),
+                            account = account.name.as_str(),
+                            error = e.to_string()
                         ))
                     })?;
                     account.secrets.insert(secret.to_owned(), value);
@@ -240,7 +245,7 @@ impl Patchwork {
         let mut account = cancel.guard(hook.hook.finish(started, cancel)).await?;
         let bad = |what: &str, name: &str| Error::Extension {
             id: hook.ext.to_owned(),
-            message: format!("signing in gave {what} `{name}`, which can't be saved"),
+            message: tr!("account-bad-name", what = what, name = name),
         };
         if !plain_name(&account.id) {
             return Err(bad("an account id", &account.id));
@@ -311,9 +316,7 @@ impl Patchwork {
         let id = match id.or(file.default.as_deref()) {
             Some(id) => id.to_owned(),
             None => {
-                return Err(Error::invalid(format!(
-                    "{ext} has no account; sign in first"
-                )));
+                return Err(Error::invalid(tr!("account-none", ext = ext.to_string())));
             }
         };
         let before = file.accounts[file.find(ext, &id)?].clone();

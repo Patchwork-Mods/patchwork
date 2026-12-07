@@ -26,8 +26,9 @@ use crate::deploy::DeployState;
 use crate::error::IoContext;
 use crate::event::{Event, Reporter};
 use crate::fsutil::{self, StateLock};
+use crate::i18n::and_list;
 use crate::paths::{Locations, Paths};
-use crate::{Error, Result};
+use crate::{Error, Result, tr};
 
 /// The state lock's file, which stays behind with the process holding it.
 const LOCK: &str = ".lock";
@@ -101,53 +102,39 @@ impl Patchwork {
         let paths = &self.paths;
         let from = self.movable(what);
         if !to.is_absolute() {
-            return Err(Error::invalid(format!(
-                "{} isn't a full path; pick a folder",
-                to.display()
+            return Err(Error::invalid(tr!(
+                "move-not-absolute",
+                path = to.display().to_string()
             )));
         }
         if to.exists() && !to.is_dir() {
-            return Err(Error::invalid(format!("{} isn't a folder", to.display())));
+            return Err(Error::invalid(tr!(
+                "not-a-folder",
+                path = to.display().to_string()
+            )));
         }
         let real_from = canonical_ish(&from);
         let real_to = canonical_ish(to);
         let overlaps = |a: &Path, b: &Path| a.starts_with(b) || b.starts_with(a);
-        let (name, here) = match what {
-            Movable::Data => ("data folder", "patchwork's data"),
-            Movable::Store => ("mods' files", "the mods' files"),
+        // which folder it is, for messages
+        let which = match what {
+            Movable::Data => "data",
+            Movable::Store => "store",
         };
-        let is = if what == Movable::Data { "is" } else { "are" };
         if real_to == real_from {
-            return Err(Error::invalid(format!("that's where {here} already {is}")));
+            return Err(Error::invalid(tr!("move-same", what = which)));
         }
         if overlaps(&real_to, &real_from) {
-            return Err(Error::invalid(format!(
-                "the {name} can't move into {}, or into a folder {} in",
-                if what == Movable::Data {
-                    "itself"
-                } else {
-                    "themselves"
-                },
-                if what == Movable::Data {
-                    "it's"
-                } else {
-                    "they're"
-                },
-            )));
+            return Err(Error::invalid(tr!("move-into-itself", what = which)));
         }
         if real_to.starts_with(canonical_ish(&paths.config)) {
-            return Err(Error::invalid(format!(
-                "the {name} can't go in patchwork's settings folder"
-            )));
+            return Err(Error::invalid(tr!("move-into-settings", what = which)));
         }
         match what {
             // a store moved on its own stays where it is
             Movable::Data if paths.store() != paths.default_store() => {
                 if overlaps(&real_to, &canonical_ish(&paths.store())) {
-                    return Err(Error::invalid(
-                        "the data folder can't go in or around the folder mods' files were \
-                         moved to",
-                    ));
+                    return Err(Error::invalid(tr!("move-data-around-store")));
                 }
             }
             Movable::Data => {}
@@ -156,10 +143,9 @@ impl Patchwork {
             Movable::Store => {
                 let data = canonical_ish(&paths.data);
                 if real_to != canonical_ish(&paths.default_store()) && overlaps(&real_to, &data) {
-                    return Err(Error::invalid(format!(
-                        "the mods' files can only go in the data folder where they usually \
-                         are, {}",
-                        paths.default_store().display()
+                    return Err(Error::invalid(tr!(
+                        "move-store-in-data",
+                        path = paths.default_store().display().to_string()
                     )));
                 }
             }
@@ -214,14 +200,13 @@ impl Patchwork {
     ) -> Result<()> {
         let plan = self.plan_move(what, to)?;
         if !plan.conflicts.is_empty() {
-            return Err(Error::invalid(format!(
-                "{} already has {}, which {} too. Pick an empty folder, or move those out of \
-                 the way first",
-                to.display(),
-                plan.conflicts.join(", "),
-                match what {
-                    Movable::Data => "patchwork's data folder has",
-                    Movable::Store => "the folder of mods' files has",
+            return Err(Error::invalid(tr!(
+                "move-conflicts",
+                path = to.display().to_string(),
+                names = and_list(&plan.conflicts),
+                what = match what {
+                    Movable::Data => "data",
+                    Movable::Store => "store",
                 }
             )));
         }
@@ -630,7 +615,7 @@ fn walk_error(root: &Path, e: walkdir::Error) -> Error {
     let path = e.path().unwrap_or(root).to_owned();
     match e.into_io_error() {
         Some(source) => Error::Io { path, source },
-        None => Error::invalid(format!("{} loops back on itself", path.display())),
+        None => Error::invalid(tr!("path-loops", path = path.display().to_string())),
     }
 }
 

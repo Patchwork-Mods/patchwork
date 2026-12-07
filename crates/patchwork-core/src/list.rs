@@ -24,7 +24,7 @@ use crate::check::Problem;
 use crate::deploy::{DeployContext, GameFiles, InstalledMod};
 use crate::game::GameDef;
 use crate::order::Position;
-use crate::{Error, Result};
+use crate::{Error, Result, tr};
 
 /// Something in mods the user puts in order, registered with
 /// [`Registrar::ordered_list`](crate::ext::Registrar::ordered_list).
@@ -237,9 +237,10 @@ impl List {
             .iter()
             .position(|i| i.item.name.eq_ignore_ascii_case(name))
             .ok_or_else(|| {
-                Error::invalid(format!(
-                    "there's nothing named `{name}` in {}",
-                    self.title.to_lowercase()
+                Error::invalid(tr!(
+                    "list-no-entry",
+                    name = name.to_string(),
+                    list = self.title.as_str()
                 ))
             })
     }
@@ -274,7 +275,10 @@ impl List {
     pub fn set_enabled(&mut self, name: &str, enabled: bool) -> Result<()> {
         let i = self.find(name)?;
         if !enabled && !self.items[i].item.can_disable {
-            return Err(Error::invalid(format!("{name} can't be turned off")));
+            return Err(Error::invalid(tr!(
+                "list-always-on",
+                name = name.to_string()
+            )));
         }
         self.items[i].enabled = enabled;
         Ok(())

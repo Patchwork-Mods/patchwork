@@ -22,8 +22,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::deploy::{GameFiles, InstalledMod, ModFile};
 use crate::game::GameDef;
+use crate::i18n::or_list;
 use crate::relpath::RelPath;
-use crate::{Error, Result};
+use crate::{Error, Result, tr};
 
 /// Changes which of a mod's files it installs, before the deployer sees
 /// them, registered with
@@ -164,7 +165,7 @@ impl<'a> ModContext<'a> {
             .try_into()
             .map_err(|e| Error::Extension {
                 id: self.ext.to_owned(),
-                message: format!("its saved state for the mod can't be read: {e}"),
+                message: tr!("ext-bad-mod-state", error = e.to_string()),
             })
     }
 
@@ -448,29 +449,40 @@ impl Field {
             max: Option<T>,
         ) -> std::result::Result<(), String> {
             match (min, max) {
-                (Some(min), _) if v < min => Err(format!("{v} is less than {min}")),
-                (_, Some(max)) if v > max => Err(format!("{v} is more than {max}")),
+                (Some(min), _) if v < min => Err(tr!(
+                    "field-less-than",
+                    value = v.to_string(),
+                    min = min.to_string()
+                )),
+                (_, Some(max)) if v > max => Err(tr!(
+                    "field-more-than",
+                    value = v.to_string(),
+                    max = max.to_string()
+                )),
                 _ => Ok(()),
             }
         }
+        let title = self.title.as_str();
         let wrong = || {
-            Err(format!(
-                "`{}` should be {}, not {value}",
-                self.title,
-                self.kind.describe()
+            Err(tr!(
+                "field-wrong",
+                title = title,
+                should = self.kind.describe(),
+                value = value.to_string()
             ))
         };
+        let out_of_range = |e: String| tr!("field-out-of-range", title = title, error = e);
         let checked = match (&self.kind, value) {
             (FieldKind::Toggle, Value::Bool(_))
             | (FieldKind::Text { multiline: true }, Value::Text(_)) => value.clone(),
             (FieldKind::Text { multiline: false }, Value::Text(text)) => {
                 if text.contains('\n') {
-                    return Err(format!("`{}` should be one line", self.title));
+                    return Err(tr!("field-one-line", title = title));
                 }
                 value.clone()
             }
             (FieldKind::Int { min, max, .. }, Value::Int(v)) => {
-                range(*v, *min, *max).map_err(|e| format!("`{}`: {e}", self.title))?;
+                range(*v, *min, *max).map_err(out_of_range)?;
                 value.clone()
             }
             (FieldKind::Float { min, max, .. }, Value::Int(_) | Value::Float(_)) => {
@@ -482,7 +494,7 @@ impl Field {
                 if !v.is_finite() {
                     return wrong();
                 }
-                range(v, *min, *max).map_err(|e| format!("`{}`: {e}", self.title))?;
+                range(v, *min, *max).map_err(out_of_range)?;
                 Value::Float(v)
             }
             (FieldKind::Choice { choices, .. }, Value::Text(id)) => {
@@ -500,10 +512,7 @@ impl Field {
                 Value::Text(text.to_ascii_lowercase())
             }
             (FieldKind::Preset { .. }, _) => {
-                return Err(format!(
-                    "`{}` is a preset, which isn't set itself: set the settings it sets",
-                    self.title
-                ));
+                return Err(tr!("field-preset-set", title = title));
             }
             _ => return wrong(),
         };
@@ -557,28 +566,31 @@ pub enum FieldKind {
 impl FieldKind {
     /// What it should be, for messages: "a whole number from 0 to 10".
     pub fn describe(&self) -> String {
-        fn range<T: std::fmt::Display>(what: &str, min: &Option<T>, max: &Option<T>) -> String {
-            match (min, max) {
-                (Some(min), Some(max)) => format!("{what} from {min} to {max}"),
-                (Some(min), None) => format!("{what} of at least {min}"),
-                (None, Some(max)) => format!("{what} of at most {max}"),
-                (None, None) => what.to_owned(),
-            }
+        /// `id` with `$range` saying which of `$min` and `$max` there are.
+        fn range<T: std::fmt::Display>(id: &str, min: &Option<T>, max: &Option<T>) -> String {
+            let text = |v: &Option<T>| v.as_ref().map(ToString::to_string).unwrap_or_default();
+            let range = match (min, max) {
+                (Some(_), Some(_)) => "both",
+                (Some(_), None) => "min",
+                (None, Some(_)) => "max",
+                (None, None) => "none",
+            };
+            tr!(id, range = range, min = text(min), max = text(max))
         }
         match self {
-            FieldKind::Toggle => "true or false".to_owned(),
-            FieldKind::Int { min, max, .. } => range("a whole number", min, max),
-            FieldKind::Float { min, max, .. } => range("a number", min, max),
-            FieldKind::Text { .. } => "text".to_owned(),
+            FieldKind::Toggle => tr!("field-toggle"),
+            FieldKind::Int { min, max, .. } => range("field-int", min, max),
+            FieldKind::Float { min, max, .. } => range("field-float", min, max),
+            FieldKind::Text { .. } => tr!("field-text"),
             FieldKind::Choice { choices, .. } => {
-                let ids: Vec<&str> = choices.iter().map(|c| c.id.as_str()).collect();
-                format!("one of {}", ids.join(", "))
+                let ids: Vec<String> = choices.iter().map(|c| c.id.clone()).collect();
+                tr!("field-choice", choices = or_list(&ids))
             }
-            FieldKind::Color { alpha: false } => "a colour like #ff8800".to_owned(),
-            FieldKind::Color { alpha: true } => "a colour like #ff8800 or #ff880080".to_owned(),
+            FieldKind::Color { alpha: false } => tr!("field-color"),
+            FieldKind::Color { alpha: true } => tr!("field-color-alpha"),
             FieldKind::Preset { presets } => {
-                let ids: Vec<&str> = presets.iter().map(|p| p.id.as_str()).collect();
-                format!("a preset, one of {}", ids.join(", "))
+                let ids: Vec<String> = presets.iter().map(|p| p.id.clone()).collect();
+                tr!("field-preset", presets = or_list(&ids))
             }
         }
     }
@@ -715,7 +727,11 @@ pub(crate) fn checked(form: &Form, answers: &[Answer]) -> Result<Vec<Answer>> {
             };
             for (id, value) in &mut answer.values {
                 let field = group.fields().iter().find(|f| f.id == *id).ok_or_else(|| {
-                    Error::invalid(format!("`{}` has no setting `{id}`", group.title))
+                    Error::invalid(tr!(
+                        "options-no-setting",
+                        group = group.title.as_str(),
+                        id = id.to_string()
+                    ))
                 })?;
                 *value = field.check(value).map_err(Error::invalid)?;
             }

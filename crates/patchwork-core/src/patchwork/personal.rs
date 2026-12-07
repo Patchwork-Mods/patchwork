@@ -18,7 +18,7 @@ use crate::personal::{Layer, PERSONAL_NAME, PERSONAL_SCHEMA, Personal};
 use crate::profile::{Folder, Include, Profile, ProfileRef, no_such_mod};
 use crate::set::Set;
 use crate::sync::{self, Entries};
-use crate::{Error, Result};
+use crate::{Error, Result, tr};
 
 impl Patchwork {
     /// Moves the mods `names` into the profile's personal layer, so they
@@ -36,17 +36,16 @@ impl Patchwork {
     ) -> Result<()> {
         let mut loaded = self.load_profile(profile)?;
         if self.is_followed(profile)? {
-            return Err(Error::invalid(format!(
-                "you follow {}, so the mods you add to it are only on your computers \
-                 already, and only whoever shares it can change the rest",
-                loaded.label()
+            return Err(Error::invalid(tr!(
+                "personal-followed",
+                profile = loaded.label()
             )));
         }
         if personal && loaded.personal().is_none() {
             if !self.is_synced(profile) {
-                return Err(Error::invalid(format!(
-                    "{} isn't synced, so its mods are only on this computer already",
-                    loaded.label()
+                return Err(Error::invalid(tr!(
+                    "personal-not-synced",
+                    profile = loaded.label()
                 )));
             }
             loaded.includes.push(personal_include(&loaded));
@@ -62,9 +61,10 @@ impl Patchwork {
                 let set = loaded
                     .folder_of(m)
                     .map_or("a shared set", |f| f.name.as_str());
-                return Err(Error::invalid(format!(
-                    "`{name}` is in {set}, which other profiles include; take it out of \
-                     the set first"
+                return Err(Error::invalid(tr!(
+                    "personal-in-set",
+                    name = name.to_string(),
+                    set = set.to_string()
                 )));
             }
             if in_layer == personal {
@@ -119,11 +119,11 @@ impl Patchwork {
         }
         let loaded = self.load_profile(profile)?;
         if layer.personal.game != loaded.game {
-            return Err(Error::invalid(format!(
-                "the personal mods for {} that came from another computer are for {}, not {}",
-                loaded.label(),
-                layer.personal.game,
-                loaded.game
+            return Err(Error::invalid(tr!(
+                "personal-other-game",
+                profile = loaded.label(),
+                theirs = layer.personal.game.as_str(),
+                game = loaded.game.as_str()
             )));
         }
         let game = match self.load_shared_lock(profile)? {

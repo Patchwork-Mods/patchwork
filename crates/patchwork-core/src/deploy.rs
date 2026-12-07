@@ -25,7 +25,7 @@ use crate::profile::ProfileRef;
 use crate::registry::Registry;
 use crate::relpath::RelPath;
 use crate::settings::SettingSpec;
-use crate::{Error, Result};
+use crate::{Error, Result, tr};
 
 mod roots;
 
@@ -609,17 +609,8 @@ pub fn plan(
         }
     }
 
-    match drifted {
-        0 => {}
-        1 => warnings.push(
-            "1 deployed file was changed or deleted since it was deployed, \
-             most likely by a game update or a check of the game's files; it'll be put back"
-                .to_owned(),
-        ),
-        n => warnings.push(format!(
-            "{n} deployed files were changed or deleted since they were deployed, \
-             most likely by a game update or a check of the game's files; they'll be put back"
-        )),
+    if drifted > 0 {
+        warnings.push(tr!("deploy-drifted", count = drifted));
     }
 
     Ok(DeployPlan {
@@ -725,9 +716,10 @@ pub fn apply(
                 let from = roots.path(dst)?;
                 let to = backup_path(backups, dst);
                 if to.symlink_metadata().is_ok() {
-                    return Err(Error::invalid(format!(
-                        "a backup of {dst} already exists at {}; move it somewhere safe and try again",
-                        to.display()
+                    return Err(Error::invalid(tr!(
+                        "deploy-backup-exists",
+                        file = dst.to_string(),
+                        path = to.display().to_string()
                     )));
                 }
                 create_parent(&to)?;

@@ -11,8 +11,9 @@ use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use serde::{Deserialize, Serialize};
 
 use crate::game::{FilePattern, Folder, RootDef, RootDefs, RootPath};
+use crate::i18n::and_list;
 use crate::relpath::RelPath;
-use crate::{Error, Result};
+use crate::{Error, Result, tr};
 
 /// The name of one of a target's roots: lowercase letters, digits and `-`.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -169,9 +170,10 @@ impl Roots {
     /// have, which is how a deployer naming one gets caught.
     pub fn path(&self, dest: &Dest) -> Result<PathBuf> {
         let root = self.get(&dest.root).ok_or_else(|| {
-            Error::invalid(format!(
-                "{dest} is in a folder called `{}`, which this game doesn't have",
-                dest.root
+            Error::invalid(tr!(
+                "deploy-no-root",
+                path = dest.to_string(),
+                root = dest.root.to_string()
             ))
         })?;
         Ok(dest.path.under(root))
@@ -425,9 +427,10 @@ impl ResolvedRoots {
         let Some(root) = self.others.get(&dest.root) else {
             return Err((
                 true,
-                format!(
-                    "{dest} is in a folder called `{}`, which this game doesn't have",
-                    dest.root
+                tr!(
+                    "deploy-no-root",
+                    path = dest.to_string(),
+                    root = dest.root.to_string()
                 ),
             ));
         };
@@ -435,24 +438,32 @@ impl ResolvedRoots {
             let allow: Vec<_> = root.allow.iter().map(|a| a.as_str()).collect();
             return Err((
                 true,
-                format!(
-                    "{dest} isn't allowed in `{}`, which can only have {}",
-                    dest.root,
-                    allow.join(", ")
+                tr!(
+                    "deploy-not-allowed",
+                    path = dest.to_string(),
+                    root = dest.root.to_string(),
+                    allowed = and_list(&allow)
                 ),
             ));
         }
-        let path = root
-            .path
-            .as_ref()
-            .map_err(|why| (false, format!("{dest} can't be deployed because {why}")))?;
+        let path = root.path.as_ref().map_err(|why| {
+            (
+                false,
+                tr!(
+                    "deploy-root-unknown",
+                    path = dest.to_string(),
+                    why = why.as_str()
+                ),
+            )
+        })?;
         let made = |path: &Path| root.create && path.parent().is_some_and(Path::is_dir);
         if !path.is_dir() && !made(path) {
             return Err((
                 false,
-                format!(
-                    "{dest} goes in {}, which doesn't exist; games usually make their folders the first time they run, so try starting it once",
-                    path.display()
+                tr!(
+                    "deploy-root-missing",
+                    path = dest.to_string(),
+                    folder = path.display().to_string()
                 ),
             ));
         }
@@ -506,36 +517,32 @@ fn locate(
         Os::Linux => def.linux.as_ref(),
         Os::Macos => def.macos.as_ref(),
     };
-    let set_it = format!("set it with `patchwork game set {game} root.{id} <dir>`");
     if let Some(path) = native {
         let found = setup.host.path(path).ok_or_else(|| {
-            format!(
-                "your {{{}}} folder couldn't be found; {set_it}",
-                path.folder
+            tr!(
+                "root-folder-not-found",
+                folder = path.folder.to_string(),
+                game = game.to_string(),
+                id = id.to_string()
             )
         });
         return (found, RootOrigin::Definition);
     }
     if setup.os == Os::Macos && !setup.wine {
         return (
-            Err(format!(
-                "the game doesn't say where its `{id}` folder is on macOS; {set_it}"
+            Err(tr!(
+                "root-no-macos",
+                game = game.to_string(),
+                id = id.to_string()
             )),
             RootOrigin::Definition,
         );
     }
     let found = match setup.prefix {
-        None => Err(format!(
-            "the Wine prefix the game runs in couldn't be found; Steam makes it the first time the game runs, or set it with `patchwork game set {game} prefix <dir>`"
-        )),
+        None => Err(tr!("root-no-prefix", game = game.to_string())),
         Some(prefix) => Folders::wine(prefix)
             .and_then(|folders| folders.path(&def.path))
-            .ok_or_else(|| {
-                format!(
-                    "{} doesn't look like a Wine prefix (it has no `drive_c/users`)",
-                    prefix.display()
-                )
-            }),
+            .ok_or_else(|| tr!("root-not-a-prefix", path = prefix.display().to_string())),
     };
     (found, RootOrigin::Prefix)
 }

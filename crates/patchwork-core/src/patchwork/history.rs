@@ -24,12 +24,13 @@ use crate::ext::ExtTables;
 use crate::fix::{Blocker, Fix, SetsThen};
 use crate::fsutil;
 use crate::hash::ContentHash;
+use crate::i18n::and_list;
 use crate::list::ListEntry;
 use crate::lock::{Lockfile, mod_key};
 use crate::profile::{Folder, Include, Linked, Profile, ProfileMod, ProfileRef, upgrade_plugins};
 use crate::set::{Set, merge_config, own_config};
 use crate::sync::dedupe_folder_names;
-use crate::{Error, Result};
+use crate::{Error, Result, tr};
 
 /// How many deploys each profile's history keeps. Older ones are dropped.
 pub const HISTORY_LIMIT: usize = 50;
@@ -304,9 +305,7 @@ impl Patchwork {
         let then = match number {
             Some(number) => self.history_entry(profile, number)?,
             None => self.load_deployed(profile)?.ok_or_else(|| {
-                Error::invalid(format!(
-                    "{profile} hasn't been deployed, so there's nothing to revert to"
-                ))
+                Error::invalid(tr!("revert-not-deployed", profile = profile.to_string()))
             })?,
         };
         self.restore(profile, then, number, sets)
@@ -358,9 +357,10 @@ impl Patchwork {
     fn history_entry(&self, profile: &ProfileRef, number: u32) -> Result<Deployed> {
         match self.load_history_entry(profile, number)? {
             Some(deployed) => Ok(deployed),
-            None => Err(Error::invalid(format!(
-                "{} has no deploy {number} in its history; `patchwork history` lists them",
-                self.load_profile(profile)?.label()
+            None => Err(Error::invalid(tr!(
+                "history-not-found",
+                profile = self.load_profile(profile)?.label(),
+                number = number
             ))),
         }
     }
@@ -857,46 +857,41 @@ fn sets_changed(profile: &Profile, changed: &[&DeployedInclude], number: Option<
         .filter_map(|i| i.linked.as_ref())
         .map(|l| l.folder.name.as_str())
         .collect();
-    let names = names.join(", ");
-    let deploy = match number {
-        Some(n) => format!("deploy #{n}"),
-        None => "the last deploy".to_owned(),
-    };
-    let one = changed.len() == 1;
-    let (sets, it, was, is) = if one {
-        ("set", "it", "it was", "it is")
-    } else {
-        ("sets", "them", "they were", "they are")
-    };
+    let names = and_list(&names);
+    // `$deploy` is the deploy's number, or 0 for the last one
+    let deploy = number.unwrap_or(0);
+    let count = changed.len();
     let label = profile.label();
     let personal = changed.iter().filter(|i| i.personal).count();
-    let copied = if personal == changed.len() {
-        format!(
-            "puts {} mods in your Personal folder",
-            if one { "its" } else { "their" }
-        )
-    } else if one {
-        format!("makes an ordinary folder of {label}'s own")
+    // which of `sets-changed-detail`'s ways copying goes
+    let copied = if personal == count {
+        "personal"
     } else if personal == 0 {
-        format!("makes ordinary folders of {label}'s own")
+        "own"
     } else {
-        format!(
-            "makes ordinary folders of {label}'s own (or, for those included just for you, \
-             puts their mods in your Personal folder)"
-        )
+        "mixed"
     };
     let fixes = [SetsThen::Restore, SetsThen::Copy, SetsThen::Keep]
         .into_iter()
         .map(|sets| Fix::GoBack { number, sets })
         .collect();
     Error::blocked_by(
-        format!("the shared {sets} {names} that {label} included at {deploy} changed since"),
+        tr!(
+            "sets-changed",
+            count = count,
+            names = names.as_str(),
+            profile = label.as_str(),
+            deploy = deploy
+        ),
         Blocker::with_fixes(
-            format!("Shared {sets} changed since {deploy}"),
-            format!(
-                "{names} changed since {deploy}. Putting {it} back as {was} changes {it} for \
-                 every profile that includes {it}. Copying {it} in as {was} {copied} instead, \
-                 and keeping {it} as {is} goes back for everything else."
+            tr!("sets-changed-title", count = count, deploy = deploy),
+            tr!(
+                "sets-changed-detail",
+                count = count,
+                names = names,
+                profile = label,
+                deploy = deploy,
+                copied = copied
             ),
             fixes,
         ),

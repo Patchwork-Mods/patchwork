@@ -24,7 +24,7 @@ use crate::launch::{self, Launch as LaunchCommand};
 use crate::profile::{Profile, ProfileRef};
 use crate::provision::{EnvValue, ProvisionContext, Provisioner, RuntimeFile, Setup, Unpack};
 use crate::relpath::RelPath;
-use crate::{Error, Result};
+use crate::{Error, Result, tr};
 
 /// How many files are downloaded at once. Setups can have thousands of
 /// small ones (all of Minecraft's sounds, say).
@@ -123,7 +123,11 @@ impl Patchwork {
         let registry = self.registry();
         let game = &registry.game(&loaded.game)?.value;
         let Some(def) = game.env.get(axis) else {
-            return Err(Error::invalid(format!("{} has no env `{axis}`", game.name)));
+            return Err(Error::invalid(tr!(
+                "game-no-env",
+                game = game.name.as_str(),
+                axis = axis.to_string()
+            )));
         };
         if !def.choices.is_empty() {
             return Ok(None);
@@ -186,16 +190,15 @@ impl Patchwork {
         let registry = self.registry();
         let game = &registry.game(&loaded.game)?.value;
         let Some((id, hook)) = self.provisioner_on(game) else {
-            return Err(Error::invalid(format!(
-                "patchwork can't set {} up itself; whatever installed it does",
-                game.name
+            return Err(Error::invalid(tr!(
+                "cant-provision",
+                game = game.name.as_str()
             )));
         };
         if !self.uses_instance(&loaded)? {
-            return Err(Error::invalid(format!(
-                "{0} is deployed to the game's folder, which is set up by whatever installed it; \
-                 run `patchwork --profile {0} instance on` to give it a folder of its own",
-                loaded.label()
+            return Err(Error::invalid(tr!(
+                "provision-no-instance",
+                profile = loaded.label()
             )));
         }
         let picks = game.env.picks(&loaded.env);
@@ -212,7 +215,11 @@ impl Patchwork {
             Error::Extension { .. } => e,
             e => Error::Extension {
                 id: hook.ext.to_owned(),
-                message: format!("couldn't work out how to set {} up: {e}", game.name),
+                message: tr!(
+                    "provision-failed",
+                    game = game.name.as_str(),
+                    error = e.to_string()
+                ),
             },
         })?;
         let setup_file = self.setup_file(hook, &setup.id)?;
@@ -284,18 +291,17 @@ impl Patchwork {
         let registry = self.registry();
         let game = &registry.game(&loaded.game)?.value;
         if self.provisioner_on(game).is_none() {
-            return Err(Error::invalid(format!(
-                "patchwork can't start {} in an instance of its own; start it from the launcher the instance is for, or run `patchwork --profile {} instance off` to deploy it to the game's folder",
-                game.name,
-                loaded.label()
+            return Err(Error::invalid(tr!(
+                "cant-start-instance",
+                game = game.name.as_str(),
+                profile = loaded.label()
             )));
         }
         let Some((setup, runtime)) = self.provisioned(profile)? else {
-            return Err(Error::invalid(format!(
-                "{} isn't set up for what {} picks; run `patchwork --profile {} provision` first",
-                game.name,
-                loaded.label(),
-                loaded.label()
+            return Err(Error::invalid(tr!(
+                "not-provisioned",
+                game = game.name.as_str(),
+                profile = loaded.label()
             )));
         };
         let vars = match self.sign_in_ext(game) {
@@ -336,24 +342,18 @@ impl Patchwork {
             game: game.name.clone(),
         };
         if self.accounts(ext).is_ok_and(|a| a.is_empty()) {
+            let game = game.name.as_str();
             return Error::blocked(
-                format!(
-                    "sign in to play {}: `patchwork account add {ext}`",
-                    game.name
-                ),
-                format!("Sign in to play {}", game.name),
-                format!(
-                    "{} starts signed in to your account. Sign in once and Patchwork \
-                     remembers it, keeping its tokens in the system keychain.",
-                    game.name
-                ),
+                tr!("sign-in-needed", game = game, ext = ext),
+                tr!("sign-in-needed-title", game = game),
+                tr!("sign-in-needed-detail", game = game),
                 fix,
             );
         }
         Error::blocked(
             e.to_string(),
-            format!("Couldn't sign in to {}", game.name),
-            format!("{e}. Sign in again, or if you're offline, try again once you're back online."),
+            tr!("sign-in-failed-title", game = game.name.as_str()),
+            tr!("sign-in-failed-detail", error = e.to_string()),
             fix,
         )
     }
@@ -459,21 +459,24 @@ async fn fetch_file(runtime: &Path, file: &RuntimeFile) -> Result<u64> {
         .into_temp_path();
     download(&file.url, &tmp).await?;
     let size = fs::metadata(&tmp).at(&tmp)?.len();
-    let wrong = |what: String| {
-        Error::invalid(format!(
-            "{} was {what}, so it's been left out in case it's corrupt; try again",
-            file.url
-        ))
-    };
     if let Some(expected) = file.size
         && expected != size
     {
-        return Err(wrong(format!("{size} bytes rather than {expected}")));
+        return Err(Error::invalid(tr!(
+            "runtime-file-size",
+            url = file.url.as_str(),
+            size = size,
+            expected = expected
+        )));
     }
     if let Some(expected) = &file.sha1 {
         let found = sha1_of(&tmp)?;
         if !found.eq_ignore_ascii_case(expected) {
-            return Err(wrong(format!("not the file expected (sha1 {found})")));
+            return Err(Error::invalid(tr!(
+                "runtime-file-hash",
+                url = file.url.as_str(),
+                found = found.to_string()
+            )));
         }
     }
     if file.executable {

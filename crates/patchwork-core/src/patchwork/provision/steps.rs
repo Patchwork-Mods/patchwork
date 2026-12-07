@@ -14,7 +14,7 @@ use crate::event::{Event, Reporter};
 use crate::launch::{self, java::detect};
 use crate::provision::{JavaStep, Setup, Step};
 use crate::relpath::RelPath;
-use crate::{Error, Result};
+use crate::{Error, Result, tr};
 
 /// How many lines of what a step printed go in the error when it fails.
 const OUTPUT_LINES: usize = 25;
@@ -66,7 +66,9 @@ async fn run_with(
                 let fhs = fhs.clone();
                 tokio::task::spawn_blocking(move || run_java(&runtime, &java, fhs.as_deref()))
                     .await
-                    .map_err(|e| Error::invalid(format!("a setup step stopped: {e}")))??;
+                    .map_err(|e| {
+                        Error::invalid(tr!("setup-step-stopped", error = e.to_string()))
+                    })??;
             }
         }
     }
@@ -144,28 +146,32 @@ fn run_java(runtime: &Path, java: &JavaStep, fhs: Option<&Path>) -> Result<()> {
         printed.push_str(&String::from_utf8_lossy(&output.stderr));
         let lines: Vec<&str> = printed.lines().collect();
         let tail = lines[lines.len().saturating_sub(OUTPUT_LINES)..].join("\n");
-        return Err(Error::invalid(format!(
-            "setting up failed at \"{}\" ({}):\n{tail}",
-            java.name, output.status
+        return Err(Error::invalid(tr!(
+            "setup-failed",
+            step = java.name.as_str(),
+            status = output.status.to_string(),
+            output = tail.to_string()
         )));
     }
     for (path, sha1) in &java.outputs {
         let path = path.under(runtime);
         if !path.is_file() {
-            return Err(Error::invalid(format!(
-                "\"{}\" didn't make {}",
-                java.name,
-                path.display()
+            return Err(Error::invalid(tr!(
+                "setup-didnt-make",
+                step = java.name.as_str(),
+                path = path.display().to_string()
             )));
         }
         if let Some(expected) = sha1 {
             let found = sha1_of(&path)?;
             if !found.eq_ignore_ascii_case(expected) {
                 let _ = fs::remove_file(&path);
-                return Err(Error::invalid(format!(
-                    "\"{}\" made {} with sha1 {found} rather than {expected}, so it's been removed; try again",
-                    java.name,
-                    path.display()
+                return Err(Error::invalid(tr!(
+                    "setup-wrong-output",
+                    step = java.name.as_str(),
+                    path = path.display().to_string(),
+                    found = found.to_string(),
+                    expected = expected.to_string()
                 )));
             }
         }
@@ -192,10 +198,10 @@ fn java_exe(runtime: &Path, java: &JavaStep) -> Result<PathBuf> {
     {
         return Ok(exe);
     }
-    let version = java.java.map_or(String::new(), |v| format!(" {v}"));
-    Err(Error::invalid(format!(
-        "setting up needs Java{version}, and patchwork couldn't find it; install it"
-    )))
+    Err(Error::invalid(match java.java {
+        Some(version) => tr!("setup-no-java-version", version = version.to_string()),
+        None => tr!("setup-no-java"),
+    }))
 }
 
 /// The class `jar`'s manifest says to run.
@@ -208,7 +214,7 @@ fn main_class(jar: &Path) -> Result<String> {
         .read_to_string(&mut manifest)
         .at(jar)?;
     manifest_main_class(&manifest)
-        .ok_or_else(|| Error::invalid(format!("{} doesn't say what to run", jar.display())))
+        .ok_or_else(|| Error::invalid(tr!("jar-no-main", path = jar.display().to_string())))
 }
 
 /// `Main-Class` in a jar's manifest, whose long lines go on in lines that

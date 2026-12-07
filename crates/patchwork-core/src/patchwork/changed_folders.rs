@@ -19,10 +19,11 @@ use super::sets::{last_own, linked};
 use crate::error::IoContext;
 use crate::fix::Fix;
 use crate::fsutil;
+use crate::i18n::and_list;
 use crate::issue::{Issue, IssueKind, Severity};
 use crate::lock::mod_key;
 use crate::profile::{Folder, Include, Profile, ProfileMod, ProfileRef};
-use crate::{Error, Result};
+use crate::{Error, Result, tr};
 
 /// The profile's folders that came from sets when someone else changed
 /// them, as kept in its state folder.
@@ -233,22 +234,22 @@ impl Patchwork {
                 .collect();
             let mut what = Vec::new();
             if folder.name != set.name {
-                what.push(format!("renamed it from {}", set.name));
+                what.push(tr!("folder-changed-renamed", from = set.name.as_str()));
             }
             if folder.optional {
-                what.push("made it optional".to_owned());
+                what.push(tr!("folder-changed-optional"));
             }
-            for (done, names) in [
-                ("added", &added),
-                ("removed", &removed),
-                ("changed", &changed),
-            ] {
-                if !names.is_empty() {
-                    what.push(format!("{done} {}", names.join(", ")));
-                }
+            if !added.is_empty() {
+                what.push(tr!("folder-changed-added", names = and_list(&added)));
+            }
+            if !removed.is_empty() {
+                what.push(tr!("folder-changed-removed", names = and_list(&removed)));
+            }
+            if !changed.is_empty() {
+                what.push(tr!("folder-changed-changed", names = and_list(&changed)));
             }
             if what.is_empty() {
-                what.push("moved its mods around".to_owned());
+                what.push(tr!("folder-changed-moved"));
             }
             let use_everywhere = Fix::UseEverywhere {
                 folder: folder.id.to_string(),
@@ -266,13 +267,12 @@ impl Patchwork {
             issues.push(Issue {
                 severity: Severity::Warning,
                 mods: ours.iter().map(|m| m.name.clone()).collect(),
-                message: format!(
-                    "Someone you share {} with changed {} ({}), which is also in {}; \
-                     it's changed only in this profile for now",
-                    loaded.name,
-                    folder.name,
-                    what.join("; "),
-                    others.join(" and ")
+                message: tr!(
+                    "issue-folder-changed",
+                    profile = loaded.name.as_str(),
+                    folder = folder.name.as_str(),
+                    what = and_list(&what),
+                    others = and_list(&others)
                 ),
                 kind: IssueKind::FolderChanged {
                     folder: folder.id.to_string(),
@@ -303,7 +303,7 @@ impl Patchwork {
         }
         let mut set = self
             .load_set(old)?
-            .ok_or_else(|| Error::invalid(format!("there's no set with id {old}")))?;
+            .ok_or_else(|| Error::invalid(tr!("set-no-id", id = old.to_string())))?;
         set.id = new;
         self.save_set(&set)?;
         let dir = self.paths.sets().join(old.to_string());
@@ -336,10 +336,10 @@ impl Patchwork {
                     .all_folders()
                     .find(|f| f.id == folder)
                     .map_or_else(|| folder.to_string(), |f| f.name.clone());
-                Error::invalid(format!(
-                    "{name} in {} isn't a folder someone else changed while other profiles \
-                     had it too",
-                    loaded.label()
+                Error::invalid(tr!(
+                    "folder-not-changed",
+                    name = name.to_string(),
+                    profile = loaded.label()
                 ))
             })
     }
@@ -389,13 +389,16 @@ pub(super) fn optional_folder(loaded: &Profile, folder: &Folder) -> Error {
     let label = loaded.label();
     let name = &folder.name;
     Error::blocked(
-        format!("{name} is optional in {label}, so it can't be in other profiles too"),
-        format!("{name} is optional"),
-        format!(
-            "{name} is optional in {label}: everyone it's synced with picks for themselves \
-             whether its mods are on. A folder in more profiles than one has its mods on or \
-             off in each profile instead, so it has to be required first. Its mods stay as \
-             they are for you, and everyone else gets them as you have them."
+        tr!(
+            "optional-folder",
+            name = name.as_str(),
+            profile = label.as_str()
+        ),
+        tr!("optional-folder-title", name = name.as_str()),
+        tr!(
+            "optional-folder-detail",
+            name = name.as_str(),
+            profile = label.as_str()
         ),
         Fix::MakeRequired {
             profile: loaded.id.to_string(),
@@ -407,7 +410,5 @@ pub(super) fn optional_folder(loaded: &Profile, folder: &Folder) -> Error {
 }
 
 fn set_gone(name: &str) -> Error {
-    Error::invalid(format!(
-        "the set {name} came from isn't here any more, so it's only this profile's now"
-    ))
+    Error::invalid(tr!("folder-set-gone", name = name.to_string()))
 }

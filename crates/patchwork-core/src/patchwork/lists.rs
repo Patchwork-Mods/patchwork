@@ -12,7 +12,7 @@ use crate::game::GameDef;
 use crate::list::{self, List, ListContext, ListEntry, OrderedList};
 use crate::order::Position;
 use crate::profile::{Profile, ProfileRef};
-use crate::{Error, Result};
+use crate::{Error, Result, tr};
 
 /// An ordered list that's on for a profile's game, from
 /// [`Patchwork::lists`].
@@ -144,9 +144,9 @@ impl Patchwork {
             .iter()
             .find(|e| !seen.insert(e.name.to_ascii_lowercase()))
         {
-            return Err(Error::invalid(format!(
-                "`{}` is in the list twice",
-                twice.name
+            return Err(Error::invalid(tr!(
+                "list-twice",
+                name = twice.name.as_str()
             )));
         }
         let mut loaded = self.load_profile(profile)?;
@@ -196,12 +196,13 @@ impl Patchwork {
     /// List `id`, if it's on for `def`.
     fn list_on(&self, def: &GameDef, id: &str) -> Result<&Hook<dyn OrderedList>> {
         let Some(hook) = self.lists.get(id) else {
-            return Err(Error::invalid(format!("there's no list `{id}`")));
+            return Err(Error::invalid(tr!("list-not-found", id = id.to_string())));
         };
         if !self.hook_on(def, hook.ext, hook.name) {
-            return Err(Error::invalid(format!(
-                "{} doesn't use the `{id}` list",
-                def.name
+            return Err(Error::invalid(tr!(
+                "list-not-used",
+                game = def.name.as_str(),
+                id = id.to_string()
             )));
         }
         Ok(hook)

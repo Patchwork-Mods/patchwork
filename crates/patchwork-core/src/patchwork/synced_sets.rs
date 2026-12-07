@@ -21,7 +21,7 @@ use crate::fsutil;
 use crate::profile::{Folder, ProfileRef};
 use crate::set::{SET_SCHEMA, Set};
 use crate::sync;
-use crate::{Error, Result};
+use crate::{Error, Result, tr};
 
 impl Patchwork {
     /// Takes the shared set `id` as it is on another of the person's
@@ -49,9 +49,10 @@ impl Patchwork {
             });
         }
         if set.id != id {
-            return Err(Error::invalid(format!(
-                "the set {id} that came from another computer says it's {}",
-                set.id
+            return Err(Error::invalid(tr!(
+                "sync-set-id",
+                id = id.to_string(),
+                says = set.id.to_string()
             )));
         }
         // as it'd be saved here

@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::error::IoContext;
-use crate::{Error, Result, fsutil};
+use crate::{Error, Result, fsutil, tr};
 
 /// Where patchwork keeps its state on disk.
 ///
@@ -65,22 +65,22 @@ impl Paths {
         let locations = Locations::load(&self)?;
         let file = self.locations();
         let missing = |what: &str, path: &Path| {
-            Error::invalid(format!(
-                "{what} {} isn't there. If it's on a drive that isn't connected, connect it; \
-                 to start again without it, remove {}",
-                path.display(),
-                file.display()
+            Error::invalid(tr!(
+                "folder-missing",
+                what = what,
+                path = path.display().to_string(),
+                file = file.display().to_string()
             ))
         };
         if let Some(data) = locations.data {
             if !data.is_dir() {
-                return Err(missing("patchwork's data folder", &data));
+                return Err(missing("data", &data));
             }
             self.data = data;
         }
         if let Some(store) = locations.store {
             if !store.is_dir() {
-                return Err(missing("the folder of mods' files", &store));
+                return Err(missing("store", &store));
             }
             self.moved_store = Some(store);
         }

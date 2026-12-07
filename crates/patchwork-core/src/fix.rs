@@ -14,7 +14,9 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize, Serializer};
 
+use crate::i18n::and_list;
 use crate::source::VersionReq;
+use crate::tr;
 
 /// Something in the way, and what clears it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -251,69 +253,79 @@ pub enum Fix {
 }
 
 impl Fix {
-    /// What a button that applies it says.
+    /// What a button that applies it says, in the language in use.
     pub fn label(&self) -> String {
         match self {
-            Fix::AcceptChanged { names, .. } if names.len() == 1 => "Use the new file".to_owned(),
-            Fix::AcceptChanged { .. } => "Use the new files".to_owned(),
-            Fix::UpdateMods { .. } => "Update to latest".to_owned(),
-            Fix::RemoveMods { names } if names.len() == 1 => format!("Remove {}", names[0]),
-            Fix::RemoveMods { .. } => "Remove them".to_owned(),
-            Fix::Undeploy { .. } => "Undeploy and continue".to_owned(),
-            Fix::Redeploy { .. } => "Undeploy and deploy again".to_owned(),
-            Fix::Deploy => "Deploy".to_owned(),
-            Fix::SetGamePath { .. } => "Use this folder".to_owned(),
-            Fix::ChooseGamePath { .. } => "Choose folder…".to_owned(),
-            Fix::Lock => "Download".to_owned(),
-            Fix::Sync => "Get it from my other PC".to_owned(),
-            Fix::UpdatePatchwork => "Update Patchwork".to_owned(),
-            Fix::ProfileSettings => "Open profile settings".to_owned(),
-            Fix::SourceSettings { .. } => "Open Settings".to_owned(),
-            Fix::SignIn { .. } => "Sign in…".to_owned(),
-            Fix::UseEverywhere { .. } => "Use in every profile".to_owned(),
-            Fix::KeepHere { .. } => "Keep it only in this profile".to_owned(),
-            Fix::MakeRequired { name, .. } => format!("Make {name} required"),
-            Fix::GoBack { sets, .. } => match sets {
-                SetsThen::Restore => "Put them back as they were",
-                SetsThen::Copy => "Copy them in as they were",
-                SetsThen::Keep => "Keep them as they are",
+            Fix::AcceptChanged { names, .. } => {
+                tr!("fix-accept-changed", count = names.len())
             }
-            .to_owned(),
-            Fix::ForgetSet { .. } => "Stop including it".to_owned(),
-            Fix::KeepInBackground { .. } => "Turn on background updates".to_owned(),
-            Fix::AcceptRequirement { found, .. } => format!("It works with {found}"),
+            Fix::UpdateMods { .. } => tr!("fix-update-mods"),
+            Fix::RemoveMods { names } => match names.as_slice() {
+                [name] => tr!("fix-remove-mod", name = name.as_str()),
+                _ => tr!("fix-remove-mods", count = names.len()),
+            },
+            Fix::Undeploy { .. } => tr!("fix-undeploy"),
+            Fix::Redeploy { .. } => tr!("fix-redeploy"),
+            Fix::Deploy => tr!("fix-deploy"),
+            Fix::SetGamePath { .. } => tr!("fix-set-game-path"),
+            Fix::ChooseGamePath { .. } => tr!("fix-choose-game-path"),
+            Fix::Lock => tr!("fix-lock"),
+            Fix::Sync => tr!("fix-sync"),
+            Fix::UpdatePatchwork => tr!("fix-update-patchwork"),
+            Fix::ProfileSettings => tr!("fix-profile-settings"),
+            Fix::SourceSettings { .. } => tr!("fix-source-settings"),
+            Fix::SignIn { .. } => tr!("fix-sign-in"),
+            Fix::UseEverywhere { .. } => tr!("fix-use-everywhere"),
+            Fix::KeepHere { .. } => tr!("fix-keep-here"),
+            Fix::MakeRequired { name, .. } => tr!("fix-make-required", name = name.as_str()),
+            Fix::GoBack { sets, .. } => match sets {
+                SetsThen::Restore => tr!("fix-go-back-restore"),
+                SetsThen::Copy => tr!("fix-go-back-copy"),
+                SetsThen::Keep => tr!("fix-go-back-keep"),
+            },
+            Fix::ForgetSet { .. } => tr!("fix-forget-set"),
+            Fix::KeepInBackground { .. } => tr!("fix-keep-in-background"),
+            Fix::AcceptRequirement { found, .. } => {
+                tr!("fix-accept-requirement", version = found.as_str())
+            }
         }
     }
 
-    /// What to say while it runs.
+    /// What to say while it runs, in the language in use.
     pub fn doing(&self) -> String {
         match self {
             Fix::AcceptChanged { names, .. } => {
-                format!("Using the new file for {}…", names.join(", "))
+                tr!("fix-accept-changed-doing", names = and_list(names))
             }
-            Fix::UpdateMods { names, .. } => format!("Updating {}…", names.join(", ")),
-            Fix::RemoveMods { names } => format!("Removing {}…", names.join(", ")),
-            Fix::Undeploy { .. } | Fix::Redeploy { .. } => "Undeploying…".to_owned(),
-            Fix::Deploy => "Deploying…".to_owned(),
+            Fix::UpdateMods { names, .. } => tr!("fix-update-mods-doing", names = and_list(names)),
+            Fix::RemoveMods { names } => tr!("fix-remove-mods-doing", names = and_list(names)),
+            Fix::Undeploy { .. } | Fix::Redeploy { .. } => tr!("fix-undeploy-doing"),
+            Fix::Deploy => tr!("fix-deploy-doing"),
             Fix::SetGamePath { .. } | Fix::ChooseGamePath { .. } => {
-                "Setting the game's folder…".to_owned()
+                tr!("fix-set-game-path-doing")
             }
-            Fix::Lock => "Downloading…".to_owned(),
-            Fix::Sync => "Waiting for your other PC…".to_owned(),
-            Fix::UpdatePatchwork => "Updating Patchwork…".to_owned(),
-            Fix::ProfileSettings => "Opening profile settings…".to_owned(),
-            Fix::SourceSettings { .. } => "Opening Settings…".to_owned(),
-            Fix::SignIn { .. } => "Signing in…".to_owned(),
-            Fix::UseEverywhere { name, .. } => format!("Saving {name} for every profile…"),
-            Fix::KeepHere { name, .. } => format!("Keeping {name} only in this profile…"),
-            Fix::MakeRequired { name, .. } => format!("Making {name} required…"),
-            Fix::GoBack { number: None, .. } => "Reverting…".to_owned(),
-            Fix::GoBack { .. } => "Rolling back…".to_owned(),
-            Fix::ForgetSet { .. } => "Removing the missing set…".to_owned(),
-            Fix::KeepInBackground { .. } => "Turning on background updates…".to_owned(),
+            Fix::Lock => tr!("fix-lock-doing"),
+            Fix::Sync => tr!("fix-sync-doing"),
+            Fix::UpdatePatchwork => tr!("fix-update-patchwork-doing"),
+            Fix::ProfileSettings => tr!("fix-profile-settings-doing"),
+            Fix::SourceSettings { .. } => tr!("fix-source-settings-doing"),
+            Fix::SignIn { .. } => tr!("fix-sign-in-doing"),
+            Fix::UseEverywhere { name, .. } => {
+                tr!("fix-use-everywhere-doing", name = name.as_str())
+            }
+            Fix::KeepHere { name, .. } => tr!("fix-keep-here-doing", name = name.as_str()),
+            Fix::MakeRequired { name, .. } => tr!("fix-make-required-doing", name = name.as_str()),
+            Fix::GoBack { number: None, .. } => tr!("fix-revert-doing"),
+            Fix::GoBack { .. } => tr!("fix-rollback-doing"),
+            Fix::ForgetSet { .. } => tr!("fix-forget-set-doing"),
+            Fix::KeepInBackground { .. } => tr!("fix-keep-in-background-doing"),
             Fix::AcceptRequirement {
                 name, dependency, ..
-            } => format!("Accepting {name}'s version of {dependency}…"),
+            } => tr!(
+                "fix-accept-requirement-doing",
+                name = name.as_str(),
+                dependency = dependency.as_str()
+            ),
         }
     }
 

@@ -25,7 +25,7 @@ use super::Patchwork;
 use crate::error::IoContext;
 use crate::fsutil;
 use crate::profile::ProfileRef;
-use crate::{Error, Result};
+use crate::{Error, Result, tr};
 
 /// The files a profile's folder has that a checkpoint keeps.
 const PROFILE_FILES: [&str; 2] = ["profile.toml", "profile.lock"];
@@ -168,10 +168,12 @@ impl Patchwork {
         for file in edit.files.iter().filter(|f| f.guarded()) {
             let (from, _) = sides(file, redo);
             if read(&file.path)? != *from {
-                return Err(Error::invalid(format!(
-                    "{} has changed since, so that can't be {}",
-                    self.what_changed(&file.path),
-                    if redo { "redone" } else { "undone" }
+                let (what, name) = self.what_changed(&file.path);
+                return Err(Error::invalid(tr!(
+                    "checkpoint-changed",
+                    what = what,
+                    name = name,
+                    redo = if redo { "redo" } else { "undo" }
                 )));
             }
         }
@@ -196,20 +198,21 @@ impl Patchwork {
         Ok(())
     }
 
-    /// What to call the profile or set `path` is one of the files of.
-    fn what_changed(&self, path: &Path) -> String {
+    /// What the profile or set `path` is one of the files of is, for
+    /// `checkpoint-changed`'s `$what`, and its name if it's known.
+    fn what_changed(&self, path: &Path) -> (&'static str, String) {
         let Some(uuid) = owner(path) else {
-            return "the profile".into();
+            return ("unknown", String::new());
         };
         if is_set_file(path) {
             return match self.load_set(uuid) {
-                Ok(Some(set)) => format!("the folder {}", set.name),
-                _ => "a shared folder".into(),
+                Ok(Some(set)) => ("set", set.name),
+                _ => ("shared", String::new()),
             };
         }
         match self.load_profile(&ProfileRef { uuid }) {
-            Ok(p) => p.label(),
-            Err(_) => "the profile".into(),
+            Ok(p) => ("profile", p.label()),
+            Err(_) => ("unknown", String::new()),
         }
     }
 }

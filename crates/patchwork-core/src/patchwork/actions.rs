@@ -15,9 +15,10 @@ use crate::error::IoContext;
 use crate::ext::Hook;
 use crate::fsutil;
 use crate::game::GameDef;
+use crate::i18n::and_list;
 use crate::list::List;
 use crate::profile::ProfileRef;
-use crate::{Error, Result};
+use crate::{Error, Result, tr};
 
 impl Patchwork {
     /// The actions that are on for `def`, in id order.
@@ -69,12 +70,13 @@ impl Patchwork {
         let registry = self.registry();
         let game = &registry.game(&loaded.game)?.value;
         let Some(hook) = self.actions.get(id) else {
-            return Err(Error::invalid(format!("there's no action `{id}`")));
+            return Err(Error::invalid(tr!("action-not-found", id = id.to_string())));
         };
         if !self.hook_on(game, hook.ext, hook.name) {
-            return Err(Error::invalid(format!(
-                "{} doesn't have the `{id}` action",
-                game.name
+            return Err(Error::invalid(tr!(
+                "action-not-on",
+                game = game.name.as_str(),
+                id = id.to_string()
             )));
         }
 
@@ -126,11 +128,11 @@ impl Patchwork {
                     let list = find(&lists, &list_id, game)?;
                     let (after, unknown) = action::reorder(list, &order);
                     if !unknown.is_empty() {
-                        warnings.push(format!(
-                            "{} named what isn't in {}: {}",
-                            hook.hook.title(),
-                            list.title.to_lowercase(),
-                            unknown.join(", ")
+                        warnings.push(tr!(
+                            "action-unknown-entries",
+                            action = hook.hook.title(),
+                            list = list.title.as_str(),
+                            names = and_list(&unknown)
                         ));
                     }
                     let before = list.entries();
@@ -163,10 +165,13 @@ impl Patchwork {
 }
 
 fn find<'a>(lists: &'a [List], id: &str, game: &GameDef) -> Result<&'a List> {
-    lists
-        .iter()
-        .find(|l| l.id == id)
-        .ok_or_else(|| Error::invalid(format!("{} doesn't have the `{id}` list on", game.name)))
+    lists.iter().find(|l| l.id == id).ok_or_else(|| {
+        Error::invalid(tr!(
+            "list-not-on",
+            game = game.name.as_str(),
+            id = id.to_string()
+        ))
+    })
 }
 
 /// Fetches for actions, keeping the last copy of each URL (and its ETag,
@@ -220,9 +225,7 @@ impl Fetch for CachedFetch {
                     "couldn't fetch {url} ({e}), so the copy from last time was used"
                 )),
             )),
-            (Ok(None), None) => Err(Error::invalid(format!(
-                "{url} said nothing had changed, but there's no copy of it"
-            ))),
+            (Ok(None), None) => Err(Error::invalid(tr!("fetch-no-copy", url = url.to_string()))),
             (Err(result), None) => Err(Error::Reqwest {
                 url: url.to_owned(),
                 result,

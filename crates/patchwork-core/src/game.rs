@@ -2,11 +2,12 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::Error;
 use crate::compat::GameVersions;
 use crate::config::ConfigDef;
 use crate::deploy::RootId;
+use crate::i18n::or_list;
 use crate::relpath::RelPath;
+use crate::{Error, tr};
 
 pub const GAME_SCHEMA: u32 = 1;
 
@@ -282,23 +283,26 @@ impl EnvDefs {
     pub fn check(&self, axis: &str, value: &str) -> Result<String, Error> {
         let def = self.get(axis).ok_or_else(|| {
             let ids: Vec<&str> = self.0.keys().map(String::as_str).collect();
-            Error::invalid(match ids.is_empty() {
-                true => format!("there's nothing to pick about this game, so not `{axis}`"),
-                false => format!("`{axis}` isn't one of {}", ids.join(", ")),
-            })
+            Error::invalid(tr!(
+                "env-unknown",
+                axis = axis.to_string(),
+                count = ids.len(),
+                ids = or_list(&ids)
+            ))
         })?;
         let value = value.trim();
         if value.is_empty() {
-            return Err(Error::invalid(format!("{} can't be empty", def.name)));
+            return Err(Error::invalid(tr!("env-empty", name = def.name.as_str())));
         }
         if def.choices.is_empty() {
             return Ok(value.to_owned());
         }
         def.choice(value).map(str::to_owned).ok_or_else(|| {
-            Error::invalid(format!(
-                "{} can't be `{value}`; pick one of {}",
-                def.name,
-                def.choices.join(", ")
+            Error::invalid(tr!(
+                "env-not-a-choice",
+                name = def.name.as_str(),
+                value = value.to_string(),
+                choices = or_list(&def.choices)
             ))
         })
     }
@@ -914,9 +918,7 @@ pub fn validate_game_id(id: &str) -> Result<(), Error> {
     if valid {
         Ok(())
     } else {
-        Err(Error::invalid(format!(
-            "`{id}` isn't a valid game id; use lowercase letters, digits and `-`"
-        )))
+        Err(Error::invalid(tr!("game-bad-id", id = id.to_string())))
     }
 }
 

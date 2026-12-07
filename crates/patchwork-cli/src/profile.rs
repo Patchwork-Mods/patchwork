@@ -245,7 +245,7 @@ fn print_skipped(label: &str, skipped: &[SkippedUpdate]) {
 }
 
 fn print_outcome(label: &str, outcome: &KeepOutcome) {
-    println!("{label} {}", outcome.describe());
+    println!("{}", outcome.describe(label));
     match outcome {
         KeepOutcome::Deployed { updated, .. } | KeepOutcome::WaitingForGame { updated } => {
             for u in updated {

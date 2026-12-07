@@ -27,6 +27,10 @@ use crate::{
 pub struct CmdError {
     pub message: String,
     pub blocker: Option<Box<Blocker>>,
+    /// Whether it was called off ([`patchwork_core::Error::Cancelled`]),
+    /// which the window can't tell from the message, that being in the
+    /// user's language.
+    pub cancelled: bool,
 }
 
 impl fmt::Display for CmdError {
@@ -40,6 +44,7 @@ impl From<String> for CmdError {
         Self {
             message,
             blocker: None,
+            cancelled: false,
         }
     }
 }
@@ -51,12 +56,16 @@ impl From<&str> for CmdError {
 }
 
 /// A plain message goes to the window as just its text, as every command's
-/// errors did before blockers, so only `run` has to know about them.
+/// errors did before blockers, so only `run` has to know about them, and
+/// `invoke` about cancelling.
 impl Serialize for CmdError {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         match &self.blocker {
-            None => s.serialize_str(&self.message),
             Some(blocker) => json!({ "message": self.message, "blocker": blocker }).serialize(s),
+            None if self.cancelled => {
+                json!({ "message": self.message, "cancelled": true }).serialize(s)
+            }
+            None => s.serialize_str(&self.message),
         }
     }
 }
@@ -73,6 +82,7 @@ impl CmdError {
         Self {
             message: e.to_string(),
             blocker: e.blocker().map(Box::new),
+            cancelled: matches!(e, patchwork_core::Error::Cancelled),
         }
     }
 

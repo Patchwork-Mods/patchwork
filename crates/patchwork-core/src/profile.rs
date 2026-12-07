@@ -5,7 +5,6 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::Error;
 use crate::compat::GameVersions;
 use crate::config::Edits;
 use crate::deploy::Dest;
@@ -14,6 +13,7 @@ use crate::ext::ExtTables;
 use crate::list::ListEntry;
 use crate::source::VersionReq;
 use crate::versions::Channel;
+use crate::{Error, tr};
 
 /// Schema 2 added `id` and `name`; profiles used to be identified by their
 /// directory, `<game>/<name>`. Schema 3 moved the plugin load order
@@ -641,22 +641,19 @@ fn squash_spaces(name: &str) -> String {
 pub fn profile_name(name: &str) -> Result<String, Error> {
     let name = squash_spaces(name);
     if name.is_empty() {
-        return Err(Error::invalid("a profile needs a name"));
+        return Err(Error::invalid(tr!("profile-needs-name")));
     }
     if name.contains('/') {
-        return Err(Error::invalid(format!(
-            "`{name}` can't be a profile name, because it has a `/`"
+        return Err(Error::invalid(tr!(
+            "profile-name-slash",
+            name = name.to_string()
         )));
     }
     if name.chars().any(char::is_control) {
-        return Err(Error::invalid(
-            "a profile name can't have control characters",
-        ));
+        return Err(Error::invalid(tr!("profile-name-control")));
     }
     if name.chars().count() > MAX_NAME {
-        return Err(Error::invalid(format!(
-            "a profile name can't be longer than {MAX_NAME} characters"
-        )));
+        return Err(Error::invalid(tr!("profile-name-long", max = MAX_NAME)));
     }
     Ok(name)
 }
@@ -683,11 +680,11 @@ pub fn same_name(a: &str, b: &str) -> bool {
 }
 
 pub(crate) fn no_such_mod(profile: &str, name: &str) -> Error {
-    Error::invalid(format!("{profile} has no mod named `{name}`"))
+    Error::invalid(tr!("no-such-mod", profile = profile, name = name))
 }
 
 pub(crate) fn no_such_folder(profile: &str, name: &str) -> Error {
-    Error::invalid(format!("{profile} has no folder named `{name}`"))
+    Error::invalid(tr!("no-such-folder", profile = profile, name = name))
 }
 
 #[cfg(test)]

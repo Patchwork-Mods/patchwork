@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{Error, Result};
 use crate::profile::ProfileMod;
 use crate::search::{Category, ModSummary};
+use crate::tr;
 
 /// What sort of value a [`ModField`] takes, which says how to edit it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -196,18 +197,23 @@ impl FieldKind {
                 (!tidy.is_empty()).then_some(FieldValue::List(tidy))
             }
             (FieldKind::List, FieldValue::Text(_)) => {
-                return Err(Error::invalid(format!("`{id}` takes a list")));
+                return Err(Error::invalid(tr!("edit-takes-list", id = id.to_string())));
             }
             (_, FieldValue::List(_)) => {
-                return Err(Error::invalid(format!("`{id}` takes text")));
+                return Err(Error::invalid(tr!("edit-takes-text", id = id.to_string())));
             }
             (FieldKind::Color, FieldValue::Text(text)) => {
                 let text = text.trim();
                 if text.is_empty() {
                     return Ok(None);
                 }
-                let color = crate::game::Accent::try_from(text.to_owned())
-                    .map_err(|e| Error::invalid(format!("`{id}`: {e}")))?;
+                let color = crate::game::Accent::try_from(text.to_owned()).map_err(|e| {
+                    Error::invalid(tr!(
+                        "edit-bad-value",
+                        id = id.to_string(),
+                        error = e.to_string()
+                    ))
+                })?;
                 Some(FieldValue::Text(color.as_str().to_owned()))
             }
             (kind, FieldValue::Text(text)) => {
@@ -218,7 +224,7 @@ impl FieldKind {
                     _ => text.trim(),
                 };
                 if kind != FieldKind::LongText && text.contains('\n') {
-                    return Err(Error::invalid(format!("`{id}` takes one line")));
+                    return Err(Error::invalid(tr!("edit-one-line", id = id.to_string())));
                 }
                 (!text.is_empty()).then(|| FieldValue::Text(text.to_owned()))
             }
@@ -264,7 +270,7 @@ impl ModEdits {
     /// value) goes back to the source's.
     pub fn set(&mut self, id: &str, value: Option<FieldValue>) -> Result<()> {
         let field = mod_field(id)
-            .ok_or_else(|| Error::invalid(format!("mods have no field `{id}` to change")))?;
+            .ok_or_else(|| Error::invalid(tr!("edit-no-field", id = id.to_string())))?;
         match value.map(|v| field.check(v)).transpose()?.flatten() {
             Some(value) => {
                 let value =

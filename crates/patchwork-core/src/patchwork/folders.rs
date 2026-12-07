@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use super::Patchwork;
 use crate::profile::{Folder, Profile, ProfileRef, no_such_mod};
-use crate::{Error, Result};
+use crate::{Error, Result, tr};
 
 impl Patchwork {
     /// Adds a folder called `name` and puts `mods` in it, where the first
@@ -52,9 +52,9 @@ impl Patchwork {
             return Err(personal_folder(&loaded));
         }
         if loaded.include(id).is_some() {
-            return Err(Error::invalid(format!(
-                "{} is a shared set; unlink it instead",
-                found.name
+            return Err(Error::invalid(tr!(
+                "folder-is-set",
+                name = found.name.as_str()
             )));
         }
         loaded.folders.retain(|f| f.id != id);
@@ -143,30 +143,28 @@ impl Patchwork {
             return Ok(());
         }
         if found.id == loaded.id {
-            return Err(Error::invalid(format!(
-                "{}'s personal mods are only on your computers, so they can't be optional",
-                loaded.label()
+            return Err(Error::invalid(tr!(
+                "folder-personal-optional",
+                profile = loaded.label()
             )));
         }
         if loaded.include(found.id).is_some() {
-            return Err(Error::invalid(format!(
-                "{} is in other profiles too, where its mods are on or off for each \
-                 profile, so it can't be optional; stop sharing it first",
-                found.name
+            return Err(Error::invalid(tr!(
+                "folder-shared-optional",
+                name = found.name.as_str()
             )));
         }
         if self.is_followed(profile)? {
-            return Err(Error::invalid(format!(
-                "you follow {}, so only whoever shares it can change which folders are optional",
-                loaded.label()
+            return Err(Error::invalid(tr!(
+                "folder-followed-optional",
+                profile = loaded.label()
             )));
         }
         if optional && !self.is_synced(profile) {
-            return Err(Error::invalid(format!(
-                "{} isn't synced, so there's no one else to pick for themselves; \
-                 turn {}'s mods on or off instead",
-                loaded.label(),
-                found.name
+            return Err(Error::invalid(tr!(
+                "folder-unsynced-optional",
+                profile = loaded.label(),
+                name = found.name.as_str()
             )));
         }
         let f = loaded.folders.iter_mut().find(|f| f.id == found.id);
@@ -178,10 +176,10 @@ impl Patchwork {
 /// The personal layer's folder (see [`crate::personal`]) isn't one to
 /// rename or remove: it's there while it has mods.
 fn personal_folder(loaded: &Profile) -> Error {
-    Error::invalid(format!(
-        "{}'s personal mods are always in {}; move them out to share them",
-        loaded.label(),
-        crate::personal::PERSONAL_NAME
+    Error::invalid(tr!(
+        "folder-personal-share",
+        profile = loaded.label(),
+        name = crate::personal::PERSONAL_NAME
     ))
 }
 
@@ -214,15 +212,16 @@ pub(super) fn move_to_folder(loaded: &mut Profile, name: &str, id: Option<Uuid>)
 fn folder_name(profile: &Profile, name: &str, except: Option<Uuid>) -> Result<String> {
     let name = name.trim();
     if name.is_empty() {
-        return Err(Error::invalid("a folder needs a name"));
+        return Err(Error::invalid(tr!("folder-needs-name")));
     }
     let taken = profile
         .all_folders()
         .any(|f| Some(f.id) != except && f.name.eq_ignore_ascii_case(name));
     if taken {
-        return Err(Error::invalid(format!(
-            "{} already has a folder named `{name}`",
-            profile.label()
+        return Err(Error::invalid(tr!(
+            "folder-name-taken",
+            profile = profile.label(),
+            name = name.to_string()
         )));
     }
     Ok(name.to_owned())

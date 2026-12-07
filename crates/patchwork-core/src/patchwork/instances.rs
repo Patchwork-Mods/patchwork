@@ -20,7 +20,7 @@ use crate::keep::KeepUpToDate;
 use crate::launch::{self, Launch, LaunchOption};
 use crate::profile::{Profile, ProfileRef};
 use crate::settings::{Origin, SettingSpec, SettingState};
-use crate::{Error, Result};
+use crate::{Error, Result, tr};
 
 /// What a profile is set to on this machine only.
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -80,9 +80,9 @@ impl Patchwork {
         let registry = self.registry();
         let game = &registry.game(&loaded.game)?.value;
         if instance == Some(true) && game.instances.is_none() {
-            return Err(Error::invalid(format!(
-                "{} profiles can't have instances of their own",
-                game.name
+            return Err(Error::invalid(tr!(
+                "no-instances",
+                game = game.name.as_str()
             )));
         }
         let was = self.deploy_target(&loaded)?;
@@ -97,14 +97,11 @@ impl Patchwork {
         };
         if was != now && self.is_deployed_to(profile, &was)? {
             let label = loaded.label();
+            let label = label.as_str();
             return Err(self.undeploy_first(
                 &was,
-                format!("{label} is deployed, so where it's deployed to can't change"),
-                &format!(
-                    "{label} is deployed, so it has to come out before it can move between \
-                     the game's folder and an instance of its own. Otherwise Patchwork would \
-                     lose track of its files."
-                ),
+                tr!("instance-change-deployed", profile = label),
+                &tr!("instance-change-deployed-why", profile = label),
             )?);
         }
         fsutil::write_toml(&self.local_settings_file(profile), &settings)
@@ -147,15 +144,17 @@ impl Patchwork {
         let registry = self.registry();
         let game = &registry.game(&loaded.game)?.value;
         if let Some(runner) = runner {
-            return Err(Error::invalid(format!(
-                "patchwork starts {} itself in a profile's own instance, so it can't be run with `{runner}`",
-                game.name
+            return Err(Error::invalid(tr!(
+                "instance-runner",
+                game = game.name.as_str(),
+                runner = runner.to_string()
             )));
         }
         if let Some(option) = option.filter(|o| *o != LaunchDefs::GAME) {
-            return Err(Error::invalid(format!(
-                "{} can't be launched as `{option}` in an instance of its own",
-                game.name
+            return Err(Error::invalid(tr!(
+                "instance-launch-option",
+                game = game.name.as_str(),
+                id = option.to_string()
             )));
         }
         self.plan_provisioned_launch(profile).await
@@ -206,14 +205,15 @@ impl Patchwork {
         message: String,
         why: &str,
     ) -> Result<Error> {
-        let place = self.place_of(target)?;
+        let (place, name) = self.place_of(target)?;
         Ok(Error::blocked(
             message,
-            format!("Mods are deployed to {place}"),
-            format!(
-                "{why} Undeploying takes every file Patchwork put in {place} back out and \
-                 puts back any of the game's own files they replaced. Your profiles stay as \
-                 they are, and you can deploy again afterwards."
+            tr!("deployed-to-title", place = place, name = name.as_str()),
+            tr!(
+                "undeploy-first-detail",
+                why = why,
+                place = place,
+                name = name.as_str()
             ),
             self.undeploy_fix(target)?,
         ))
@@ -241,16 +241,17 @@ impl Patchwork {
         let Fix::Undeploy { game, instance } = undeploy.clone() else {
             unreachable!("undeploy_fix gives an undeploy")
         };
-        let place = self.place_of(target)?;
+        let (place, name) = self.place_of(target)?;
         Ok(Error::blocked_by(
             message,
             Blocker::with_fixes(
-                format!("Mods are deployed to {place}"),
-                format!(
-                    "{why} Patchwork can take every file it put in {place} back out, putting \
-                     back any of the game's own files they replaced, make the change, and then \
-                     deploy {label} again. Or it can just undeploy, and you deploy again when \
-                     you like. Your profiles stay as they are either way."
+                tr!("deployed-to-title", place = place, name = name.as_str()),
+                tr!(
+                    "redeploy-after-detail",
+                    why = why,
+                    place = place,
+                    name = name.as_str(),
+                    profile = label.as_str()
                 ),
                 vec![
                     Fix::Redeploy {
@@ -267,15 +268,13 @@ impl Patchwork {
         ))
     }
 
-    /// What to call `target` in a blocker: the game's folder, or a
-    /// profile's instance.
-    fn place_of(&self, target: &DeployTarget) -> Result<String> {
-        let registry = self.registry();
-        let game = &registry.game(target.game())?.value.name;
+    /// What `target` is for a blocker's `$place` (`game`'s folder, or a
+    /// profile's `instance`), and the `$name` of its game or profile.
+    fn place_of(&self, target: &DeployTarget) -> Result<(&'static str, String)> {
         Ok(match target {
-            DeployTarget::Game(_) => format!("{game}'s folder"),
+            DeployTarget::Game(game) => ("game", self.registry().game(game)?.value.name.clone()),
             DeployTarget::Instance { profile, .. } => {
-                format!("{}'s instance", self.load_profile(profile)?.label())
+                ("instance", self.load_profile(profile)?.label())
             }
         })
     }
@@ -411,9 +410,9 @@ impl Patchwork {
     ) -> Result<()> {
         let Some(runner) = self.profile_runner(profile)? else {
             let loaded = self.load_profile(profile)?;
-            return Err(Error::invalid(format!(
-                "{} isn't started in an instance of its own by patchwork, so it has no runner settings of its own; change the game's instead",
-                loaded.label()
+            return Err(Error::invalid(tr!(
+                "instance-no-runner-settings",
+                profile = loaded.label()
             )));
         };
         let specs: Vec<_> = runner.settings.iter().map(|s| s.spec).collect();

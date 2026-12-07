@@ -13,8 +13,9 @@ use anyhow::{Context, Result};
 use futures_util::future::BoxFuture;
 use jiff::{SignedDuration, Timestamp};
 use patchwork_core::follow::Follows;
+use patchwork_core::i18n::and_list_more;
 use patchwork_core::paths::Paths;
-use patchwork_core::{KnownVersions, Patchwork};
+use patchwork_core::{KnownVersions, Patchwork, tr};
 use serde::{Deserialize, Serialize};
 
 use crate::task::{Cx, Every, Job, Schedule};
@@ -81,16 +82,16 @@ impl Job for Updates {
         "updates"
     }
 
-    fn description(&self) -> &'static str {
-        "Automatic mod update checks"
+    fn description(&self) -> String {
+        tr!("task-updates")
     }
 
     fn default_enabled(&self) -> bool {
         true
     }
 
-    fn notifies(&self) -> Option<&'static str> {
-        Some("Notify me about mods I follow")
+    fn notifies(&self) -> Option<String> {
+        Some(tr!("task-updates-notify"))
     }
 
     fn schedule(&self) -> Box<dyn Schedule> {
@@ -108,22 +109,24 @@ impl Job for Updates {
                 .collect();
             match new.len() {
                 0 => {}
-                1 => cx.record(format!(
-                    "{}: {} can be updated to {}",
-                    new[0].label, new[0].name, new[0].newer
+                1 => cx.record(tr!(
+                    "updates-found-one",
+                    profile = new[0].label.as_str(),
+                    name = new[0].name.as_str(),
+                    version = new[0].newer.as_str()
                 )),
-                n => cx.record(format!("{n} mods can be updated")),
+                n => cx.record(tr!("updates-found", count = n)),
             }
             if !found.failed.is_empty() {
-                cx.record_error(format!(
-                    "couldn't check {} mod(s), such as {}",
-                    found.failed.len(),
-                    found.failed[0]
+                cx.record_error(tr!(
+                    "updates-check-failed",
+                    count = found.failed.len(),
+                    name = found.failed[0].as_str()
                 ));
             }
             save_found(cx.paths(), &found)?;
             let follows = Follows::load(cx.paths()).unwrap_or_else(|e| {
-                cx.record_error(format!("couldn't read the mods you follow: {e:#}"));
+                cx.record_error(tr!("updates-follows-failed", error = format!("{e:#}")));
                 Follows::default()
             });
             if let Some((summary, body)) = notification(&new, &follows) {
@@ -156,31 +159,27 @@ fn notification(new: &[&Update], follows: &Follows) -> Option<(String, String)> 
     match mods.as_slice() {
         [] => None,
         [(u, labels)] => Some((
-            format!("{} {} is out", u.name, u.newer),
-            format!("It can be updated in {}.", list(labels)),
+            tr!(
+                "updates-out",
+                name = u.name.as_str(),
+                version = u.newer.as_str()
+            ),
+            tr!("updates-out-detail", profiles = list(labels)),
         )),
         _ => {
             let names: Vec<&str> = mods.iter().map(|(u, _)| u.name.as_str()).collect();
             Some((
-                format!("{} mods you follow have updates", mods.len()),
-                format!("{}.", list(&names)),
+                tr!("updates-out-many", count = mods.len()),
+                tr!("updates-out-many-detail", names = list(&names)),
             ))
         }
     }
 }
 
-/// "a", "a and b", "a, b and c", or "a, b, c and 2 more".
+/// "a", "a and b", "a, b and c", or "a, b, c and 2 more", in the language
+/// in use.
 pub(crate) fn list(items: &[&str]) -> String {
-    match items {
-        [] => String::new(),
-        [one] => (*one).to_owned(),
-        _ if items.len() > NAMED => format!(
-            "{} and {} more",
-            items[..NAMED].join(", "),
-            items.len() - NAMED
-        ),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
-    }
+    and_list_more(items, NAMED)
 }
 
 /// Fetches the versions of each profile's mods, one at a time to go easy

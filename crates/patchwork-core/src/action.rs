@@ -17,7 +17,7 @@ use serde::Serialize;
 use crate::deploy::{GameFiles, InstalledMod};
 use crate::game::GameDef;
 use crate::list::{List, ListEntry};
-use crate::{Error, Result};
+use crate::{Error, Result, tr};
 
 /// Something to run once, registered with
 /// [`Registrar::action`](crate::ext::Registrar::action).
@@ -147,7 +147,7 @@ impl<'a> ActionContext<'a> {
             .find(|l| l.id == id)
             .ok_or_else(|| Error::Extension {
                 id: self.ext.to_owned(),
-                message: format!("{} doesn't have the `{id}` list on", self.game.name),
+                message: tr!("list-not-on", game = self.game.name.as_str(), id = id),
             })
     }
 

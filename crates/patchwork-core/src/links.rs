@@ -20,7 +20,7 @@ use serde::Deserialize;
 
 use crate::registry::Registry;
 use crate::source::{ArtifactFormat, ArtifactLocation};
-use crate::{Error, Result};
+use crate::{Error, Result, tr};
 
 /// The registry kind hosts are under.
 pub const KIND: &str = "hosts";
@@ -167,10 +167,10 @@ impl FolderLink {
             });
         }
         if entries.is_empty() {
-            return Err(Error::invalid(format!(
-                "couldn't find any files in {}; it may be empty or private, or {} may have \
-                 changed its pages",
-                self.link, self.host.name
+            return Err(Error::invalid(tr!(
+                "link-no-files",
+                link = self.link.to_string(),
+                host = self.host.name.as_str()
             )));
         }
         Ok(Folder { entries })
@@ -242,15 +242,21 @@ impl HostLink {
                 .iter()
                 .find_map(|re| re.captures(&body).and_then(|caps| found_url(&caps)))
                 .ok_or_else(|| {
-                    Error::invalid(format!(
-                        "couldn't find the download on {page}; {} may have changed its pages",
-                        self.host.name
+                    Error::invalid(tr!(
+                        "link-no-download",
+                        page = page.to_string(),
+                        host = self.host.name.as_str()
                     ))
                 })?;
             let next = reqwest::Url::parse(&final_url)
                 .and_then(|base| base.join(&next))
                 .map_err(|e| {
-                    Error::invalid(format!("{} links to `{next}`: {e}", self.host.name))
+                    Error::invalid(tr!(
+                        "link-bad-next",
+                        host = self.host.name.as_str(),
+                        link = next.to_string(),
+                        error = e.to_string()
+                    ))
                 })?;
             found = Some(next.to_string());
             vars.insert("found".to_owned(), next.to_string());
@@ -294,10 +300,10 @@ impl HostLink {
                 .map(str::to_owned)
         };
         if crate::is_web_page(&response) {
-            return Err(Error::invalid(format!(
-                "{} sent a web page instead of the file at {}; it may need a sign-in, or be \
-                 out of downloads for now",
-                self.host.name, self.link
+            return Err(Error::invalid(tr!(
+                "link-web-page",
+                host = self.host.name.as_str(),
+                link = self.link.to_string()
             )));
         }
         let name = header(reqwest::header::CONTENT_DISPOSITION)
@@ -309,9 +315,9 @@ impl HostLink {
                 .file_name()
             });
         if name.is_empty() {
-            return Err(Error::invalid(format!(
-                "couldn't tell what file {} is",
-                self.link
+            return Err(Error::invalid(tr!(
+                "link-no-name",
+                link = self.link.to_string()
             )));
         }
         Ok(name)
@@ -600,8 +606,13 @@ fn with_query(url: &str, query: &BTreeMap<String, String>) -> Result<String> {
     if query.is_empty() {
         return Ok(url.to_owned());
     }
-    let mut parsed = reqwest::Url::parse(url)
-        .map_err(|e| Error::invalid(format!("`{url}` isn't a link: {e}")))?;
+    let mut parsed = reqwest::Url::parse(url).map_err(|e| {
+        Error::invalid(tr!(
+            "not-a-link",
+            url = url.to_string(),
+            error = e.to_string()
+        ))
+    })?;
     let kept: Vec<(String, String)> = parsed
         .query_pairs()
         .filter(|(k, _)| !query.contains_key(k.as_ref()))

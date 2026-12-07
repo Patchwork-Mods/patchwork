@@ -15,12 +15,13 @@ use crate::ConfigFileInfo;
 use crate::config::{FileEdits, overlay, same_dest};
 use crate::error::IoContext;
 use crate::fsutil;
+use crate::i18n::and_list;
 use crate::lock::mod_key;
 use crate::profile::{Folder, Include, Linked, Profile, ProfileMod, ProfileRef};
 use crate::set::{
     FolderSource, OtherFolder, SET_SCHEMA, Set, merge_config, own_config, unused_name,
 };
-use crate::{Error, Result};
+use crate::{Error, Result, tr};
 
 impl Patchwork {
     /// The set of `game` that `query` names, by name (ignoring case) or by
@@ -29,7 +30,13 @@ impl Patchwork {
         self.sets(game)?
             .into_iter()
             .find(|s| s.name.eq_ignore_ascii_case(query) || s.id.to_string() == query)
-            .ok_or_else(|| Error::invalid(format!("{game} has no set named `{query}`")))
+            .ok_or_else(|| {
+                Error::invalid(tr!(
+                    "set-not-found",
+                    game = game.to_string(),
+                    name = query.to_string()
+                ))
+            })
     }
 
     /// Renames a set, for every profile that includes it.
@@ -50,10 +57,11 @@ impl Patchwork {
         let set = self.load_set(id)?.ok_or_else(|| no_such_set(id))?;
         if let Some(including) = self.includers()?.remove(&id) {
             let labels: Vec<&str> = including.iter().map(|(_, l)| l.as_str()).collect();
-            return Err(Error::invalid(format!(
-                "{} is still included by {}; unlink it from them first",
-                set.name,
-                labels.join(", ")
+            return Err(Error::invalid(tr!(
+                "set-still-included",
+                set = set.name.as_str(),
+                profiles = and_list(&labels),
+                count = labels.len()
             )));
         }
         let dir = self.paths.sets().join(id.to_string());
@@ -72,7 +80,10 @@ impl Patchwork {
         let mut loaded = self.load_profile(profile)?;
         let found = loaded.find_folder(folder)?.clone();
         if loaded.include(found.id).is_some() {
-            return Err(Error::invalid(format!("{} is already a set", found.name)));
+            return Err(Error::invalid(tr!(
+                "set-already",
+                name = found.name.as_str()
+            )));
         }
         if found.optional {
             return Err(optional_folder(&loaded, &found));
@@ -212,22 +223,23 @@ impl Patchwork {
             } => {
                 let from = ProfileRef { uuid: from };
                 if from == *profile {
-                    return Err(Error::invalid("that's this profile's own folder"));
+                    return Err(Error::invalid(tr!("folder-own")));
                 }
                 let source = self.load_profile(&from)?;
                 let loaded = self.load_profile(profile)?;
                 if source.game != loaded.game {
-                    return Err(Error::invalid(format!(
-                        "{} is a profile for {}, not {}",
-                        source.label(),
-                        source.game,
-                        loaded.game
+                    return Err(Error::invalid(tr!(
+                        "profile-other-game",
+                        profile = source.label(),
+                        theirs = source.game.as_str(),
+                        game = loaded.game.as_str()
                     )));
                 }
                 let Some(found) = source.folders.iter().find(|f| f.id == folder) else {
-                    return Err(Error::invalid(format!(
-                        "{} has no folder of its own with id {folder}",
-                        source.label()
+                    return Err(Error::invalid(tr!(
+                        "folder-not-found-id",
+                        profile = source.label(),
+                        id = folder.to_string()
                     )));
                 };
                 if !link {
@@ -284,24 +296,27 @@ impl Patchwork {
         let mut loaded = self.load_profile(profile)?;
         let set = self.load_set(id)?.ok_or_else(|| no_such_set(id))?;
         if set.game != loaded.game {
-            return Err(Error::invalid(format!(
-                "{} is a set for {}, not {}",
-                set.name, set.game, loaded.game
+            return Err(Error::invalid(tr!(
+                "set-other-game",
+                set = set.name.as_str(),
+                theirs = set.game.as_str(),
+                game = loaded.game.as_str()
             )));
         }
         if loaded.include(id).is_some() {
-            return Err(Error::invalid(format!(
-                "{} already includes {}",
-                loaded.label(),
-                set.name
+            return Err(Error::invalid(tr!(
+                "set-already-included",
+                profile = loaded.label(),
+                set = set.name.as_str()
             )));
         }
         if let Some(name) = after
             && loaded.find(name).is_none_or(|m| loaded.is_linked(m))
         {
-            return Err(Error::invalid(format!(
-                "{} has no mod of its own named `{name}`",
-                loaded.label()
+            return Err(Error::invalid(tr!(
+                "no-own-mod",
+                profile = loaded.label(),
+                name = name.to_string()
             )));
         }
         let after = match after {
@@ -329,7 +344,13 @@ impl Patchwork {
             .includes
             .iter_mut()
             .find(|i| i.set == id)
-            .ok_or_else(|| Error::invalid(format!("{label} doesn't include the set {id}")))?;
+            .ok_or_else(|| {
+                Error::invalid(tr!(
+                    "set-not-included",
+                    profile = label.to_string(),
+                    id = id.to_string()
+                ))
+            })?;
         if include.personal {
             return Ok(());
         }
@@ -352,9 +373,11 @@ impl Patchwork {
     fn copy_set_in(&self, profile: &ProfileRef, set: Set) -> Result<()> {
         let mut loaded = self.load_profile(profile)?;
         if set.game != loaded.game {
-            return Err(Error::invalid(format!(
-                "{} is a set for {}, not {}",
-                set.name, set.game, loaded.game
+            return Err(Error::invalid(tr!(
+                "set-other-game",
+                set = set.name.as_str(),
+                theirs = set.game.as_str(),
+                game = loaded.game.as_str()
             )));
         }
         let folder = Folder::new(&folder_name(&loaded, &set.name));
@@ -390,9 +413,10 @@ impl Patchwork {
     pub fn unlink_set(&self, profile: &ProfileRef, id: Uuid, keep: bool) -> Result<()> {
         let mut loaded = self.load_profile(profile)?;
         let Some(at) = loaded.includes.iter().position(|i| i.set == id) else {
-            return Err(Error::invalid(format!(
-                "{} doesn't include the set {id}",
-                loaded.label()
+            return Err(Error::invalid(tr!(
+                "set-not-included",
+                profile = loaded.label(),
+                id = id.to_string()
             )));
         };
         let own = own_config(&loaded);
@@ -438,15 +462,17 @@ impl Patchwork {
     pub(super) fn set_name(&self, game: &str, name: &str, except: Option<Uuid>) -> Result<String> {
         let name = name.trim();
         if name.is_empty() {
-            return Err(Error::invalid("a set needs a name"));
+            return Err(Error::invalid(tr!("set-needs-name")));
         }
         let taken = self
             .sets(game)?
             .iter()
             .any(|s| Some(s.id) != except && s.name.eq_ignore_ascii_case(name));
         if taken {
-            return Err(Error::invalid(format!(
-                "{game} already has a set named `{name}`"
+            return Err(Error::invalid(tr!(
+                "set-name-taken",
+                game = game.to_string(),
+                name = name.to_string()
             )));
         }
         Ok(name.to_owned())
@@ -626,7 +652,7 @@ struct Includes {
 }
 
 fn no_such_set(id: Uuid) -> Error {
-    Error::invalid(format!("there's no set with id {id}"))
+    Error::invalid(tr!("set-no-id", id = id.to_string()))
 }
 
 /// `folder` of `profile` (as loaded) as a set of the same name: its mods,

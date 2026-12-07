@@ -16,7 +16,7 @@ use crate::fsutil;
 use crate::issue::{Issue, IssueKind, Severity};
 use crate::keep::{self, KeepOutcome, KeepRecord, KeepUpToDate, KeptUpdate, SkippedUpdate};
 use crate::profile::ProfileRef;
-use crate::{DeployStatus, Error, Result};
+use crate::{DeployStatus, Error, Result, tr};
 
 /// How many mods' versions [`Patchwork::available_updates`] fetches at
 /// once.
@@ -444,7 +444,7 @@ impl Patchwork {
                 Some(Issue {
                     severity: Severity::Error,
                     mods: Vec::new(),
-                    message: format!("It isn't being kept up to date: {}", blocker.title),
+                    message: tr!("issue-keep-held-back", title = blocker.title.as_str()),
                     kind: IssueKind::KeepUpToDate {
                         title: blocker.title,
                         detail: blocker.detail,
@@ -456,13 +456,10 @@ impl Patchwork {
             KeepOutcome::Failed { error } => Some(Issue {
                 severity: Severity::Error,
                 mods: Vec::new(),
-                message: format!("It isn't being kept up to date: deploying failed: {error}"),
+                message: tr!("issue-keep-failed", error = error.as_str()),
                 kind: IssueKind::KeepUpToDate {
-                    title: "Deploying it failed".to_owned(),
-                    detail: format!(
-                        "Patchwork tried to deploy it to keep it up to date, but that failed \
-                         partway: {error}. It won't try again by itself until it's deployed."
-                    ),
+                    title: tr!("issue-keep-failed-title"),
+                    detail: tr!("issue-keep-failed-detail", error = error.as_str()),
                 },
                 fix: Some(Fix::Deploy),
                 other_fixes: Vec::new(),
@@ -491,17 +488,22 @@ fn skipped_issue(s: &SkippedUpdate) -> Issue {
         }
         _ => (Some(update), Vec::new()),
     };
-    let to =
-        s.to.as_deref()
-            .map(|v| format!(" to {v}"))
-            .unwrap_or_default();
     Issue {
         severity: Severity::Warning,
         mods: vec![s.name.clone()],
-        message: format!(
-            "{} couldn't be updated{to} automatically, so it was left as it is: {}",
-            s.name, s.error
-        ),
+        message: match &s.to {
+            Some(to) => tr!(
+                "issue-update-skipped-to",
+                name = s.name.as_str(),
+                version = to.as_str(),
+                error = s.error.as_str()
+            ),
+            None => tr!(
+                "issue-update-skipped",
+                name = s.name.as_str(),
+                error = s.error.as_str()
+            ),
+        },
         kind: IssueKind::UpdateSkipped {
             key: s.key.clone(),
             to: s.to.clone(),
@@ -515,18 +517,15 @@ fn skipped_issue(s: &SkippedUpdate) -> Issue {
 /// own, or that something else put there) out of the way, which keeping
 /// `label` up to date won't do by itself.
 fn moves_files(label: &str, moved: &[String]) -> Blocker {
-    let what = match moved {
-        [one] => format!("`{one}`"),
-        [first, rest @ ..] => format!("{} files, like `{first}`,", rest.len() + 1),
-        [] => "files".to_owned(),
-    };
-    Blocker::new(
-        "Deploying would move files out of the way",
-        format!(
-            "{label} wasn't deployed again to keep it up to date because {what} that \
-             Patchwork didn't put there would have to be moved out of the way first. \
-             Deploy it to go ahead: they're kept, and put back when it's undeployed."
+    let detail = match moved {
+        [one] => tr!("keep-moves-file", profile = label, file = one.as_str()),
+        [first, ..] => tr!(
+            "keep-moves-files",
+            profile = label,
+            count = moved.len(),
+            file = first.as_str()
         ),
-        Fix::Deploy,
-    )
+        [] => tr!("keep-moves-files", profile = label, count = 0),
+    };
+    Blocker::new(tr!("keep-moves-files-title"), detail, Fix::Deploy)
 }

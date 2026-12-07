@@ -18,7 +18,7 @@ use crate::lock::mod_key;
 use crate::profile::{ProfileMod, ProfileRef};
 use crate::share::sanitize_name;
 use crate::source::ModSpec;
-use crate::{Error, Result};
+use crate::{Error, Result, tr};
 
 /// What [`Patchwork::run_tool`] did.
 #[derive(Debug, Clone, Serialize)]
@@ -213,9 +213,10 @@ impl Patchwork {
         if let Some(m) = &existing
             && !self.is_captured(m, &dir)?
         {
-            return Err(Error::invalid(format!(
-                "{} already has a mod named `{name}` that wasn't captured; pick another name",
-                loaded.label()
+            return Err(Error::invalid(tr!(
+                "capture-name-taken",
+                profile = loaded.label(),
+                name = name.to_string()
             )));
         }
         Ok((dir, existing))
@@ -228,22 +229,22 @@ impl Patchwork {
         let registry = self.registry();
         let game = &registry.game(&loaded.game)?.value;
         let Some(def) = game.capture.clone() else {
-            return Err(Error::invalid(format!(
-                "patchwork doesn't know where tools write files for {}",
-                game.name
+            return Err(Error::invalid(tr!(
+                "capture-unknown",
+                game = game.name.as_str()
             )));
         };
         let state = self.deploy_state(&self.deploy_target(&loaded)?)?;
         if state.profile.as_deref() != Some(&profile.to_string()) {
-            return Err(Error::invalid(format!(
-                "{} isn't deployed; deploy it, run the tool, then capture what it made",
-                loaded.label()
+            return Err(Error::invalid(tr!(
+                "capture-not-deployed",
+                profile = loaded.label()
             )));
         }
         if state.baseline.is_none() {
-            return Err(Error::invalid(format!(
-                "patchwork doesn't know yet what was in the game's folder before; deploy {} again, then run the tool",
-                loaded.label()
+            return Err(Error::invalid(tr!(
+                "capture-no-baseline",
+                profile = loaded.label()
             )));
         }
         Ok((def, state))

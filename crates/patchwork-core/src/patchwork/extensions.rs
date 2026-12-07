@@ -8,7 +8,7 @@ use super::Patchwork;
 use crate::ext::{self, ExtTables, Extension, StateOf};
 use crate::game::GameDef;
 use crate::profile::{Profile, ProfileRef, no_such_mod};
-use crate::{Error, Result};
+use crate::{Error, Result, tr};
 
 impl Patchwork {
     /// The ids of the extensions this build has, in order.
@@ -99,16 +99,15 @@ impl Patchwork {
     /// Extension `id`, if it's on for `loaded`'s game.
     fn extension_on(&self, loaded: &Profile, id: &str) -> Result<&dyn Extension> {
         let Some(extension) = self.extensions.get(id) else {
-            return Err(Error::invalid(format!(
-                "this build of patchwork doesn't include the `{id}` extension"
-            )));
+            return Err(Error::invalid(tr!("ext-missing", id = id.to_string())));
         };
         let registry = self.registry();
         let def = &registry.game(&loaded.game)?.value;
         if !def.ext.contains_key(id) {
-            return Err(Error::invalid(format!(
-                "the `{id}` extension isn't on for {}; its definition needs an `[ext.{id}]` table",
-                def.name
+            return Err(Error::invalid(tr!(
+                "ext-not-on",
+                id = id.to_string(),
+                game = def.name.as_str()
             )));
         }
         Ok(extension.as_ref())

@@ -8,7 +8,6 @@ use std::str::FromStr;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
-use crate::Result;
 use crate::changelog::ChangelogEntry;
 use crate::compat::{EnvSupport, GameVersions};
 use crate::environment::GameEnv;
@@ -18,6 +17,7 @@ use crate::order::SortField;
 use crate::search::{Category, ModSummary, SearchPage, SearchQuery, SearchSort};
 use crate::settings::SettingSpec;
 use crate::versions::{Channel, Versions};
+use crate::{Result, tr};
 
 /// Where the host should fetch an artifact from. Sources only describe this;
 /// the host does the fetching, hashing and storing.
@@ -482,7 +482,7 @@ pub trait Source: Send + Sync {
     async fn download(&self, _ctx: &SourceContext<'_>, _id: &str, _file: &str) -> Result<Download> {
         Err(crate::Error::Source {
             source_id: self.id().to_owned(),
-            message: "has no downloads of its own".to_owned(),
+            message: tr!("source-no-downloads"),
         })
     }
 
@@ -529,7 +529,7 @@ pub trait Source: Send + Sync {
     async fn versions(&self, _ctx: &SourceContext<'_>, _id: &str) -> Result<Versions> {
         Err(crate::Error::Source {
             source_id: self.id().to_owned(),
-            message: "can't list versions".to_owned(),
+            message: tr!("source-no-versions"),
         })
     }
 
@@ -624,7 +624,7 @@ pub trait Source: Send + Sync {
     async fn search(&self, _ctx: &SourceContext<'_>, _query: &SearchQuery) -> Result<SearchPage> {
         Err(crate::Error::Source {
             source_id: self.id().to_owned(),
-            message: "can't be searched".to_owned(),
+            message: tr!("source-no-search"),
         })
     }
 }

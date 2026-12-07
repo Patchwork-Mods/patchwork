@@ -36,7 +36,7 @@ use crate::error::IoContext;
 use crate::game::FilePattern;
 use crate::options::{Answer, Group, Value};
 use crate::relpath::RelPath;
-use crate::{Error, Result};
+use crate::{Error, Result, tr};
 
 /// Reads and writes one kind of config file, registered with
 /// [`Registrar::config_format`](crate::ext::Registrar::config_format) as
@@ -545,7 +545,7 @@ pub fn checked_edits(contents: &Contents, edits: &Edits) -> (Edits, Vec<String>)
         for (id, value) in values {
             let field = contents.field(group_id, id);
             let Some(field) = field else {
-                problems.push(format!("there's no setting `{group_id}/{id}`"));
+                problems.push(tr!("config-no-setting", id = format!("{group_id}/{id}")));
                 continue;
             };
             match field.check(value) {

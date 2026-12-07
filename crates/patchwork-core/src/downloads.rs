@@ -31,7 +31,7 @@ use crate::error::IoContext;
 use crate::event::Silent;
 use crate::event::{Event, Reporter};
 use crate::source::SourceFile;
-use crate::{Error, Result, fsutil};
+use crate::{Error, Result, fsutil, tr};
 
 /// How many downloads the history keeps.
 pub const HISTORY_LIMIT: usize = 200;
@@ -379,9 +379,9 @@ async fn download_into(
     // No mod is a web page; this is a link to a folder or a mod's page, or
     // a host wanting a sign-in.
     if crate::is_web_page(&response) {
-        return Err(Error::invalid(format!(
-            "{url} sent a web page instead of a file; it may need a sign-in, or link to a \
-             page about the file rather than the file itself"
+        return Err(Error::invalid(tr!(
+            "download-web-page",
+            url = url.to_string()
         )));
     }
     let dest = target.path();
@@ -402,8 +402,9 @@ async fn download_into(
     } else {
         if response.status() == StatusCode::PARTIAL_CONTENT {
             // a part that doesn't start where ours ends is no use
-            return Err(Error::invalid(format!(
-                "{url} sent part of the file that doesn't follow on from what was downloaded"
+            return Err(Error::invalid(tr!(
+                "download-bad-resume",
+                url = url.to_string()
             )));
         }
         stats.total = response.content_length();
@@ -437,8 +438,9 @@ async fn download_into(
     file.flush().at(dest)?;
     progress(stats.bytes);
     if total.is_some_and(|total| stats.bytes < total) {
-        return Err(Error::invalid(format!(
-            "the download from {url} stopped before the end of the file"
+        return Err(Error::invalid(tr!(
+            "download-cut-short",
+            url = url.to_string()
         )));
     }
     Ok(())

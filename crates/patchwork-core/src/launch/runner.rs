@@ -22,9 +22,10 @@ use super::{Launch, PrefixOverrides, Setup, Via, is_proton_prefix, steam_command
 use crate::deploy::Os;
 use crate::fix::Blocker;
 use crate::game::GameDef;
+use crate::i18n::and_list;
 use crate::registry::Registry;
 use crate::settings::{SettingKind, SettingSpec, SettingState};
-use crate::{Error, Result};
+use crate::{Error, Result, tr};
 
 /// The registry kind that [`Template`]s are kept under.
 pub const KIND: &str = "runners";
@@ -85,9 +86,9 @@ impl Fit {
     }
 
     /// [`Fit::Blocked`] until `game` has been started from Steam once, to
-    /// set up `what`.
+    /// set up `what` (see `steam-once-detail`).
     fn start_from_steam(why: String, game: &str, what: &str) -> Fit {
-        Fit::Blocked(why, Box::new(super::start_from_steam(game, what)))
+        Fit::Blocked(why, Box::new(super::start_from_steam(Some(game), what)))
     }
 }
 
@@ -116,9 +117,10 @@ pub struct RunContext<'a> {
 impl RunContext<'_> {
     fn exe(&self) -> std::result::Result<&Path, Fit> {
         self.exe.as_deref().ok_or_else(|| {
-            Fit::Missing(format!(
-                "patchwork doesn't know which file starts {}; its definition needs `exe` in `[launch.{}]` or `[detect]`",
-                self.game.name, self.option
+            Fit::Missing(tr!(
+                "run-no-exe",
+                game = self.game.name.as_str(),
+                option = self.option.to_string()
             ))
         })
     }
@@ -137,9 +139,10 @@ impl RunContext<'_> {
         if self.needs_wine(exe) {
             Ok(exe)
         } else {
-            Err(Fit::Unsuited(format!(
-                "{runner} is for running Windows programs on other systems, which {} isn't",
-                exe.display()
+            Err(Fit::Unsuited(tr!(
+                "run-not-windows",
+                runner = runner,
+                path = exe.display().to_string()
             )))
         }
     }
@@ -152,13 +155,13 @@ impl RunContext<'_> {
         let game = &self.game.name;
         let id = &self.game.id;
         Fit::Missing(if self.setup.steam.is_none() {
-            format!(
-                "{game} is a Windows game that isn't from Steam, so patchwork needs to know which Wine prefix it runs in: `patchwork game set {id} prefix <path>`"
+            tr!(
+                "run-needs-prefix-not-steam",
+                game = game.as_str(),
+                id = id.as_str()
             )
         } else {
-            format!(
-                "patchwork needs to know which Wine prefix {game} runs in: `patchwork game set {id} prefix <path>`"
-            )
+            tr!("run-needs-prefix", game = game.as_str(), id = id.as_str())
         })
     }
 
@@ -244,7 +247,7 @@ impl<'a> Runners<'a> {
             "proton" => Arc::new(Proton),
             "wine" => Arc::new(Wine),
             super::java::ID => Arc::new(super::java::Java),
-            _ => return Err(Error::invalid(format!("no runner named `{id}`"))),
+            _ => return Err(Error::invalid(tr!("no-runner", id = id.to_string()))),
         })
     }
 
@@ -289,7 +292,9 @@ impl<'a> Runners<'a> {
         Err(missing
             .or(unsuited)
             .map(Fit::into_error)
-            .unwrap_or_else(|| Error::invalid(format!("nothing can run {}", ctx.game.name))))
+            .unwrap_or_else(|| {
+                Error::invalid(tr!("nothing-can-run", game = ctx.game.name.as_str()))
+            }))
     }
 }
 
@@ -306,34 +311,29 @@ struct SteamCommand {
 impl Steam {
     fn find(ctx: &RunContext<'_>) -> std::result::Result<SteamCommand, Fit> {
         let Some(steam) = &ctx.setup.steam else {
-            return Err(Fit::Unsuited(format!(
-                "{} wasn't installed by Steam",
-                ctx.game.name
+            return Err(Fit::Unsuited(tr!(
+                "run-not-steam",
+                game = ctx.game.name.as_str()
             )));
         };
         // Steam can't be asked to start another exe or set variables
         if ctx.custom {
-            return Err(Fit::Unsuited(
-                "Steam can only start a game's usual exe, without changing its environment"
-                    .to_owned(),
-            ));
+            return Err(Fit::Unsuited(tr!("run-steam-custom")));
         }
         let prefix_overrides = if ctx.overrides.is_empty() {
             None
         } else {
             let prefix = ctx.setup.prefix.clone().ok_or_else(|| {
                 let game = &ctx.game.name;
+                let dlls: Vec<String> = ctx.overrides.iter().map(|d| format!("{d}.dll")).collect();
                 Fit::start_from_steam(
-                    format!(
-                        "can't find {game}'s Proton prefix, where Wine has to be told to load its mods' {}; start it from Steam once so Proton sets it up, then try again",
-                        ctx.overrides
-                            .iter()
-                            .map(|d| format!("{d}.dll"))
-                            .collect::<Vec<_>>()
-                            .join(", ")
+                    tr!(
+                        "run-no-proton-prefix",
+                        game = game.as_str(),
+                        dlls = and_list(&dlls)
                     ),
                     game,
-                    "patchwork can't find the Wine prefix its mods have to be loaded in",
+                    "overrides",
                 )
             })?;
             Some(PrefixOverrides {
@@ -389,9 +389,9 @@ impl Native {
     fn find<'a>(ctx: &'a RunContext<'_>) -> std::result::Result<&'a Path, Fit> {
         let exe = ctx.exe()?;
         if ctx.needs_wine(exe) {
-            return Err(Fit::Unsuited(format!(
-                "{} is a Windows program, so it can't run by itself here",
-                exe.display()
+            return Err(Fit::Unsuited(tr!(
+                "run-windows-exe",
+                path = exe.display().to_string()
             )));
         }
         Ok(exe)
@@ -445,8 +445,9 @@ impl Proton {
         let setup = ctx.setup;
         let game = &ctx.game.name;
         if setup.steam.is_none() {
-            return Err(Fit::Unsuited(format!(
-                "patchwork only knows which Proton runs games from Steam, which {game} isn't"
+            return Err(Fit::Unsuited(tr!(
+                "run-proton-not-steam",
+                game = game.as_str()
             )));
         }
         let (Some(prefix), Some(proton)) = (&setup.prefix, &setup.proton) else {
@@ -456,28 +457,28 @@ impl Proton {
                 .as_deref()
                 .is_some_and(|p| !is_proton_prefix(p))
             {
-                return Err(Fit::Unsuited(format!(
-                    "{game} uses a Wine prefix Proton didn't make"
+                return Err(Fit::Unsuited(tr!(
+                    "run-not-proton-prefix",
+                    game = game.as_str()
                 )));
             }
             return Err(Fit::start_from_steam(
-                format!(
-                    "can't find which Proton runs {game}; start it from Steam once so Proton sets it up, then try again"
-                ),
+                tr!("run-no-proton", game = game.as_str()),
                 game,
-                "patchwork can't tell which Proton it uses or where its Wine prefix is",
+                "proton",
             ));
         };
         if setup.setting(PROTON, PROTON_FOLDER.key).is_some() && !proton.join("proton").is_file() {
-            return Err(Fit::Missing(format!(
-                "there's no Proton in {}, which {game}'s settings say to use",
-                proton.display()
+            return Err(Fit::Missing(tr!(
+                "run-proton-missing",
+                path = proton.display().to_string(),
+                game = game.as_str()
             )));
         }
         let client = setup.steam_client.as_deref().ok_or_else(|| {
-            Fit::Missing(format!(
-                "can't find the Steam install that has {}, which Proton needs",
-                setup.install.display()
+            Fit::Missing(tr!(
+                "run-no-steam-client",
+                path = setup.install.display().to_string()
             ))
         })?;
         let runtime = match &setup.runtime {
@@ -485,12 +486,14 @@ impl Proton {
             Some((_, Some(runtime))) => Some(runtime.as_path()),
             Some((app, None)) => {
                 return Err(Fit::start_from_steam(
-                    format!(
-                        "{} needs the Steam Linux Runtime (Steam app {app}) to run in, and it isn't installed; start {game} from Steam once so it installs it",
-                        proton.display(),
+                    tr!(
+                        "run-no-runtime",
+                        path = proton.display().to_string(),
+                        app = app.to_string(),
+                        game = game.as_str()
                     ),
                     game,
-                    "the Steam Linux Runtime its Proton runs in isn't installed",
+                    "runtime",
                 ));
             }
         };
@@ -582,17 +585,18 @@ impl Wine {
             return Err(ctx.needs_prefix());
         };
         if ctx.setup.steam.is_some() && is_proton_prefix(prefix) {
-            return Err(Fit::Unsuited(format!(
-                "{} is a prefix Proton made, which Wine shouldn't run things in",
-                prefix.display()
+            return Err(Fit::Unsuited(tr!(
+                "run-wine-proton-prefix",
+                path = prefix.display().to_string()
             )));
         }
         if let Some(program) = ctx.setup.setting(WINE, WINE_PROGRAM.key)
             && !installed(program)
         {
-            return Err(Fit::Missing(format!(
-                "patchwork couldn't find {program}, which {}'s settings say to run it with",
-                ctx.game.name
+            return Err(Fit::Missing(tr!(
+                "run-program-missing",
+                program = program.to_string(),
+                game = ctx.game.name.as_str()
             )));
         }
         Ok((exe, prefix))
@@ -797,10 +801,10 @@ impl Template {
             .filter(|arg| *arg != ARGS)
             .chain(self.def.env.values());
         if self.lacks_setting(&self.def.command[0], vars) {
-            return Some(Fit::Missing(format!(
-                "{} has to be told which program to run, in {}'s settings",
-                self.name(),
-                ctx.game.name
+            return Some(Fit::Missing(tr!(
+                "run-needs-program",
+                runner = self.name(),
+                game = ctx.game.name.as_str()
             )));
         }
         for name in texts.flat_map(|text| placeholders(text)) {
@@ -810,10 +814,10 @@ impl Template {
             return Some(match name {
                 "exe" => ctx.exe().err()?,
                 "prefix" => ctx.needs_prefix(),
-                "steam_app" => Fit::Unsuited(format!(
-                    "{} needs a game from Steam, which {} isn't",
-                    self.name(),
-                    ctx.game.name
+                "steam_app" => Fit::Unsuited(tr!(
+                    "run-needs-steam",
+                    runner = self.name(),
+                    game = ctx.game.name.as_str()
                 )),
                 _ => Fit::Unsuited(format!(
                     "runner `{}` uses `${{{name}}}`, which patchwork doesn't know about",

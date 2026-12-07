@@ -9,8 +9,10 @@ use crate::compat::GameVersions;
 use crate::deploy::{Dest, Drift};
 use crate::environment::GameEnv;
 use crate::fix::Fix;
+use crate::i18n::or_list;
 use crate::lock::UnmetRequirement;
 use crate::source::VersionReq;
+use crate::tr;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -117,8 +119,8 @@ pub enum IssueKind {
     UpdateSkipped { key: String, to: Option<String> },
     /// The profile is kept up to date (see [`crate::keep`]), but only while
     /// patchwork's open, since the daemon that does it the rest of the
-    /// time isn't set up to start, is off, or has the task turned off.
-    /// `reason` says which, as a sentence's end.
+    /// time isn't set up to start (`reason` `notInstalled`), is off
+    /// (`off`), or has the task turned off (`taskOff`).
     NotInBackground { reason: String },
     /// The profile includes a shared set that isn't on this machine:
     /// removed, or the profile came from another one.
@@ -181,9 +183,12 @@ impl Issue {
         Issue {
             severity: Severity::Warning,
             mods: vec![name.to_owned()],
-            message: format!(
-                "`{name}` is for {game} {supports}, but {version} is installed; \
-                 look for a version of it that works with {version}"
+            message: tr!(
+                "issue-incompatible-game",
+                name = name,
+                game = game,
+                supports = supports.to_string(),
+                version = version
             ),
             kind: IssueKind::IncompatibleGame {
                 version: version.to_owned(),
@@ -205,10 +210,12 @@ impl Issue {
         Issue {
             severity: Severity::Warning,
             mods: vec![name.to_owned()],
-            message: format!(
-                "`{name}` is for {axis_name} {}, but the profile uses {value}; \
-                 look for a version of it that works with {value}",
-                supports.join(" or ")
+            message: tr!(
+                "issue-incompatible-env",
+                name = name,
+                axis = axis_name,
+                supports = or_list(supports),
+                value = value
             ),
             kind: IssueKind::IncompatibleEnv {
                 axis: axis.to_owned(),
@@ -228,18 +235,19 @@ impl Issue {
         version: Option<&str>,
         mut fixes: Vec<Fix>,
     ) -> Self {
-        let what = match version {
-            Some(version) => format!("`{with}` {version}"),
-            None => format!("`{with}`"),
-        };
         let fix = (!fixes.is_empty()).then(|| fixes.remove(0));
         Issue {
             severity: Severity::Warning,
             mods: vec![name.to_owned(), with.to_owned()],
-            message: format!(
-                "`{name}` says it doesn't work with {what}; the game may crash or \
-                 misbehave with both"
-            ),
+            message: match version {
+                Some(version) => tr!(
+                    "issue-incompatible-mod-version",
+                    name = name,
+                    with = with,
+                    version = version
+                ),
+                None => tr!("issue-incompatible-mod", name = name, with = with),
+            },
             kind: IssueKind::IncompatibleMod {
                 with: with.to_owned(),
             },
@@ -252,10 +260,7 @@ impl Issue {
         Issue {
             severity: Severity::Warning,
             mods: Vec::new(),
-            message: format!(
-                "{game} uses the `{id}` extension, which this build of patchwork doesn't \
-                 include, so some of what it does for {game} is missing"
-            ),
+            message: tr!("issue-missing-extension", game = game, id = id),
             kind: IssueKind::MissingExtension { id: id.to_owned() },
             other_fixes: Vec::new(),
             fix: Some(Fix::UpdatePatchwork),
@@ -266,10 +271,7 @@ impl Issue {
         Issue {
             severity: Severity::Warning,
             mods: Vec::new(),
-            message: format!(
-                "{game} turns off `{name}` of the `{ext}` extension, which doesn't have one; \
-                 check the `off` list in its `[ext.{ext}]`"
-            ),
+            message: tr!("issue-unknown-hook", game = game, ext = ext, name = name),
             kind: IssueKind::UnknownHook {
                 ext: ext.to_owned(),
                 name: name.to_owned(),
@@ -311,10 +313,7 @@ impl Issue {
         Issue {
             severity: Severity::Error,
             mods: vec![name.clone()],
-            message: format!(
-                "`{name}` downloads as a different file now than the one it was locked with, \
-                 most likely because it was repackaged; use the new file to deploy it"
-            ),
+            message: tr!("issue-artifact-changed", name = name.as_str()),
             kind: IssueKind::ArtifactChanged {
                 key: changed.key.clone(),
             },
@@ -329,13 +328,8 @@ impl Issue {
     /// `names` are local mods whose files are on another machine.
     pub fn on_another_pc(names: Vec<String>) -> Self {
         let message = match names.as_slice() {
-            [name] => format!(
-                "`{name}` was added from a file on another PC that hasn't been copied here yet"
-            ),
-            _ => format!(
-                "{} mods were added from files on another PC that haven't been copied here yet",
-                names.len()
-            ),
+            [name] => tr!("issue-on-another-pc-one", name = name.as_str()),
+            _ => tr!("issue-on-another-pc", count = names.len()),
         };
         Issue {
             severity: Severity::Error,
@@ -352,14 +346,19 @@ impl Issue {
     /// frontend, which then shows `blocker` with its own fixes and tries
     /// again once one's applied.
     pub fn download_blocked(blocker: &crate::fix::Blocker, names: Vec<String>) -> Self {
-        let which = match names.as_slice() {
-            [name] => format!("`{name}` can't be downloaded"),
-            _ => format!("{} mods can't be downloaded", names.len()),
+        let title = blocker.title.as_str();
+        let message = match names.as_slice() {
+            [name] => tr!(
+                "issue-download-blocked-one",
+                name = name.as_str(),
+                title = title
+            ),
+            _ => tr!("issue-download-blocked", count = names.len(), title = title),
         };
         Issue {
             severity: Severity::Error,
             mods: names,
-            message: format!("{which}: {}", blocker.title),
+            message,
             kind: IssueKind::DownloadBlocked {
                 title: blocker.title.clone(),
             },
@@ -372,9 +371,11 @@ impl Issue {
         Issue {
             severity: Severity::Warning,
             mods: Vec::new(),
-            message: format!(
-                "{game} has changed since this profile was deployed ({from} -> {to}); \
-                 deploy again, and check that its mods work with this version"
+            message: tr!(
+                "issue-game-changed",
+                game = game,
+                from = from.to_string(),
+                to = to.to_string()
             ),
             kind: IssueKind::GameChanged { from, to },
             other_fixes: Vec::new(),
@@ -385,37 +386,10 @@ impl Issue {
     pub fn files_changed(drifted: &[(Dest, Drift)]) -> Self {
         let missing = drifted.iter().filter(|(_, d)| *d == Drift::Missing).count();
         let changed = drifted.len() - missing;
-        let files = |n: usize| {
-            if n == 1 {
-                "1 file".to_owned()
-            } else {
-                format!("{n} files")
-            }
-        };
-        let what = match (missing, changed) {
-            (0, n) => format!(
-                "{} patchwork deployed {} been replaced",
-                files(n),
-                if n == 1 { "has" } else { "have" }
-            ),
-            (n, 0) => format!(
-                "{} patchwork deployed {} missing",
-                files(n),
-                if n == 1 { "is" } else { "are" }
-            ),
-            (m, c) => format!(
-                "{} patchwork deployed {} missing and {c} replaced",
-                files(m),
-                if m == 1 { "is" } else { "are" }
-            ),
-        };
         Issue {
             severity: Severity::Warning,
             mods: Vec::new(),
-            message: format!(
-                "{what}, most likely by a game update or a check of the game's files; \
-                 deploy again to put them back"
-            ),
+            message: tr!("issue-files-changed", missing = missing, changed = changed),
             kind: IssueKind::FilesChanged { missing, changed },
             other_fixes: Vec::new(),
             fix: Some(Fix::Deploy),

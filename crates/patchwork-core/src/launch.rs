@@ -28,11 +28,12 @@ use crate::deploy::{DeployState, Os};
 use crate::error::IoContext;
 use crate::fix::Blocker;
 use crate::game::{GameDef, LaunchDef, LaunchDefs};
+use crate::i18n::or_list;
 use crate::locate::{self, SteamInstall};
 use crate::patchwork::GameInstall;
 use crate::relpath::RelPath;
 use crate::settings::{Origin, SettingState};
-use crate::{Error, Result};
+use crate::{Error, Result, tr};
 
 pub mod java;
 pub mod runner;
@@ -377,10 +378,11 @@ impl Prepared {
         let chosen = match option {
             Some(id) => options.iter().find(|o| o.id == id).ok_or_else(|| {
                 let ids: Vec<&str> = options.iter().map(|o| o.id.as_str()).collect();
-                Error::invalid(format!(
-                    "{} can't be launched as `{id}`; it can be {}",
-                    game.name,
-                    ids.join(", ")
+                Error::invalid(tr!(
+                    "game-no-launch",
+                    game = game.name.as_str(),
+                    id = id.to_string(),
+                    ids = or_list(&ids)
                 ))
             })?,
             None => options
@@ -389,9 +391,10 @@ impl Prepared {
                 .expect("one option is always the default"),
         };
         if let Some(why) = &chosen.unavailable {
-            return Err(Error::invalid(format!(
-                "can't launch {}: {why}",
-                chosen.name
+            return Err(Error::invalid(tr!(
+                "cant-launch",
+                name = chosen.name.as_str(),
+                why = why.to_string()
             )));
         }
         let def = game.launch.get(&chosen.id).cloned().unwrap_or_default();
@@ -551,7 +554,10 @@ pub fn plan_tool(
     runners: &Runners<'_>,
 ) -> Result<Launch> {
     if !exe.is_file() {
-        return Err(Error::invalid(format!("{} isn't a file", exe.display())));
+        return Err(Error::invalid(tr!(
+            "not-a-file",
+            path = exe.display().to_string()
+        )));
     }
     let env = BTreeMap::new();
     // what the user picked, if it can run tools, which Steam can't
@@ -623,8 +629,7 @@ fn is_proton_prefix(prefix: &Path) -> bool {
 fn steam_command(os: Os, client: Option<&Path>) -> Result<(PathBuf, Vec<String>)> {
     Ok(match os {
         Os::Windows => {
-            let client =
-                client.ok_or_else(|| Error::invalid("can't find where Steam is installed"))?;
+            let client = client.ok_or_else(|| Error::invalid(tr!("steam-not-found")))?;
             (client.join("steam.exe"), Vec::new())
         }
         Os::Macos => (
@@ -757,17 +762,16 @@ pub struct Started {
     pub added_overrides: Vec<String>,
 }
 
-/// What's in the way of running `game` through Proton until it's been
-/// started from Steam once, which sets up `what`. Only the user can do that,
-/// so it's cleared by trying again afterwards.
-fn start_from_steam(game: &str, what: &str) -> Blocker {
+/// What's in the way of running `game` (by name, or `None` for "the
+/// game") through Proton until it's been started from Steam once, which
+/// sets up what `what` says (see `steam-once-detail`). Only the user can do
+/// that, so it's cleared by trying again afterwards.
+fn start_from_steam(game: Option<&str>, what: &str) -> Blocker {
+    let named = if game.is_some() { "yes" } else { "no" };
+    let game = game.unwrap_or_default();
     Blocker::try_again(
-        format!("Start {game} from Steam once"),
-        format!(
-            "{game} runs through Proton, and {what} until it's been started from Steam at \
-             least once. Start it from Steam, close it once it's at its menu, and then try \
-             again."
-        ),
+        tr!("steam-once-title", game = game, named = named),
+        tr!("steam-once-detail", game = game, named = named, what = what),
     )
 }
 
@@ -788,7 +792,7 @@ pub fn add_prefix_overrides(prefix: &Path, dlls: &[String]) -> Result<Vec<String
                     "{} hasn't been set up by Wine yet; start the game from Steam once, then try again",
                     prefix.display()
                 ),
-                start_from_steam("the game", "its Wine prefix isn't set up"),
+                start_from_steam(None, "prefix"),
             ));
         }
         text => text.at(&reg)?,
@@ -894,15 +898,18 @@ impl Launch {
                 }
                 let output = std::fs::read_to_string(log).unwrap_or_default();
                 let excerpt = log_excerpt(&output);
-                return Err(Error::invalid(format!(
-                    "the game didn't start ({status}){}; everything it printed is in {}",
-                    if excerpt.is_empty() {
-                        String::new()
-                    } else {
-                        format!(":\n{}", excerpt.join("\n"))
-                    },
-                    log.display()
-                )));
+                let log = log.display().to_string();
+                let status = status.to_string();
+                return Err(Error::invalid(if excerpt.is_empty() {
+                    tr!("game-didnt-start", status = status, log = log)
+                } else {
+                    tr!(
+                        "game-didnt-start-output",
+                        status = status,
+                        log = log,
+                        output = excerpt.join("\n")
+                    )
+                }));
             }
             std::thread::sleep(Duration::from_millis(100));
         }

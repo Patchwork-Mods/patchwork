@@ -23,7 +23,7 @@ use crate::profile::{Folder, ProfileMod};
 use crate::settings::Settings;
 use crate::source::{Source, SourceContext};
 use crate::versions::Channel;
-use crate::{Error, Result};
+use crate::{Error, Result, tr};
 
 /// A profile on its way to or from another machine. Formats fill in as much
 /// as they can carry; most can't carry everything.
@@ -111,9 +111,8 @@ pub struct FormatContext<'a> {
 impl FormatContext<'_> {
     /// The game, for formats that can't say which game a profile is for.
     pub fn game(&self) -> Result<&GameDef> {
-        self.game.ok_or_else(|| {
-            Error::invalid("couldn't tell which game this profile is for; pass --game")
-        })
+        self.game
+            .ok_or_else(|| Error::invalid(tr!("import-unknown-game")))
     }
 
     /// A source and its context for the current game, if it's registered.

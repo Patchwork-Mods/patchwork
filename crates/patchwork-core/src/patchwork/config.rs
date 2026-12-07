@@ -27,7 +27,7 @@ use crate::personal::{PERSONAL_NAME, Personal};
 use crate::profile::{Include, Profile, ProfileRef};
 use crate::relpath::RelPath;
 use crate::set::{merge_config, own_config, sets_config};
-use crate::{Error, Result, fsutil};
+use crate::{Error, Result, fsutil, tr};
 
 /// A config file whose settings can be changed, from
 /// [`Patchwork::config_files`].
@@ -330,11 +330,7 @@ impl Patchwork {
                     title: path.to_string(),
                     groups,
                 }],
-                summary: Some(match changed {
-                    0 => "No settings changed".to_owned(),
-                    1 => "1 setting changed".to_owned(),
-                    n => format!("{n} settings changed"),
-                }),
+                summary: Some(tr!("config-changed", count = changed)),
                 warnings,
                 answers: config::answers(&wanted),
             },
@@ -497,13 +493,14 @@ impl Patchwork {
                 .unwrap_or_else(|| Personal::new(&loaded.game).set(id)));
         }
         if loaded.include(id).is_none_or(|i| i.linked.is_none()) {
-            return Err(Error::invalid(format!(
-                "{} doesn't include the set {id}",
-                loaded.label()
+            return Err(Error::invalid(tr!(
+                "set-not-included",
+                profile = loaded.label(),
+                id = id.to_string()
             )));
         }
         self.load_set(id)?
-            .ok_or_else(|| Error::invalid(format!("there's no set with id {id}")))
+            .ok_or_else(|| Error::invalid(tr!("set-no-id", id = id.to_string())))
     }
 
     /// Reads settings the game changed in config files deployed to
@@ -625,10 +622,7 @@ impl Patchwork {
         let setup = self.config_setup_with(ctx)?;
         if setup.defs.is_empty() {
             if !loaded.config.is_empty() {
-                warnings.push(format!(
-                    "{} has no config files, so the settings the profile changes in them aren't applied",
-                    ctx.game.name
-                ));
+                warnings.push(tr!("config-none", game = ctx.game.name.as_str()));
             }
             return Ok(());
         }
@@ -661,9 +655,10 @@ impl Patchwork {
         let mut added = Vec::new();
         for (path, edits) in &wanted {
             let Some(def) = setup.defs.find(path) else {
-                warnings.push(format!(
-                    "{path} isn't a config file for {} any more, so the settings the profile changes in it aren't applied",
-                    ctx.game.name
+                warnings.push(tr!(
+                    "config-not-config",
+                    path = path.to_string(),
+                    game = ctx.game.name.as_str()
                 ));
                 continue;
             };
@@ -698,10 +693,7 @@ impl Patchwork {
                     // that's off in this profile.
                     None if edits_in(&own, path).is_none() => continue,
                     None => {
-                        warnings.push(format!(
-                            "{path} isn't there yet, so the settings the profile changes in it \
-                             aren't applied; start the game once so it's made, then deploy again"
-                        ));
+                        warnings.push(tr!("config-not-there", path = path.to_string()));
                         continue;
                     }
                 },
@@ -714,10 +706,7 @@ impl Patchwork {
                     // what the game definition sets, or for one beside
                     // something, with the profile's settings.
                     None => hook.hook.new_file().ok_or_else(|| {
-                        Error::invalid(format!(
-                            "it isn't there yet and `{}` files can't be started empty",
-                            def.format
-                        ))
+                        Error::invalid(tr!("config-cant-start", format = def.format.as_str()))
                     })?,
                 };
                 let contents = read(hook, &setup, path, beside, &bytes)?;
@@ -746,7 +735,7 @@ impl Patchwork {
                     warnings.extend(
                         problems
                             .into_iter()
-                            .map(|p| format!("{path}: {p}, so it isn't changed")),
+                            .map(|p| tr!("config-problem", path = path.to_string(), problem = p)),
                     );
                     match bytes {
                         Some(bytes) => bytes,
@@ -754,8 +743,10 @@ impl Patchwork {
                     }
                 }
                 Err(e) => {
-                    warnings.push(format!(
-                        "the settings the profile changes in {path} aren't applied, since {e}"
+                    warnings.push(tr!(
+                        "config-failed",
+                        path = path.to_string(),
+                        error = e.to_string()
                     ));
                     continue;
                 }
@@ -838,9 +829,10 @@ impl Patchwork {
         path: &Dest,
     ) -> Result<(Dest, String, Base, Contents)> {
         let def = setup.defs.find(path).ok_or_else(|| {
-            Error::invalid(format!(
-                "{path} isn't a config file for {}",
-                setup.game.name
+            Error::invalid(tr!(
+                "config-not-a-config",
+                path = path.to_string(),
+                game = setup.game.name.as_str()
             ))
         })?;
         let bases = self.config_bases(loaded, setup)?;
@@ -848,12 +840,8 @@ impl Patchwork {
             .into_iter()
             .find(|(p, _)| same_dest(p, path))
             .ok_or_else(|| match def.beside.is_empty() {
-                true => Error::invalid(format!(
-                    "{path} isn't there; if the game makes it, start the game once first"
-                )),
-                false => Error::invalid(format!(
-                    "{path} is for something none of the profile's enabled mods deploy"
-                )),
+                true => Error::invalid(tr!("config-missing", path = path.to_string())),
+                false => Error::invalid(tr!("config-beside-off", path = path.to_string())),
             })?;
         let hook = self.config_format(&def.format)?;
         let bytes = base.bytes(hook, &path)?;
@@ -1020,9 +1008,10 @@ fn start_from(hook: &Hook<dyn ConfigFormat>, src: Option<&Path>, path: &Dest) ->
     match src {
         Some(src) => fs::read(src).at(src),
         None => hook.hook.new_file().ok_or_else(|| {
-            Error::invalid(format!(
-                "{path} isn't there yet and `{}` files can't be started empty",
-                crate::ext::hook_id(hook.ext, hook.name)
+            Error::invalid(tr!(
+                "config-cant-start-path",
+                path = path.to_string(),
+                format = crate::ext::hook_id(hook.ext, hook.name)
             ))
         }),
     }
@@ -1257,11 +1246,7 @@ fn in_order(loaded: &Profile) -> impl Iterator<Item = &Include> {
 }
 
 fn not_synced(loaded: &Profile) -> Error {
-    Error::invalid(format!(
-        "{} isn't synced, so it has no personal settings; its own are only on this computer \
-         already",
-        loaded.label()
-    ))
+    Error::invalid(tr!("config-not-synced", profile = loaded.label()))
 }
 
 /// `answers`' values as edits; their picks mean nothing for config files.

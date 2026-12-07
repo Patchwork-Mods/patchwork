@@ -71,7 +71,7 @@ use crate::profile::{
     Folder, LEGACY_PLUGINS, PROFILE_SCHEMA, Profile, ProfileMod, upgrade_plugins,
 };
 use crate::versions::Channel;
-use crate::{Error, Result};
+use crate::{Error, Result, tr};
 
 /// The version of the entries' layout this build reads and writes. 2 moved
 /// the plugin load order into extensions' state, which format 1 builds
@@ -197,8 +197,8 @@ pub fn to_entries(profile: &Profile, lock: Option<&Lockfile>) -> Entries {
 /// The profile and lockfile `entries` describe.
 pub fn from_entries(entries: &Entries) -> Result<Synced> {
     check_format(entries)?;
-    let meta: ProfileEntry = decode(entries, PROFILE)?
-        .ok_or_else(|| Error::invalid("the synced profile hasn't arrived yet"))?;
+    let meta: ProfileEntry =
+        decode(entries, PROFILE)?.ok_or_else(|| Error::invalid(tr!("sync-not-arrived")))?;
 
     let mut mods: BTreeMap<String, ProfileMod> = BTreeMap::new();
     let mut locked: HashMap<String, LockedMod> = HashMap::new();
@@ -344,13 +344,13 @@ fn format_of(profile: &Profile) -> u32 {
 /// Fails if `entries` were written in a layout this build can't read.
 pub fn check_format(entries: &Entries) -> Result<()> {
     let Some(found) = decode::<FormatEntry>(entries, FORMAT)? else {
-        return Err(Error::invalid("the synced profile hasn't arrived yet"));
+        return Err(Error::invalid(tr!("sync-not-arrived")));
     };
     if found.format > SYNC_FORMAT {
-        return Err(Error::invalid(format!(
-            "the synced profile was written by a newer patchwork (sync format {}, \
-             this build reads up to {SYNC_FORMAT}); update patchwork",
-            found.format
+        return Err(Error::invalid(tr!(
+            "sync-newer-format",
+            found = found.format,
+            supported = SYNC_FORMAT
         )));
     }
     Ok(())
@@ -434,9 +434,13 @@ fn decode<T: for<'de> Deserialize<'de>>(entries: &Entries, key: &str) -> Result<
     match entries.get(key) {
         None => Ok(None),
         Some(v) if v.as_slice() == REMOVED => Ok(None),
-        Some(v) => serde_json::from_slice(v)
-            .map(Some)
-            .map_err(|e| Error::invalid(format!("synced entry `{key}` can't be read: {e}"))),
+        Some(v) => serde_json::from_slice(v).map(Some).map_err(|e| {
+            Error::invalid(tr!(
+                "sync-bad-entry",
+                key = key.to_string(),
+                error = e.to_string()
+            ))
+        }),
     }
 }
 

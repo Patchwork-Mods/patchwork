@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::fix::Blocker;
 use crate::paths::Paths;
+use crate::tr;
 
 /// How much is done to keep a profile up to date.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -136,44 +137,38 @@ impl KeepOutcome {
         )
     }
 
-    /// What it says about the profile, in a sentence fragment that follows
-    /// its name ("Main is up to date").
-    pub fn describe(&self) -> String {
+    /// What it says about the profile `name`, in a sentence ("Main is up
+    /// to date").
+    pub fn describe(&self, name: &str) -> String {
         match self {
-            KeepOutcome::Off => "isn't kept up to date".to_owned(),
-            KeepOutcome::UpToDate => "is up to date".to_owned(),
-            KeepOutcome::NotDeployed => "isn't deployed".to_owned(),
+            KeepOutcome::Off => tr!("keep-off", profile = name),
+            KeepOutcome::UpToDate => tr!("keep-up-to-date", profile = name),
+            KeepOutcome::NotDeployed => tr!("keep-not-deployed", profile = name),
             KeepOutcome::Paused {
                 deployed: Some(other),
-            } => format!("is paused while {other} is deployed"),
+            } => tr!("keep-paused", profile = name, other = other.as_str()),
             KeepOutcome::Paused { deployed: None } => {
-                "is paused while another profile is deployed".to_owned()
+                tr!("keep-paused-another", profile = name)
             }
-            KeepOutcome::WaitingForGame { updated } if updated.is_empty() => {
-                "has changes waiting for the game to close".to_owned()
-            }
-            KeepOutcome::WaitingForGame { updated } => format!(
-                "has {} waiting for the game to close",
-                plural(updated.len(), "update")
-            ),
-            KeepOutcome::Deployed { updated, .. } if updated.is_empty() => {
-                "was deployed again".to_owned()
+            KeepOutcome::WaitingForGame { updated } => {
+                tr!("keep-waiting", profile = name, count = updated.len())
             }
             KeepOutcome::Deployed { updated, .. } => {
-                format!("was deployed with {}", plural(updated.len(), "update"))
+                tr!("keep-deployed", profile = name, count = updated.len())
             }
-            KeepOutcome::NeedsYou { blocker } => {
-                format!("can't be kept up to date: {}", blocker.title)
+            KeepOutcome::NeedsYou { blocker } => tr!(
+                "keep-needs-you",
+                profile = name,
+                title = blocker.title.as_str()
+            ),
+            KeepOutcome::Failed { error } => {
+                tr!(
+                    "keep-deploy-failed-profile",
+                    profile = name,
+                    error = error.as_str()
+                )
             }
-            KeepOutcome::Failed { error } => format!("couldn't be deployed: {error}"),
         }
-    }
-}
-
-fn plural(n: usize, what: &str) -> String {
-    match n {
-        1 => format!("1 {what}"),
-        n => format!("{n} {what}s"),
     }
 }
 

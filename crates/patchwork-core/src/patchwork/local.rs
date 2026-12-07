@@ -25,7 +25,7 @@ use crate::hash::ContentHash;
 use crate::lock::{LOCK_SCHEMA, Lockfile, mod_key};
 use crate::profile::{ProfileMod, ProfileRef};
 use crate::source::{ArtifactFormat, ArtifactLocation, ResolvedMod};
-use crate::{Error, Result};
+use crate::{Error, Result, tr};
 
 /// The id of the source for local mods.
 pub(super) const LOCAL: &str = "local";
@@ -249,13 +249,9 @@ pub(super) fn portable_ids(mods: &mut [ProfileMod], lock: &mut Lockfile) -> Vec<
 
 pub(super) fn not_here(name: &str) -> Error {
     Error::blocked(
-        format!("`{name}` is a local mod from another machine, and its file isn't on this one"),
-        format!("{name} is on another PC"),
-        format!(
-            "{name} was added from a file on another PC this profile syncs with, and that \
-             file hasn't been copied here yet. Syncing copies it over once that PC is on and \
-             running Patchwork."
-        ),
+        tr!("on-another-pc", name = name),
+        tr!("on-another-pc-title", name = name),
+        tr!("on-another-pc-detail", name = name),
         Fix::Sync,
     )
 }

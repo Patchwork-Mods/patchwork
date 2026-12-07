@@ -5,7 +5,7 @@ use super::*;
 static TEST: Catalog = &[
     (
         DEFAULT,
-        "hello = Hello, { $name }!\nmods = { $count ->\n    [one] One mod\n   *[other] { $count } mods\n}\nonly-english = Only in English\n",
+        "hello = Hello, { $name }!\nlower = Open { LOWER($name) }\nmods = { $count ->\n    [one] One mod\n   *[other] { $count } mods\n}\nonly-english = Only in English\n",
     ),
     (
         "de",
@@ -53,6 +53,13 @@ fn plurals_follow_the_language() {
         l.format("mods", Some(&args(&[("count", 1.into())]))),
         "Ein Mod"
     );
+}
+
+#[test]
+fn lower_case_names() {
+    let l = Localizer::new(TEST, &Chain::default());
+    let name = args(&[("name", "Load Order".into())]);
+    assert_eq!(l.format("lower", Some(&name)), "Open load order");
 }
 
 #[test]
@@ -170,5 +177,113 @@ fn core_messages_are_there() {
         missing,
         Vec::<String>::new(),
         "messages core.ftl hasn't got"
+    );
+}
+
+#[test]
+fn lists_names() {
+    let names = ["A", "B", "C", "D"];
+    assert_eq!(and_list::<&str>(&[]), "");
+    assert_eq!(and_list(&names[..1]), "A");
+    assert_eq!(and_list(&names[..2]), "A and B");
+    assert_eq!(and_list(&names[..3]), "A, B and C");
+    assert_eq!(and_list(&names), "A, B, C and D");
+    assert_eq!(or_list(&names[..3]), "A, B or C");
+    assert_eq!(and_list_more(&names, 4), "A, B, C and D");
+    assert_eq!(and_list_more(&names, 2), "A, B and 2 more");
+    // they're asked for by a name put together, which the test that the
+    // code's ids are there doesn't see
+    let ids = ids(CORE);
+    for id in ["list-separator", "list-and-more"] {
+        assert!(ids.iter().any(|i| i == id), "{id}");
+    }
+    for kind in ["and", "or"] {
+        for part in ["pair", "start", "middle", "end"] {
+            let id = format!("list-{kind}-{part}");
+            assert!(ids.contains(&id), "{id}");
+        }
+    }
+}
+
+#[test]
+fn says_how_many_deployed_files_changed() {
+    let say = |missing: usize, changed: usize| {
+        let text = tr!("issue-files-changed", missing = missing, changed = changed);
+        text[..text.find(", most likely").unwrap()].to_owned()
+    };
+    assert_eq!(say(1, 0), "1 file patchwork deployed is missing");
+    assert_eq!(say(3, 0), "3 files patchwork deployed are missing");
+    assert_eq!(say(0, 1), "1 file patchwork deployed has been replaced");
+    assert_eq!(say(0, 2), "2 files patchwork deployed have been replaced");
+    assert_eq!(
+        say(1, 2),
+        "1 file patchwork deployed is missing and 2 replaced"
+    );
+    assert_eq!(
+        say(2, 1),
+        "2 files patchwork deployed are missing and 1 replaced"
+    );
+}
+
+#[test]
+fn ids_asked_for_by_name_are_there() {
+    // passed to tr! as a variable, which core_messages_are_there doesn't see
+    let ids = ids(CORE);
+    for id in ["field-int", "field-float"] {
+        assert!(ids.iter().any(|i| i == id), "{id}");
+    }
+}
+
+#[test]
+fn selectors_pick_the_right_wording() {
+    assert_eq!(
+        tr!("keep-deployed", profile = "Main", count = 0),
+        "Main was deployed again"
+    );
+    assert_eq!(
+        tr!("keep-deployed", profile = "Main", count = 2),
+        "Main was deployed with 2 updates"
+    );
+    assert_eq!(
+        tr!("steam-once-title", named = "no", game = ""),
+        "Start the game from Steam once"
+    );
+    assert_eq!(
+        tr!(
+            "checkpoint-changed",
+            what = "set",
+            name = "Shaders",
+            redo = "undo"
+        ),
+        "the folder Shaders has changed since, so that can't be undone"
+    );
+    assert_eq!(
+        tr!("field-int", range = "min", min = "1", max = ""),
+        "a whole number of at least 1"
+    );
+    let text = tr!(
+        "sets-changed-detail",
+        count = 2,
+        names = "A and B",
+        profile = "Main",
+        deploy = 3,
+        copied = "mixed"
+    );
+    assert!(
+        text.starts_with("A and B changed since deploy #3. Putting them back"),
+        "{text}"
+    );
+    assert!(
+        text.contains("(or, for those included just for you"),
+        "{text}"
+    );
+    assert_eq!(
+        tr!(
+            "action-unknown-entries",
+            action = "Sort",
+            list = "Load Order",
+            names = "x"
+        ),
+        "Sort named what isn't in load order: x"
     );
 }

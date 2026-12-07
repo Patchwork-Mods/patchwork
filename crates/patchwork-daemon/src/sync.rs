@@ -10,10 +10,10 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use futures_util::future::BoxFuture;
 use jiff::Timestamp;
-use patchwork_core::Patchwork;
 use patchwork_core::issue::Severity;
 use patchwork_core::paths::Paths;
 use patchwork_core::profile::ProfileRef;
+use patchwork_core::{Patchwork, tr};
 use patchwork_sync::{Node, Outcome, devices_linked, synced_profiles};
 use serde::{Deserialize, Serialize};
 
@@ -29,8 +29,8 @@ impl Task for Sync {
         "sync"
     }
 
-    fn description(&self) -> &'static str {
-        "Automatic profile sync with other computers"
+    fn description(&self) -> String {
+        tr!("task-sync")
     }
 
     fn default_enabled(&self) -> bool {
@@ -97,8 +97,9 @@ async fn notify_blockers(
             continue;
         }
         if told.insert((profile.clone(), issue.message.clone())) {
-            let body = format!("{}. Open Patchwork to fix it.", issue.message);
-            cx.notify(&format!("{label} needs attention"), &body).await;
+            let body = tr!("open-to-fix", why = issue.message.as_str());
+            cx.notify(&tr!("needs-attention", profile = label.as_str()), &body)
+                .await;
         }
     }
 }
@@ -117,11 +118,11 @@ fn record_outcome(cx: &Cx, missed_path: &Path, pw: &Patchwork, outcome: Result<O
         .map(|p| p.label())
         .unwrap_or_else(|_| outcome.profile.to_string());
     match &outcome.applied {
-        _ if outcome.moved => cx.record_error(format!(
-            "{label}: moved to a new document this computer hasn't been told about"
-        )),
-        Some(applied) if applied.created => cx.record(format!("{label}: added")),
-        Some(applied) if applied.changed => cx.record(format!("{label}: updated")),
+        _ if outcome.moved => cx.record_error(tr!("sync-moved", profile = label.as_str())),
+        Some(applied) if applied.created => cx.record(tr!("sync-added", profile = label.as_str())),
+        Some(applied) if applied.changed => {
+            cx.record(tr!("sync-updated", profile = label.as_str()))
+        }
         _ => {}
     }
     let missed = Missed {
@@ -138,9 +139,10 @@ fn record_outcome(cx: &Cx, missed_path: &Path, pw: &Patchwork, outcome: Result<O
         cx.record_error(format!("couldn't save what changed for the app: {e:#}"));
     }
     if outcome.received_files > 0 {
-        cx.record(format!(
-            "{label}: got {} local mod file(s) from other computers",
-            outcome.received_files
+        cx.record(tr!(
+            "sync-received-files",
+            profile = label.as_str(),
+            count = outcome.received_files
         ));
     }
     for warning in outcome.warnings {

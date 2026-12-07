@@ -11,7 +11,7 @@ use super::sets::folder_name;
 use crate::lock::mod_key;
 use crate::profile::{Folder, ProfileRef, no_such_mod};
 use crate::set::unused_name;
-use crate::{Error, Result};
+use crate::{Error, Result, tr};
 
 /// What [`Patchwork::copy_mods`] did.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -40,11 +40,11 @@ impl Patchwork {
         let source = self.load_profile(from)?;
         let mut loaded = self.load_profile(to)?;
         if source.game != loaded.game {
-            return Err(Error::invalid(format!(
-                "{} is a profile for {}, not {}",
-                source.label(),
-                source.game,
-                loaded.game
+            return Err(Error::invalid(tr!(
+                "profile-other-game",
+                profile = source.label(),
+                theirs = source.game.as_str(),
+                game = loaded.game.as_str()
             )));
         }
         let mut picked = Vec::new();

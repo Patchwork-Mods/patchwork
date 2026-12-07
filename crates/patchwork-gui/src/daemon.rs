@@ -215,13 +215,13 @@ pub struct DaemonTasks {
 #[serde(rename_all = "camelCase")]
 pub struct DaemonTask {
     id: &'static str,
-    description: &'static str,
+    description: String,
     enabled: bool,
     /// How long it leaves between runs, if `daemon.toml` says.
     every: Option<String>,
     /// What its desktop notifications are about, as a setting, if it sends
     /// any.
-    notifies: Option<&'static str>,
+    notifies: Option<String>,
     /// Whether it sends them.
     notify: bool,
 }

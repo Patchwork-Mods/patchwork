@@ -4,7 +4,7 @@
 // up by id, so the window can only open ones patchwork knows about (see
 // locations.rs).
 
-import { invoke, listen, status } from "./state.js";
+import { CommandCancelled, invoke, listen, status } from "./state.js";
 import { $, copyString, h } from "./dom.js";
 import { onContext } from "./menu.js";
 import { lang, t } from "./i18n.js";
@@ -336,7 +336,7 @@ $("#data-move-go").addEventListener("click", async () => {
     moving = false;
     $("#data-move-progress").hidden = true;
     $("#data-move-stop").hidden = true;
-    const cancelled = String(err).toLowerCase().includes("cancel");
+    const cancelled = err instanceof CommandCancelled;
     showError(
       cancelled ? t("data-move-stopped") : t("data-move-failed", { error: String(err) }),
     );

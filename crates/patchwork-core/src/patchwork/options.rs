@@ -12,11 +12,12 @@ use crate::deploy::{GameFiles, InstalledMod, ModFile};
 use crate::ext::{self, Hook};
 use crate::fix::Fix;
 use crate::game::GameDef;
+use crate::i18n::or_list;
 use crate::lock::LockedMod;
 use crate::options::{Answer, Form, ModContext, ModOptions, ModPeek, ModTransform, checked};
 use crate::profile::{Profile, ProfileRef, no_such_mod};
 use crate::relpath::RelPath;
-use crate::{Error, Result};
+use crate::{Error, Result, tr};
 
 /// Choices that can be made about a mod, from
 /// [`Patchwork::mods_with_options`].
@@ -124,9 +125,10 @@ impl Patchwork {
                         warnings.extend(done.warnings);
                         m.files = transformed(m, done.files, &mut warnings);
                     }
-                    Err(e) => warnings.push(format!(
-                        "`{}`'s files are deployed as they're packed, since {e}",
-                        m.name
+                    Err(e) => warnings.push(tr!(
+                        "options-failed",
+                        name = m.name.as_str(),
+                        error = e.to_string()
                     )),
                 }
             }
@@ -324,20 +326,23 @@ impl Patchwork {
             .collect();
         match (found.len(), id) {
             (1, _) => Ok(found.remove(0)),
-            (0, Some(id)) => Err(Error::invalid(format!(
-                "`{}` hasn't any `{id}` choices for {}",
-                m.name, def.name
+            (0, Some(id)) => Err(Error::invalid(tr!(
+                "options-none-of",
+                name = m.name.as_str(),
+                id = id,
+                game = def.name.as_str()
             ))),
-            (0, None) => Err(Error::invalid(format!(
-                "`{}` hasn't any choices to make for {}",
-                m.name, def.name
+            (0, None) => Err(Error::invalid(tr!(
+                "options-none",
+                name = m.name.as_str(),
+                game = def.name.as_str()
             ))),
             _ => {
                 let ids: Vec<&str> = found.iter().map(|(id, _)| *id).collect();
-                Err(Error::invalid(format!(
-                    "`{}` has more than one set of choices; say which of {}",
-                    m.name,
-                    ids.join(", ")
+                Err(Error::invalid(tr!(
+                    "options-several",
+                    name = m.name.as_str(),
+                    ids = or_list(&ids)
                 )))
             }
         }
@@ -356,11 +361,12 @@ impl Patchwork {
         }
         let Some(locked) = lock.iter().flat_map(|l| &l.mods).find(|l| l.name == name) else {
             return Err(Error::blocked(
-                format!("`{name}` hasn't been downloaded yet"),
-                format!("{name} hasn't been downloaded yet"),
-                format!(
-                    "{name} has to be downloaded before its files can be looked at. \
-                     Downloading gets everything {label} needs that isn't here yet."
+                tr!("not-downloaded", name = name),
+                tr!("not-downloaded-title", name = name),
+                tr!(
+                    "not-downloaded-detail",
+                    name = name,
+                    profile = label.as_str()
                 ),
                 Fix::Lock,
             ));
@@ -394,9 +400,11 @@ fn transformed(
                 src: src.to_path_buf(),
             }),
             None => {
-                warnings.push(format!(
-                    "`{}` would install {from} to {rel}, but it hasn't got {from}",
-                    m.name
+                warnings.push(tr!(
+                    "options-missing-file",
+                    name = m.name.as_str(),
+                    from = from.to_string(),
+                    to = rel.to_string()
                 ));
                 None
             }

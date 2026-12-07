@@ -19,7 +19,7 @@ use crate::profile::{
     Include, PROFILE_SCHEMA, Profile, ProfileRef, SCHEMA_WITHOUT_INCLUDES, profile_name,
 };
 use crate::set;
-use crate::{Error, Result};
+use crate::{Error, Result, tr};
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct State {
@@ -132,9 +132,9 @@ impl Patchwork {
             .into_iter()
             .find(|(r, p)| r.uuid != profile.id && p.is_named(&profile.game, &profile.name))
         {
-            return Err(Error::invalid(format!(
-                "profile {} already exists",
-                taken.label()
+            return Err(Error::invalid(tr!(
+                "profile-exists",
+                profile = taken.label()
             )));
         }
         Ok(())
@@ -159,11 +159,8 @@ impl Patchwork {
             let label = loaded.label();
             return Err(self.undeploy_first(
                 &target,
-                format!("{label} is deployed, so it can't be deleted"),
-                &format!(
-                    "{label} is deployed, so its mods have to come out before it's deleted. \
-                     Otherwise they'd be left in the game with nothing keeping track of them."
-                ),
+                tr!("delete-deployed", profile = label.as_str()),
+                &tr!("delete-deployed-why", profile = label.as_str()),
             )?);
         }
         self.remove_instance(profile, &loaded.game)?;
@@ -230,7 +227,7 @@ impl Patchwork {
             .into_iter()
             .find(|(_, p)| p.label() == query)
             .map(|(r, _)| r)
-            .ok_or_else(|| Error::invalid(format!("no profile named {query}")))
+            .ok_or_else(|| Error::invalid(tr!("profile-not-found", name = query.to_string())))
     }
 
     /// Moves profiles from `profiles/<game>/<name>/` (schema 1) to
@@ -325,7 +322,7 @@ impl Patchwork {
     pub fn load_profile(&self, profile: &ProfileRef) -> Result<Profile> {
         let path = self.profile_file(profile);
         let mut loaded: Profile = fsutil::read_toml(&path)?
-            .ok_or_else(|| Error::invalid(format!("no profile with id {profile}")))?;
+            .ok_or_else(|| Error::invalid(tr!("profile-no-id", id = profile.to_string())))?;
         if loaded.schema > PROFILE_SCHEMA {
             return Err(Error::Schema {
                 kind: "profile",
@@ -409,9 +406,10 @@ impl Patchwork {
                 continue;
             }
             let mut found = self.load_set(id)?.ok_or_else(|| {
-                Error::invalid(format!(
-                    "the set {id} that {} includes is gone",
-                    value.label()
+                Error::invalid(tr!(
+                    "set-gone",
+                    id = id.to_string(),
+                    profile = value.label()
                 ))
             })?;
             found.mods = mods;
