@@ -93,6 +93,7 @@ fn soft_dependencies_say_what_the_profile_has() {
         name: None,
         need,
         notes: None,
+        note: None,
         url: None,
     };
     let mut app = locked("app", "1.0", false, &[]);

@@ -153,13 +153,18 @@ fn resolves_to_the_published_zip() {
     assert!(err.contains("isn't published"), "{err}");
 }
 
+/// A soft dependency's note, worded.
+fn note(soft: &SoftDependency) -> String {
+    soft.note.as_ref().expect("a note").word(crate::MESSAGES)
+}
+
 #[test]
 fn suggests_the_features_it_uses() {
     let resolved = to_resolved(&config(), &map(NOODLE)).unwrap();
     let suggested: Vec<_> = resolved
         .soft_dependencies
         .iter()
-        .map(|s| (s.key.as_deref(), s.label(), s.need, s.notes.as_deref()))
+        .map(|s| (s.key.as_deref(), s.label(), s.need, note(s)))
         .collect();
     // Vivify isn't in the game's `uses`, so it isn't mentioned.
     assert_eq!(
@@ -169,15 +174,15 @@ fn suggests_the_features_it_uses() {
                 Some("beatmods:NoodleExtensions"),
                 "Noodle Extensions",
                 Need::Unknown,
-                Some("2 of its 3 difficulties use Noodle Extensions, which moves notes and walls."),
+                "2 of its 3 difficulties use Noodle Extensions, which moves notes and walls."
+                    .to_owned(),
             ),
             (
                 Some("beatmods:Chroma"),
                 "Chroma",
                 Need::Optional,
-                Some(
-                    "2 of its 3 difficulties use Chroma, which colors its lights, notes and walls."
-                ),
+                "2 of its 3 difficulties use Chroma, which colors its lights, notes and walls."
+                    .to_owned(),
             ),
         ]
     );
@@ -189,8 +194,8 @@ fn suggests_the_features_it_uses() {
     };
     assert_eq!(only.key, None);
     assert_eq!(
-        only.notes.as_deref(),
-        Some("Its difficulty uses Cinema, which plays a video behind it.")
+        note(only),
+        "Its difficulty uses Cinema, which plays a video behind it."
     );
 }
 

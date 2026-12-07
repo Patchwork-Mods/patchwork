@@ -6,6 +6,7 @@ use async_trait::async_trait;
 use jiff::Timestamp;
 use patchwork_core::Result;
 use patchwork_core::changelog::{ChangelogEntry, split_markdown};
+use patchwork_core::i18n::{Catalog, Message};
 use patchwork_core::order::SortField;
 use patchwork_core::search::{Category, ModSummary, SearchPage, SearchQuery, SearchSort, SortBy};
 use patchwork_core::source::{
@@ -320,6 +321,10 @@ impl Source for Thunderstore {
         "thunderstore"
     }
 
+    fn messages(&self) -> Option<Catalog> {
+        Some(crate::MESSAGES)
+    }
+
     async fn resolve(
         &self,
         ctx: &SourceContext<'_>,
@@ -602,15 +607,17 @@ async fn soften_unlisted_dependencies(resolved: &mut ResolvedMod, community: &st
     resolved.dependencies = kept;
 }
 
+/// The note on a dependency that isn't in the game's community.
+pub(crate) const UNLISTED: &str = "thunderstore-unlisted";
+
 fn unlisted(id: &str, community: &str) -> SoftDependency {
     SoftDependency {
         // patchwork can't get it for this game
         key: None,
         name: Some(id.to_owned()),
         need: Need::Unknown,
-        notes: Some(format!(
-            "The mod lists it, but it isn't in the {community} community, so the game may already have it under another name."
-        )),
+        notes: None,
+        note: Some(Message::new(UNLISTED).arg("community", community)),
         url: id.split_once('-').map(|(namespace, name)| {
             format!("https://thunderstore.io/package/{namespace}/{name}/")
         }),

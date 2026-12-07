@@ -12,6 +12,7 @@ use crate::changelog::ChangelogEntry;
 use crate::compat::{EnvSupport, GameVersions};
 use crate::environment::GameEnv;
 use crate::game::GameDef;
+use crate::i18n::{Catalog, Message};
 use crate::links::Links;
 use crate::order::SortField;
 use crate::search::{Category, ModSummary, SearchPage, SearchQuery, SearchSort};
@@ -368,9 +369,16 @@ pub struct SoftDependency {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     pub need: Need,
-    /// What the mod's author says about it, like what it's for.
+    /// What the mod's author says about it, like what it's for. Frontends
+    /// get [`Self::note`] here, worded, from
+    /// [`crate::Patchwork::soft_dependencies`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notes: Option<String>,
+    /// What the source says about it, when it's the source and not the
+    /// author: one of its [`Source::messages`], kept as data since the
+    /// lockfile's synced to computers that may show another language.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<Message>,
     /// A page about it; the only way to get ones without a `key`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
@@ -460,6 +468,12 @@ pub trait Source: Send + Sync {
     /// what's been set in [`SourceContext::settings`].
     fn settings(&self) -> Vec<SettingSpec> {
         Vec::new()
+    }
+
+    /// The catalog of the [`Message`]s it leaves for later, like a
+    /// [`SoftDependency::note`].
+    fn messages(&self) -> Option<Catalog> {
+        None
     }
 
     /// Checks that `settings` work (that an API key is valid, say) and

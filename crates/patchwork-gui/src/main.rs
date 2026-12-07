@@ -1089,7 +1089,7 @@ fn profile_detail(pw: &Patchwork, id: String) -> CmdResult<ProfileDetail> {
         .iter()
         .filter_map(|m| {
             let key = mod_key(&m.source, &m.id);
-            let soft = lock.as_ref()?.soft_dependencies(&loaded, &key, &provided);
+            let soft = pw.soft_dependencies(lock.as_ref()?, &loaded, &key, &provided);
             Some((key, soft))
         })
         .collect();

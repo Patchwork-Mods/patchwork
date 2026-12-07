@@ -431,6 +431,7 @@ pub(super) fn requirements_to_soft(node: RequirementsNode) -> Vec<SoftDependency
             name: text(req.mod_name),
             need: Need::Unknown,
             notes: text(req.notes),
+            note: None,
             url,
         });
     }
@@ -443,6 +444,7 @@ pub(super) fn requirements_to_soft(node: RequirementsNode) -> Vec<SoftDependency
             name: Some(format!("{} (DLC)", unescape(&expansion.name))),
             need: Need::Unknown,
             notes: text(dlc.notes),
+            note: None,
             url: None,
         });
     }

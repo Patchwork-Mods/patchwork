@@ -53,6 +53,8 @@ mod tests {
             .chain(beatsaver::TAGS)
             .map(|(_, id)| *id)
             .chain([
+                thunderstore::UNLISTED,
+                beatsaver::USES,
                 "modrinth-side-client",
                 "modrinth-side-server",
                 "modrinth-side-both",

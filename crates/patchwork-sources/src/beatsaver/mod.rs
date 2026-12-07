@@ -31,6 +31,7 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use jiff::Timestamp;
 use patchwork_core::Result;
+use patchwork_core::i18n::{Catalog, Message};
 use patchwork_core::order::SortField;
 use patchwork_core::search::{Category, ModSummary, SearchPage, SearchQuery, SearchSort, SortBy};
 use patchwork_core::source::{
@@ -150,40 +151,20 @@ struct Difficulty {
     vivify: bool,
 }
 
+/// The note on a feature a map uses (see [`USES`]'s message for what it's
+/// given).
+pub(crate) const USES: &str = "beatsaver-uses";
+
 /// The features a difficulty can use, as `[sources.beatsaver] uses` names
-/// them: what each is called and what it's for, and whether maps can do
-/// without it (as with lights and videos) or might not be playable at all.
-const FEATURES: &[(&str, &str, &str, Need)] = &[
-    (
-        "ne",
-        "Noodle Extensions",
-        "moves notes and walls",
-        Need::Unknown,
-    ),
-    (
-        "me",
-        "Mapping Extensions",
-        "places notes off the grid",
-        Need::Unknown,
-    ),
-    (
-        "vivify",
-        "Vivify",
-        "adds custom models and effects",
-        Need::Unknown,
-    ),
-    (
-        "chroma",
-        "Chroma",
-        "colors its lights, notes and walls",
-        Need::Optional,
-    ),
-    (
-        "cinema",
-        "Cinema",
-        "plays a video behind it",
-        Need::Optional,
-    ),
+/// them: what each is called, and whether maps can do without it (as with
+/// lights and videos) or might not be playable at all. What each is for is
+/// in [`USES`]'s message.
+const FEATURES: &[(&str, &str, Need)] = &[
+    ("ne", "Noodle Extensions", Need::Unknown),
+    ("me", "Mapping Extensions", Need::Unknown),
+    ("vivify", "Vivify", Need::Unknown),
+    ("chroma", "Chroma", Need::Optional),
+    ("cinema", "Cinema", Need::Optional),
 ];
 
 impl Difficulty {
@@ -300,21 +281,28 @@ impl Config<'_> {
         let total = version.diffs.len();
         FEATURES
             .iter()
-            .filter_map(|&(feature, name, does, need)| {
+            .filter_map(|&(feature, name, need)| {
                 let key = self.uses.iter().find(|(f, _)| *f == feature)?.1;
                 let using = version.diffs.iter().filter(|d| d.uses(feature)).count();
                 let which = match (using, total) {
                     (0, _) => return None,
-                    (1, 1) => "Its difficulty uses".to_owned(),
-                    (u, t) if u == t => "All its difficulties use".to_owned(),
-                    (1, t) => format!("1 of its {t} difficulties uses"),
-                    (u, t) => format!("{u} of its {t} difficulties use"),
+                    (1, 1) => "only",
+                    (u, t) if u == t => "all",
+                    _ => "some",
                 };
                 Some(SoftDependency {
                     key: key.map(str::to_owned),
                     name: Some(name.to_owned()),
                     need,
-                    notes: Some(format!("{which} {name}, which {does}.")),
+                    notes: None,
+                    note: Some(
+                        Message::new(USES)
+                            .arg("feature", feature)
+                            .arg("name", name)
+                            .arg("which", which)
+                            .arg("using", using)
+                            .arg("total", total),
+                    ),
                     url: None,
                 })
             })
@@ -609,6 +597,10 @@ impl Source for BeatSaver {
 
     fn name(&self) -> String {
         "BeatSaver".to_owned()
+    }
+
+    fn messages(&self) -> Option<Catalog> {
+        Some(crate::MESSAGES)
     }
 
     async fn resolve(

@@ -25,12 +25,13 @@
 //! [Fluent]: https://projectfluent.org
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::sync::{Arc, RwLock};
 
 use fluent_bundle::FluentResource;
 use fluent_bundle::concurrent::FluentBundle;
 use fluent_langneg::{NegotiationStrategy, negotiate_languages};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use unic_langid::LanguageIdentifier;
 
 pub use fluent_bundle::{FluentArgs, FluentValue};
@@ -287,6 +288,72 @@ macro_rules! tr {
         $(args.set(stringify!($name), $value);)+
         $crate::i18n::tr($id, Some(&args))
     }};
+}
+
+/// A message kept as data rather than worded, for text that's saved
+/// somewhere another computer reads it (a synced lockfile), so it's worded
+/// in the language of whoever reads it: its id in a [`Catalog`] and its
+/// arguments. Like an id given to [`tr!`](crate::tr), each needs a test
+/// that it's in the catalog, since only ids written out in `tr!` are
+/// checked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Message {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub args: BTreeMap<String, Arg>,
+}
+
+/// One of a [`Message`]'s arguments.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Arg {
+    Number(i64),
+    Text(String),
+}
+
+impl From<&str> for Arg {
+    fn from(text: &str) -> Self {
+        Arg::Text(text.to_owned())
+    }
+}
+
+impl From<String> for Arg {
+    fn from(text: String) -> Self {
+        Arg::Text(text)
+    }
+}
+
+impl From<usize> for Arg {
+    fn from(n: usize) -> Self {
+        Arg::Number(i64::try_from(n).unwrap_or(i64::MAX))
+    }
+}
+
+impl Message {
+    pub fn new(id: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            args: BTreeMap::new(),
+        }
+    }
+
+    /// With argument `name` (the message's `$name`) set to `value`.
+    pub fn arg(mut self, name: &str, value: impl Into<Arg>) -> Self {
+        self.args.insert(name.to_owned(), value.into());
+        self
+    }
+
+    /// It worded in the language in use, from `catalog`.
+    pub fn word(&self, catalog: Catalog) -> String {
+        let mut args = FluentArgs::new();
+        for (name, value) in &self.args {
+            match value {
+                Arg::Number(n) => args.set(name.as_str(), *n),
+                Arg::Text(text) => args.set(name.as_str(), text.as_str()),
+            }
+        }
+        tr_in(catalog, &self.id, Some(&args))
+    }
 }
 
 /// `items` as a list in the language in use: "A, B and C".

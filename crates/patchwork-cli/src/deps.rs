@@ -230,8 +230,8 @@ pub(crate) fn soft_deps(
         .iter()
         .filter(|m| name.as_ref().is_none_or(|n| *n == m.name))
     {
-        let soft: Vec<_> = lock
-            .soft_dependencies(&loaded, &mod_key(&m.source, &m.id), &provided)
+        let soft: Vec<_> = pw
+            .soft_dependencies(&lock, &loaded, &mod_key(&m.source, &m.id), &provided)
             .into_iter()
             .filter(|d| !missing || d.missing())
             .collect();

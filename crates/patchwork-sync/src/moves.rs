@@ -90,7 +90,34 @@ pub(crate) struct Notice {
 #[serde(tag = "answer", rename_all = "kebab-case")]
 pub(crate) enum Answer {
     Moved,
-    Refused { reason: String },
+    Refused { reason: Refusal },
+}
+
+/// Why a machine didn't take in a notice. It's sent as a code, not text,
+/// as the machines may show different languages; builds before codes sent
+/// English, which reads as [`Refusal::Other`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum Refusal {
+    /// The profile isn't synced there.
+    NotSynced,
+    /// What came isn't a sync ticket.
+    NotATicket,
+    /// It's already moved on from that document.
+    AlreadyMoved,
+    /// It's synced through another document there.
+    OtherDocument,
+    /// That machine only follows the profile.
+    Follower,
+    /// The ticket doesn't let the profile be changed.
+    ReadOnlyTicket,
+    /// Whoever sent it isn't syncing the profile.
+    NotAPeer,
+    /// The new document holds another profile.
+    OtherProfile,
+    /// One this build doesn't know.
+    #[serde(other)]
+    Other,
 }
 
 /// A notice from another machine, waiting for [`Node::run`] or
@@ -384,43 +411,36 @@ impl Node {
         from: PublicKey,
         notice: &Notice,
     ) -> Result<(Answer, Option<Outcome>)> {
-        let refuse = |reason: &str| {
-            Ok((
-                Answer::Refused {
-                    reason: reason.to_owned(),
-                },
-                None,
-            ))
-        };
+        let refuse = |reason| Ok((Answer::Refused { reason }, None));
         let profile = ProfileRef {
             uuid: notice.profile,
         };
         let Some(synced) = self.synced_profile(&profile)? else {
-            return refuse("that profile isn't synced here");
+            return refuse(Refusal::NotSynced);
         };
         let Ok(ticket) = notice.ticket.parse::<DocTicket>() else {
-            return refuse("that isn't a sync ticket");
+            return refuse(Refusal::NotATicket);
         };
         let to = ticket.capability.id();
         if synced.doc == to.to_string() {
             return Ok((Answer::Moved, None));
         }
         if synced.moved_from.as_deref() == Some(notice.from.as_str()) {
-            return refuse("it's already moved somewhere else");
+            return refuse(Refusal::AlreadyMoved);
         }
         if synced.doc != notice.from {
-            return refuse("it isn't synced through that document here");
+            return refuse(Refusal::OtherDocument);
         }
         if !synced.writable {
-            return refuse("this machine only follows it");
+            return refuse(Refusal::Follower);
         }
         if !matches!(ticket.capability.kind(), CapabilityKind::Write) {
-            return refuse("that ticket doesn't let it be changed");
+            return refuse(Refusal::ReadOnlyTicket);
         }
         let old = self.open(&synced).await?;
         let in_old = self.peers_in(&old).await?;
         if !in_old.iter().any(|p| p.id == from && !p.gone) {
-            return refuse("whoever sent that isn't syncing it");
+            return refuse(Refusal::NotAPeer);
         }
 
         // it has to be the same profile before the old document's left
@@ -436,7 +456,7 @@ impl Node {
             .is_ok_and(|s| s.profile.reference() == profile);
         if !same {
             self.forget_doc(to).await?;
-            return refuse("that document holds another profile");
+            return refuse(Refusal::OtherProfile);
         }
         let me = self.id();
         let to_tell = self
@@ -563,5 +583,33 @@ impl Node {
             .synced_profile(&synced.reference())?
             .map_or(0, |s| s.to_tell.len());
         Ok(Removed { told, to_tell })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refusals_are_sent_as_codes() {
+        let sent = serde_json::to_value(Answer::Refused {
+            reason: Refusal::Follower,
+        })
+        .unwrap();
+        assert_eq!(
+            sent,
+            serde_json::json!({ "answer": "refused", "reason": "follower" })
+        );
+        // older builds sent English
+        let old: Answer = serde_json::from_str(
+            r#"{ "answer": "refused", "reason": "this machine only follows it" }"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            old,
+            Answer::Refused {
+                reason: Refusal::Other
+            }
+        ));
     }
 }

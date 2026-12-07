@@ -24,6 +24,7 @@ fn soft(key: Option<&str>, name: Option<&str>) -> SoftDependency {
         name: name.map(str::to_owned),
         need: Need::Unknown,
         notes: None,
+        note: None,
         url: None,
     }
 }

@@ -4589,12 +4589,24 @@ async fn replaced_dependencies_give_way_to_the_mod_replacing_them() {
 /// Resolves every mod to the same download, listing an unsure soft
 /// dependency, an optional one, one on another site and one that's only a
 /// link to one of its own mods (`https://soft.example/<id>`).
+/// The one on another site has a note for [`Patchwork::soft_dependencies`]
+/// to word.
 struct WithSoft(String);
+
+/// [`WithSoft`]'s messages.
+static SOFT_MESSAGES: crate::i18n::Catalog = &[(
+    crate::i18n::DEFAULT,
+    "soft-elsewhere = Get it from { $site }.",
+)];
 
 #[async_trait::async_trait]
 impl Source for WithSoft {
     fn id(&self) -> &str {
         "soft"
+    }
+
+    fn messages(&self) -> Option<crate::i18n::Catalog> {
+        Some(SOFT_MESSAGES)
     }
 
     async fn resolve(
@@ -4608,6 +4620,7 @@ impl Source for WithSoft {
             name: Some(name.to_owned()),
             need,
             notes: None,
+            note: None,
             url: url.map(str::to_owned),
         };
         Ok(crate::source::ResolvedMod {
@@ -4622,12 +4635,17 @@ impl Source for WithSoft {
             soft_dependencies: vec![
                 soft(Some("soft:lib"), "Lib", Need::Unknown, None),
                 soft(Some("soft:extra"), "Extra", Need::Optional, None),
-                soft(
-                    None,
-                    "Elsewhere",
-                    Need::Unknown,
-                    Some("https://example.com"),
-                ),
+                SoftDependency {
+                    note: Some(
+                        crate::i18n::Message::new("soft-elsewhere").arg("site", "example.com"),
+                    ),
+                    ..soft(
+                        None,
+                        "Elsewhere",
+                        Need::Unknown,
+                        Some("https://example.com"),
+                    )
+                },
                 soft(
                     None,
                     "Linked",
@@ -4709,6 +4727,23 @@ async fn soft_dependencies_are_shown_not_installed() {
     assert_eq!(
         missing,
         ["soft:extra", "https://example.com", "soft:linked"]
+    );
+    // the source's note is worded as it's read
+    let notes = |soft: &[crate::lock::SoftDependencyInfo]| {
+        soft.iter()
+            .map(|d| d.dependency.notes.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(notes(&soft), [None, None, None, None]);
+    let worded = pw.soft_dependencies(&lock, &loaded, "soft:app", &Default::default());
+    assert_eq!(
+        notes(&worded),
+        [
+            None,
+            None,
+            Some("Get it from example.com.".to_owned()),
+            None
+        ]
     );
 
     pw.set_ignored(&profile, "app", "soft:lib", false).unwrap();

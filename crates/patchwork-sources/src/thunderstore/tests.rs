@@ -458,3 +458,13 @@ async fn softens_dependencies_from_other_communities() {
         Some("BepInEx-BepInExPack")
     );
 }
+
+#[test]
+fn notes_unlisted_dependencies_as_data() {
+    let soft = unlisted("BepInEx-BepInExPack", "lethal-company");
+    assert_eq!(soft.notes, None);
+    assert_eq!(
+        soft.note.unwrap().word(crate::MESSAGES),
+        "The mod lists it, but it isn't in the lethal-company community, so the game may already have it under another name."
+    );
+}

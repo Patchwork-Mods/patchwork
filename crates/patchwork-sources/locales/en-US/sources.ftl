@@ -126,6 +126,9 @@ thunderstore-not-listed = { $id } isn't listed in the { $community } community
 thunderstore-other-community = { $url } is in the { $community } community, not { $expected }
 thunderstore-no-category = { $community } has no category `{ $category }`
 thunderstore-bad-id = `{ $id }` should look like `Namespace-Name`
+# Saved in the lockfile as data and worded when it's shown: a dependency
+# the mod lists that isn't in the game's community
+thunderstore-unlisted = The mod lists it, but it isn't in the { $community } community, so the game may already have it under another name.
 
 ## BeatMods assets (Beat Saber)
 
@@ -186,6 +189,24 @@ beatsaver-bad-id = `{ $id }` isn't a BeatSaver map; they go by their key, like 2
 beatsaver-no-map = there's no map { $key } on BeatSaver
 beatsaver-unpublished = { $name } ({ $key }) isn't published on BeatSaver, so only its mapper's testers can play it
 beatsaver-no-versions = { $name } has no version { $version }: BeatSaver's maps only have the one their mapper last published
+# Saved in the lockfile as data and worded when it's shown: a feature a
+# map's difficulties use ($feature: ne, me, vivify, chroma or cinema, named
+# $name). $which is "only" (its one difficulty uses it), "all" (all
+# $total of them do) or "some" ($using of them do).
+beatsaver-uses = { $which ->
+        [only] Its difficulty uses
+        [all] All its difficulties use
+       *[some] { $using ->
+            [one] { $using } of its { $total } difficulties uses
+           *[other] { $using } of its { $total } difficulties use
+        }
+    } { $name }, which { $feature ->
+        [ne] moves notes and walls
+        [me] places notes off the grid
+        [vivify] adds custom models and effects
+        [chroma] colors its lights, notes and walls
+       *[cinema] plays a video behind it
+    }.
 # BeatSaver's tags, as search categories: its styles, then its genres
 beatsaver-tag-accuracy = Accuracy
 beatsaver-tag-balanced = Balanced

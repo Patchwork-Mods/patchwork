@@ -34,7 +34,8 @@ use crate::launch::{self, Launch, LaunchOption};
 use crate::list::{List, OrderedList};
 use crate::locate::{self, Found, Locator};
 use crate::lock::{
-    LOCK_SCHEMA, LockedGame, LockedMod, Lockfile, UnmetRequirement, mod_key, replace_dependencies,
+    LOCK_SCHEMA, LockedGame, LockedMod, Lockfile, SoftDependencyInfo, UnmetRequirement, mod_key,
+    replace_dependencies,
 };
 use crate::matching::{self, ModText};
 use crate::options::{ModOptions, ModTransform};
@@ -2111,6 +2112,32 @@ impl Patchwork {
         Provided::of(&registry, game)?
             .drop_provided(&mut resolved.dependencies, &mut resolved.soft_dependencies);
         Ok(resolved)
+    }
+
+    /// [`Lockfile::soft_dependencies`], with what the mod's source says
+    /// about each ([`SoftDependency::note`]) worded in the language in use
+    /// as its `notes`, unless its author's said something.
+    pub fn soft_dependencies(
+        &self,
+        lock: &Lockfile,
+        profile: &Profile,
+        key: &str,
+        provided: &Provided,
+    ) -> Vec<SoftDependencyInfo> {
+        let mut soft = lock.soft_dependencies(profile, key, provided);
+        let catalog = lock
+            .mods
+            .iter()
+            .find(|m| m.has_key(key))
+            .and_then(|m| self.sources.get(&m.source))
+            .and_then(|s| s.messages());
+        for d in &mut soft {
+            let dep = &mut d.dependency;
+            if let (None, Some(note), Some(catalog)) = (&dep.notes, &dep.note, catalog) {
+                dep.notes = Some(note.word(catalog));
+            }
+        }
+        soft
     }
 
     /// What `game` doesn't need installed (see [`Provided`]).

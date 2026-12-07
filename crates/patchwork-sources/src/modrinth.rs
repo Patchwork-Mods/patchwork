@@ -476,6 +476,7 @@ fn to_resolved(
                 name: None,
                 need: Need::Optional,
                 notes: None,
+                note: None,
                 url: None,
             })
         })
