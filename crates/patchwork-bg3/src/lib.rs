@@ -66,7 +66,7 @@ use patchwork_core::deploy::{
 use patchwork_core::ext::{Extension, Registrar};
 use patchwork_core::game::GameDef;
 use patchwork_core::hash::ContentHash;
-use patchwork_core::list::{ListContext, ListItem, ListItems, OrderedList};
+use patchwork_core::list::{Badge, ListContext, ListItem, ListItems, OrderedList};
 use patchwork_core::relpath::RelPath;
 use patchwork_core::settings::SettingSpec;
 use patchwork_core::{Error, Result};
@@ -110,9 +110,9 @@ const BUILT_BY: &str = "Load order";
 /// What the load order is called in the build's output.
 const OUT: &str = "modsettings.lsx";
 /// The badge on modules that need Script Extender.
-const NEEDS_EXTENDER: &str = "script extender";
+const NEEDS_EXTENDER: &str = "script-extender";
 /// The badge on modules that aren't from the profile's packages.
-const NOT_IN_PROFILE: &str = "not in profile";
+const NOT_IN_PROFILE: &str = "not-in-profile";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -563,7 +563,7 @@ impl OrderedList for Bg3LoadOrder {
                     mod_name: f.mod_name.clone(),
                     tier: 0,
                     badges: if f.extender {
-                        vec![NEEDS_EXTENDER.to_owned()]
+                        vec![Badge::new(NEEDS_EXTENDER, tr!("bg3-badge-extender"))]
                     } else {
                         Vec::new()
                     },
@@ -594,7 +594,7 @@ impl OrderedList for Bg3LoadOrder {
                 name: o.name.clone(),
                 mod_name: String::new(),
                 tier: 0,
-                badges: vec![NOT_IN_PROFILE.to_owned()],
+                badges: vec![Badge::new(NOT_IN_PROFILE, tr!("bg3-badge-not-in-profile"))],
                 after: Vec::new(),
                 detail: Some(tr!(
                     "bg3-other-module",
@@ -627,7 +627,7 @@ impl Check for ExtenderCheck {
         let needing: Vec<_> = list
             .items
             .iter()
-            .filter(|i| i.enabled && i.item.badges.iter().any(|b| b == NEEDS_EXTENDER))
+            .filter(|i| i.enabled && i.item.has_badge(NEEDS_EXTENDER))
             .map(|i| i.item.name.as_str())
             .collect();
         if needing.is_empty() {

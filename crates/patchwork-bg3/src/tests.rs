@@ -454,7 +454,8 @@ fn warns_when_script_extender_is_missing() {
     };
     let without = game().mod_files("Scripted", [("Scripted.pak", extender_pak())]);
     let list = without.list(ID).unwrap();
-    assert_eq!(list.items[0].item.badges, [NEEDS_EXTENDER]);
+    assert!(list.items[0].item.has_badge(NEEDS_EXTENDER));
+    assert_eq!(list.items[0].item.badges[0].label, "Script Extender");
     assert!(
         list.problems
             .iter()
@@ -542,7 +543,7 @@ fn mods_from_the_in_game_mod_manager_stay_loaded() {
     let list = t.list(ID).unwrap();
     let fixed: Vec<_> = list.fixed.iter().map(|i| i.name.as_str()).collect();
     assert_eq!(fixed, ["GustavX", "InGame"]);
-    assert_eq!(list.fixed[1].badges, [NOT_IN_PROFILE]);
+    assert!(list.fixed[1].has_badge(NOT_IN_PROFILE));
     assert_eq!(t.order(ID).unwrap(), ["Cool"]);
 
     t.deploy().unwrap();

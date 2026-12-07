@@ -113,13 +113,38 @@ pub struct ListItem {
     /// Items with a lower tier always come before higher ones, whatever
     /// the user does: masters are tier 0, other plugins 1.
     pub tier: u8,
-    /// Short labels a frontend shows next to it, like "master", "light".
-    pub badges: Vec<String>,
+    /// Short labels a frontend shows next to it, like "Master", "Light".
+    pub badges: Vec<Badge>,
     /// Names of items it needs before it, which core checks.
     pub after: Vec<String>,
     /// More about it, for a frontend to show on hover.
     pub detail: Option<String>,
     pub can_disable: bool,
+}
+
+impl ListItem {
+    /// Whether it has the badge `id`.
+    pub fn has_badge(&self, id: &str) -> bool {
+        self.badges.iter().any(|b| b.id == id)
+    }
+}
+
+/// A short label on a [`ListItem`]: what code goes by, and its text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Badge {
+    /// What it is whatever the language, like `master`.
+    pub id: String,
+    /// What it says, in the language in use, like "Master".
+    pub label: String,
+}
+
+impl Badge {
+    pub fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+        }
+    }
 }
 
 /// An item in a list as a profile saves it.

@@ -12,7 +12,7 @@ use patchwork_core::deploy::{
 };
 use patchwork_core::game::GameDef;
 use patchwork_core::hash::ContentHash;
-use patchwork_core::list::{List, ListContext, ListItem, ListItems, OrderedList};
+use patchwork_core::list::{Badge, List, ListContext, ListItem, ListItems, OrderedList};
 use patchwork_core::relpath::RelPath;
 use patchwork_core::settings::SettingSpec;
 use patchwork_core::{Error, Result};
@@ -704,14 +704,13 @@ impl Check for PluginLimit {
         let (Some(list), Ok(Some(config))) = (ctx.list(LIST), PluginsConfig::of(ctx.game())) else {
             return Vec::new();
         };
-        let has = |item: &ListItem, badge: &str| item.badges.iter().any(|b| b == badge);
         let enabled: Vec<_> = list
             .fixed
             .iter()
             .chain(list.items.iter().filter(|i| i.enabled).map(|i| &i.item))
             .collect();
-        let light = enabled.iter().filter(|i| has(i, LIGHT)).count();
-        let medium = enabled.iter().filter(|i| has(i, MEDIUM)).count();
+        let light = enabled.iter().filter(|i| i.has_badge(LIGHT)).count();
+        let medium = enabled.iter().filter(|i| i.has_badge(MEDIUM)).count();
         let full = enabled.len() - light - medium;
         let mut problems = Vec::new();
         if let Some(limit) = config.limit
@@ -757,9 +756,9 @@ fn plugin_item(
 ) -> ListItem {
     let mut badges = Vec::new();
     match scale {
-        Scale::Light => badges.push(LIGHT.to_owned()),
-        Scale::Medium => badges.push(MEDIUM.to_owned()),
-        Scale::Full if master => badges.push(MASTER.to_owned()),
+        Scale::Light => badges.push(Badge::new(LIGHT, tr!("plugin-badge-light"))),
+        Scale::Medium => badges.push(Badge::new(MEDIUM, tr!("plugin-badge-medium"))),
+        Scale::Full if master => badges.push(Badge::new(MASTER, tr!("plugin-badge-master"))),
         Scale::Full => {}
     }
     let detail = if masters.is_empty() {

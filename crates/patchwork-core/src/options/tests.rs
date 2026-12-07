@@ -87,6 +87,7 @@ fn answers_go_to_groups_in_order() {
         kind: fields(max),
         defaulted: false,
         within: Vec::new(),
+        section: None,
     };
     let form = Form {
         pages: vec![Page {
@@ -119,6 +120,7 @@ fn frontends_get_plain_json() {
         },
         defaulted: true,
         within: Vec::new(),
+        section: None,
     };
     let json = serde_json::to_value(&group).unwrap();
     assert_eq!(json["kind"], "fields");
@@ -170,6 +172,7 @@ fn presets_match_the_fields_in_groups_with_their_id() {
         kind: GroupKind::Fields { fields },
         defaulted: false,
         within: Vec::new(),
+        section: None,
     };
     let matched = |a: bool, b: bool| {
         let mut groups = vec![

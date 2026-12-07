@@ -358,30 +358,34 @@ const foldKey = (group, index) => JSON.stringify([index, group.id, group.title])
 
 /** A page's groups, nested in the sections they're `within` (like a
  * shader pack's menus within menus): a group goes in the one before it
- * when that's the section it's in, or else in a section that's only a
- * title, shared with the groups beside it in the same one. */
+ * when that's the section it's in (its `section`), or else in a section
+ * that's only a title, shared with the groups beside it in the same one.
+ * Sections go by id, not title, so two can share a title. */
 function groupsView(groups) {
   const fold = groups.length > FOLD_PAST || groups.some((g) => g.within?.length);
   const top = [];
-  // The sections being filled, outermost first: their titles, after
-  // those of the sections they're in, and where what's in them goes.
+  // The sections being filled, outermost first: their ids, after those of
+  // the sections they're in, and where what's in them goes.
   const sections = [];
   const add = (el) => (sections.length ? sections.at(-1).body.append(el) : top.push(el));
   const starts = (path, within) =>
-    path.length <= within.length && path.every((t, i) => t === within[i]);
+    path.length <= within.length && path.every((id, i) => id === within[i]);
   groups.forEach((group, index) => {
     const within = group.within ?? [];
-    while (sections.length && !starts(sections.at(-1).path, within)) sections.pop();
+    const ids = within.map((s) => s.id);
+    while (sections.length && !starts(sections.at(-1).path, ids)) sections.pop();
     for (let depth = sections.at(-1)?.path.length ?? 0; depth < within.length; depth++) {
-      const path = within.slice(0, depth + 1);
-      const section = foldView(JSON.stringify(["section", ...path]), path.at(-1), [], false);
+      const path = ids.slice(0, depth + 1);
+      const section = foldView(JSON.stringify(["section", ...path]), within[depth].title, [], false);
       add(section);
       sections.push({ path, body: section.lastChild });
     }
     if (group.kind !== "fields") return add(groupView(group, index));
     const el = fieldsView(group, index, fold, index === 0 && !within.length);
     add(el);
-    if (el.tagName === "DETAILS") sections.push({ path: [...within, group.title], body: el.lastChild });
+    if (el.tagName === "DETAILS" && group.section != null) {
+      sections.push({ path: [...ids, group.section], body: el.lastChild });
+    }
   });
   // what's changed in a folded group counts what's in those within it
   for (const el of top.flatMap((t) => [t, ...t.querySelectorAll("details")])) {

@@ -62,9 +62,7 @@ struct Found<'a> {
 impl Java {
     fn find<'a>(ctx: &'a RunContext<'_>) -> std::result::Result<Found<'a>, Fit> {
         let Some(provisioned) = ctx.provisioned else {
-            return Err(Fit::Unsuited(
-                "Java only starts games that patchwork set up itself".to_owned(),
-            ));
+            return Err(Fit::Unsuited(tr!("java-only-set-up")));
         };
         #[allow(unreachable_patterns)] // more ways will come
         let java = match provisioned.launch {
@@ -253,11 +251,9 @@ fn automatic(java: &JavaLaunch, runtime: &Path, installed: &[detect::Installed])
         let exe = exe.under(runtime);
         let home = exe.parent().and_then(Path::parent);
         return match home.and_then(detect::probe) {
-            Some(found) => format!("Java {}, downloaded by patchwork", found.version),
-            None if exe.is_file() => "the Java patchwork downloaded".to_owned(),
-            None => {
-                "the Java patchwork downloaded, which is missing; set the game up again".to_owned()
-            }
+            Some(found) => tr!("java-downloaded-version", version = found.version.as_str()),
+            None if exe.is_file() => tr!("java-downloaded"),
+            None => tr!("java-downloaded-missing"),
         };
     }
     let on_path = detect::on_path();

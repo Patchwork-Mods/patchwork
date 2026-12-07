@@ -156,6 +156,7 @@ impl ModOptions for SmfOptions {
                 },
                 defaulted: defaulted(&layout.checkboxes),
                 within: Vec::new(),
+                section: None,
             });
         }
         for name in &layout.selects {
@@ -173,6 +174,7 @@ impl ModOptions for SmfOptions {
                 },
                 defaulted: defaulted(name),
                 within: Vec::new(),
+                section: None,
             });
         }
 
@@ -222,6 +224,7 @@ impl ModOptions for SmfOptions {
                 },
                 defaulted: false,
                 within: Vec::new(),
+                section: None,
             });
         }
 

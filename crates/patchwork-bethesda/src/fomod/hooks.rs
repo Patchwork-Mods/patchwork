@@ -218,6 +218,7 @@ impl ModOptions for FomodInstaller {
                             },
                             defaulted: g.defaulted,
                             within: Vec::new(),
+                            section: None,
                         })
                         .collect(),
                     title: step.name,

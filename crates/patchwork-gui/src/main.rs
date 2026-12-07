@@ -542,12 +542,12 @@ async fn overview(app: State<'_, App>) -> CmdResult<Overview> {
                 search_sorts,
                 kinds: game
                     .kinds
-                    .iter()
-                    .map(|(id, def)| UiKind {
+                    .keys()
+                    .map(|id| UiKind {
                         id: id.clone(),
-                        name: def.name.clone(),
-                        plural: def.plural(),
-                        description: def.description.clone(),
+                        name: game.kind_name(id).unwrap_or_default(),
+                        plural: game.kind_plural(id).unwrap_or_default(),
+                        description: game.kind_description(id),
                     })
                     .collect(),
                 tabs: game.tabs.clone(),

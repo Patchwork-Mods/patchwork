@@ -52,6 +52,12 @@ pub type Catalog = &'static [(&'static str, &'static str)];
 /// Core's own messages, which [`tr!`](crate::tr) formats.
 pub static CORE: Catalog = &[(DEFAULT, include_str!("../locales/en-US/core.ftl"))];
 
+/// Translations of the built-in registry's text, like what Minecraft's
+/// kinds of mod are called (`registry/locales/<lang>/*.ftl`). English is
+/// what the definitions themselves say, so it has no files: see
+/// [`tr_or`].
+pub static REGISTRY: Catalog = crate::builtin::LOCALES;
+
 /// The languages `catalog` has files for, [`DEFAULT`] first.
 pub fn languages(catalog: Catalog) -> Vec<&'static str> {
     let mut langs = vec![DEFAULT];
@@ -230,6 +236,13 @@ pub fn tr(id: &str, args: Option<&FluentArgs>) -> String {
 /// [`tr!`](crate::tr)'s `in` form instead, which names the arguments.
 pub fn tr_in(catalog: Catalog, id: &str, args: Option<&FluentArgs>) -> String {
     localizer(catalog).format(id, args)
+}
+
+/// Message `id` of `catalog`, or `fallback` if none of the languages in
+/// use have it: for text whose English is somewhere else, like a game
+/// definition's (see [`REGISTRY`]).
+pub fn tr_or(catalog: Catalog, id: &str, fallback: &str) -> String {
+    localizer(catalog).format_or(id, fallback)
 }
 
 /// Formats one of core's messages (see [`crate::i18n`]) in the language in
@@ -411,6 +424,17 @@ impl Localizer {
             Some(text) if self.chain.pseudo => format!("[{text}]"),
             Some(text) => text,
             None => id.to_owned(),
+        }
+    }
+
+    /// Message `id` from the first language that has it, or `fallback`
+    /// if none does (made strange too, in [`PSEUDO`]).
+    pub fn format_or(&self, id: &str, fallback: &str) -> String {
+        match self.find(id, None) {
+            Some(text) if self.chain.pseudo => format!("[{text}]"),
+            Some(text) => text,
+            None if self.chain.pseudo => format!("[{}]", pseudo(fallback)),
+            None => fallback.to_owned(),
         }
     }
 

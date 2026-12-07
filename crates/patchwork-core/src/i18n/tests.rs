@@ -348,3 +348,12 @@ fn selectors_pick_the_right_wording() {
         "Sort named what isn't in load order: x"
     );
 }
+
+#[test]
+fn text_from_elsewhere_is_used_when_no_language_has_it() {
+    let l = Localizer::new(TEST, &chain(&["de", DEFAULT]));
+    assert_eq!(l.format_or("only-english", "unused"), "Only in English");
+    assert_eq!(l.format_or("nowhere", "Resource pack"), "Resource pack");
+    let pseudo = Localizer::new(TEST, &Chain::new(Some(PSEUDO), &[]));
+    assert_eq!(pseudo.format_or("nowhere", "Pack"), "[Ƥȧȧƈķ]");
+}

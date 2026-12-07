@@ -820,3 +820,71 @@ java-memory = Memory
 java-memory-help = The most memory the game can use, as Java takes it: 4G, or 4096M.
 java-args = Java arguments
 java-args-help = More arguments for Java, separated by spaces, such as -XX:+UseZGC.
+
+## Fields of a mod or game the user can change
+
+mod-field-name = Name
+mod-field-name-help = The display name of the mod
+mod-field-picture = Picture
+mod-field-description = Description
+mod-field-author = Author
+mod-field-page = Page
+mod-field-page-help = Where the mod links to
+mod-field-tags = Tags
+mod-field-notes = Notes
+mod-field-notes-help = Anything to remember about the mod. Only shown here.
+game-field-name = Name
+game-field-picture = Picture
+game-field-color = Accent Color
+
+## A mod with no version that suits the profile
+
+# $message says why there's none, $by is the mod that needs it
+no-fit-needed-by = { $message } (needed by { $by })
+no-fit-title-mod = { $name } has no version for this profile
+no-fit-title-dependency = A mod's dependency has no version for this profile
+no-fit-title-many = { $count } mods have no version for this profile
+# $count is how many mods have no version
+no-fit-advice-env =
+    { $count ->
+        [one] Pick another game version or loader in the profile's settings, or remove it.
+       *[other] Pick another game version or loader in the profile's settings, or remove them.
+    }
+# $count is how many of the profile's mods need them, $name the one when
+# it's exactly 1 (so keep [1], not [one])
+no-fit-advice-env-needing =
+    { $count ->
+        [1] Pick another game version or loader in the profile's settings, or remove { $name }.
+       *[other] Pick another game version or loader in the profile's settings, or remove the mods that need them.
+    }
+no-fit-advice =
+    { $count ->
+        [one] Remove it, or wait for versions that fit.
+       *[other] Remove them, or wait for versions that fit.
+    }
+no-fit-advice-needing =
+    { $count ->
+        [1] Remove { $name }, or wait for versions that fit.
+       *[other] Remove the mods that need them, or wait for versions that fit.
+    }
+
+## Smaller pieces
+
+# A step of setting a game up, like "Forge installer (2 of 3)"
+setup-step-of = { $step } ({ $number } of { $count })
+launch-no-instance = patchwork can't start it in an instance of its own
+java-only-set-up = Java only starts games that patchwork set up itself
+java-downloaded-version = Java { $version }, downloaded by patchwork
+java-downloaded = the Java patchwork downloaded
+java-downloaded-missing = the Java patchwork downloaded, which is missing; set the game up again
+deploy-left-changed = { $file } was changed after it was deployed, so it was left in place
+deploy-left-changed-backup = { $file } was changed after it was deployed, so it was left in place (the original is at { $backup })
+download-record-failed = couldn't record the download: { $error }
+# Where a game was found installed
+origin-steam-library = Steam library { $path }
+# What's known of a game's install, like "1.6.1170 (Steam build 13190634, experimental branch)"
+env-steam-build = Steam build { $build }
+env-steam-branch = { $branch } branch
+env-steam-build-branch = Steam build { $build }, { $branch } branch
+env-version-steam = { $version } ({ $steam })
+env-unknown-version = unknown version

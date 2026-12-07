@@ -221,7 +221,11 @@ fn no_fit_blocked(unfit: &[NoFit], env: bool) -> Error {
     let lines: Vec<String> = unfit
         .iter()
         .map(|u| match &u.needed_by {
-            Some(by) => format!("{} (needed by {by})", u.message),
+            Some(by) => tr!(
+                "no-fit-needed-by",
+                message = u.message.as_str(),
+                by = by.as_str()
+            ),
             None => u.message.clone(),
         })
         .collect();
@@ -236,25 +240,27 @@ fn no_fit_blocked(unfit: &[NoFit], env: bool) -> Error {
     }
     let title = match unfit {
         [one] => match &one.in_profile {
-            Some(name) => format!("{name} has no version for this profile"),
-            None => "A mod's dependency has no version for this profile".to_owned(),
+            Some(name) => tr!("no-fit-title-mod", name = name.as_str()),
+            None => tr!("no-fit-title-dependency"),
         },
-        _ => format!("{} mods have no version for this profile", unfit.len()),
+        _ => tr!("no-fit-title-many", count = unfit.len()),
     };
-    let it = if names.len() == 1 { "it" } else { "them" };
-    let what = match names.as_slice() {
-        [one] => one.clone(),
-        _ => "the mods that need them".to_owned(),
+    // the mods to remove: those with no version, or the profile's own
+    // that need them
+    let own = unfit.iter().all(|u| u.needed_by.is_none());
+    let name = match names.as_slice() {
+        [one] => one.as_str(),
+        _ => "",
     };
-    let advice = match (env, unfit.iter().all(|u| u.needed_by.is_none())) {
-        (true, true) => format!(
-            "Pick another game version or loader in the profile's settings, or remove {it}."
+    let advice = match (env, own) {
+        (true, true) => tr!("no-fit-advice-env", count = names.len()),
+        (true, false) => tr!(
+            "no-fit-advice-env-needing",
+            count = names.len(),
+            name = name
         ),
-        (true, false) => format!(
-            "Pick another game version or loader in the profile's settings, or remove {what}."
-        ),
-        (false, true) => format!("Remove {it}, or wait for versions that fit."),
-        (false, false) => format!("Remove {what}, or wait for versions that fit."),
+        (false, true) => tr!("no-fit-advice", count = names.len()),
+        (false, false) => tr!("no-fit-advice-needing", count = names.len(), name = name),
     };
     let detail = format!(
         "{}\n\n{advice}",
@@ -2647,10 +2653,10 @@ impl Patchwork {
                 ));
             }
             for (axis, values) in m.env.unmet(env) {
-                let name = game.env.get(axis).map_or(axis, |a| a.name.as_str());
+                let name = game.env_name(axis).unwrap_or_else(|| axis.to_owned());
                 // `unmet` only names axes `env` has
                 let value = env.get(axis).unwrap_or_default();
-                issues.push(Issue::incompatible_env(&m.name, axis, name, value, values));
+                issues.push(Issue::incompatible_env(&m.name, axis, &name, value, values));
             }
         }
         Ok(issues)
@@ -3144,8 +3150,10 @@ impl Patchwork {
             error: record.error.clone(),
         });
         if let Err(e) = downloads::record(&self.paths.data, record) {
-            self.reporter
-                .report(Event::Warning(format!("couldn't record the download: {e}")));
+            self.reporter.report(Event::Warning(tr!(
+                "download-record-failed",
+                error = e.to_string()
+            )));
         }
         stored
     }

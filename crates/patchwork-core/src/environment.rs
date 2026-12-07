@@ -106,20 +106,27 @@ impl fmt::Display for GameEnv {
     /// `1.6.1170 (Steam build 13190634, experimental branch)`, then the
     /// picked axes, like `, loader fabric`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let build = self
-            .steam_build
-            .as_ref()
-            .map(|b| format!("Steam build {b}"));
-        let branch = self.steam_branch.as_ref().map(|b| format!("{b} branch"));
+        let build = self.steam_build.as_deref();
+        let branch = self.steam_branch.as_deref();
         let steam = match (build, branch) {
-            (Some(build), Some(branch)) => Some(format!("{build}, {branch}")),
-            (build, branch) => build.or(branch),
+            (Some(build), Some(branch)) => Some(crate::tr!(
+                "env-steam-build-branch",
+                build = build,
+                branch = branch
+            )),
+            (Some(build), None) => Some(crate::tr!("env-steam-build", build = build)),
+            (None, Some(branch)) => Some(crate::tr!("env-steam-branch", branch = branch)),
+            (None, None) => None,
         };
         match (&self.version, steam) {
-            (Some(v), Some(s)) => write!(f, "{v} ({s})"),
+            (Some(v), Some(s)) => f.write_str(&crate::tr!(
+                "env-version-steam",
+                version = v.as_str(),
+                steam = s
+            )),
             (Some(v), None) => f.write_str(v),
             (None, Some(s)) => f.write_str(&s),
-            (None, None) => f.write_str("unknown version"),
+            (None, None) => f.write_str(&crate::tr!("env-unknown-version")),
         }?;
         for (axis, value) in &self.axes {
             write!(f, ", {axis} {value}")?;

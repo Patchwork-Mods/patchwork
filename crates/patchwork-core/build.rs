@@ -1,5 +1,6 @@
-//! Generates the list of built-in registry entries from `registry/`, so adding
-//! a definition there doesn't also need a code change.
+//! Generates the list of built-in registry entries from `registry/`, and
+//! of the translations of their text in `registry/locales/`, so adding a
+//! definition or a language there doesn't also need a code change.
 
 use std::fmt::Write;
 use std::fs;
@@ -29,6 +30,29 @@ fn main() {
     for (kind, id, path) in &entries {
         let path = path.to_str().expect("registry paths must be UTF-8");
         writeln!(out, "    ({kind:?}, {id:?}, include_str!({path:?})),").unwrap();
+    }
+    out.push_str("];\n");
+
+    // Translations of game definitions' text: `locales/<lang>/*.ftl`.
+    let mut locales: Vec<(String, PathBuf)> = Vec::new();
+    let locales_dir = root.join("locales");
+    if locales_dir.is_dir() {
+        println!("cargo:rerun-if-changed={}", locales_dir.display());
+        for lang_dir in read_dir(&locales_dir).filter(|p| p.is_dir()) {
+            println!("cargo:rerun-if-changed={}", lang_dir.display());
+            for path in read_dir(&lang_dir) {
+                if path.extension().is_some_and(|ext| ext == "ftl") {
+                    locales.push((file_name(&lang_dir), path.canonicalize().unwrap()));
+                }
+            }
+        }
+    }
+    locales.sort();
+    out.push_str("\n/// `(language, file)`, for [`crate::i18n::REGISTRY`]\n");
+    out.push_str("pub static LOCALES: crate::i18n::Catalog = &[\n");
+    for (lang, path) in &locales {
+        let path = path.to_str().expect("registry paths must be UTF-8");
+        writeln!(out, "    ({lang:?}, include_str!({path:?})),").unwrap();
     }
     out.push_str("];\n");
 

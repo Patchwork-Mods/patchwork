@@ -22,6 +22,10 @@ loot-loop = { $name } is in a loop of plugins that each have to load after anoth
 
 ## Plugins and their load order
 
+# Badges on plugins in the load order
+plugin-badge-master = Master
+plugin-badge-light = Light
+plugin-badge-medium = Medium
 plugin-too-short = it's too short to be a plugin
 plugin-not-tes4 = it doesn't start with a TES4 record
 plugin-header-size = its header says it's { $size } bytes long

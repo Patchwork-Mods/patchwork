@@ -89,9 +89,10 @@ pub fn options(game: &GameDef, install: &Path, preferred: Option<&str>) -> Vec<L
     let usual = game.launch.get(LaunchDefs::GAME);
     let mut options = vec![LaunchOption {
         id: LaunchDefs::GAME.to_owned(),
-        name: usual
-            .and_then(|d| d.name.clone())
-            .unwrap_or_else(|| game.name.clone()),
+        name: match usual.is_some_and(|d| d.name.is_some()) {
+            true => game.launch_name(LaunchDefs::GAME),
+            false => game.name.clone(),
+        },
         default: false,
         unavailable: usual.and_then(|d| missing_exe(d, install)),
     }];
@@ -101,7 +102,7 @@ pub fn options(game: &GameDef, install: &Path, preferred: Option<&str>) -> Vec<L
             .filter(|(id, _)| *id != LaunchDefs::GAME)
             .map(|(id, def)| LaunchOption {
                 id: id.to_owned(),
-                name: def.name.clone().unwrap_or_else(|| id.to_owned()),
+                name: game.launch_name(id),
                 default: false,
                 unavailable: missing_exe(def, install),
             }),

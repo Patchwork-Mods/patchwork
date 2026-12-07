@@ -166,3 +166,17 @@ fn edits_round_trip_and_keep_unknown_fields() {
     let saved = toml::to_string(&profile).unwrap();
     assert!(saved.contains("from_the_future"), "{saved}");
 }
+
+#[test]
+fn fields_labels_are_messages() {
+    let ids = crate::i18n::ids(crate::i18n::CORE);
+    let mut wanted: Vec<&str> = Vec::new();
+    for f in MOD_FIELDS {
+        wanted.push(f.label);
+        wanted.extend(f.help);
+    }
+    wanted.extend(game::GAME_FIELDS.iter().map(|f| f.label));
+    for id in wanted {
+        assert!(ids.iter().any(|i| i == id), "`{id}` isn't in core.ftl");
+    }
+}

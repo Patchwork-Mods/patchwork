@@ -59,7 +59,12 @@ async fn run_with(
                     continue;
                 }
                 reporter.report(Event::Building {
-                    step: format!("{} ({} of {count})", java.name, i + 1),
+                    step: tr!(
+                        "setup-step-of",
+                        step = java.name.as_str(),
+                        number = i + 1,
+                        count = count
+                    ),
                 });
                 let runtime = runtime.to_owned();
                 let java = java.clone();

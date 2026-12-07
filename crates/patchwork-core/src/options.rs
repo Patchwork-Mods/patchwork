@@ -345,20 +345,43 @@ pub struct Group {
     pub kind: GroupKind,
     /// Nothing's been picked or set in it, so it has the defaults.
     pub defaulted: bool,
-    /// The titles of the sections it's in, outermost first, like a shader
-    /// pack's menus within menus: frontends nest it under them, sharing
-    /// a section with the groups around it that start the same way. A
-    /// section needn't be a group itself.
+    /// The sections it's in, outermost first, like a shader pack's menus
+    /// within menus: frontends nest it under them, sharing a section with
+    /// the groups around it that start the same way (by id, so two
+    /// sections can have the same title). A section needn't be a group
+    /// itself.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub within: Vec<String>,
+    pub within: Vec<Section>,
+    /// The id it has as a section, when groups after it can be
+    /// [`within`](Self::within) it: they nest in it rather than in a
+    /// section that's only a title.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub section: Option<String>,
+}
+
+/// A section [`Group`]s are [`within`](Group::within).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Section {
+    /// What nests groups in it, so it's the same whatever the language.
+    pub id: String,
+    pub title: String,
+}
+
+impl Section {
+    pub fn new(id: impl Into<String>, title: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            title: title.into(),
+        }
+    }
 }
 
 impl Group {
     /// Its title after those of the sections it's in, like
     /// `Lighting › Colours › Night`.
     pub fn full_title(&self) -> String {
-        let mut titles = self.within.clone();
-        titles.push(self.title.clone());
+        let mut titles: Vec<&str> = self.within.iter().map(|s| s.title.as_str()).collect();
+        titles.push(&self.title);
         titles.join(" › ")
     }
 

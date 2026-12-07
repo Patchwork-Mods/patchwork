@@ -904,13 +904,15 @@ fn backup_path(backups: &Path, dst: &Dest) -> PathBuf {
 fn remove(target: &Path, dst: &Dest, entry: &DeployedFile) -> Result<Option<String>> {
     if target.symlink_metadata().is_ok() {
         if !entry.rewritten && ContentHash::of_file(target).ok() != Some(entry.hash) {
-            return Ok(Some(format!(
-                "{dst} was changed after it was deployed, so it was left in place{}",
-                match &entry.backup {
-                    Some(backup) => format!(" (the original is at {})", backup.display()),
-                    None => String::new(),
-                }
-            )));
+            let file = dst.to_string();
+            return Ok(Some(match &entry.backup {
+                Some(backup) => tr!(
+                    "deploy-left-changed-backup",
+                    file = file,
+                    backup = backup.display().to_string()
+                ),
+                None => tr!("deploy-left-changed", file = file),
+            }));
         }
         fs::remove_file(target).at(target)?;
     }

@@ -43,7 +43,9 @@ use std::io::{Cursor, Read};
 use std::sync::{Arc, Mutex};
 
 use patchwork_core::config::{Beside, ConfigContext, ConfigFormat, Contents};
-use patchwork_core::options::{Answer, Choice, Field, FieldKind, Group, GroupKind, Preset, Value};
+use patchwork_core::options::{
+    Answer, Choice, Field, FieldKind, Group, GroupKind, Preset, Section, Value,
+};
 use patchwork_core::{Error, Result};
 
 /// Reads and writes shader packs' settings files, as the
@@ -124,10 +126,11 @@ const SOURCES: &[&str] = &["fsh", "vsh", "gsh", "csh", "tcs", "tes", "glsl"];
 pub(crate) struct Pack {
     /// In the order they're declared in, by sorted file path.
     options: Vec<Opt>,
-    /// Each page's title, after those of the pages that lead to it (the
-    /// main page's aside), and the options on it, in the order they're
-    /// shown, each option on the first page it's on.
-    pages: Vec<(Vec<String>, Vec<String>)>,
+    /// Each page (by its `screen.` name, the main one's `""`), after the
+    /// pages that lead to it (the main page aside), and the options on
+    /// it, in the order they're shown, each option on the first page it's
+    /// on.
+    pages: Vec<(Vec<Section>, Vec<String>)>,
     /// The page (in `pages`) that the options on no other page go on, if
     /// the pack says (with `*`). Otherwise they aren't shown, unless the
     /// pack has no pages at all.
@@ -259,8 +262,8 @@ impl Pack {
         let mut placed: BTreeSet<String> = BTreeSet::new();
         let mut seen: BTreeSet<&str> = BTreeSet::new();
         // From the main page, each page followed by those it links to.
-        let mut todo: Vec<(&str, Vec<String>)> = vec![("", Vec::new())];
-        while let Some((screen, titles)) = todo.pop() {
+        let mut todo: Vec<(&str, Vec<Section>)> = vec![("", Vec::new())];
+        while let Some((screen, path)) = todo.pop() {
             if !seen.insert(screen) {
                 continue;
             }
@@ -280,20 +283,20 @@ impl Pack {
                         .map(|n| n.trim_end_matches(['>', ' ']).to_owned())
                         .filter(|n| !n.is_empty())
                         .unwrap_or_else(|| link.to_owned());
-                    let mut titles = titles.clone();
-                    titles.push(name);
-                    links.push((link, titles));
+                    let mut path = path.clone();
+                    path.push(Section::new(link, name));
+                    links.push((link, path));
                 } else if (known.contains(token) || token == PROFILE && !self.profiles.is_empty())
                     && placed.insert(token.to_owned())
                 {
                     on_page.push(token.to_owned());
                 }
             }
-            let titles = match titles.is_empty() {
-                true => vec!["Main".to_owned()],
-                false => titles,
+            let path = match path.is_empty() {
+                true => vec![Section::new("", tr!("shaders-main"))],
+                false => path,
             };
-            self.pages.push((titles, on_page));
+            self.pages.push((path, on_page));
             todo.extend(links.into_iter().rev());
         }
         let rest: Vec<String> = self
@@ -306,7 +309,10 @@ impl Pack {
         // something a pack sets for itself, like which world it's in.
         match self.rest {
             Some(page) => self.pages[page].1.extend(rest),
-            None if screens.is_empty() => self.pages.push((vec!["Options".to_owned()], rest)),
+            None if screens.is_empty() => {
+                let page = Section::new("", tr!("shaders-options"));
+                self.pages.push((vec![page], rest));
+            }
             None => {}
         }
         if !self.profiles.is_empty()
@@ -418,7 +424,7 @@ impl Pack {
             .flat_map(|(_, names)| names)
             .map(String::as_str)
             .collect();
-        for (titles, names) in &self.pages {
+        for (path, names) in &self.pages {
             let fields: Vec<Field> = names
                 .iter()
                 .filter_map(|n| match by_name.get(n.as_str()) {
@@ -432,13 +438,14 @@ impl Pack {
                 .iter()
                 .filter(|f| f.default.is_some())
                 .all(|f| f.default.as_ref() == Some(&f.value));
-            let (title, within) = titles.split_last().expect("a page has a title");
+            let (page, within) = path.split_last().expect("a page is in its path");
             contents.groups.push(Group {
                 id: String::new(),
-                title: title.clone(),
+                title: page.title.clone(),
                 kind: GroupKind::Fields { fields },
                 defaulted,
                 within: within.to_vec(),
+                section: Some(page.id.clone()),
             });
         }
         patchwork_core::options::match_presets(&mut contents.groups);

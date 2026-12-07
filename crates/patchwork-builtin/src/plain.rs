@@ -255,6 +255,7 @@ fn group(id: String, fields: Vec<Field>) -> Group {
         kind: GroupKind::Fields { fields },
         defaulted: true,
         within: Vec::new(),
+        section: None,
     }
 }
 

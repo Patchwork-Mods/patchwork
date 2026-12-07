@@ -209,3 +209,68 @@ fn the_old_fomod_table_is_the_fomod_installers() {
     assert_eq!(installer["folder"].as_str(), Some("Data/x"));
     assert!(def.hook_on("fomod", "installer"));
 }
+
+#[test]
+fn games_text_is_english_until_translated() {
+    let tmp = tempfile::tempdir().unwrap();
+    let registry = Registry::load(&Paths::rooted(tmp.path())).unwrap();
+    let minecraft = &registry.game("minecraft").unwrap().value;
+    let texts = minecraft.texts();
+    let text = |id: &str| texts.iter().find(|(i, _)| i == id).map(|(_, t)| t.as_str());
+    assert_eq!(text("game-minecraft-kind-shader"), Some("Shader pack"));
+    assert_eq!(
+        text("game-minecraft-kind-shader-plural"),
+        Some("Shader packs")
+    );
+    assert_eq!(text("game-minecraft-env-loader"), Some("Mod loader"));
+    assert_eq!(
+        minecraft.kind_name("shader").as_deref(),
+        Some("Shader pack")
+    );
+    assert_eq!(
+        minecraft.kind_plural("shader").as_deref(),
+        Some("Shader packs")
+    );
+    assert_eq!(
+        minecraft.kind_description("shader").as_deref(),
+        Some("Needs a mod like Iris to load it")
+    );
+    assert_eq!(minecraft.kind_description("mod"), None);
+    assert_eq!(minecraft.env_name("loader").as_deref(), Some("Mod loader"));
+    assert_eq!(minecraft.kind_name("nothing"), None);
+}
+
+/// The registry's translations parse, and only translate text the
+/// built-in games have (see [`GameDef::texts`]), so a renamed kind or
+/// axis isn't left with a translation nothing uses.
+#[test]
+fn games_translations_are_of_their_text() {
+    let tmp = tempfile::tempdir().unwrap();
+    let registry = Registry::load(&Paths::rooted(tmp.path())).unwrap();
+    let ids: std::collections::HashSet<String> = registry
+        .games()
+        .flat_map(|g| g.value.texts())
+        .map(|(id, _)| id)
+        .collect();
+    let mut problems: Vec<String> = crate::i18n::check(crate::i18n::REGISTRY)
+        .into_iter()
+        // English is the definitions themselves
+        .filter(|p| !p.ends_with(&format!("isn't in {}", crate::i18n::DEFAULT)))
+        .collect();
+    for (lang, source) in crate::i18n::REGISTRY {
+        let resource = match fluent_syntax::parser::parse(*source) {
+            Ok(resource) | Err((resource, _)) => resource,
+        };
+        for entry in resource.body {
+            if let fluent_syntax::ast::Entry::Message(m) = entry
+                && !ids.contains(m.id.name)
+            {
+                problems.push(format!(
+                    "{lang}: `{}` isn't a built-in game's text",
+                    m.id.name
+                ));
+            }
+        }
+    }
+    assert!(problems.is_empty(), "{problems:#?}");
+}

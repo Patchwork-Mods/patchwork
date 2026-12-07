@@ -23,6 +23,7 @@ use crate::paths::Paths;
 pub struct GameField {
     /// What frontends name it by.
     pub id: &'static str,
+    /// The message (in core.ftl) it's labelled with.
     pub label: &'static str,
     pub kind: FieldKind,
     /// The game definition key it's saved as.
@@ -35,19 +36,19 @@ pub struct GameField {
 pub static GAME_FIELDS: &[GameField] = &[
     GameField {
         id: "name",
-        label: "Name",
+        label: "game-field-name",
         kind: FieldKind::Text,
         key: "name",
     },
     GameField {
         id: "picture",
-        label: "Picture",
+        label: "game-field-picture",
         kind: FieldKind::Picture,
         key: "image",
     },
     GameField {
         id: "color",
-        label: "Accent Color",
+        label: "game-field-color",
         kind: FieldKind::Color,
         key: "accent",
     },
@@ -146,8 +147,8 @@ impl UserGameFile {
             .iter()
             .map(|f| FieldInfo {
                 id: f.id,
-                label: f.label,
-                help: "",
+                label: crate::i18n::tr(f.label, None),
+                help: String::new(),
                 kind: f.kind,
                 shows: true,
                 // tidied like the user's, so they can be compared

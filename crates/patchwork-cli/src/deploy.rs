@@ -229,7 +229,13 @@ pub(crate) fn print_list(list: &List) {
         let badges = if item.item.badges.is_empty() {
             String::new()
         } else {
-            format!(" ({})", item.item.badges.join(", "))
+            let labels: Vec<String> = item
+                .item
+                .badges
+                .iter()
+                .map(|b| b.label.to_lowercase())
+                .collect();
+            format!(" ({})", labels.join(", "))
         };
         // The game's own items aren't from a mod.
         let from = if item.item.mod_name.is_empty() {

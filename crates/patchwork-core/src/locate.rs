@@ -46,7 +46,10 @@ pub enum Origin {
 impl fmt::Display for Origin {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Origin::Steam { library, .. } => write!(f, "Steam library {}", library.display()),
+            Origin::Steam { library, .. } => f.write_str(&crate::tr!(
+                "origin-steam-library",
+                path = library.display().to_string()
+            )),
             Origin::Gog { launcher, .. } => match launcher {
                 Launcher::Galaxy => f.write_str("GOG Galaxy"),
                 other => write!(f, "{other} (GOG)"),

@@ -51,9 +51,10 @@ pub struct ModField {
     /// What it's saved as in [`ProfileMod::edits`], and what frontends
     /// name it by.
     pub id: &'static str,
+    /// The message (in core.ftl) it's labelled with.
     pub label: &'static str,
-    /// A word on what it's for, for under the field.
-    pub help: &'static str,
+    /// The message with a word on what it's for, for under the field.
+    pub help: Option<&'static str>,
     pub kind: FieldKind,
     /// What the mod's source says for it, if it says.
     from_source: fn(&ModSummary) -> Option<FieldValue>,
@@ -66,8 +67,8 @@ pub struct ModField {
 pub static MOD_FIELDS: &[ModField] = &[
     ModField {
         id: "name",
-        label: "Name",
-        help: "The display name of the mod",
+        label: "mod-field-name",
+        help: Some("mod-field-name-help"),
         kind: FieldKind::Text,
         from_source: |s| Some(FieldValue::Text(s.name.clone())),
         apply: Some(|s, v| {
@@ -78,8 +79,8 @@ pub static MOD_FIELDS: &[ModField] = &[
     },
     ModField {
         id: "picture",
-        label: "Picture",
-        help: "",
+        label: "mod-field-picture",
+        help: None,
         kind: FieldKind::Picture,
         from_source: |s| s.icon_url.clone().map(FieldValue::Text),
         apply: Some(|s, v| {
@@ -90,8 +91,8 @@ pub static MOD_FIELDS: &[ModField] = &[
     },
     ModField {
         id: "description",
-        label: "Description",
-        help: "",
+        label: "mod-field-description",
+        help: None,
         kind: FieldKind::LongText,
         from_source: |s| s.summary.clone().map(FieldValue::Text),
         apply: Some(|s, v| {
@@ -102,8 +103,8 @@ pub static MOD_FIELDS: &[ModField] = &[
     },
     ModField {
         id: "author",
-        label: "Author",
-        help: "",
+        label: "mod-field-author",
+        help: None,
         kind: FieldKind::Text,
         from_source: |s| s.author.clone().map(FieldValue::Text),
         apply: Some(|s, v| {
@@ -116,8 +117,8 @@ pub static MOD_FIELDS: &[ModField] = &[
     },
     ModField {
         id: "page",
-        label: "Page",
-        help: "Where the mod links to",
+        label: "mod-field-page",
+        help: Some("mod-field-page-help"),
         kind: FieldKind::Link,
         from_source: |s| s.url.clone().map(FieldValue::Text),
         apply: Some(|s, v| {
@@ -128,8 +129,8 @@ pub static MOD_FIELDS: &[ModField] = &[
     },
     ModField {
         id: "tags",
-        label: "Tags",
-        help: "",
+        label: "mod-field-tags",
+        help: None,
         kind: FieldKind::List,
         from_source: |s| {
             (!s.categories.is_empty())
@@ -149,8 +150,8 @@ pub static MOD_FIELDS: &[ModField] = &[
     },
     ModField {
         id: "notes",
-        label: "Notes",
-        help: "Anything to remember about the mod. Only shown here.",
+        label: "mod-field-notes",
+        help: Some("mod-field-notes-help"),
         kind: FieldKind::LongText,
         from_source: |_| None,
         apply: None,
@@ -238,8 +239,9 @@ impl FieldKind {
 #[serde(rename_all = "camelCase")]
 pub struct FieldInfo {
     pub id: &'static str,
-    pub label: &'static str,
-    pub help: &'static str,
+    pub label: String,
+    /// A word on what it's for, for under the field, or empty.
+    pub help: String,
     pub kind: FieldKind,
     /// Whether it changes how the mod shows, rather than only being kept.
     pub shows: bool,
@@ -300,8 +302,8 @@ impl ModEdits {
             .iter()
             .map(|f| FieldInfo {
                 id: f.id,
-                label: f.label,
-                help: f.help,
+                label: crate::i18n::tr(f.label, None),
+                help: f.help.map(|h| crate::i18n::tr(h, None)).unwrap_or_default(),
                 kind: f.kind,
                 shows: f.shows(),
                 source: f.from_source(summary),

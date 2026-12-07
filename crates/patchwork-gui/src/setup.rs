@@ -79,7 +79,7 @@ pub fn profile_setup(pw: &Patchwork, profile: &Profile) -> CmdResult<ProfileSetu
         .iter()
         .map(|(id, axis)| UiEnvAxis {
             id: id.to_owned(),
-            name: axis.name.clone(),
+            name: game.env_name(id).unwrap_or_else(|| axis.name.clone()),
             choices: axis.choices.clone(),
             default: axis.default.clone(),
             picked: profile.env.get(id).cloned(),

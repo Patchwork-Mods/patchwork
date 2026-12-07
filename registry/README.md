@@ -97,6 +97,34 @@ The tables a definition can have:
 are written by hand and commented throughout. They're the best examples of
 the less common tables. `rulesets/bepinex.toml` explains the rule format.
 
+## Translations
+
+What a game definition says is English. The text the app shows from it can
+be translated in `locales/<lang>/*.ftl` ([Fluent](https://projectfluent.org)
+files, like the app's own), compiled in like the definitions. Each message is
+named after the game and what it translates:
+
+| Message | Translates |
+| --- | --- |
+| `game-<game>-kind-<kind>` | `[kinds.<kind>]`'s `name` |
+| `game-<game>-kind-<kind>-plural` | its `plural` (or the name with an `s`) |
+| `game-<game>-kind-<kind>-description` | its `description` |
+| `game-<game>-env-<axis>` | `[env.<axis>]`'s `name` |
+| `game-<game>-launch-<id>` | `[launch.<id>]`'s `name` |
+
+```ftl
+# locales/de/games.ftl
+game-minecraft-kind-shader = Shaderpaket
+game-minecraft-kind-shader-plural = Shaderpakete
+game-minecraft-env-loader = Mod-Loader
+```
+
+Anything not translated shows the definition's English. A test checks that
+every message is one of a built-in game's (`GameDef::texts` lists them, with
+their English), so rename the message when you rename what it translates.
+Only the built-in registry's translations are used for now: installed
+registries and your own files can't add any.
+
 ## Generated files
 
 Every BepInEx and MelonLoader game on Thunderstore, and the

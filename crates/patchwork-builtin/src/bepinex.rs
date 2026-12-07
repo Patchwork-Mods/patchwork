@@ -332,6 +332,7 @@ impl ConfigFormat for BepInExConfig {
                     kind: GroupKind::Fields { fields },
                     defaulted: true,
                     within: Vec::new(),
+                    section: None,
                 }),
             }
         }

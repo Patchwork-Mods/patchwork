@@ -121,8 +121,7 @@ impl Patchwork {
             id: LaunchDefs::GAME.to_owned(),
             name: game.name.clone(),
             default: true,
-            unavailable: (!self.can_provision(game))
-                .then(|| "patchwork can't start it in an instance of its own".to_owned()),
+            unavailable: (!self.can_provision(game)).then(|| tr!("launch-no-instance")),
         }]))
     }
 

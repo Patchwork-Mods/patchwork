@@ -8,7 +8,7 @@ import { $, h } from "./dom.js";
 import { run, state, status } from "./state.js";
 import { dragHandle } from "./reorder.js";
 import { showProfile } from "./profile.js";
-import { lang, t } from "./i18n.js";
+import { t } from "./i18n.js";
 
 /** The tab key for list `id`. */
 export const listTab = (id) => `list:${id}`;
@@ -38,8 +38,6 @@ export function refreshList() {
   const id = listOf(state.tab);
   if (id) openList(id);
 }
-
-const capitalized = (s) => s.charAt(0).toLocaleUpperCase(lang) + s.slice(1);
 
 function renderList(list) {
   state.list = list;
@@ -111,7 +109,7 @@ function itemRow(i) {
           "span",
           { class: "mod-name" },
           h("span", { class: "mod-title" }, i.name),
-          ...i.badges.map((b) => h("span", { class: "badge list-badge" }, capitalized(b))),
+          ...i.badges.map((b) => h("span", { class: "badge list-badge", "data-badge": b.id }, b.label)),
         ),
         i.modName && h("span", { class: "muted" }, t("list-from", { mod: i.modName })),
       ),

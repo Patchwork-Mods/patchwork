@@ -176,8 +176,12 @@ fn options_are_found_in_the_shaders_and_laid_out_on_the_pages() {
     );
     let effects = &contents.groups[2];
     assert_eq!(
-        (effects.title.as_str(), &effects.within),
-        ("Éffects", &ids(&["Looks"]))
+        (effects.title.as_str(), &effects.within, &effects.section),
+        (
+            "Éffects",
+            &vec![Section::new("look", "Looks")],
+            &Some("effects".to_owned())
+        )
     );
     assert!(contents.groups[1].within.is_empty());
     // Not on any page, or on one nothing links to

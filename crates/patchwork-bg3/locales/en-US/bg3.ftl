@@ -37,6 +37,9 @@ bg3-module-needs = { $folder } { $version } in { $file }; needs { $names }
 bg3-campaign = The game's campaign, always loaded first
 bg3-other-module = { $folder } { $version }; not in this profile, but turned on in the game (by its own mod manager, or another one), so it stays loaded, before the profile's
 bg3-tier-mods = Mods
+# Badges on modules in the load order
+bg3-badge-extender = Script Extender
+bg3-badge-not-in-profile = Not in profile
 bg3-needs-extender = { $count ->
     [one] { $names } needs Script Extender, which isn't installed; add it as a mod (it's on Nexus Mods and GitHub as BG3SE), or turn it off
    *[other] { $names } need Script Extender, which isn't installed; add it as a mod (it's on Nexus Mods and GitHub as BG3SE), or turn them off

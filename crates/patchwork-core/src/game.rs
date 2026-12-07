@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::compat::GameVersions;
 use crate::config::ConfigDef;
 use crate::deploy::RootId;
-use crate::i18n::or_list;
+use crate::i18n::{self, or_list};
 use crate::relpath::RelPath;
 use crate::{Error, tr};
 
@@ -200,6 +200,72 @@ impl From<Accent> for String {
 pub const HOOKS_OFF: &str = "off";
 
 impl GameDef {
+    /// What a translation in the registry's Fluent files
+    /// ([`i18n::REGISTRY`]) calls `game-<id>-<key>` in the language in use,
+    /// or `english`, what the definition itself says.
+    fn worded(&self, key: &str, english: &str) -> String {
+        i18n::tr_or(i18n::REGISTRY, &format!("game-{}-{key}", self.id), english)
+    }
+
+    /// Each piece of its text that the registry's Fluent files can
+    /// translate, as `(message id, English)`: what a translator of this
+    /// game's text works from.
+    pub fn texts(&self) -> Vec<(String, String)> {
+        let id = |key: &str| format!("game-{}-{key}", self.id);
+        let mut texts = Vec::new();
+        for (kind, def) in &self.kinds {
+            texts.push((id(&format!("kind-{kind}")), def.name.clone()));
+            texts.push((id(&format!("kind-{kind}-plural")), def.plural()));
+            if let Some(description) = &def.description {
+                texts.push((id(&format!("kind-{kind}-description")), description.clone()));
+            }
+        }
+        for (axis, def) in self.env.iter() {
+            texts.push((id(&format!("env-{axis}")), def.name.clone()));
+        }
+        for (launch, def) in self.launch.iter() {
+            if let Some(name) = &def.name {
+                texts.push((id(&format!("launch-{launch}")), name.clone()));
+            }
+        }
+        texts
+    }
+
+    /// What kind `id` is called (`game-<game>-kind-<id>`), if the game has
+    /// it.
+    pub fn kind_name(&self, id: &str) -> Option<String> {
+        let def = self.kinds.get(id)?;
+        Some(self.worded(&format!("kind-{id}"), &def.name))
+    }
+
+    /// What more than one of kind `id` is called
+    /// (`game-<game>-kind-<id>-plural`; see [`KindDef::plural`]).
+    pub fn kind_plural(&self, id: &str) -> Option<String> {
+        let def = self.kinds.get(id)?;
+        Some(self.worded(&format!("kind-{id}-plural"), &def.plural()))
+    }
+
+    /// The line on what kind `id` is (`game-<game>-kind-<id>-description`),
+    /// if the definition has one.
+    pub fn kind_description(&self, id: &str) -> Option<String> {
+        let english = self.kinds.get(id)?.description.as_deref()?;
+        Some(self.worded(&format!("kind-{id}-description"), english))
+    }
+
+    /// What env axis `axis` is called (`game-<game>-env-<axis>`), if the
+    /// game has it.
+    pub fn env_name(&self, axis: &str) -> Option<String> {
+        let def = self.env.get(axis)?;
+        Some(self.worded(&format!("env-{axis}"), &def.name))
+    }
+
+    /// What launch option `id` is called (`game-<game>-launch-<id>`), or
+    /// its id if the definition doesn't say.
+    pub fn launch_name(&self, id: &str) -> String {
+        let english = self.launch.get(id).and_then(|d| d.name.as_deref());
+        self.worded(&format!("launch-{id}"), english.unwrap_or(id))
+    }
+
     /// Whether the game turns on hook `name` of extension `ext`: it has an
     /// `[ext.<ext>]` table, and `name` isn't in its `off`. Leaving out a
     /// hook's own table never turns it off.

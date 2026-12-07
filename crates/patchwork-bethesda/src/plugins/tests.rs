@@ -269,15 +269,15 @@ fn plugins_are_found_where_the_rules_put_them() {
     let get = |name: &str| plugins.items.iter().find(|p| p.name == name).unwrap();
     assert_eq!(get("Base.esm").mod_name, "Wrapped");
     assert_eq!(
-        (get("Base.esm").tier, &get("Base.esm").badges[..]),
-        (MASTERS, &["master".to_owned()][..])
+        (get("Base.esm").tier, get("Base.esm").badges.clone()),
+        (MASTERS, vec![Badge::new("master", "Master")])
     );
     assert_eq!(get("Patch.esp").after, ["Skyrim.esm", "Base.esm"]);
     assert_eq!(get("Patch.esp").tier, OTHERS);
     assert!(get("Patch.esp").badges.is_empty());
     assert_eq!(
-        (get("Small.esl").tier, &get("Small.esl").badges[..]),
-        (MASTERS, &["light".to_owned()][..])
+        (get("Small.esl").tier, get("Small.esl").badges.clone()),
+        (MASTERS, vec![Badge::new("light", "Light")])
     );
     assert_eq!(get("Flagged.esp").tier, MASTERS);
     assert_eq!(plugins.warnings.len(), 1);
@@ -346,7 +346,7 @@ fn light_creation_club_plugins_are_found_by_flag_or_extension() {
     let light: Vec<_> = plugins
         .fixed
         .iter()
-        .filter(|p| p.badges.iter().any(|b| b == "light"))
+        .filter(|p| p.has_badge("light"))
         .map(|p| p.name.as_str())
         .collect();
     assert_eq!(light, ["ccFlagged.esm", "ccLight.esl"]);
@@ -506,7 +506,10 @@ fn games_can_say_which_flags_make_plugins_light_or_medium() {
         .items(&mods)
         .items
         .iter()
-        .map(|p| (p.name.clone(), p.badges.join(",")))
+        .map(|p| {
+            let ids: Vec<&str> = p.badges.iter().map(|b| b.id.as_str()).collect();
+            (p.name.clone(), ids.join(","))
+        })
         .collect();
     let want = [
         ("Small.esm", "light"),

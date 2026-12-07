@@ -44,6 +44,10 @@ provision-installer-too-old = { $loader } { $version }'s installer is too old fo
 
 ## Shader packs' options
 
+# A shader pack's main settings page, when its own files don't name it.
+shaders-main = Main
+# The one page of a shader pack's settings, when it has no menus.
+shaders-options = Options
 shaders-preset = Preset
 # "Custom" is what the preset shows when the options match none of them
 shaders-preset-detail = Sets many of the pack's options at once. It's Custom when the options don't all match one of them.
