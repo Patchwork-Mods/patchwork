@@ -22,7 +22,14 @@ const ACCENTED = [..."ȧƀƈḓḗƒɠħīĵķŀḿƞǿƥɋřşŧŭṽẇẋẏ�
 
 function pseudo(text) {
   let out = "";
+  let tag = false; // inside markup like <b> (see fill()), left alone
   for (const c of text) {
+    if (c === "<") tag = true;
+    if (tag) {
+      out += c;
+      if (c === ">") tag = false;
+      continue;
+    }
     const i = PLAIN.indexOf(c);
     const accented = i < 0 ? c : ACCENTED[i];
     out += "aeiouAEIOU".includes(c) ? accented + accented : accented;
@@ -91,17 +98,51 @@ export function t(id, args) {
 /** The attributes an element can get from its message. */
 const ATTRIBUTES = new Set(["title", "placeholder", "aria-label", "aria-description", "alt", "label"]);
 
+/** Elements a message's text can have in it, made afresh with just their
+ *  text: for a word in bold and the like. */
+const INLINE = new Set(["B", "I", "EM", "STRONG", "CODE", "SMALL", "BR"]);
+
+/** Puts `text` in `el` in place of its children. Text with markup in it
+ *  can use the INLINE elements, and the element's own children marked
+ *  data-l10n-name="name" by naming them (<button data-l10n-name="name">
+ *  their text</button>), which keeps them as they are (with their
+ *  handlers and classes) but for their text. Anything else is left as
+ *  text. */
+function fill(el, text) {
+  if (!text.includes("<")) {
+    el.textContent = text;
+    return;
+  }
+  const named = new Map([...el.querySelectorAll("[data-l10n-name]")].map((c) => [c.dataset.l10nName, c]));
+  const parsed = new DOMParser().parseFromString(`<body>${text}`, "text/html").body;
+  const rebuild = (from) =>
+    [...from.childNodes].map((node) => {
+      if (node.nodeType !== Node.ELEMENT_NODE) return document.createTextNode(node.textContent);
+      const name = node.getAttribute("data-l10n-name");
+      const own = name != null && named.get(name);
+      if (own) {
+        own.replaceChildren(...rebuild(node));
+        return own;
+      }
+      if (!INLINE.has(node.tagName)) return document.createTextNode(node.textContent);
+      const made = document.createElement(node.tagName);
+      made.append(...rebuild(node));
+      return made;
+    });
+  el.replaceChildren(...rebuild(parsed));
+}
+
 /** Fills in the text and attributes of the elements under `root` marked
  *  with data-l10n-id (and data-l10n-args, as JSON, for the message's
- *  arguments). Only for elements whose text is all the message: their
- *  children are replaced. */
+ *  arguments). Their children are replaced by the message's text, but for
+ *  those it names (see fill()). */
 export function translate(root = document) {
   const elements = root.querySelectorAll("[data-l10n-id]");
   for (const el of [...(root.matches?.("[data-l10n-id]") ? [root] : []), ...elements]) {
     const found = find(el.dataset.l10nId);
     if (!found) continue;
     const args = el.dataset.l10nArgs ? JSON.parse(el.dataset.l10nArgs) : undefined;
-    if (found.message.value) el.textContent = format(found.bundle, found.message.value, args);
+    if (found.message.value) fill(el, format(found.bundle, found.message.value, args));
     for (const [name, pattern] of Object.entries(found.message.attributes)) {
       if (ATTRIBUTES.has(name)) el.setAttribute(name, format(found.bundle, pattern, args));
     }
