@@ -22,6 +22,7 @@ import { tabCounts } from "./kinds.js";
 import { go } from "./nav.js";
 import { gameArt, showGames } from "./games.js";
 import { openNewProfile } from "./profilestart.js";
+import { lang } from "./i18n.js";
 
 const page = $("#profile-overview");
 
@@ -136,7 +137,7 @@ function card(p) {
     h(
       "div",
       { class: "profile-card-foot" },
-      h("span", { class: "muted", title: p.played ? new Date(p.played * 1000).toLocaleString() : "" }, playedText(p.played)),
+      h("span", { class: "muted", title: p.played ? new Date(p.played * 1000).toLocaleString(lang) : "" }, playedText(p.played)),
       h(
         "button",
         {

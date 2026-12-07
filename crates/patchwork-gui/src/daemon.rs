@@ -44,6 +44,7 @@ fn program() -> anyhow::Result<service::Program> {
 /// Runs the daemon until it's stopped, opening patchwork with `open`.
 pub fn run(open: impl Fn(Paths) -> patchwork_core::Result<Patchwork>) -> anyhow::Result<()> {
     let paths = Paths::from_env()?;
+    crate::i18n::start(&paths);
     tauri::async_runtime::block_on(daemon::serve(&paths, daemon::tasks(), || {
         open(paths.clone())
     }))

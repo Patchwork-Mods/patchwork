@@ -16,6 +16,7 @@ import { renderLinks } from "./links.js";
 import { renderAppearance } from "./theme.js";
 import { renderAccounts } from "./accounts.js";
 import { autosave } from "./autosave.js";
+import { lang, t } from "./i18n.js";
 
 /** What to say under a field about where its value came from. */
 function originNote(setting) {
@@ -279,6 +280,42 @@ saving.watch($("#settings-sources"), (input) => {
   );
 });
 
+// The language, at the top of Appearance. Changing it reloads the window
+// (see i18n.js), which opens Settings again where it was, so it isn't
+// undone with the dialog's other changes.
+
+const languageSelect = $("#app-language");
+
+/** `tag`'s name, in `inLang`. */
+function languageName(tag, inLang) {
+  try {
+    return new Intl.DisplayNames([inLang], { type: "language" }).of(tag) ?? tag;
+  } catch {
+    return tag;
+  }
+}
+
+/** Following the system (named in the language in use), then each
+ *  language there's text for, by its own name. */
+async function renderLanguage() {
+  const { picked, system, available } = await invoke("languages");
+  languageSelect.replaceChildren(
+    h("option", { value: "", selected: !picked }, t("settings-language-system", { language: languageName(system, lang) })),
+    ...available.map((tag) => h("option", { value: tag, selected: picked === tag }, languageName(tag, tag))),
+  );
+}
+
+const REOPEN = "patchwork-reopen-settings";
+
+languageSelect.addEventListener("change", () =>
+  run("set_language", { language: languageSelect.value || null })
+    .then(() => {
+      sessionStorage.setItem(REOPEN, "appearance");
+      location.reload();
+    })
+    .catch(() => {}),
+);
+
 /** Opens the dialog, on `tab` if given ("accounts", "computers", "daemon",
  * "folders" or "appearance"), otherwise where it was last left. It opens straight
  * away and each part fills in as it loads, since some are slow (asking
@@ -287,12 +324,28 @@ export async function openSettings(tab) {
   $("#links-state").textContent = "Checking…";
   $("#links-handle").hidden = true;
   saving.open({ tab });
-  const loads = [renderAccounts(), render(), renderComputers(), renderDaemon(), renderFolders(), renderLinks(), renderAppearance()];
+  const loads = [
+    renderAccounts(),
+    render(),
+    renderComputers(),
+    renderDaemon(),
+    renderFolders(),
+    renderLinks(),
+    renderLanguage(),
+    renderAppearance(),
+  ];
   const failed = (await Promise.allSettled(loads)).find((r) => r.status === "rejected");
   if (failed) saving.showError(failed.reason);
 }
 
 $("#app-settings").addEventListener("click", () => openSettings().catch(() => {}));
+
+// back where it was after the language changed
+const reopen = sessionStorage.getItem(REOPEN);
+if (reopen) {
+  sessionStorage.removeItem(REOPEN);
+  setTimeout(() => openSettings(reopen).catch(() => {}));
+}
 
 // A blocker's Open Settings (see state.js), for a source that needs
 // something set, like a Nexus API key: opens Settings at that source's

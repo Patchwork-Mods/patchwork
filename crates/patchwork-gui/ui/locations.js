@@ -7,6 +7,7 @@
 import { invoke, listen, status } from "./state.js";
 import { $, copyString, h } from "./dom.js";
 import { onContext } from "./menu.js";
+import { lang } from "./i18n.js";
 
 const FOLDERS = {
   config: { name: "Settings", about: "Your games, themes and preferences" },
@@ -145,7 +146,7 @@ async function startClean() {
       $("#store-clean-summary").textContent = "Nothing to clean up: every mod's files are in use.";
       return;
     }
-    const mods = `${found.mods.toLocaleString()} mod${found.mods === 1 ? "" : "s"}`;
+    const mods = `${found.mods.toLocaleString(lang)} mod${found.mods === 1 ? "" : "s"}`;
     $("#store-clean-summary").textContent = `${size(found.bytes)} isn't used, the files of ${mods}.`;
     go.textContent = `Remove ${size(found.bytes)}`;
     go.disabled = false;
@@ -263,7 +264,7 @@ async function showPlan(picked) {
     showError(err);
     return;
   }
-  const files = `${plan.files.toLocaleString()} file${plan.files === 1 ? "" : "s"}`;
+  const files = `${plan.files.toLocaleString(lang)} file${plan.files === 1 ? "" : "s"}`;
   $("#data-move-summary").textContent = `Moves ${size(plan.bytes)} (${files}) from ${plan.from}.`;
   $("#data-move-to").value = plan.to;
   $("#data-move-how").textContent = [

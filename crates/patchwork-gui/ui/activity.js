@@ -65,6 +65,7 @@ import { openGame } from "./games.js";
 import { issueAction, openProfile } from "./profile.js";
 import { go } from "./nav.js";
 import { revealMod } from "./mods.js";
+import { lang } from "./i18n.js";
 
 /** How many events are kept. */
 const KEPT = 100;
@@ -462,7 +463,7 @@ function eventRow(e) {
       "small",
       { class: "muted activity-meta" },
       place ? `${place} · ` : "",
-      h("time", { datetime: e.time, title: new Date(e.time).toLocaleString() }, ago(e.time)),
+      h("time", { datetime: e.time, title: new Date(e.time).toLocaleString(lang) }, ago(e.time)),
     ),
     count
       ? h(
@@ -559,7 +560,7 @@ function groups(list) {
   const compare = (a, b) => {
     const [x, y] = [order(a), order(b)];
     for (let i = 0; i < Math.max(x.length, y.length); i++) {
-      const c = (x[i] ?? "").localeCompare(y[i] ?? "");
+      const c = (x[i] ?? "").localeCompare(y[i] ?? "", lang);
       if (c) return c;
     }
     return 0;

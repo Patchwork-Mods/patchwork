@@ -24,6 +24,7 @@
 import { activity, invoke, listen, run, state, status } from "./state.js";
 import { $, h, openExternal } from "./dom.js";
 import { showProfile } from "./profile.js";
+import { lang } from "./i18n.js";
 
 /**
  * The pending downloads, and whose they are. Each is `{ pending, done }`,
@@ -330,7 +331,7 @@ function size(record) {
 
 /** A download as a line under its entry in Recent. */
 function line(record) {
-  const title = new Date(record.finished).toLocaleString();
+  const title = new Date(record.finished).toLocaleString(lang);
   if (record.error) {
     const why = record.resumable
       ? `stopped at ${megabytes(record.bytes)}: ${record.error}. Retry carries on from there.`

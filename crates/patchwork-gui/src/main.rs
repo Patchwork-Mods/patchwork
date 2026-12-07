@@ -7,6 +7,7 @@ mod changelog;
 mod cli;
 mod daemon;
 mod details;
+mod i18n;
 mod keep;
 mod links;
 mod locations;
@@ -3352,6 +3353,7 @@ fn main() {
         })
         .setup(|app| {
             let paths = Paths::from_env()?;
+            i18n::start(&paths);
             // the daemon has patchwork open while it runs, so it steps aside
             // until the app's closed
             let paused = daemon::pause_for_app(&paths);
@@ -3428,6 +3430,9 @@ fn main() {
             profile_cards,
             all_problems,
             blockers::apply_fix,
+            i18n::messages,
+            i18n::languages,
+            i18n::set_language,
             blockers::preview_undeploy,
             undo::begin_change,
             undo::end_change,

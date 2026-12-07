@@ -6,6 +6,9 @@
 // exception is changelogs, which main.rs turns from markdown into HTML with
 // anything unsafe taken out (see changelog.rs).
 
+// first, so the page's own text is in the user's language before anything
+// else runs (see i18n.js)
+import "./i18n.js";
 import { modsView, setModsView } from "./mods.js";
 import { refresh } from "./profile.js";
 import { recordMissed } from "./daemon.js";

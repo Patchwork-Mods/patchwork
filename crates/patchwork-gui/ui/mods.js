@@ -45,6 +45,7 @@ import { showEditMod } from "./editmod.js";
 import { ADD_TAB, selectTab } from "./browse.js";
 import { MODS_TAB, modsOnTab, shownKindTab, tabOf } from "./kinds.js";
 import { go } from "./nav.js";
+import { lang } from "./i18n.js";
 
 // The Mods tab shows mods either as cards, like a source's search results,
 // or as a denser list of rows that each expand to show the rest.
@@ -607,10 +608,10 @@ function modRow(m, { movable, onToggle, onRemove, onVersion }) {
 function rowDetails(m, item, onRemove) {
   const summary = m.summary?.summary?.trim();
   const count = (n, noun) =>
-    n != null && h("span", { title: n.toLocaleString() }, `${compact(n)} ${noun}`);
+    n != null && h("span", { title: n.toLocaleString(lang) }, `${compact(n)} ${noun}`);
   const facts = [
     item.updated &&
-      h("span", { title: new Date(item.updated).toLocaleString() }, `Updated ${ago(item.updated)}`),
+      h("span", { title: new Date(item.updated).toLocaleString(lang) }, `Updated ${ago(item.updated)}`),
     count(item.downloads, "downloads"),
     count(item.rating, "likes"),
     sourceLink(m, item),
@@ -924,7 +925,7 @@ function tiesMark(m) {
   return hoverMark("ties", label, linkIcon(), () =>
     groups.flatMap(([title, names]) => [
       h("h4", {}, `${title} (${names.length})`),
-      h("ul", {}, [...names].sort((a, b) => a.localeCompare(b)).map((n) => h("li", {}, n))),
+      h("ul", {}, [...names].sort((a, b) => a.localeCompare(b, lang)).map((n) => h("li", {}, n))),
     ]),
   );
 }
@@ -940,7 +941,7 @@ function modIcon(item) {
 function cardBody(item) {
   // Hovering a count shows it in full.
   const count = (n, noun) =>
-    n != null && h("span", { title: `${n.toLocaleString()} ${noun}` }, `${compact(n)} ${noun}`);
+    n != null && h("span", { title: `${n.toLocaleString(lang)} ${noun}` }, `${compact(n)} ${noun}`);
   const stats = [count(item.downloads, "downloads"), count(item.rating, "likes")].filter(Boolean);
   const summary = item.summary?.trim();
   return h(
@@ -954,7 +955,7 @@ function cardBody(item) {
       { class: "facts muted" },
       stats.length > 0 ? h("div", {}, stats.flatMap((s, i) => (i ? [" · ", s] : [s]))) : null,
       item.updated &&
-        h("div", { title: new Date(item.updated).toLocaleString() }, `Updated ${ago(item.updated)}`),
+        h("div", { title: new Date(item.updated).toLocaleString(lang) }, `Updated ${ago(item.updated)}`),
     ),
   );
 }

@@ -6,6 +6,7 @@ import { $, h } from "./dom.js";
 import { openProfile } from "./profile.js";
 import { renderMods } from "./mods.js";
 import { asLink } from "./addlink.js";
+import { lang } from "./i18n.js";
 
 // Filtering. Mods with any of the profile's hiddenTags go in a collapsed
 // section under the rest, which keeps things like libraries out of the way
@@ -44,7 +45,7 @@ function renderFilterMenu() {
   for (const tag of p.hiddenTags) {
     if (!counts.has(tag.toLowerCase())) counts.set(tag.toLowerCase(), { name: tag, n: 0 });
   }
-  const tags = [...counts.values()].sort((a, b) => a.name.localeCompare(b.name));
+  const tags = [...counts.values()].sort((a, b) => a.name.localeCompare(b.name, lang));
   const hidden = lower(p.hiddenTags);
   const items = filterMenu.querySelector(".menu-items");
   if (!tags.length) {

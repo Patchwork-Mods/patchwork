@@ -24,6 +24,7 @@ import { MODS_TAB, isKindTab, kindTabs, searchKinds, shownKindTab } from "./kind
 import { asLink } from "./addlink.js";
 import { sourcesChanged } from "./sourcesearch.js";
 import { askForProfile } from "./profilestart.js";
+import { lang } from "./i18n.js";
 
 /** The Add mods tab's key in state.tab. */
 export const ADD_TAB = "add";
@@ -906,7 +907,7 @@ function categoriesOf(source) {
   const k = `${game}:${source}`;
   if (!categoryLists.has(k)) {
     const list = invoke("search_categories", { game, source })
-      .then((categories) => categories.sort((a, b) => a.name.localeCompare(b.name)))
+      .then((categories) => categories.sort((a, b) => a.name.localeCompare(b.name, lang)))
       // a failed fetch is tried again next time
       .catch((e) => (categoryLists.delete(k), Promise.reject(e)));
     categoryLists.set(k, list);

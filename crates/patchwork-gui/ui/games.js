@@ -23,6 +23,7 @@ import { applyTheme, renderGameTheme } from "./theme.js";
 import { renderGameAppearance, saveGameAppearance, setGameAppearance } from "./editgame.js";
 import { autosave } from "./autosave.js";
 import { leaveOverview, opensOnOverview, showOverview } from "./overview.js";
+import { lang } from "./i18n.js";
 
 function showScreen(screen) {
   if (screen !== "games" && document.body.dataset.screen === "games") trimOthers();
@@ -159,7 +160,7 @@ gameSortSelect.addEventListener("change", () => {
 /** The mods across a game's profiles, each profile's counted. */
 const modCount = (profiles) => profiles.reduce((n, p) => n + p.mods, 0);
 
-const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+const byName = new Intl.Collator(lang, { numeric: true, sensitivity: "base" });
 
 /**
  * `games` in the chosen order, ties by name; while `searching`, ties keep
@@ -402,7 +403,7 @@ const KEEP_LEVELS = [
   },
 ];
 
-const when = (at) => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+const when = (at) => new Date(at).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" });
 
 /**
  * In place of the updates badge, when the profile opening the game is kept

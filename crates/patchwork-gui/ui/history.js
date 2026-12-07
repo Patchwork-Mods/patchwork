@@ -8,6 +8,7 @@ import { closeDeployMenus } from "./deploy.js";
 import { $, h } from "./dom.js";
 import { invokeResolving, run, state, status, windowFixes } from "./state.js";
 import { showProfile } from "./profile.js";
+import { lang } from "./i18n.js";
 
 // Going back when shared sets have changed since: the blocker's fixes are
 // the choices, and each goes back with it rather than trying again.
@@ -21,7 +22,7 @@ windowFixes.goBack = async (fix, id) => {
 
 const when = (at) =>
   at
-    ? new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
+    ? new Date(at).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" })
     : "Unknown time";
 
 const version = (v) => (v ? ` ${v}` : "");

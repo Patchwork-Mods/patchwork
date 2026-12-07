@@ -8,6 +8,7 @@
 
 import { errorText, invoke, run, status, windowFixes } from "./state.js";
 import { $, copyString, h, openExternal } from "./dom.js";
+import { lang } from "./i18n.js";
 
 const dialog = $("#sign-in-dialog");
 
@@ -25,7 +26,7 @@ export const signInViews = {
   // Go to a page, on any device, and type in a code.
   deviceCode(started) {
     const page = started.urlWithCode ?? started.url;
-    const until = new Date(started.expires).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const until = new Date(started.expires).toLocaleTimeString(lang, { hour: "numeric", minute: "2-digit" });
     return [
       h(
         "p",

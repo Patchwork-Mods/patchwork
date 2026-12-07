@@ -1,0 +1,111 @@
+// The window's text in the user's language, with Fluent (see i18n.rs in
+// the GUI and in core). Messages are in crates/patchwork-gui/locales: a
+// script asks for one with t("id", { name: value }), and index.html marks
+// an element with data-l10n-id="id" to have its text (and attributes such
+// as title or placeholder, from the message's .title and so on) replaced
+// when the window loads. A message a language hasn't got comes from the
+// next one in line, ending with English.
+//
+// This module waits for the messages before anything that imports it
+// runs, so text can be formatted straight away. Changing the language
+// reloads the window.
+//
+// The made-up language en-XA (debug builds only) accents the letters,
+// doubles the vowels and brackets each message, to show text that isn't
+// translated, is cut short or is put together from pieces.
+
+import { FluentBundle, FluentResource } from "./vendor/fluent-bundle/index.js";
+
+/** Same as pseudo() in core's i18n.rs. */
+const PLAIN = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+const ACCENTED = [..."ȧƀƈḓḗƒɠħīĵķŀḿƞǿƥɋřşŧŭṽẇẋẏẑȦƁƇḒḖƑƓĦĪĴĶĿḾȠǾƤɊŘŞŦŬṼẆẊẎẐ"];
+
+function pseudo(text) {
+  let out = "";
+  for (const c of text) {
+    const i = PLAIN.indexOf(c);
+    const accented = i < 0 ? c : ACCENTED[i];
+    out += "aeiouAEIOU".includes(c) ? accented + accented : accented;
+  }
+  return out;
+}
+
+let loaded = { lang: "en-US", pseudo: false, files: [] };
+try {
+  loaded = await window.__TAURI__.core.invoke("messages");
+} catch (e) {
+  console.error("couldn't load the window's messages", e);
+}
+
+/** The language in use, for Intl and toLocaleString(). */
+export const lang = loaded.lang;
+document.documentElement.lang = lang;
+
+/** One bundle per language, best first. */
+const bundles = [];
+for (const file of loaded.files) {
+  let bundle = bundles.find((b) => b.locales[0] === file.lang);
+  if (!bundle) {
+    // no isolation marks around placeables, as in core; worth another look
+    // with a right-to-left language
+    bundle = new FluentBundle(file.lang, {
+      useIsolating: false,
+      transform: loaded.pseudo ? pseudo : (s) => s,
+    });
+    bundles.push(bundle);
+  }
+  for (const error of bundle.addResource(new FluentResource(file.ftl))) {
+    console.error(`${file.lang} messages:`, error);
+  }
+}
+
+const reported = new Set();
+
+/** Message `id` from the first language that has it, and its bundle. */
+function find(id) {
+  for (const bundle of bundles) {
+    const message = bundle.getMessage(id);
+    if (message) return { bundle, message };
+  }
+  if (!reported.has(id)) {
+    reported.add(id);
+    console.error(`no message ${id}`);
+  }
+  return null;
+}
+
+function format(bundle, pattern, args) {
+  const errors = [];
+  const text = bundle.formatPattern(pattern, args, errors);
+  for (const e of errors) console.error(e);
+  return loaded.pseudo ? `[${text}]` : text;
+}
+
+/** Message `id` formatted with `args`, or `id` if there's no such message. */
+export function t(id, args) {
+  const found = find(id);
+  if (!found?.message.value) return id;
+  return format(found.bundle, found.message.value, args);
+}
+
+/** The attributes an element can get from its message. */
+const ATTRIBUTES = new Set(["title", "placeholder", "aria-label", "aria-description", "alt", "label"]);
+
+/** Fills in the text and attributes of the elements under `root` marked
+ *  with data-l10n-id (and data-l10n-args, as JSON, for the message's
+ *  arguments). Only for elements whose text is all the message: their
+ *  children are replaced. */
+export function translate(root = document) {
+  const elements = root.querySelectorAll("[data-l10n-id]");
+  for (const el of [...(root.matches?.("[data-l10n-id]") ? [root] : []), ...elements]) {
+    const found = find(el.dataset.l10nId);
+    if (!found) continue;
+    const args = el.dataset.l10nArgs ? JSON.parse(el.dataset.l10nArgs) : undefined;
+    if (found.message.value) el.textContent = format(found.bundle, found.message.value, args);
+    for (const [name, pattern] of Object.entries(found.message.attributes)) {
+      if (ATTRIBUTES.has(name)) el.setAttribute(name, format(found.bundle, pattern, args));
+    }
+  }
+}
+
+translate();

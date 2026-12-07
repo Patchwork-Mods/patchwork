@@ -4,6 +4,7 @@
 // version starts with that one picked, or else the pack's default.
 
 import { $, ago, h } from "./dom.js";
+import { lang } from "./i18n.js";
 
 const dialog = $("#pack-version-dialog");
 const form = $("#pack-version-form");
@@ -24,7 +25,7 @@ let open = null;
 function byNewest(a, b) {
   const numbered = (v) => /^\d+(\.\d+)+$/.test(v);
   if (numbered(a) !== numbered(b)) return numbered(a) ? -1 : 1;
-  return b.localeCompare(a, undefined, { numeric: true });
+  return b.localeCompare(a, lang, { numeric: true });
 }
 
 /** `select`'s options: "All" and then each of `values`, with how many versions have it. */

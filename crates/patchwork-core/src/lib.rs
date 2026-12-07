@@ -35,6 +35,7 @@ pub mod follow;
 pub mod fsutil;
 pub mod game;
 pub mod hash;
+pub mod i18n;
 pub mod issue;
 pub mod keep;
 pub mod launch;

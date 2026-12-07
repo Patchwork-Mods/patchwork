@@ -10,6 +10,7 @@ import { activity, invoke, run, status } from "./state.js";
 import { $, ago, h } from "./dom.js";
 import { refresh } from "./profile.js";
 import { autosave } from "./autosave.js";
+import { lang } from "./i18n.js";
 
 /** Settings, where the Background tab is, for undoing its changes. */
 const saving = () => autosave($("#settings-dialog"));
@@ -87,7 +88,7 @@ function showTasks({ enabled, tasks }, running) {
     const now = running.find((t) => t.id === task.id);
     let note = "";
     if (on && now?.running) note = "running now";
-    else if (on && now?.enabled && now.next) note = `next ${new Date(now.next).toLocaleString()}`;
+    else if (on && now?.enabled && now.next) note = `next ${new Date(now.next).toLocaleString(lang)}`;
     row.querySelector("small").textContent = note;
     const notify = list.querySelector(`[data-task="${task.id}.notify"] input`);
     if (notify) {
@@ -219,7 +220,7 @@ function show({ installed, running, version }) {
       .map((a) =>
         h(
           "li",
-          { class: a.error ? "error" : "", title: new Date(a.at).toLocaleString() },
+          { class: a.error ? "error" : "", title: new Date(a.at).toLocaleString(lang) },
           h("span", { class: "muted" }, ago(a.at)),
           a.message,
         ),

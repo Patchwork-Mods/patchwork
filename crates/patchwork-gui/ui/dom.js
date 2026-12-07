@@ -1,6 +1,7 @@
 // Building the page, and small helpers for showing things in it.
 
 import { status } from "./state.js";
+import { lang } from "./i18n.js";
 
 export const $ = (sel) => document.querySelector(sel);
 export const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
@@ -78,7 +79,7 @@ export function link(url, text) {
   );
 }
 
-const relativeTime = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+const relativeTime = new Intl.RelativeTimeFormat(lang, { numeric: "auto" });
 
 /** "3 days ago" and the like, for an ISO timestamp. */
 export function ago(timestamp) {

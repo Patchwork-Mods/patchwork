@@ -857,6 +857,12 @@
 				</fieldset>
 				<fieldset id="appearance" class="stack" data-panel="appearance">
 					<legend>Appearance</legend>
+					<!-- Filled in by settings.js; picking one reloads the window. -->
+					<div class="field">
+						<label for="app-language" data-l10n-id="settings-language">Language</label>
+						<select id="app-language"></select>
+						<small class="muted" data-l10n-id="settings-language-note">Changing it reloads the window.</small>
+					</div>
 					<!-- One button per theme for every game, filled in by theme.js.
 					     Hovering or focusing one shows it on the whole window
 					     until the pointer or focus leaves; clicking picks it. -->

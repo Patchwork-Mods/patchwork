@@ -179,6 +179,12 @@ pub(crate) async fn run(paths: Paths, command: DaemonCommand) -> Result<()> {
         DaemonCommand::Run => {
             #[cfg(windows)]
             hide_console();
+            // the CLI is only in English, but the daemon's notifications
+            // are in the language the app's set to
+            patchwork_core::i18n::use_saved(
+                &paths,
+                &patchwork_core::i18n::languages(patchwork_core::i18n::CORE),
+            );
             let opening = paths.clone();
             tokio::select! {
                 result = daemon::serve(&paths, daemon::tasks(), || open(opening.clone(), Silent)) => result?,
