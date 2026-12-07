@@ -36,8 +36,8 @@ impl ProfileFormat for Archive {
         ID
     }
 
-    fn description(&self) -> &str {
-        "a zip with the profile, its lockfile and any local mods"
+    fn description(&self) -> String {
+        tr!("archive-description")
     }
 
     fn extension(&self) -> Option<&str> {
@@ -118,13 +118,14 @@ impl ProfileFormat for Archive {
         let profile: Profile = toml::from_str(
             &read_zip_entry(&mut zip, PROFILE)
                 .map_err(error)?
-                .ok_or_else(|| error(format!("not a patchwork profile (no {PROFILE})")))?,
+                .ok_or_else(|| error(tr!("archive-not-a-profile", file = PROFILE)))?,
         )
         .map_err(|e| error(format!("{PROFILE}: {e}")))?;
         if profile.schema > PROFILE_SCHEMA {
-            return Err(error(format!(
-                "the profile uses schema {}, but this build only supports up to {PROFILE_SCHEMA}; update patchwork",
-                profile.schema
+            return Err(error(tr!(
+                "archive-newer-schema",
+                found = profile.schema,
+                supported = PROFILE_SCHEMA
             )));
         }
         let lock: Option<Lockfile> = read_zip_entry(&mut zip, LOCK)
@@ -155,14 +156,15 @@ impl ProfileFormat for Archive {
             if entry.is_dir() {
                 continue;
             }
-            let rel = RelPath::new(rest).map_err(|e| error(format!("bad entry: {e}")))?;
+            let rel = RelPath::new(rest)
+                .map_err(|e| error(tr!("archive-bad-entry", entry = e.to_string())))?;
             let mut parts = rel.as_str().splitn(3, '/');
             let (Some(hash), Some(name)) = (parts.next(), parts.next()) else {
-                return Err(error(format!("bad entry: {entry_name}")));
+                return Err(error(tr!("archive-bad-entry", entry = entry_name.as_str())));
             };
             let hash: ContentHash = hash
                 .parse()
-                .map_err(|_| error(format!("bad entry: {entry_name}")))?;
+                .map_err(|_| error(tr!("archive-bad-entry", entry = entry_name.as_str())))?;
             shared.bundled.entry(hash).or_insert_with(|| Bundled {
                 path: ctx.scratch.join(hash.to_string()).join(name),
                 name: name.to_owned(),

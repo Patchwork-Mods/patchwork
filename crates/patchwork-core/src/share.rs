@@ -142,7 +142,7 @@ pub trait ProfileFormat: Send + Sync {
     fn id(&self) -> &str;
 
     /// One line for `patchwork profile formats`.
-    fn description(&self) -> &str;
+    fn description(&self) -> String;
 
     /// The extension for exported files, or `None` if exports are short text
     /// meant to be printed and pasted (a code, a list of URLs).

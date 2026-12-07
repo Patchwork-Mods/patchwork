@@ -7,10 +7,10 @@ use std::path::{Path, PathBuf};
 
 use super::runner::{Fit, RunContext, Runner, fill, unset};
 use super::{Launch, Via};
-use crate::Result;
 use crate::deploy::Os;
 use crate::provision::{self, JavaLaunch};
 use crate::settings::{SettingKind, SettingSpec, SettingState, Suggestion};
+use crate::{Result, tr};
 
 pub mod detect;
 
@@ -22,12 +22,21 @@ pub const ID: &str = "java";
 /// 4G.
 const DEFAULT_MEMORY: &str = "4G";
 
-const PROGRAM: SettingSpec = SettingSpec::new("program", "Java", SettingKind::Path)
-    .help("The Java to run the game with, or its folder. Automatic is the one patchwork downloaded for the game, or else an installed Java of the version the game needs.");
-const MEMORY: SettingSpec = SettingSpec::new("memory", "Memory", SettingKind::Text)
-    .help("The most memory the game can use, as Java takes it: 4G, or 4096M.");
-const ARGS: SettingSpec = SettingSpec::new("args", "Java arguments", SettingKind::Text)
-    .help("More arguments for Java, separated by spaces, such as -XX:+UseZGC.");
+const PROGRAM: &str = "program";
+const MEMORY: &str = "memory";
+const ARGS: &str = "args";
+
+fn program() -> SettingSpec {
+    SettingSpec::new(PROGRAM, tr!("java-program"), SettingKind::Path).help(tr!("java-program-help"))
+}
+
+fn memory() -> SettingSpec {
+    SettingSpec::new(MEMORY, tr!("java-memory"), SettingKind::Text).help(tr!("java-memory-help"))
+}
+
+fn args() -> SettingSpec {
+    SettingSpec::new(ARGS, tr!("java-args"), SettingKind::Text).help(tr!("java-args-help"))
+}
 
 /// A game set up by a provisioner, as the `java` runner is given it.
 #[derive(Debug, Clone, Copy)]
@@ -67,7 +76,7 @@ impl Java {
                 )));
             }
         };
-        let exe = match ctx.setup.setting(ID, PROGRAM.key) {
+        let exe = match ctx.setup.setting(ID, PROGRAM) {
             // the Java's own folder will do as well as its program
             Some(program) => {
                 let program = PathBuf::from(program);
@@ -105,8 +114,8 @@ impl Runner for Java {
         ID
     }
 
-    fn name(&self) -> &str {
-        "Java"
+    fn name(&self) -> String {
+        "Java".to_owned()
     }
 
     fn settings(&self) -> Vec<SettingState> {
@@ -145,10 +154,10 @@ impl Runner for Java {
             SettingState {
                 suggestions,
                 automatic,
-                ..unset(PROGRAM, None)
+                ..unset(program(), None)
             },
-            unset(MEMORY, Some(DEFAULT_MEMORY)),
-            unset(ARGS, None),
+            unset(memory(), Some(DEFAULT_MEMORY)),
+            unset(args(), None),
         ]
     }
 
@@ -193,7 +202,7 @@ impl Runner for Java {
             env!("CARGO_PKG_VERSION").to_owned(),
         );
 
-        let memory = ctx.setup.setting(ID, MEMORY.key).map(str::trim);
+        let memory = ctx.setup.setting(ID, MEMORY).map(str::trim);
         let mut args = Vec::new();
         let own_memory = java.jvm_args.iter().any(|a| a.starts_with("-Xmx"));
         match memory.filter(|m| !m.is_empty()) {
@@ -208,7 +217,7 @@ impl Runner for Java {
                 .filter(|a| memory.is_none_or(str::is_empty) || !a.starts_with("-Xmx"))
                 .map(|a| fill(a, &vars)),
         );
-        if let Some(extra) = ctx.setup.setting(ID, ARGS.key) {
+        if let Some(extra) = ctx.setup.setting(ID, ARGS) {
             args.extend(extra.split_whitespace().map(str::to_owned));
         }
         args.push(java.main_class.clone());

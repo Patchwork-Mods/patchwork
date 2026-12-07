@@ -165,7 +165,7 @@ fn picks_each_systems_file() {
     assert_eq!(resolved.kind.as_deref(), Some(API_ID));
     assert!(resolved.dependencies.is_empty(), "the API needs nothing");
     let err = to_resolved(&api, "mac", true).unwrap_err().to_string();
-    assert!(err.contains("Linux, Windows"), "{err}");
+    assert!(err.contains("only for Linux or Windows"), "{err}");
 }
 
 #[test]

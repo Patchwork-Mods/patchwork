@@ -303,19 +303,19 @@ fn read_header(path: &Path, header_size: usize) -> std::result::Result<Header, S
     let mut file = File::open(path).map_err(|e| e.to_string())?;
     let mut head = vec![0u8; header_size];
     file.read_exact(&mut head)
-        .map_err(|_| "it's too short to be a plugin".to_owned())?;
+        .map_err(|_| tr!("plugin-too-short"))?;
     if &head[..4] != b"TES4" {
-        return Err("it doesn't start with a TES4 record".to_owned());
+        return Err(tr!("plugin-not-tes4"));
     }
     let u32_at = |b: &[u8], at: usize| u32::from_le_bytes(b[at..at + 4].try_into().unwrap());
     let size = u32_at(&head, 4);
     let flags = u32_at(&head, 8);
     if size > MAX_HEADER {
-        return Err(format!("its header says it's {size} bytes long"));
+        return Err(tr!("plugin-header-size", size = size));
     }
     let mut data = vec![0u8; size as usize];
     file.read_exact(&mut data)
-        .map_err(|_| "its header is cut short".to_owned())?;
+        .map_err(|_| tr!("plugin-header-short"))?;
 
     let mut masters = Vec::new();
     let mut at = 0;
@@ -329,7 +329,7 @@ fn read_header(path: &Path, header_size: usize) -> std::result::Result<Header, S
         let start = at + 6;
         let end = start + len;
         if end > data.len() {
-            return Err("its header is cut short".to_owned());
+            return Err(tr!("plugin-header-short"));
         }
         let field = &data[start..end];
         match kind {
@@ -462,8 +462,10 @@ fn dated(
             // The game's own: it keeps its date, so it loads before every
             // mod's plugin wherever it is in the order.
             if let Some(before) = dated_one {
-                state.warnings.push(format!(
-                    "{name} is the game's own, so it loads before every mod's plugin, {before} included, whatever the load order says; move it up to see the order the game uses"
+                state.warnings.push(tr!(
+                    "plugin-dated-own",
+                    name = name.as_str(),
+                    before = before.to_string()
                 ));
             }
             continue;
@@ -474,7 +476,14 @@ fn dated(
         std::fs::copy(&plugin.src, &to)
             .and_then(|_| std::fs::File::options().write(true).open(&to))
             .and_then(|file| file.set_modified(next))
-            .map_err(|e| error(format!("couldn't copy {name} to {}: {e}", to.display())))?;
+            .map_err(|e| {
+                error(tr!(
+                    "plugin-copy-failed",
+                    name = name.as_str(),
+                    path = to.display().to_string(),
+                    error = e.to_string()
+                ))
+            })?;
         next += STEP;
         dated_one.get_or_insert(name);
         state.placements.push(Placement {
@@ -491,7 +500,7 @@ impl Deployer for BethesdaDeployer {
         KIND
     }
 
-    fn settings(&self) -> &[SettingSpec] {
+    fn settings(&self) -> Vec<SettingSpec> {
         RulesDeployer.settings()
     }
 
@@ -577,16 +586,12 @@ const LIGHT: &str = "light";
 const MEDIUM: &str = "medium";
 
 impl OrderedList for BethesdaLoadOrder {
-    fn title(&self) -> &str {
-        "Plugins"
+    fn title(&self) -> String {
+        tr!("plugins-title")
     }
 
-    fn description(&self) -> Option<&str> {
-        Some(
-            "The game loads these one after another, and later plugins win when two change the \
-             same thing. This order is separate from the mods' order, and it's written for the \
-             game when you deploy.",
-        )
+    fn description(&self) -> Option<String> {
+        Some(tr!("plugins-description"))
     }
 
     fn items(&self, ctx: &ListContext<'_>, mods: &[InstalledMod]) -> Result<ListItems> {
@@ -612,9 +617,11 @@ impl OrderedList for BethesdaLoadOrder {
             };
             let name = placement.dst.path.file_name().to_owned();
             let header = read_header(&src.src, header_size).unwrap_or_else(|why| {
-                warnings.push(format!(
-                    "couldn't read {name} from `{}`: {why}",
-                    placement.mod_name
+                warnings.push(tr!(
+                    "plugin-unreadable",
+                    name = name.as_str(),
+                    mod_name = placement.mod_name.as_str(),
+                    error = why
                 ));
                 Header::default()
             });
@@ -668,15 +675,11 @@ impl OrderedList for BethesdaLoadOrder {
             .filter(|name| !found.iter().any(|p| p.name.eq_ignore_ascii_case(name)))
             .collect();
         if !unlisted.is_empty() {
-            warnings.push(format!(
-                "{} in {} {} from any of the profile's mods, so the game won't load {} while it's deployed (if a tool made {}, `patchwork capture` keeps {} as a mod): {}",
-                if unlisted.len() == 1 { "a plugin" } else { "plugins" },
-                plugins.folder,
-                if unlisted.len() == 1 { "isn't" } else { "aren't" },
-                if unlisted.len() == 1 { "it" } else { "them" },
-                if unlisted.len() == 1 { "it" } else { "them" },
-                if unlisted.len() == 1 { "it" } else { "them" },
-                unlisted.join(", ")
+            warnings.push(tr!(
+                "plugin-unlisted",
+                count = unlisted.len(),
+                folder = plugins.folder.to_string(),
+                names = patchwork_core::i18n::and_list(&unlisted)
             ));
         }
         let fixed = implicit
@@ -690,7 +693,7 @@ impl OrderedList for BethesdaLoadOrder {
         Ok(ListItems {
             items: found,
             fixed,
-            tiers: vec!["Masters".to_owned(), "Plugins".to_owned()],
+            tiers: vec![tr!("plugin-tier-masters"), tr!("plugin-tier-plugins")],
             warnings,
         })
     }
@@ -714,27 +717,30 @@ impl Check for PluginLimit {
         if let Some(limit) = config.limit
             && full > limit
         {
-            let smaller = if config.medium_flag.is_some() {
-                "light or medium"
-            } else {
-                "light"
-            };
-            problems.push(Problem::warning(format!(
-                "{full} plugins that aren't {smaller} are enabled, counting the game's own, but the game can only load {limit}; turn some off in the load order, or use {smaller} versions of them"
+            let medium = config.medium_flag.is_some().to_string();
+            problems.push(Problem::warning(tr!(
+                "plugin-limit-full",
+                count = full,
+                limit = limit,
+                medium = medium
             )));
         }
         if let Some(limit) = config.medium_limit
             && medium > limit
         {
-            problems.push(Problem::warning(format!(
-                "{medium} medium plugins are enabled, counting the game's own, but the game can only load {limit}; turn some off in the load order, or use light versions of them"
+            problems.push(Problem::warning(tr!(
+                "plugin-limit-medium",
+                count = medium,
+                limit = limit
             )));
         }
         if let Some(limit) = config.light_limit
             && light > limit
         {
-            problems.push(Problem::warning(format!(
-                "{light} light plugins are enabled, counting the game's own, but the game can only load {limit}; turn some off in the load order, or merge some of them"
+            problems.push(Problem::warning(tr!(
+                "plugin-limit-light",
+                count = light,
+                limit = limit
             )));
         }
         problems.into_iter().map(|p| p.about_list(LIST)).collect()
@@ -757,9 +763,12 @@ fn plugin_item(
         Scale::Full => {}
     }
     let detail = if masters.is_empty() {
-        "Doesn't need any other plugins".to_owned()
+        tr!("plugin-no-masters")
     } else {
-        format!("Needs {}", masters.join(", "))
+        tr!(
+            "plugin-masters",
+            names = patchwork_core::i18n::and_list(&masters)
+        )
     };
     ListItem {
         name,

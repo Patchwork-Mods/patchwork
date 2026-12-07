@@ -92,41 +92,47 @@ struct Uploader {
     username: Option<String>,
 }
 
-/// What BeatMods' asset types are called, plural, as search categories.
-/// Types not here go by their own names.
-const TYPE_NAMES: &[(&str, &str)] = &[
-    ("saber_saber", "Sabers"),
-    ("saber_whacker", "Whackers"),
-    ("avatar_avatar", "Avatars"),
-    ("platform_plat", "Platforms"),
-    ("note_bloq", "Notes"),
-    ("note_cyoob", "Notes (Cyoob)"),
-    ("wall_pixie", "Walls (Pixie)"),
-    ("wall_box", "Walls (Box)"),
-    ("health-bar_energy", "Health bars"),
-    ("sound_ogg", "Sounds (OGG)"),
-    ("sound_mp3", "Sounds (MP3)"),
-    ("banner_png", "Banners"),
-    ("chroma-environment_dat", "Chroma environments"),
-    ("camera2-config_json", "Camera2 configs"),
-    ("counters-plus-config_json", "Counters+ configs"),
+/// The messages BeatMods' asset types are called by, plural, as search
+/// categories. Types not here go by their own names.
+pub(crate) const TYPE_NAMES: &[(&str, &str)] = &[
+    ("saber_saber", "beatmods-asset-saber-saber"),
+    ("saber_whacker", "beatmods-asset-saber-whacker"),
+    ("avatar_avatar", "beatmods-asset-avatar-avatar"),
+    ("platform_plat", "beatmods-asset-platform-plat"),
+    ("note_bloq", "beatmods-asset-note-bloq"),
+    ("note_cyoob", "beatmods-asset-note-cyoob"),
+    ("wall_pixie", "beatmods-asset-wall-pixie"),
+    ("wall_box", "beatmods-asset-wall-box"),
+    ("health-bar_energy", "beatmods-asset-health-bar-energy"),
+    ("sound_ogg", "beatmods-asset-sound-ogg"),
+    ("sound_mp3", "beatmods-asset-sound-mp3"),
+    ("banner_png", "beatmods-asset-banner-png"),
+    (
+        "chroma-environment_dat",
+        "beatmods-asset-chroma-environment-dat",
+    ),
+    ("camera2-config_json", "beatmods-asset-camera2-config-json"),
+    (
+        "counters-plus-config_json",
+        "beatmods-asset-counters-plus-config-json",
+    ),
     (
         "hitscorevisualizer-config_json",
-        "HitScoreVisualizer configs",
+        "beatmods-asset-hitscorevisualizer-config-json",
     ),
 ];
 
-fn type_name(kind: &str) -> &str {
+fn type_name(kind: &str) -> String {
     TYPE_NAMES
         .iter()
         .find(|(k, _)| *k == kind)
-        .map_or(kind, |(_, name)| name)
+        .map_or_else(|| kind.to_owned(), |(_, id)| tr!(id))
 }
 
 fn category(kind: &str) -> Category {
     Category {
         id: kind.to_owned(),
-        name: type_name(kind).to_owned(),
+        name: type_name(kind),
     }
 }
 
@@ -159,15 +165,17 @@ impl Asset {
         let (folder, _) = self
             .download_url
             .rsplit_once('/')
-            .ok_or_else(|| error(format!("asset {} has no download link", self.id)))?;
+            .ok_or_else(|| error(tr!("beatmods-asset-no-link", id = self.id.to_string())))?;
         let mut url = reqwest::Url::parse(&format!("{folder}/")).map_err(|e| {
-            error(format!(
-                "asset {}'s download link `{}` isn't one: {e}",
-                self.id, self.download_url
+            error(tr!(
+                "beatmods-asset-bad-link",
+                id = self.id.to_string(),
+                link = self.download_url.as_str(),
+                error = e.to_string()
             ))
         })?;
         url.path_segments_mut()
-            .map_err(|()| error(format!("asset {}'s download link isn't one", self.id)))?
+            .map_err(|()| error(tr!("beatmods-asset-not-a-link", id = self.id.to_string())))?
             .pop_if_empty()
             .push(self.file_name());
         url.query_pairs_mut().append_pair("v", &self.file_hash);
@@ -199,9 +207,9 @@ struct Config<'a> {
 fn config<'a>(ctx: &SourceContext<'a>) -> Result<Config<'a>> {
     let table = ctx.config;
     let game = table.and_then(|t| t.get("game")?.as_str()).ok_or_else(|| {
-        error(format!(
-            "{} has no BeatMods game (`[sources.beatmods-assets] game`)",
-            ctx.game.name
+        error(tr!(
+            "beatmods-assets-not-for-game",
+            game = ctx.game.name.as_str()
         ))
     })?;
     let types = table
@@ -268,14 +276,12 @@ async fn list() -> Result<Arc<AssetList>> {
 
 /// Asset `id`, checking it's one `config` allows.
 async fn find(config: &Config<'_>, ctx: &SourceContext<'_>, id: &str) -> Result<Arc<Asset>> {
-    let number: u64 = id.parse().map_err(|_| {
-        error(format!(
-            "`{id}` isn't a BeatMods asset; they go by number, as in links to them"
-        ))
-    })?;
+    let number: u64 = id
+        .parse()
+        .map_err(|_| error(tr!("beatmods-asset-bad-id", id = id)))?;
     let asset: Arc<Asset> = find_json(&api_url(&format!("/assets/{number}"), &[])?)
         .await?
-        .ok_or_else(|| error(format!("there's no asset {number} on BeatMods")))?;
+        .ok_or_else(|| error(tr!("beatmods-no-asset", number = number.to_string())))?;
     check(config, &asset, &ctx.game.name)?;
     Ok(asset)
 }
@@ -285,21 +291,25 @@ async fn find(config: &Config<'_>, ctx: &SourceContext<'_>, id: &str) -> Result<
 fn check(config: &Config<'_>, asset: &Asset, game: &str) -> Result<()> {
     let name = &asset.name;
     if asset.game_name != config.game {
-        return Err(error(format!(
-            "{name} is a BeatMods asset for another game ({})",
-            asset.game_name
+        return Err(error(tr!(
+            "beatmods-asset-other-game",
+            name = name.as_str(),
+            game = asset.game_name.as_str()
         )));
     }
     if asset.status != VERIFIED {
-        return Err(error(format!(
-            "{name} isn't verified on BeatMods (it's {})",
-            asset.status
+        return Err(error(tr!(
+            "beatmods-asset-unverified",
+            name = name.as_str(),
+            status = asset.status.as_str()
         )));
     }
     if !config.offers(&asset.kind) {
-        return Err(error(format!(
-            "{name} is one of BeatMods' {}, which patchwork can't install for {game} yet",
-            type_name(&asset.kind).to_lowercase(),
+        return Err(error(tr!(
+            "beatmods-asset-unsupported",
+            name = name.as_str(),
+            kind = type_name(&asset.kind),
+            game = game
         )));
     }
     Ok(())
@@ -435,8 +445,8 @@ impl Source for BeatModsAssets {
         ID
     }
 
-    fn name(&self) -> &str {
-        "BeatMods assets"
+    fn name(&self) -> String {
+        tr!("beatmods-assets-name")
     }
 
     async fn resolve(
@@ -448,9 +458,10 @@ impl Source for BeatModsAssets {
         let config = config(ctx)?;
         let asset = find(&config, ctx, id).await?;
         if let Some(version) = version {
-            return Err(error(format!(
-                "{} has no version {version}: BeatMods' assets don't have versions",
-                asset.name
+            return Err(error(tr!(
+                "beatmods-asset-no-versions",
+                name = asset.name.as_str(),
+                version = version
             )));
         }
         to_resolved(&config, &asset)
@@ -495,8 +506,8 @@ impl Source for BeatModsAssets {
         ]
     }
 
-    fn search_sorts(&self) -> &[SearchSort] {
-        &super::CATALOG_SORTS
+    fn search_sorts(&self) -> Vec<SearchSort> {
+        super::catalog_sorts()
     }
 
     /// The types of asset the game offers.

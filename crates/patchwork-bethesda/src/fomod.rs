@@ -198,7 +198,8 @@ impl Installer {
     /// mod its paths are relative to, from [`find`].
     pub fn parse(bytes: &[u8], base: String) -> Result<Self, String> {
         let text = decode(bytes)?;
-        let doc = Document::parse(&text).map_err(|e| format!("it isn't valid XML: {e}"))?;
+        let doc =
+            Document::parse(&text).map_err(|e| tr!("fomod-bad-xml", error = e.to_string()))?;
         let config = doc.root_element();
         Ok(Self {
             name: child(config, "moduleName").map(text_of).unwrap_or_default(),
@@ -255,9 +256,7 @@ impl Installer {
         if let Some(needs) = &self.needs
             && !needs.holds(&flags, state)
         {
-            out.warnings.push(
-                "its installer says it needs other mods or files that aren't there".to_owned(),
-            );
+            out.warnings.push(tr!("fomod-needs-missing"));
         }
         for step in &self.steps {
             if step
@@ -410,9 +409,10 @@ impl Installer {
         }
         if found.is_empty() {
             let what = if install.folder { "folder" } else { "file" };
-            warnings.push(format!(
-                "its installer installs the {what} `{}`, which isn't in it",
-                install.source
+            warnings.push(tr!(
+                "fomod-source-missing",
+                what = what,
+                path = install.source.as_str()
             ));
         }
         found
@@ -420,7 +420,11 @@ impl Installer {
             .filter_map(|(to, src)| match RelPath::new(&to) {
                 Ok(to) => Some((to, src)),
                 Err(e) => {
-                    warnings.push(format!("its installer would install {src} to {e}"));
+                    warnings.push(tr!(
+                        "fomod-bad-destination",
+                        path = src.to_string(),
+                        error = e.to_string()
+                    ));
                     None
                 }
             })
@@ -516,7 +520,7 @@ fn decode(bytes: &[u8]) -> Result<String, String> {
                 }
             })
             .collect();
-        String::from_utf16(&units).map_err(|_| "it isn't valid UTF-16".to_owned())
+        String::from_utf16(&units).map_err(|_| tr!("fomod-bad-utf16"))
     };
     let text = match bytes {
         [0xFF, 0xFE, rest @ ..] => utf16(rest, true)?,

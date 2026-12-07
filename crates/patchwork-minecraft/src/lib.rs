@@ -6,6 +6,16 @@
 //! then starts; and shader packs' settings, as config files beside the
 //! packs (`minecraft.shaderpack`, see [`ShaderPackConfig`]).
 
+use patchwork_core::i18n::{Catalog, DEFAULT};
+
+/// The Minecraft extension's own messages, in `locales/<language>/minecraft.ftl`.
+pub static MESSAGES: Catalog = &[(DEFAULT, include_str!("../locales/en-US/minecraft.ftl"))];
+
+/// Formats one of [`MESSAGES`], like `patchwork_core::tr!`.
+macro_rules! tr {
+    ($($t:tt)*) => { patchwork_core::tr!(in $crate::MESSAGES; $($t)*) };
+}
+
 mod microsoft;
 mod offline;
 mod provision;

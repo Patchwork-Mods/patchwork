@@ -48,8 +48,8 @@ impl Patchwork {
             .into_iter()
             .map(|(id, hook)| ActionInfo {
                 id: id.to_owned(),
-                title: hook.hook.title().to_owned(),
-                description: hook.hook.description().map(str::to_owned),
+                title: hook.hook.title(),
+                description: hook.hook.description(),
                 shown_with: hook.hook.shown_with().map(str::to_owned),
             })
             .collect())

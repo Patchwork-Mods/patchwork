@@ -64,7 +64,7 @@ struct Parsed<'a> {
 }
 
 fn parse(file: &[u8]) -> Result<Parsed<'_>> {
-    let text = std::str::from_utf8(file).map_err(|_| Error::invalid("it isn't text (UTF-8)"))?;
+    let text = std::str::from_utf8(file).map_err(|_| Error::invalid(tr!("config-not-text")))?;
     let (bom, text) = match text.strip_prefix('\u{feff}') {
         Some(text) => (true, text),
         None => (false, text),
@@ -240,9 +240,10 @@ impl ConfigFormat for IniConfig {
             let mut fields: Vec<Field> = Vec::new();
             for entry in &section.entries {
                 if fields.iter().any(|f| f.id.eq_ignore_ascii_case(&entry.key)) {
-                    contents.warnings.push(format!(
-                        "`{}` is in [{}] more than once; only the first is shown",
-                        entry.key, section.name
+                    contents.warnings.push(tr!(
+                        "config-key-twice",
+                        key = entry.key.as_str(),
+                        section = section.name.as_str()
                     ));
                     continue;
                 }
@@ -268,7 +269,7 @@ impl ConfigFormat for IniConfig {
                 None => {
                     let mut g = group(section.name.clone(), fields);
                     if section.name.is_empty() && named_general {
-                        g.title = "Top of the file".to_owned();
+                        g.title = tr!("ini-top-of-file");
                     }
                     contents.groups.push(g);
                 }

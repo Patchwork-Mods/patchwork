@@ -174,7 +174,7 @@ impl ProtocolHandler for Handler {
 async fn tell(endpoint: Endpoint, to: EndpointAddr, notice: Notice) -> Result<Answer> {
     let conn = tokio::time::timeout(CONNECT_WITHIN, endpoint.connect(to, ALPN))
         .await
-        .context("couldn't get through")??;
+        .with_context(|| tr!("sync-unreachable"))??;
     let attempt = async {
         let (mut send, mut recv) = conn.open_bi().await?;
         send.write_all(&serde_json::to_vec(&notice)?).await?;
@@ -185,7 +185,7 @@ async fn tell(endpoint: Endpoint, to: EndpointAddr, notice: Notice) -> Result<An
     };
     tokio::time::timeout(TELL_WITHIN, attempt)
         .await
-        .context("timed out")?
+        .with_context(|| tr!("sync-timed-out"))?
 }
 
 impl Node {
@@ -193,7 +193,7 @@ impl Node {
     /// [`Node::remove_peers`] takes them. Followers aren't among them.
     pub async fn peers(&self, profile: &ProfileRef) -> Result<Vec<PublicKey>> {
         let Some(synced) = self.synced_profile(profile)? else {
-            bail!("that profile isn't synced");
+            bail!(tr!("sync-not-synced"));
         };
         let me = self.id();
         let doc = self.open(&synced).await?;
@@ -246,26 +246,26 @@ impl Node {
         peers: &[PublicKey],
     ) -> Result<Removed> {
         let Some(synced) = self.synced_profile(profile)? else {
-            bail!("that profile isn't synced");
+            bail!(tr!("sync-not-synced"));
         };
         if !synced.writable {
-            bail!("this machine only follows the profile, so it can't remove anyone from it");
+            bail!(tr!("sync-follower-cant-remove"));
         }
         if synced.moved {
-            bail!("the profile has moved somewhere this machine hasn't been told about yet");
+            bail!(tr!("sync-moved-elsewhere"));
         }
         let me = self.id();
         if peers.contains(&me) {
-            bail!("that's this computer; leave the profile instead");
+            bail!(tr!("sync-remove-self"));
         }
         if peers.is_empty() {
-            bail!("no one to remove");
+            bail!(tr!("sync-no-one-to-remove"));
         }
         let old = self.open(&synced).await?;
         let in_old = self.peers_in(&old).await?;
         for peer in peers {
             if !in_old.iter().any(|p| p.id == *peer && !p.gone) {
-                bail!("{peer} isn't syncing this profile");
+                bail!(tr!("sync-not-a-peer", peer = peer.to_string()));
             }
         }
         // taking what's arrived, so nothing anyone else changed is lost
@@ -371,9 +371,9 @@ impl Node {
                 outcome.map(Ok)
             }
             // not answered, so it's sent again later
-            Err(e) => Some(Err(e.context(format!(
-                "couldn't move profile {} to its new document",
-                notice.profile
+            Err(e) => Some(Err(e.context(tr!(
+                "sync-move-failed",
+                profile = notice.profile.to_string()
             )))),
         }
     }

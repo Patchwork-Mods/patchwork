@@ -89,10 +89,11 @@ impl Manifest {
                     let systems: Vec<&str> = links.iter().map(|(s, _)| s.as_str()).collect();
                     patchwork_core::Error::no_fit(
                         ID,
-                        format!(
-                            "{} has no file for {platform}, only for {}",
-                            self.name,
-                            systems.join(", ")
+                        tr!(
+                            "modlinks-no-platform-file",
+                            name = self.name.as_str(),
+                            platform = platform,
+                            platforms = patchwork_core::i18n::or_list(&systems)
                         ),
                     )
                 }),
@@ -113,7 +114,7 @@ fn error(message: impl Into<String>) -> patchwork_core::Error {
 /// version or link are left out.
 fn parse(xml: &str) -> Result<Vec<Manifest>> {
     let doc = roxmltree::Document::parse(xml)
-        .map_err(|e| error(format!("the catalog isn't valid XML: {e}")))?;
+        .map_err(|e| error(tr!("modlinks-bad-xml", error = e.to_string())))?;
     Ok(doc
         .root_element()
         .children()
@@ -190,12 +191,8 @@ struct Config<'a> {
 
 fn config<'a>(ctx: &SourceContext<'a>) -> Result<Config<'a>> {
     let get = |key| ctx.config?.get(key)?.as_str();
-    let mods = get("mods").ok_or_else(|| {
-        error(format!(
-            "{} has no ModLinks catalog (`[sources.modlinks] mods`)",
-            ctx.game.name
-        ))
-    })?;
+    let mods = get("mods")
+        .ok_or_else(|| error(tr!("modlinks-not-for-game", game = ctx.game.name.as_str())))?;
     Ok(Config {
         mods,
         api: get("api"),
@@ -238,12 +235,12 @@ async fn find(ctx: &SourceContext<'_>, id: &str) -> Result<Manifest> {
     if id == API_ID {
         let url = config
             .api
-            .ok_or_else(|| error(format!("{} has no modding API catalog", ctx.game.name)))?;
+            .ok_or_else(|| error(tr!("modlinks-no-api", game = ctx.game.name.as_str())))?;
         let mut api = catalog(url)
             .await?
             .first()
             .cloned()
-            .ok_or_else(|| error("the modding API's catalog is empty"))?;
+            .ok_or_else(|| error(tr!("modlinks-api-empty")))?;
         api.name = API_ID.to_owned();
         api.display_name = Some(API_NAME.to_owned());
         return Ok(api);
@@ -253,7 +250,7 @@ async fn find(ctx: &SourceContext<'_>, id: &str) -> Result<Manifest> {
         .find(|m| m.name == id)
         .or_else(|| mods.iter().find(|m| m.name.eq_ignore_ascii_case(id)))
         .cloned()
-        .ok_or_else(|| error(format!("there's no mod `{id}` in the ModLinks catalog")))
+        .ok_or_else(|| error(tr!("modlinks-no-mod", id = id)))
 }
 
 /// Which system's file to use: the profile's `platform`, or the one
@@ -383,10 +380,12 @@ fn rank(manifest: &Manifest, text: &str) -> u8 {
 }
 
 /// The orders searches of the catalog can come in, which this sorts itself.
-static SORTS: [SearchSort; 2] = [
-    SearchSort::new("relevance", "Relevance", Some(SortBy::Relevance)),
-    SearchSort::new("name", "Name", Some(SortBy::Name)),
-];
+fn sorts() -> Vec<SearchSort> {
+    vec![
+        SearchSort::new("relevance", tr!("sort-relevance"), Some(SortBy::Relevance)),
+        SearchSort::new("name", tr!("sort-name"), Some(SortBy::Name)),
+    ]
+}
 
 /// One page of the mods in `mods` that `query` asks for: by name when asked
 /// or with no search text, or else ones whose name matches first, then in
@@ -429,8 +428,8 @@ impl Source for ModLinks {
         ID
     }
 
-    fn name(&self) -> &str {
-        "ModLinks"
+    fn name(&self) -> String {
+        "ModLinks".to_owned()
     }
 
     async fn resolve(
@@ -443,9 +442,11 @@ impl Source for ModLinks {
         if let Some(version) = version
             && version != manifest.version
         {
-            return Err(error(format!(
-                "the ModLinks catalog only has the newest version of {}, {}, not {version}",
-                manifest.name, manifest.version
+            return Err(error(tr!(
+                "modlinks-newest-only",
+                name = manifest.name.as_str(),
+                newest = manifest.version.as_str(),
+                version = version
             )));
         }
         to_resolved(&manifest, platform(ctx), config(ctx)?.api.is_some())
@@ -473,8 +474,8 @@ impl Source for ModLinks {
         ]
     }
 
-    fn search_sorts(&self) -> &[SearchSort] {
-        &SORTS
+    fn search_sorts(&self) -> Vec<SearchSort> {
+        sorts()
     }
 
     /// The catalog's tags.

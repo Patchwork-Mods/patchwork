@@ -99,11 +99,7 @@ fn register(handle: &AppHandle) -> CmdResult<()> {
     handle.deep_link().register_all().map_err(msg)?;
     match current(handle)? {
         LinkHandler::Patchwork => Ok(()),
-        _ => Err(
-            "Windows still sends nxm:// links somewhere else. Pick Patchwork for them under \
-                  Settings > Apps > Default apps > Choose defaults by link type."
-                .into(),
-        ),
+        _ => Err(tr!("links-windows-elsewhere").into()),
     }
 }
 
@@ -313,43 +309,50 @@ mod linux {
             Some(file) => file,
             None => write_handler(handle)?,
         };
-        let set_it = format!("set {} to {file}", mime());
+        let mime = mime();
         if let Some(list) = unwritable_mimeapps() {
             let target = std::fs::canonicalize(&list).unwrap_or_else(|_| list.clone());
+            let list = list.display().to_string();
             return Err(if target.starts_with("/nix/store") {
-                format!(
-                    "{} is managed by Nix (home-manager, most likely), so Patchwork can't change it. \
-                     Add this to your home-manager configuration instead: \
-                     xdg.mimeApps.defaultApplications.\"{}\" = \"{file}\";",
-                    list.display(),
-                    mime(),
+                tr!(
+                    "links-nix",
+                    list = list,
+                    mime = mime.as_str(),
+                    file = file.as_str()
                 )
             } else {
-                format!(
-                    "{} can't be changed, so Patchwork can't {set_it} there.",
-                    list.display()
+                tr!(
+                    "links-unwritable",
+                    list = list,
+                    mime = mime.as_str(),
+                    file = file.as_str()
                 )
             }
             .into());
         }
         let set = Command::new("xdg-mime")
-            .args(["default", &file, &mime()])
+            .args(["default", &file, &mime])
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .output();
         if let LinkHandler::Patchwork = current(handle)? {
             return Ok(());
         }
+        let (mime, file) = (mime.as_str(), file.as_str());
         Err(match set {
-            Err(e) => format!("Couldn't run xdg-mime to {set_it}: {e}"),
-            Ok(out) if !out.status.success() => format!(
-                "xdg-mime couldn't {set_it}: {}",
-                String::from_utf8_lossy(&out.stderr).trim()
+            Err(e) => tr!(
+                "links-xdg-mime-missing",
+                mime = mime,
+                file = file,
+                error = e.to_string()
             ),
-            Ok(_) => format!(
-                "Registered, but the system still sends {SCHEME}:// links elsewhere. \
-                 Your desktop may keep its own default; {set_it} in its settings."
+            Ok(out) if !out.status.success() => tr!(
+                "links-xdg-mime-failed",
+                mime = mime,
+                file = file,
+                error = String::from_utf8_lossy(&out.stderr).trim().to_owned()
             ),
+            Ok(_) => tr!("links-elsewhere", scheme = SCHEME, mime = mime, file = file),
         }
         .into())
     }

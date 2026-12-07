@@ -39,9 +39,9 @@ pub fn parse(text: &str) -> Result<Module, String> {
         doc.descendants()
             .find(|n| n.has_tag_name("node") && n.attribute("id") == Some(id))
     };
-    let info = node("ModuleInfo").ok_or("it has no ModuleInfo")?;
-    let uuid = attribute(info, "UUID").ok_or("its ModuleInfo has no UUID")?;
-    let folder = attribute(info, "Folder").ok_or("its ModuleInfo has no Folder")?;
+    let info = node("ModuleInfo").ok_or_else(|| tr!("meta-no-info"))?;
+    let uuid = attribute(info, "UUID").ok_or_else(|| tr!("meta-no-uuid"))?;
+    let folder = attribute(info, "Folder").ok_or_else(|| tr!("meta-no-folder"))?;
     let name = attribute(info, "Name").unwrap_or_else(|| folder.clone());
     // Older mods have a 32-bit `Version` rather than `Version64`.
     let version64 = version_of(info)?;
@@ -76,7 +76,7 @@ fn version_of(node: roxmltree::Node<'_, '_>) -> Result<i64, String> {
     Ok(match attribute(node, "Version64") {
         Some(v) => v
             .parse()
-            .map_err(|_| format!("its Version64 `{v}` isn't a number"))?,
+            .map_err(|_| tr!("meta-bad-version", version = v.as_str()))?,
         None => attribute(node, "Version")
             .and_then(|v| v.parse::<u32>().ok())
             .map_or(0, widen),

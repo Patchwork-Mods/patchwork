@@ -168,9 +168,11 @@ impl Manifest {
             match option.on(picked, load_order) {
                 Ok(true) => data.push(&option.data),
                 Ok(false) => {}
-                Err(e) => {
-                    warnings.push(format!("option \"{}\" is left off, since {e}", option.name))
-                }
+                Err(e) => warnings.push(tr!(
+                    "smf-option-off",
+                    name = option.name.as_str(),
+                    why = e.to_string()
+                )),
             }
         }
         (data, warnings)

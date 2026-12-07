@@ -2188,7 +2188,9 @@ async fn mods_for_other_versions_of_the_game_are_issues() {
     assert_eq!(pw.issues(&profile).unwrap().len(), 1);
 }
 
-const TOKEN: SettingSpec = SettingSpec::new("token", "Token", crate::settings::SettingKind::Secret);
+fn token() -> SettingSpec {
+    SettingSpec::new("token", "Token", crate::settings::SettingKind::Secret)
+}
 
 /// Takes a token, and says what it is when its settings are checked.
 struct Keyed;
@@ -2199,8 +2201,8 @@ impl Source for Keyed {
         "keyed"
     }
 
-    fn settings(&self) -> &[SettingSpec] {
-        &[TOKEN]
+    fn settings(&self) -> Vec<SettingSpec> {
+        vec![token()]
     }
 
     async fn check_settings(&self, settings: Option<&toml::Table>) -> Result<Option<String>> {
@@ -2230,7 +2232,10 @@ async fn source_settings_are_saved_and_kept_secret() {
             .unwrap()
     };
     let pw = open();
-    assert_eq!(pw.configurable_sources(), vec![("keyed", "keyed")]);
+    assert_eq!(
+        pw.configurable_sources(),
+        vec![("keyed", "keyed".to_owned())]
+    );
     assert_eq!(pw.check_source_settings("keyed").await.unwrap(), None);
 
     // there's no keychain for rooted paths, so it goes in the file
@@ -2266,8 +2271,9 @@ async fn source_settings_are_saved_and_kept_secret() {
     assert_eq!(pw.check_source_settings("keyed").await.unwrap(), None);
 }
 
-const GREETING: SettingSpec =
-    SettingSpec::new("greeting", "Greeting", crate::settings::SettingKind::Text);
+fn greeting() -> SettingSpec {
+    SettingSpec::new("greeting", "Greeting", crate::settings::SettingKind::Text)
+}
 
 /// Builds `hello.txt` saying its config's `greeting`.
 struct Greeter;
@@ -2277,8 +2283,8 @@ impl Deployer for Greeter {
         "greeter"
     }
 
-    fn settings(&self) -> &[SettingSpec] {
-        &[GREETING]
+    fn settings(&self) -> Vec<SettingSpec> {
+        vec![greeting()]
     }
 
     fn plan(&self, _: &DeployContext<'_>, _: &[InstalledMod]) -> Result<deploy::DesiredState> {
@@ -2821,8 +2827,8 @@ impl crate::options::ModTransform for Looks {
 }
 
 impl crate::options::ModOptions for Looks {
-    fn title(&self) -> &str {
-        "Looks"
+    fn title(&self) -> String {
+        "Looks".to_owned()
     }
 
     fn applies(&self, _: &crate::options::ModContext<'_>, m: &crate::options::ModPeek<'_>) -> bool {
@@ -3639,8 +3645,8 @@ fn clashing_extensions_stop_patchwork_opening() {
 struct Letters;
 
 impl crate::list::OrderedList for Letters {
-    fn title(&self) -> &str {
-        "Letters"
+    fn title(&self) -> String {
+        "Letters".to_owned()
     }
 
     fn items(

@@ -124,8 +124,8 @@ struct Player;
 
 #[async_trait]
 impl AccountKind for Player {
-    fn title(&self) -> &str {
-        "Player"
+    fn title(&self) -> String {
+        "Player".to_owned()
     }
 
     async fn start(&self) -> Result<SignIn> {

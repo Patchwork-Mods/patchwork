@@ -80,8 +80,8 @@ impl ProfileFormat for R2modman {
         "r2modman"
     }
 
-    fn description(&self) -> &str {
-        "an r2modman profile file (.r2z), for Thunderstore games"
+    fn description(&self) -> String {
+        tr!("r2modman-description")
     }
 
     fn extension(&self) -> Option<&str> {
@@ -136,8 +136,8 @@ impl ProfileFormat for ThunderstoreCode {
         "thunderstore-code"
     }
 
-    fn description(&self) -> &str {
-        "a Thunderstore profile code (uploads the profile to Thunderstore)"
+    fn description(&self) -> String {
+        tr!("thunderstore-code-description")
     }
 
     fn extension(&self) -> Option<&str> {
@@ -183,7 +183,7 @@ impl ProfileFormat for ThunderstoreCode {
         if !is_code(code) {
             return Err(crate::error(
                 self.id(),
-                format!("`{code}` isn't a profile code"),
+                tr!("r2modman-bad-code", code = code),
             ));
         }
         let url = format!("{API}/get/{code}/");
@@ -220,11 +220,11 @@ fn decode_code_payload(payload: &str) -> Result<Vec<u8>, String> {
     let data = payload
         .trim()
         .strip_prefix(CODE_HEADER)
-        .ok_or("Thunderstore didn't send back an r2modman profile")?;
+        .ok_or_else(|| tr!("r2modman-no-profile"))?;
     let data: String = data.chars().filter(|c| !c.is_whitespace()).collect();
     BASE64
         .decode(data)
-        .map_err(|e| format!("bad profile data from Thunderstore: {e}"))
+        .map_err(|e| tr!("r2modman-bad-data", error = e.to_string()))
 }
 
 fn to_r2z(format_id: &str, ctx: &FormatContext<'_>, shared: &SharedProfile) -> Result<Vec<u8>> {
@@ -232,19 +232,19 @@ fn to_r2z(format_id: &str, ctx: &FormatContext<'_>, shared: &SharedProfile) -> R
     let lock = shared
         .lock
         .as_ref()
-        .ok_or_else(|| error("the profile needs locking first".to_owned()))?;
+        .ok_or_else(|| error(tr!("r2modman-not-locked")))?;
     let enabled = enabled_keys(&shared.mods, lock);
     let mut mods = Vec::new();
     for locked in &lock.mods {
         if locked.source != SOURCE {
-            ctx.warn(format!(
-                "{} isn't from Thunderstore, so r2modman can't install it; skipped",
-                locked.name
+            ctx.warn(tr!(
+                "r2modman-not-thunderstore",
+                name = locked.name.as_str()
             ));
             continue;
         }
         let Some(version) = locked.version.as_deref().and_then(ManifestVersion::parse) else {
-            ctx.warn(format!("{} has no usable version; skipped", locked.name));
+            ctx.warn(tr!("r2modman-no-version", name = locked.name.as_str()));
             continue;
         };
         mods.push(ManifestMod {
@@ -296,7 +296,7 @@ fn from_r2z(format_id: &str, ctx: &FormatContext<'_>, input: &[u8]) -> Result<Sh
     let mut zip = zip::ZipArchive::new(Cursor::new(input)).map_err(|e| error(e.to_string()))?;
     let text = read_zip_entry(&mut zip, MANIFEST)
         .map_err(error)?
-        .ok_or_else(|| error(format!("not an r2modman profile (no {MANIFEST})")))?;
+        .ok_or_else(|| error(tr!("r2modman-not-a-profile", file = MANIFEST)))?;
     let manifest: Manifest =
         serde_norway::from_str(&text).map_err(|e| error(format!("{MANIFEST}: {e}")))?;
 
@@ -308,10 +308,7 @@ fn from_r2z(format_id: &str, ctx: &FormatContext<'_>, input: &[u8]) -> Result<Sh
         })
         .count();
     if configs > 0 {
-        ctx.warn(format!(
-            "skipped {configs} config file{}; patchwork doesn't manage configs yet",
-            if configs == 1 { "" } else { "s" }
-        ));
+        ctx.warn(tr!("r2modman-configs-skipped", count = configs));
     }
 
     let mods = manifest

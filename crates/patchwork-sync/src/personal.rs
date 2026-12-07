@@ -78,9 +78,9 @@ fn layer(value: &[u8]) -> Result<Option<Layer>> {
     if value == REMOVED {
         return Ok(None);
     }
-    Ok(Some(Layer::from_bytes(value).context(
-        "personal mods from another computer can't be read",
-    )?))
+    Ok(Some(
+        Layer::from_bytes(value).with_context(|| tr!("sync-personal-unreadable"))?,
+    ))
 }
 
 /// What a profile's layer should be, given what it is here (`local`), what
@@ -184,9 +184,10 @@ impl Node {
                 Ok(()) => {}
                 Err(Error::NeedsDownload(pending)) => {
                     for p in pending {
-                        outcome.warnings.push(format!(
-                            "`{}` has to be downloaded by hand: {}",
-                            p.name, p.page
+                        outcome.warnings.push(tr!(
+                            "sync-download-by-hand",
+                            name = p.name.as_str(),
+                            page = p.page.as_str()
                         ));
                     }
                 }

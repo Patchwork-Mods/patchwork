@@ -25,6 +25,16 @@
 //! that has variants in folders of their own is deployed whole, and the
 //! `helldivers.variants` check says so.
 
+use patchwork_core::i18n::{Catalog, DEFAULT};
+
+/// The Helldivers 2 extension's own messages, in `locales/<language>/helldivers.ftl`.
+pub static MESSAGES: Catalog = &[(DEFAULT, include_str!("../locales/en-US/helldivers.ftl"))];
+
+/// Formats one of [`MESSAGES`], like `patchwork_core::tr!`.
+macro_rules! tr {
+    ($($t:tt)*) => { patchwork_core::tr!(in $crate::MESSAGES; $($t)*) };
+}
+
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 
@@ -180,10 +190,9 @@ impl Deployer for HelldiversDeployer {
         for m in mods {
             let patches = patches(m);
             if patches.is_empty() {
-                desired.warnings.push(format!(
-                    "{} has no patch files (`<archive>.patch_0` and the like), so nothing from it is deployed",
-                    m.name
-                ));
+                desired
+                    .warnings
+                    .push(tr!("helldivers-no-patches", name = m.name.as_str()));
                 continue;
             }
             for ((_, archive, _), files) in &patches {
@@ -258,29 +267,18 @@ impl Check for Variants {
                 }
                 // Patches are numbered by folder, so the last one wins.
                 let last = folders.last()?;
-                let quoted = |f: &str| {
-                    if f.is_empty() {
-                        "the mod's top folder".to_owned()
-                    } else {
-                        format!("“{f}”")
-                    }
+                let quoted = |f: &str| match f.is_empty() {
+                    true => tr!("helldivers-top-folder"),
+                    false => tr!("helldivers-folder", name = f),
                 };
                 const SHOWN: usize = 4;
-                let mut list: Vec<String> = folders.iter().take(SHOWN).map(|f| quoted(f)).collect();
-                if folders.len() > SHOWN {
-                    list.push(format!("{} more", folders.len() - SHOWN));
-                }
-                let list = match list.split_last() {
-                    Some((end, rest)) if !rest.is_empty() => {
-                        format!("{} and {end}", rest.join(", "))
-                    }
-                    _ => list.concat(),
-                };
+                let names: Vec<String> = folders.iter().map(|f| quoted(f)).collect();
                 Some(
-                    Problem::warning(format!(
-                        "In {}, the folders {list} change the same game files, so they're probably versions to choose between, but the mod has no manifest.json to choose with. All of them are deployed, and {} wins where they clash; the mod's page may say which to use.",
-                        m.name,
-                        quoted(last)
+                    Problem::warning(tr!(
+                        "helldivers-variants",
+                        name = m.name.as_str(),
+                        folders = patchwork_core::i18n::and_list_more(&names, SHOWN),
+                        last = quoted(last)
                     ))
                     .about_mod(&m.name),
                 )

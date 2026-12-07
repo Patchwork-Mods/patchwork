@@ -805,3 +805,18 @@ sets-changed-detail = { $count ->
 # $kind is what kind of account, like "Microsoft account"
 sign-in-with = Sign in with a { $kind } first
 setting-keychain = couldn't read { $owner }'s { $label }: { $error }
+
+## Ways of running games (launch/runner.rs, launch/java.rs) and their
+## settings. Steam, Proton, Wine and Java go by their own names.
+
+runner-native = Run directly
+proton-folder = Proton
+proton-folder-help = The Proton folder to use, instead of the one Steam last ran the game with.
+wine-program = Wine program
+wine-program-help = The Wine to run, by name or path, such as a build of your own.
+java-program = Java
+java-program-help = The Java to run the game with, or its folder. Automatic is the one patchwork downloaded for the game, or else an installed Java of the version the game needs.
+java-memory = Memory
+java-memory-help = The most memory the game can use, as Java takes it: 4G, or 4096M.
+java-args = Java arguments
+java-args-help = More arguments for Java, separated by spaces, such as -XX:+UseZGC.

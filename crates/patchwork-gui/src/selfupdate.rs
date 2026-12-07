@@ -60,7 +60,7 @@ impl Work {
     pub fn start(&self) -> CmdResult<WorkGuard<'_>> {
         let mut state = self.0.lock().unwrap();
         if state.updating {
-            return Err("patchwork is updating".into());
+            return Err(tr!("update-underway").into());
         }
         state.running += 1;
         Ok(WorkGuard(self))
@@ -71,9 +71,7 @@ impl Work {
     fn start_update(&self) -> CmdResult<UpdateGuard<'_>> {
         let mut state = self.0.lock().unwrap();
         if state.running > 0 {
-            return Err(
-                "patchwork is busy (deploying or downloading); update once that's finished".into(),
-            );
+            return Err(tr!("update-busy").into());
         }
         state.updating = true;
         Ok(UpdateGuard(self))
@@ -178,11 +176,7 @@ pub async fn install_update(
         return Err(managed.how_to_update().into());
     }
     if installed_from().is_none() {
-        return Err(
-            "this copy of patchwork wasn't installed from one of its installers; \
-             update it the way you installed it"
-                .into(),
-        );
+        return Err(tr!("update-not-installed").into());
     }
     let _updating = app.work.start_update()?;
     let Some(update) = handle.updater().map_err(msg)?.check().await.map_err(msg)? else {

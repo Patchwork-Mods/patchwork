@@ -451,15 +451,15 @@ pub trait Source: Send + Sync {
     /// The prefix users write, as in `local:~/mod.zip`.
     fn id(&self) -> &str;
 
-    /// What to call it in a UI.
-    fn name(&self) -> &str {
-        self.id()
+    /// What to call it in a UI, in the language in use.
+    fn name(&self) -> String {
+        self.id().to_owned()
     }
 
     /// The settings users can give it, which apply to every game. It gets
     /// what's been set in [`SourceContext::settings`].
-    fn settings(&self) -> &[SettingSpec] {
-        &[]
+    fn settings(&self) -> Vec<SettingSpec> {
+        Vec::new()
     }
 
     /// Checks that `settings` work (that an API key is valid, say) and
@@ -610,8 +610,8 @@ pub trait Source: Send + Sync {
 
     /// The orders [`Source::search`] can return mods in, in the source's own
     /// terms, the usual ones first. Empty means the source can't be searched.
-    fn search_sorts(&self) -> &[SearchSort] {
-        &[]
+    fn search_sorts(&self) -> Vec<SearchSort> {
+        Vec::new()
     }
 
     /// The categories searches can be narrowed to for this game.

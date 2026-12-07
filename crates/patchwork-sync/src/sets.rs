@@ -80,9 +80,9 @@ fn set(value: &[u8]) -> Result<Option<Set>> {
     if value == REMOVED {
         return Ok(None);
     }
-    Ok(Some(Set::from_bytes(value).context(
-        "a shared folder from another computer can't be read",
-    )?))
+    Ok(Some(
+        Set::from_bytes(value).with_context(|| tr!("sync-set-unreadable"))?,
+    ))
 }
 
 /// What a set should be, given what it is here (`local`), what it was when

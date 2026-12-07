@@ -515,7 +515,7 @@ fn root_leaves_out_files_outside_the_top() {
     .unwrap();
     assert_eq!(dsts.len(), 1);
     assert_eq!(warnings.len(), 1, "{warnings:?}");
-    assert!(warnings[0].contains("2 file(s)"), "{warnings:?}");
+    assert!(warnings[0].contains("2 files"), "{warnings:?}");
 }
 
 #[test]

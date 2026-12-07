@@ -17,10 +17,11 @@ use super::{Notes, field, float, group, int, skipped};
 pub struct TomlConfig;
 
 fn parse(file: &[u8]) -> Result<DocumentMut> {
-    let text = std::str::from_utf8(file).map_err(|_| Error::invalid("it isn't text (UTF-8)"))?;
+    let text = std::str::from_utf8(file).map_err(|_| Error::invalid(tr!("config-not-text")))?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    text.parse()
-        .map_err(|e: toml_edit::TomlError| Error::invalid(format!("it isn't valid TOML: {e}")))
+    text.parse().map_err(|e: toml_edit::TomlError| {
+        Error::invalid(tr!("toml-invalid", error = e.to_string()))
+    })
 }
 
 /// The comment lines just above `key` in `table`, without their `#`s.
@@ -75,7 +76,7 @@ fn table_made<'a>(mut table: &'a mut Table, path: &[String]) -> Result<&'a mut T
             .or_insert_with(|| Item::Table(Table::new()));
         table = item
             .as_table_mut()
-            .ok_or_else(|| Error::invalid(format!("`{key}` is a setting, not a table")))?;
+            .ok_or_else(|| Error::invalid(tr!("toml-not-a-table", key = key)))?;
     }
     Ok(table)
 }

@@ -55,19 +55,22 @@ const ACCESS_OPEN: u32 = 1;
 const ACCESS_AUTHORISED_DOWNLOADS: u32 = 4;
 const ACCESS_PAID_DOWNLOADS: u32 = 8;
 
-const API_KEY: SettingSpec = SettingSpec::new("api_key", "API key", SettingKind::Secret)
-    .help("mod.io answers nothing without one. Make a read-only key under API Access.")
-    .link("https://mod.io/me/access")
-    .env("MODIO_API_KEY");
+const API_KEY: &str = "api_key";
+const ACCESS_TOKEN: &str = "access_token";
 
-const ACCESS_TOKEN: SettingSpec =
-    SettingSpec::new("access_token", "Access token", SettingKind::Secret)
-        .help(
-            "Needed instead of an API key for games that only let signed-in players download, \
-             like Deep Rock Galactic. Make a read-only OAuth token under API Access.",
-        )
+fn api_key_setting() -> SettingSpec {
+    SettingSpec::new(API_KEY, tr!("modio-api-key"), SettingKind::Secret)
+        .help(tr!("modio-api-key-help"))
         .link("https://mod.io/me/access")
-        .env("MODIO_ACCESS_TOKEN");
+        .env("MODIO_API_KEY")
+}
+
+fn access_token_setting() -> SettingSpec {
+    SettingSpec::new(ACCESS_TOKEN, tr!("modio-access-token"), SettingKind::Secret)
+        .help(tr!("modio-access-token-help"))
+        .link("https://mod.io/me/access")
+        .env("MODIO_ACCESS_TOKEN")
+}
 
 pub struct ModIo;
 
@@ -187,12 +190,7 @@ fn default_platform() -> String {
 fn config(ctx: &SourceContext<'_>) -> Result<Config> {
     ctx.config
         .cloned()
-        .ok_or_else(|| {
-            error(format!(
-                "{} isn't on mod.io (no [sources.modio] in its definition)",
-                ctx.game.id
-            ))
-        })?
+        .ok_or_else(|| error(tr!("modio-not-for-game", game = ctx.game.id.as_str())))?
         .try_into()
         .map_err(|e| error(format!("bad [sources.modio] for {}: {e}", ctx.game.id)))
 }
@@ -207,26 +205,24 @@ enum Credentials<'a> {
 
 /// What the user has set to sign requests with, the token first.
 fn credentials(settings: Option<&toml::Table>) -> Option<Credentials<'_>> {
-    let setting = |spec: &SettingSpec| {
+    let setting = |key: &str| {
         settings?
-            .get(spec.key)?
+            .get(key)?
             .as_str()
             .map(str::trim)
             .filter(|k| !k.is_empty())
     };
-    setting(&ACCESS_TOKEN)
+    setting(ACCESS_TOKEN)
         .map(Credentials::Token)
-        .or_else(|| setting(&API_KEY).map(Credentials::Key))
+        .or_else(|| setting(API_KEY).map(Credentials::Key))
 }
 
 fn need_credentials<'a>(ctx: &SourceContext<'a>) -> Result<Credentials<'a>> {
     credentials(ctx.settings).ok_or_else(|| {
         patchwork_core::Error::blocked(
-            "source `modio`: mod.io needs an API key; add one in Settings, or with `patchwork config set modio.api_key <key>` (make a read-only one at https://mod.io/me/access)",
-            "mod.io needs an API key",
-            "mod.io only lets patchwork look up and download mods with an API key of your \
-             own. Make a read-only one at https://mod.io/me/access and paste it into \
-             Settings, under mod.io.",
+            tr!("modio-needs-key"),
+            tr!("modio-needs-key-title"),
+            tr!("modio-needs-key-detail"),
             patchwork_core::fix::Fix::SourceSettings {
                 source: ID.to_owned(),
                 name: "mod.io".to_owned(),
@@ -251,10 +247,7 @@ impl<'a> Api<'a> {
         let credentials = need_credentials(ctx)?;
         let game = game(&config, credentials).await?;
         if game.api_access_options & ACCESS_OPEN == 0 {
-            return Err(error(format!(
-                "{} doesn't let apps other than its own get its mods from mod.io",
-                game.name
-            )));
+            return Err(error(tr!("modio-closed", game = game.name.as_str())));
         }
         Ok(Api {
             base: game_api(game.id),
@@ -279,7 +272,9 @@ impl<'a> Api<'a> {
         if let Ok(number) = id.parse::<u64>() {
             let path = format!("/games/{}/mods/{number}", self.game.id);
             return self.get(&path, &[]).await.map_err(|e| {
-                not_found(e, || format!("there's no mod {id} for {}", self.game.name))
+                not_found(e, || {
+                    tr!("modio-no-mod", id = id, game = self.game.name.as_str())
+                })
             });
         }
         let path = format!("/games/{}/mods", self.game.id);
@@ -288,7 +283,7 @@ impl<'a> Api<'a> {
             .data
             .into_iter()
             .next()
-            .ok_or_else(|| error(format!("there's no mod `{id}` for {}", self.game.name)))
+            .ok_or_else(|| error(tr!("modio-no-mod", id = id, game = self.game.name.as_str())))
     }
 
     /// Every one of the mod's files, newest first.
@@ -317,9 +312,11 @@ impl<'a> Api<'a> {
 
     async fn file(&self, mod_id: u64, file: &str) -> Result<Modfile> {
         let path = format!("/games/{}/mods/{mod_id}/files/{file}", self.game.id);
-        self.get(&path, &[])
-            .await
-            .map_err(|e| not_found(e, || format!("mod {mod_id} has no file {file}")))
+        self.get(&path, &[]).await.map_err(|e| {
+            not_found(e, || {
+                tr!("modio-no-file", id = mod_id.to_string(), file = file)
+            })
+        })
     }
 
     async fn dependencies(&self, mod_id: u64) -> Result<Vec<DependencyMod>> {
@@ -353,7 +350,7 @@ async fn game(config: &Config, credentials: Credentials<'_>) -> Result<Arc<Game>
             &[],
         )
         .await
-        .map_err(|e| not_found(e, || format!("mod.io has no game {id}")))?,
+        .map_err(|e| not_found(e, || tr!("modio-no-game", game = id)))?,
         None => {
             let found: List<Game> = get_json(
                 &format!("{GLOBAL_API}/games"),
@@ -366,7 +363,7 @@ async fn game(config: &Config, credentials: Credentials<'_>) -> Result<Arc<Game>
                 .data
                 .into_iter()
                 .next()
-                .ok_or_else(|| error(format!("mod.io has no game `{}`", config.game)))?
+                .ok_or_else(|| error(tr!("modio-no-game", game = config.game.as_str())))?
         }
     };
     let game = Arc::new(game);
@@ -471,15 +468,17 @@ fn mod_summary(game: &str, m: Mod) -> ModSummary {
 }
 
 /// The orders mod.io's searches come in. It doesn't rank by relevance.
-static SORTS: [SearchSort; 6] = [
-    SearchSort::new("downloads", "Most downloaded", Some(SortBy::Downloads)),
-    SearchSort::new("popular", "Popular today", None),
-    SearchSort::new("updated", "Last updated", Some(SortBy::Updated)),
-    SearchSort::new("newest", "Newest", Some(SortBy::Newest)),
-    // weighted, so not in the order of the thumbs up a summary's rating has
-    SearchSort::rating("rating", "Top rated", "weighted-rating"),
-    SearchSort::new("name", "Name", Some(SortBy::Name)),
-];
+fn sorts() -> Vec<SearchSort> {
+    vec![
+        SearchSort::new("downloads", tr!("sort-downloads"), Some(SortBy::Downloads)),
+        SearchSort::new("popular", tr!("sort-popular-today"), None),
+        SearchSort::new("updated", tr!("sort-updated"), Some(SortBy::Updated)),
+        SearchSort::new("newest", tr!("sort-newest"), Some(SortBy::Newest)),
+        // weighted, so not in the order of the thumbs up a summary's rating has
+        SearchSort::rating("rating", tr!("sort-rating"), "weighted-rating"),
+        SearchSort::new("name", tr!("sort-name"), Some(SortBy::Name)),
+    ]
+}
 
 /// mod.io's `_sort` for the sort with id `sort`.
 fn sort_field(sort: &str) -> &'static str {
@@ -530,12 +529,12 @@ impl Source for ModIo {
         ID
     }
 
-    fn name(&self) -> &str {
-        "mod.io"
+    fn name(&self) -> String {
+        "mod.io".to_owned()
     }
 
-    fn settings(&self) -> &[SettingSpec] {
-        &[API_KEY, ACCESS_TOKEN]
+    fn settings(&self) -> Vec<SettingSpec> {
+        vec![api_key_setting(), access_token_setting()]
     }
 
     async fn check_settings(&self, settings: Option<&toml::Table>) -> Result<Option<String>> {
@@ -549,13 +548,10 @@ impl Source for ModIo {
             &[("_limit", "1".to_owned())],
         )
         .await?;
-        Ok(Some(
-            match credentials {
-                Credentials::Key(_) => "mod.io accepts this API key",
-                Credentials::Token(_) => "mod.io accepts this access token",
-            }
-            .to_owned(),
-        ))
+        Ok(Some(match credentials {
+            Credentials::Key(_) => tr!("modio-key-accepted"),
+            Credentials::Token(_) => tr!("modio-token-accepted"),
+        }))
     }
 
     async fn resolve(
@@ -567,19 +563,14 @@ impl Source for ModIo {
         let api = Api::new(ctx).await?;
         let access = api.game.api_access_options;
         if access & ACCESS_PAID_DOWNLOADS != 0 {
-            return Err(error(format!(
-                "{} only lets players who've paid download its mods, which patchwork can't do yet",
-                api.game.name
-            )));
+            return Err(error(tr!("modio-paid", game = api.game.name.as_str())));
         }
         if access & ACCESS_AUTHORISED_DOWNLOADS != 0
             && !matches!(api.credentials, Credentials::Token(_))
         {
-            return Err(error(format!(
-                "{} only lets signed-in players download its mods; add a mod.io access token in \
-                 Settings, or with `patchwork config set modio.access_token <token>` (make a \
-                 read-only OAuth token at https://mod.io/me/access)",
-                api.game.name
+            return Err(error(tr!(
+                "modio-signed-in-only",
+                game = api.game.name.as_str()
             )));
         }
         let m = api.mod_(id).await?;
@@ -588,14 +579,22 @@ impl Source for ModIo {
             None => m.modfile.clone().ok_or_else(|| {
                 patchwork_core::Error::no_fit(
                     ID,
-                    format!("{} has no file for {}", m.name_id, api.platform),
+                    tr!(
+                        "modio-no-platform-file",
+                        name = m.name_id.as_str(),
+                        platform = api.platform.as_str()
+                    ),
                 )
             })?,
             Some(wanted) => {
                 let files = api.files(m.id).await?;
-                pick(&files, wanted)
-                    .cloned()
-                    .ok_or_else(|| error(format!("{} has no version {wanted}", m.name_id)))?
+                pick(&files, wanted).cloned().ok_or_else(|| {
+                    error(tr!(
+                        "modio-no-version",
+                        name = m.name_id.as_str(),
+                        version = wanted
+                    ))
+                })?
             }
         };
         let dependencies = match m.dependencies {
@@ -612,7 +611,7 @@ impl Source for ModIo {
         let found = api.file(m.id, file).await?;
         let download = found
             .download
-            .ok_or_else(|| error(format!("mod.io gave no download link for {id}")))?;
+            .ok_or_else(|| error(tr!("modio-no-link", id = id)))?;
         Ok(Download::Url(download.binary_url))
     }
 
@@ -679,7 +678,12 @@ impl Source for ModIo {
         };
         let expected = config(ctx)?.game;
         if !game.eq_ignore_ascii_case(&expected) {
-            return Err(error(format!("{url} is a mod for {game}, not {expected}")));
+            return Err(error(tr!(
+                "modio-other-game",
+                url = url,
+                game = game,
+                expected = expected
+            )));
         }
         Ok(Some(ModSpec {
             source: ID.to_owned(),
@@ -697,8 +701,8 @@ impl Source for ModIo {
         ]
     }
 
-    fn search_sorts(&self) -> &[SearchSort] {
-        &SORTS
+    fn search_sorts(&self) -> Vec<SearchSort> {
+        sorts()
     }
 
     /// Category ids are the game's tags, e.g. `Weapons`.
@@ -767,16 +771,12 @@ async fn get_json<T: DeserializeOwned>(
     match response.status() {
         reqwest::StatusCode::UNAUTHORIZED => {
             return Err(error(match credentials {
-                Credentials::Key(_) => "mod.io doesn't accept this API key",
-                Credentials::Token(_) => {
-                    "mod.io doesn't accept this access token; it may have expired or been revoked"
-                }
+                Credentials::Key(_) => tr!("modio-key-refused"),
+                Credentials::Token(_) => tr!("modio-token-refused"),
             }));
         }
         reqwest::StatusCode::TOO_MANY_REQUESTS => {
-            return Err(error(
-                "mod.io says too many requests have been made with these credentials; try again in a minute",
-            ));
+            return Err(error(tr!("modio-rate-limited")));
         }
         _ => {}
     }

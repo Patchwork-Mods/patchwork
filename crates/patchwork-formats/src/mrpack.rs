@@ -138,8 +138,8 @@ impl ProfileFormat for Mrpack {
         ID
     }
 
-    fn description(&self) -> &str {
-        "a Modrinth modpack (.mrpack), for Minecraft"
+    fn description(&self) -> String {
+        tr!("mrpack-description")
     }
 
     fn extension(&self) -> Option<&str> {
@@ -164,13 +164,10 @@ impl ProfileFormat for Mrpack {
         let lock = shared
             .lock
             .as_ref()
-            .ok_or_else(|| error("the profile has to be locked to export it"))?;
+            .ok_or_else(|| error(tr!("mrpack-not-locked")))?;
         let dependencies = export_dependencies(ctx.game()?, shared)?;
         if shared.config.as_ref().is_some_and(|c| !c.is_empty()) {
-            ctx.warn(
-                "the settings the profile changes on the Config tab aren't in the pack; \
-                 deploy it and copy the instance's config folder in to keep them",
-            );
+            ctx.warn(tr!("mrpack-config-left-out"));
         }
 
         // the file that ends up at each place in the instance: the last
@@ -180,10 +177,7 @@ impl ProfileFormat for Mrpack {
             if p.dst.root.is_game() {
                 winners.insert(&p.dst.path, p);
             } else {
-                ctx.warn(format!(
-                    "left out {}, which goes outside the instance",
-                    p.dst
-                ));
+                ctx.warn(tr!("mrpack-outside", path = p.dst.to_string()));
             }
         }
         let mut by_mod: BTreeMap<ContentHash, Vec<(&RelPath, &Placed)>> = BTreeMap::new();
@@ -247,17 +241,18 @@ impl ProfileFormat for Mrpack {
         let mut zip = zip::ZipArchive::new(Cursor::new(input)).map_err(|e| error(e.to_string()))?;
         let text = read_zip_entry(&mut zip, INDEX)
             .map_err(error)?
-            .ok_or_else(|| error(format!("not a modpack (no {INDEX})")))?;
+            .ok_or_else(|| error(tr!("mrpack-not-a-pack", file = INDEX)))?;
         let index: Index =
             serde_json::from_str(&text).map_err(|e| error(format!("{INDEX}: {e}")))?;
         if index.format_version != 1 {
-            return Err(error(format!(
-                "{INDEX} is format {}, and only format 1 can be read",
-                index.format_version
+            return Err(error(tr!(
+                "mrpack-format",
+                file = INDEX,
+                format = index.format_version
             )));
         }
         if index.game != "minecraft" {
-            return Err(error(format!("that's a modpack for {}", index.game)));
+            return Err(error(tr!("mrpack-other-game", game = index.game.as_str())));
         }
         let env = pack_env(&index.dependencies)?;
 
@@ -275,7 +270,11 @@ impl ProfileFormat for Mrpack {
                 // they are on Modrinth's own app.
                 Some("optional") | Some("required") | None => {}
                 Some(other) => {
-                    ctx.warn(format!("{}: unknown env `{other}`; kept", file.path));
+                    ctx.warn(tr!(
+                        "mrpack-unknown-env",
+                        path = file.path.as_str(),
+                        env = other
+                    ));
                 }
             }
             let spec = file_spec(ctx, file)?;
@@ -284,10 +283,7 @@ impl ProfileFormat for Mrpack {
             }
         }
         if server_only > 0 {
-            ctx.warn(format!(
-                "left out {server_only} file{} only servers need",
-                if server_only == 1 { "" } else { "s" }
-            ));
+            ctx.warn(tr!("mrpack-server-only", count = server_only));
         }
 
         // Each mod is named as its source has it, if it can say, and pinned
@@ -386,12 +382,11 @@ impl Mrpack {
         if count == 0 {
             return Ok(None);
         }
-        let s = if count == 1 { "" } else { "s" };
         if !ctx.game()?.kinds.contains_key(INSTANCE_KIND) {
-            ctx.warn(format!(
-                "skipped the {count} file{s} the pack copies in as they are (its settings \
-                 and such): {} has no kind of mod for them",
-                ctx.game()?.name
+            ctx.warn(tr!(
+                "mrpack-overrides-skipped",
+                count = count,
+                game = ctx.game()?.name.as_str()
             ));
             return Ok(None);
         }
@@ -438,7 +433,7 @@ fn pack_env(dependencies: &BTreeMap<String, String>) -> Result<BTreeMap<String, 
     let mut env = BTreeMap::new();
     let minecraft = dependencies
         .get("minecraft")
-        .ok_or_else(|| error(format!("{INDEX} doesn't say which Minecraft it's for")))?;
+        .ok_or_else(|| error(tr!("mrpack-no-minecraft", file = INDEX)))?;
     env.insert(EnvDefs::VERSION.to_owned(), minecraft.clone());
     let mut loaders = LOADERS
         .iter()
@@ -452,15 +447,16 @@ fn pack_env(dependencies: &BTreeMap<String, String>) -> Result<BTreeMap<String, 
             env.insert(LOADER.to_owned(), "vanilla".to_owned());
         }
         (Some((a, _)), Some((b, _))) => {
-            return Err(error(format!("the pack needs both {a} and {b}")));
+            return Err(error(tr!("mrpack-two-loaders", first = a, second = b)));
         }
     }
     if let Some(unknown) = dependencies
         .keys()
         .find(|k| *k != "minecraft" && !LOADERS.iter().any(|(dep, _)| dep == k))
     {
-        return Err(error(format!(
-            "the pack needs `{unknown}`, which patchwork doesn't know"
+        return Err(error(tr!(
+            "mrpack-unknown-dependency",
+            name = unknown.as_str()
         )));
     }
     Ok(env)
@@ -477,9 +473,9 @@ fn export_dependencies(game: &GameDef, shared: &SharedProfile) -> Result<BTreeMa
         picks.entry(axis.clone()).or_insert_with(|| value.clone());
     }
     let mut dependencies = BTreeMap::new();
-    let minecraft = picks.get(EnvDefs::VERSION).ok_or_else(|| {
-        error("pick a Minecraft version for the profile first; a modpack has to say which it's for")
-    })?;
+    let minecraft = picks
+        .get(EnvDefs::VERSION)
+        .ok_or_else(|| error(tr!("mrpack-pick-version")))?;
     dependencies.insert("minecraft".to_owned(), minecraft.clone());
     match picks.get(LOADER).map(String::as_str) {
         None | Some("vanilla") => {}
@@ -487,13 +483,10 @@ fn export_dependencies(game: &GameDef, shared: &SharedProfile) -> Result<BTreeMa
             let (dep, _) = LOADERS
                 .iter()
                 .find(|(_, l)| *l == loader)
-                .ok_or_else(|| error(format!("modpacks can't say they need {loader}")))?;
-            let version = picks.get(LOADER_VERSION).ok_or_else(|| {
-                error(format!(
-                    "couldn't tell which version of {loader} to put in the pack; pick one for \
-                     the profile"
-                ))
-            })?;
+                .ok_or_else(|| error(tr!("mrpack-unknown-loader", loader = loader)))?;
+            let version = picks
+                .get(LOADER_VERSION)
+                .ok_or_else(|| error(tr!("mrpack-loader-version", loader = loader)))?;
             dependencies.insert((*dep).to_owned(), version.clone());
         }
     }
@@ -525,11 +518,10 @@ fn file_spec(ctx: &FormatContext<'_>, file: &PackFile) -> Result<ModSpec> {
     match file.downloads.first() {
         Some(url) if ctx.sources.contains_key(FALLBACK) => {
             if !file.path.starts_with("mods/") {
-                ctx.warn(format!(
-                    "{} isn't from Modrinth, so it goes where its kind of file goes, which \
-                     may not be {}",
-                    file.path,
-                    file.path.rsplit_once('/').map_or("", |(dir, _)| dir)
+                ctx.warn(tr!(
+                    "mrpack-not-modrinth",
+                    path = file.path.as_str(),
+                    folder = file.path.rsplit_once('/').map_or("", |(dir, _)| dir)
                 ));
             }
             Ok(ModSpec {
@@ -538,10 +530,7 @@ fn file_spec(ctx: &FormatContext<'_>, file: &PackFile) -> Result<ModSpec> {
                 version: None,
             })
         }
-        _ => Err(error(format!(
-            "{} has no link patchwork can download",
-            file.path
-        ))),
+        _ => Err(error(tr!("mrpack-no-link", path = file.path.as_str()))),
     }
 }
 

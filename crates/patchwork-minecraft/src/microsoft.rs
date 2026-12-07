@@ -152,30 +152,31 @@ fn poll_answer(status: reqwest::StatusCode, body: &str) -> Poll {
     if status.is_success() {
         return match serde_json::from_str::<MsaTokens>(body) {
             Ok(t) => Poll::Done(t.access_token, t.refresh_token),
-            Err(e) => Poll::Failed(format!("Microsoft sent something unexpected: {e}")),
+            Err(e) => Poll::Failed(tr!("microsoft-unexpected", error = e.to_string())),
         };
     }
     let Ok(error) = serde_json::from_str::<OAuthError>(body) else {
-        return Poll::Failed(format!("Microsoft answered {status}"));
+        return Poll::Failed(tr!("microsoft-answered", status = status.to_string()));
     };
     match error.error.as_str() {
         "authorization_pending" => Poll::Pending,
         "slow_down" => Poll::SlowDown,
-        "authorization_declined" => Poll::Failed("signing in was turned down".to_owned()),
+        "authorization_declined" => Poll::Failed(tr!("microsoft-declined")),
         "expired_token" => Poll::Failed(expired()),
-        "bad_verification_code" => Poll::Failed("Microsoft didn't know the sign-in code".into()),
-        other => Poll::Failed(format!(
-            "Microsoft said {other}{}",
-            error
-                .error_description
-                .map(|d| format!(": {}", d.lines().next().unwrap_or_default()))
-                .unwrap_or_default()
-        )),
+        "bad_verification_code" => Poll::Failed(tr!("microsoft-bad-code")),
+        other => Poll::Failed(match error.error_description {
+            Some(d) => tr!(
+                "microsoft-said-why",
+                error = other,
+                why = d.lines().next().unwrap_or_default()
+            ),
+            None => tr!("microsoft-said", error = other),
+        }),
     }
 }
 
 fn expired() -> String {
-    "the sign-in code ran out before it was used; start signing in again".to_owned()
+    tr!("microsoft-code-expired")
 }
 
 #[derive(Debug, Deserialize)]
@@ -204,26 +205,17 @@ struct XboxError {
 /// Why XSTS turned an account away, from its `XErr`.
 fn xsts_refusal(status: reqwest::StatusCode, body: &str) -> Option<String> {
     let xerr = serde_json::from_str::<XboxError>(body).ok()?.xerr;
-    let why = match xerr {
-        2148916233 => {
-            "this Microsoft account has no Xbox profile yet; sign in at minecraft.net once to \
-             make one, then try again"
-        }
-        2148916235 => "Xbox Live isn't available in this account's country or region",
-        2148916236 | 2148916237 => {
-            "this account has to be verified as an adult on xbox.com before it can play"
-        }
-        2148916238 => {
-            "this is a child's account; an adult has to add it to a Microsoft family at \
-             account.microsoft.com before it can play"
-        }
-        _ => {
-            return Some(format!(
-                "Xbox Live turned the account away ({status}, error {xerr})"
-            ));
-        }
-    };
-    Some(why.to_owned())
+    Some(match xerr {
+        2148916233 => tr!("xbox-no-profile"),
+        2148916235 => tr!("xbox-region"),
+        2148916236 | 2148916237 => tr!("xbox-verify-adult"),
+        2148916238 => tr!("xbox-child"),
+        _ => tr!(
+            "xbox-refused",
+            status = status.to_string(),
+            error = xerr.to_string()
+        ),
+    })
 }
 
 #[derive(Debug, Deserialize)]
@@ -250,13 +242,13 @@ impl Microsoft {
         send(url, request, |_, body| {
             let e: OAuthError = serde_json::from_str(body).ok()?;
             Some(match e.error.as_str() {
-                "invalid_grant" => "Microsoft signed this account out; sign in again".to_owned(),
-                "unauthorized_client" | "invalid_client" => format!(
-                    "Microsoft doesn't know patchwork's app ({}): {}",
-                    self.client_id,
-                    e.error_description.unwrap_or_default()
+                "invalid_grant" => tr!("microsoft-signed-out"),
+                "unauthorized_client" | "invalid_client" => tr!(
+                    "microsoft-unknown-app",
+                    app = self.client_id.as_str(),
+                    error = e.error_description.unwrap_or_default()
                 ),
-                _ => format!("Microsoft said {}", e.error),
+                _ => tr!("microsoft-said", error = e.error.as_str()),
             })
         })
         .await
@@ -297,17 +289,15 @@ impl Microsoft {
             .xui
             .first()
             .map(|c| c.uhs.as_str())
-            .ok_or_else(|| fail("Xbox Live didn't say who signed in"))?;
+            .ok_or_else(|| fail(tr!("xbox-no-user")))?;
         let login: McLogin = send(
             LOGIN_URL,
             http.post(LOGIN_URL).json(&json!({
                 "identityToken": format!("XBL3.0 x={uhs};{}", xsts.token),
             })),
             |status, _| match status.as_u16() {
-                403 => Some(
-                    "Minecraft's services turned patchwork's app away; please report this".into(),
-                ),
-                429 => Some("too many sign-ins for now; wait a minute and try again".into()),
+                403 => Some(tr!("minecraft-app-refused")),
+                429 => Some(tr!("minecraft-rate-limited")),
                 _ => None,
             },
         )
@@ -324,11 +314,7 @@ impl Microsoft {
             PROFILE_URL,
             patchwork_core::http().get(PROFILE_URL).bearer_auth(token),
             |status, _| {
-                (status == reqwest::StatusCode::NOT_FOUND).then(|| {
-                    "this Microsoft account doesn't own Minecraft: Java Edition, or hasn't picked \
-                     a player name yet (do that at minecraft.net)"
-                        .to_owned()
-                })
+                (status == reqwest::StatusCode::NOT_FOUND).then(|| tr!("minecraft-not-owned"))
             },
         )
         .await
@@ -393,8 +379,8 @@ impl Microsoft {
 
 #[async_trait]
 impl AccountKind for Microsoft {
-    fn title(&self) -> &str {
-        "Microsoft account"
+    fn title(&self) -> String {
+        tr!("microsoft-account")
     }
 
     async fn start(&self) -> Result<SignIn> {
@@ -438,7 +424,7 @@ impl AccountKind for Microsoft {
             let refresh = account
                 .secrets
                 .get(REFRESH)
-                .ok_or_else(|| fail(format!("{} has to sign in again", account.name)))?
+                .ok_or_else(|| fail(tr!("microsoft-sign-in-again", name = account.name.as_str())))?
                 .clone();
             let tokens: MsaTokens = self
                 .post_form(
@@ -451,7 +437,13 @@ impl AccountKind for Microsoft {
                     ],
                 )
                 .await
-                .map_err(|e| fail(format!("couldn't refresh {}'s sign-in: {e}", account.name)))?;
+                .map_err(|e| {
+                    fail(tr!(
+                        "microsoft-refresh-failed",
+                        name = account.name.as_str(),
+                        error = e.to_string()
+                    ))
+                })?;
             let session = self.minecraft_session(&tokens.access_token).await?;
             // the name may have changed since
             let profile = self.profile(&session.token).await?;

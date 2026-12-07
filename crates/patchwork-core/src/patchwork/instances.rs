@@ -415,7 +415,7 @@ impl Patchwork {
                 profile = loaded.label()
             )));
         };
-        let specs: Vec<_> = runner.settings.iter().map(|s| s.spec).collect();
+        let specs: Vec<_> = runner.settings.iter().map(|s| s.spec.clone()).collect();
         let spec = SettingSpec::find(&specs, &format!("the runner `{}`", runner.id), key)?;
         let mut settings = self.local_settings(profile)?;
         match value {

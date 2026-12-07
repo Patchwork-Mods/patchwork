@@ -28,11 +28,11 @@ enum Kind {
 }
 
 impl Kind {
-    /// What couldn't be done, as in "Couldn't get the details of 2 mod(s)".
+    /// What couldn't be done, as `details-failed` takes it.
     fn doing(self) -> &'static str {
         match self {
-            Kind::Versions => "check for new versions of",
-            Kind::Summary => "get the details of",
+            Kind::Versions => "versions",
+            Kind::Summary => "summary",
         }
     }
 }
@@ -312,10 +312,11 @@ fn start(handle: &AppHandle, generation: u64, kind: Kind, jobs: VecDeque<Job>) {
                 for f in &failures {
                     eprintln!("{f}");
                 }
-                let message = format!(
-                    "Couldn't {} {} mod(s); {first}",
-                    kind.doing(),
-                    failures.len()
+                let message = tr!(
+                    "details-failed",
+                    doing = kind.doing(),
+                    count = failures.len(),
+                    first = first.as_str()
                 );
                 let _ = handle.emit(
                     "patchwork://details",

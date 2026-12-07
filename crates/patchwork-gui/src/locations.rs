@@ -123,7 +123,7 @@ pub fn open_app_folder(app: State<'_, App>, id: String) -> CmdResult<()> {
 pub fn open_game_folder(app: State<'_, App>, game: String, folder: String) -> CmdResult<()> {
     let install = app.pw.game_install(&game).map_err(msg)?;
     let Some(install) = install else {
-        return Err(msg(format!("{game} has no install folder set")));
+        return Err(msg(tr!("folder-no-install", game = game.as_str())));
     };
     if folder == "install" {
         return open_dir(&install.path);
@@ -137,7 +137,7 @@ pub fn open_game_folder(app: State<'_, App>, game: String, folder: String) -> Cm
     };
     if folder == "prefix" {
         let Some(prefix) = roots.prefix() else {
-            return Err(msg("patchwork hasn't found the game's Wine prefix"));
+            return Err(msg(tr!("folder-no-prefix")));
         };
         return open_dir(prefix);
     }
@@ -204,13 +204,14 @@ pub async fn move_data(
 ) -> CmdResult<()> {
     let _work = app.work.start()?;
     if app.job.lock().unwrap().is_some() {
-        return Err(msg("wait for the deploy to finish first"));
+        return Err(msg(tr!("move-wait-for-deploy")));
     }
     let plan = app.pw.plan_move(what, Path::new(&to)).map_err(msg)?;
     if !plan.conflicts.is_empty() {
-        return Err(msg(format!(
-            "{to} already has {}, which the folder being moved has too",
-            plan.conflicts.join(", ")
+        return Err(msg(tr!(
+            "move-conflicts",
+            to = to.as_str(),
+            names = patchwork_core::i18n::and_list(&plan.conflicts)
         )));
     }
     let cancel = Cancel::default();

@@ -115,7 +115,7 @@ impl Read {
         // an option's "Name" twice.
         let raw: Raw = serde_json::from_slice(bytes)
             .and_then(serde_json::from_value)
-            .map_err(|e| error(format!("its manifest.json can't be read: {e}")))?;
+            .map_err(|e| error(tr!("helldivers-bad-manifest", error = e.to_string())))?;
         let one_of = raw.version.is_none()
             && raw
                 .options
@@ -304,8 +304,8 @@ impl ModTransform for Manifest {
 }
 
 impl ModOptions for Manifest {
-    fn title(&self) -> &str {
-        "Options"
+    fn title(&self) -> String {
+        tr!("helldivers-options")
     }
 
     fn applies(&self, _: &ModContext<'_>, m: &ModPeek<'_>) -> bool {
@@ -428,10 +428,7 @@ impl ModOptions for Manifest {
                 groups,
             }],
             title,
-            summary: Some(format!(
-                "Deploys {patches} patch{}.",
-                if patches == 1 { "" } else { "es" }
-            )),
+            summary: Some(tr!("helldivers-summary", count = patches)),
             warnings: Vec::new(),
             answers: answered,
         })
@@ -447,7 +444,8 @@ impl ModOptions for Manifest {
             return Ok(toml::Table::new());
         };
         let picked = read.picked(ctx.state()?, Some(answers));
-        toml::Table::try_from(&picked).map_err(|e| error(format!("can't save the picks: {e}")))
+        toml::Table::try_from(&picked)
+            .map_err(|e| error(tr!("helldivers-save-failed", error = e.to_string())))
     }
 }
 

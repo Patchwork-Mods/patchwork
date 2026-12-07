@@ -23,13 +23,14 @@ mod tests;
 
 const API: &str = "https://api.nexusmods.com/v1";
 
-const API_KEY: SettingSpec = SettingSpec::new("api_key", "API key", SettingKind::Secret)
-    .help(
-        "Needed for anything but searching. Only Premium accounts can download \
-         through it; without Premium, downloads start on the mod's page.",
-    )
-    .link("https://www.nexusmods.com/settings/api-keys")
-    .env("NEXUS_API_KEY");
+const API_KEY: &str = "api_key";
+
+fn api_key_setting() -> SettingSpec {
+    SettingSpec::new(API_KEY, tr!("nexus-api-key"), SettingKind::Secret)
+        .help(tr!("nexus-api-key-help"))
+        .link("https://www.nexusmods.com/settings/api-keys")
+        .env("NEXUS_API_KEY")
+}
 
 /// Mods from Nexus Mods. Ids are the numeric mod id from the mod's page, e.g.
 /// `nexus:266` for nexusmods.com/skyrimspecialedition/mods/266. Versions are
@@ -177,12 +178,7 @@ struct Config {
 fn config(ctx: &SourceContext<'_>) -> Result<Config> {
     ctx.config
         .cloned()
-        .ok_or_else(|| {
-            error(format!(
-                "{} isn't on Nexus (no [sources.nexus] in its definition)",
-                ctx.game.id
-            ))
-        })?
+        .ok_or_else(|| error(tr!("nexus-not-for-game", game = ctx.game.id.as_str())))?
         .try_into()
         .map_err(|e| error(format!("bad [sources.nexus] for {}: {e}", ctx.game.id)))
 }
@@ -210,17 +206,16 @@ impl<'a> NexusId<'a> {
             Some((m, f)) => (m, Some(f.trim()).filter(|f| !f.is_empty())),
             None => (id, None),
         };
-        let mod_id = mod_id.trim().parse().map_err(|_| {
-            error(format!(
-                "`{id}` should be a numeric Nexus mod id, maybe with `/<file name>` after it"
-            ))
-        })?;
+        let mod_id = mod_id
+            .trim()
+            .parse()
+            .map_err(|_| error(tr!("nexus-bad-id", id = id)))?;
         let file = match file {
             None => None,
             Some(f) => Some(match f.strip_prefix('@') {
                 Some(n) => FilePick::Id(
                     n.parse()
-                        .map_err(|_| error(format!("`{f}` in `{id}` should be @<file id>")))?,
+                        .map_err(|_| error(tr!("nexus-bad-file-id", file = f, id = id)))?,
                 ),
                 None => FilePick::Named(f),
             }),
@@ -355,21 +350,25 @@ fn file_choices(
     fit: impl Fn(&NexusFile) -> Fit,
 ) -> Vec<FileChoice> {
     let choice = |file: &NexusFile, pattern: String| {
-        let version = file
-            .version
-            .as_deref()
-            .filter(|v| !v.is_empty())
-            .map(|v| format!("version {v}; "))
-            .unwrap_or_default();
-        let later = match pattern.contains('*') {
-            true => format!("updates pick files named {pattern}"),
-            false => format!("updates pick files named exactly {pattern}"),
+        let wildcard = pattern.contains('*').to_string();
+        let description = match file.version.as_deref().filter(|v| !v.is_empty()) {
+            Some(v) => tr!(
+                "nexus-file-version",
+                version = v,
+                pattern = pattern.as_str(),
+                wildcard = wildcard
+            ),
+            None => tr!(
+                "nexus-file",
+                pattern = pattern.as_str(),
+                wildcard = wildcard
+            ),
         };
         FileChoice {
             id: id.with_name(&pattern),
             name: title(file).to_owned(),
             size: None,
-            description: Some(format!("{version}{later}")),
+            description: Some(description),
             ..Default::default()
         }
     };
@@ -425,14 +424,20 @@ fn no_file(
             let mut names: Vec<&str> = files.iter().filter(|f| current(f)).map(title).collect();
             names.sort_unstable();
             names.dedup();
-            error(format!(
-                "nexus:{id} has no file named like `{p}`; its files are: {}",
-                names.join(", ")
+            error(tr!(
+                "nexus-no-named-file",
+                id = id.to_string(),
+                pattern = p,
+                names = patchwork_core::i18n::and_list(&names)
             ))
         }
-        (Some(FilePick::Id(n)), None) => error(format!("nexus:{id}: there's no file {n}")),
-        (_, Some(v)) => error(format!("nexus:{id} has no file with version {v}")),
-        (_, None) => error(format!("nexus:{id} has no downloadable files")),
+        (Some(FilePick::Id(n)), None) => error(tr!(
+            "nexus-no-file",
+            id = id.to_string(),
+            file = n.to_string()
+        )),
+        (_, Some(v)) => error(tr!("nexus-no-version", id = id.to_string(), version = v)),
+        (_, None) => error(tr!("nexus-no-files", id = id.to_string())),
     }
 }
 
@@ -600,8 +605,8 @@ impl Source for Nexus {
         "nexus"
     }
 
-    fn name(&self) -> &str {
-        "Nexus Mods"
+    fn name(&self) -> String {
+        "Nexus Mods".to_owned()
     }
 
     /// `4597` for `4597`, `4597/Main File` or `4597/@103526`, the same as
@@ -610,8 +615,8 @@ impl Source for Nexus {
         id.split_once('/').map_or(id, |(m, _)| m).trim()
     }
 
-    fn settings(&self) -> &[SettingSpec] {
-        &[API_KEY]
+    fn settings(&self) -> Vec<SettingSpec> {
+        vec![api_key_setting()]
     }
 
     async fn check_settings(&self, settings: Option<&toml::Table>) -> Result<Option<String>> {
@@ -621,16 +626,13 @@ impl Source for Nexus {
         let url = format!("{API}/users/validate.json");
         let response = self.get(&url, api_key).await?;
         if response.status() == reqwest::StatusCode::UNAUTHORIZED {
-            return Err(error("Nexus doesn't accept this API key".to_owned()));
+            return Err(error(tr!("nexus-key-refused")));
         }
         let user: NexusUser = decode(&url, response).await?;
         Ok(Some(if user.is_premium {
-            format!("Signed in as {} (Premium)", user.name)
+            tr!("nexus-signed-in-premium", user = user.name.as_str())
         } else {
-            format!(
-                "Signed in as {}; without Premium, downloads start on the mod's page",
-                user.name
-            )
+            tr!("nexus-signed-in", user = user.name.as_str())
         }))
     }
 
@@ -824,8 +826,11 @@ impl Source for Nexus {
         }
         let expected = config(ctx)?.game_domain;
         if *domain != expected {
-            return Err(error(format!(
-                "{url} is a mod for {domain}, not {expected}"
+            return Err(error(tr!(
+                "nexus-other-game",
+                url = url,
+                game = *domain,
+                expected = expected
             )));
         }
         let file_id = url
@@ -852,8 +857,8 @@ impl Source for Nexus {
         &[SortField::Tags, SortField::Updated]
     }
 
-    fn search_sorts(&self) -> &[SearchSort] {
-        &search::SORTS
+    fn search_sorts(&self) -> Vec<SearchSort> {
+        search::sorts()
     }
 
     /// Category ids are their names, e.g. `User Interface`.
@@ -875,11 +880,9 @@ impl Nexus {
         let config = config(ctx)?;
         let api_key = api_key(ctx.settings).ok_or_else(|| {
             patchwork_core::Error::blocked(
-                "source `nexus`: Nexus needs an API key; add one in Settings, or with `patchwork config set nexus.api_key <key>` (get one from https://www.nexusmods.com/settings/api-keys)",
-                "Nexus needs an API key",
-                "Nexus Mods only lets patchwork look up and download mods with your personal \
-                 API key. Copy it from https://www.nexusmods.com/settings/api-keys (at the \
-                 bottom, under Personal API Key) and paste it into Settings, under Nexus Mods.",
+                tr!("nexus-needs-key"),
+                tr!("nexus-needs-key-title"),
+                tr!("nexus-needs-key-detail"),
                 patchwork_core::fix::Fix::SourceSettings {
                     source: "nexus".to_owned(),
                     name: "Nexus Mods".to_owned(),
@@ -912,7 +915,7 @@ impl Nexus {
 
 /// The user's API key, if they've set one.
 fn api_key(settings: Option<&toml::Table>) -> Option<&str> {
-    settings?.get(API_KEY.key)?.as_str()
+    settings?.get(API_KEY)?.as_str()
 }
 
 fn first_link(links: Vec<NexusDownloadLink>, id: &str) -> Result<String> {
@@ -920,7 +923,7 @@ fn first_link(links: Vec<NexusDownloadLink>, id: &str) -> Result<String> {
         .into_iter()
         .next()
         .map(|link| link.uri)
-        .ok_or_else(|| error(format!("Nexus gave no download links for {id}")))
+        .ok_or_else(|| error(tr!("nexus-no-link", id = id)))
 }
 
 /// The JSON body of a successful response to `url`.

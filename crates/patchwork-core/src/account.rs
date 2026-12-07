@@ -25,7 +25,7 @@ use crate::cancel::Cancel;
 #[async_trait]
 pub trait AccountKind: Send + Sync {
     /// What frontends call it, like "Microsoft account".
-    fn title(&self) -> &str;
+    fn title(&self) -> String;
 
     /// Starts signing in. Frontends show the user what it says to do, then
     /// call [`AccountKind::finish`] with it.

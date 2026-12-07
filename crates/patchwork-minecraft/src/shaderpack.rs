@@ -367,12 +367,8 @@ impl Pack {
             .collect();
         Field {
             id: PROFILE.to_owned(),
-            title: "Preset".to_owned(),
-            description: Some(
-                "Sets many of the pack's options at once. It's Custom when the options \
-                 don't all match one of them."
-                    .to_owned(),
-            ),
+            title: tr!("shaders-preset"),
+            description: Some(tr!("shaders-preset-detail")),
             kind: FieldKind::Preset { presets },
             // core works out which matches
             value: Value::Text(String::new()),
@@ -393,16 +389,15 @@ impl Pack {
             self.options.iter().map(|o| (o.name.as_str(), o)).collect();
         for (name, value) in settings.values() {
             let Some(opt) = by_name.get(name) else {
-                contents.warnings.push(format!(
-                    "The settings file has `{name}`, which isn't one of the pack's options."
-                ));
+                contents
+                    .warnings
+                    .push(tr!("shaders-unknown-option", name = name));
                 continue;
             };
             if opt.parse(value).is_none() {
-                contents.warnings.push(format!(
-                    "The settings file has `{name}` as `{value}`, which the pack doesn't allow, \
-                     so it's shown at its default."
-                ));
+                contents
+                    .warnings
+                    .push(tr!("shaders-bad-value", name = name, value = value));
             }
         }
         let shown: BTreeSet<&str> = self
@@ -719,7 +714,7 @@ fn with_values(name: &str, default: &str, comment: &str) -> Option<Opt> {
 /// their paths inside its `shaders/` folder.
 fn zip_files(zip: &[u8]) -> Result<BTreeMap<String, Vec<u8>>> {
     let bad =
-        |e: zip::result::ZipError| Error::invalid(format!("the shader pack isn't a zip: {e}"));
+        |e: zip::result::ZipError| Error::invalid(tr!("shaders-not-zip", error = e.to_string()));
     let mut zip = zip::ZipArchive::new(Cursor::new(zip)).map_err(bad)?;
     let names: Vec<String> = zip
         .file_names()
@@ -733,8 +728,13 @@ fn zip_files(zip: &[u8]) -> Result<BTreeMap<String, Vec<u8>>> {
         };
         let mut file = zip.by_name(name).map_err(bad)?;
         let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes)
-            .map_err(|e| Error::invalid(format!("couldn't read {name} in the shader pack: {e}")))?;
+        file.read_to_end(&mut bytes).map_err(|e| {
+            Error::invalid(tr!(
+                "shaders-unreadable",
+                name = name,
+                error = e.to_string()
+            ))
+        })?;
         files.insert(inside, bytes);
     }
     Ok(files)
@@ -771,7 +771,7 @@ fn shaders_folder<'a>(paths: impl Iterator<Item = &'a str>) -> Result<String> {
             }
         }
     }
-    found.ok_or_else(|| Error::invalid("the shader pack has no shaders folder"))
+    found.ok_or_else(|| Error::invalid(tr!("shaders-no-folder")))
 }
 
 /// The path inside the `shaders/` folder at `prefix` of the pack's file

@@ -71,7 +71,7 @@ pub fn undo_change(app: State<'_, App>, n: u64, redo: bool) -> CmdResult<()> {
         .edits
         .get(&n)
         .cloned()
-        .ok_or_else(|| msg("That change is too old to undo now"))?;
+        .ok_or_else(|| msg(tr!("undo-too-old")))?;
     match redo {
         true => app.pw.redo_edit(&edit),
         false => app.pw.undo_edit(&edit),

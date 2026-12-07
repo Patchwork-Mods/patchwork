@@ -34,12 +34,19 @@ pub const KIND: &str = "runners";
 pub const DEFAULT: &[&str] = &["steam", "native", "proton", "wine"];
 
 pub(super) const PROTON: &str = "proton";
-pub(super) const PROTON_FOLDER: SettingSpec =
-    SettingSpec::new("folder", "Proton", SettingKind::Path)
-        .help("The Proton folder to use, instead of the one Steam last ran the game with.");
+pub(super) const PROTON_FOLDER: &str = "folder";
 const WINE: &str = "wine";
-const WINE_PROGRAM: SettingSpec = SettingSpec::new("program", "Wine program", SettingKind::Text)
-    .help("The Wine to run, by name or path, such as a build of your own.");
+const WINE_PROGRAM: &str = "program";
+
+fn proton_folder() -> SettingSpec {
+    SettingSpec::new(PROTON_FOLDER, tr!("proton-folder"), SettingKind::Path)
+        .help(tr!("proton-folder-help"))
+}
+
+fn wine_program() -> SettingSpec {
+    SettingSpec::new(WINE_PROGRAM, tr!("wine-program"), SettingKind::Text)
+        .help(tr!("wine-program-help"))
+}
 
 /// A setting with nothing set yet, for [`Runner::settings`].
 pub(super) fn unset(spec: SettingSpec, default: Option<&str>) -> SettingState {
@@ -190,9 +197,9 @@ pub trait Runner: Send + Sync {
     /// `-`, and it can never change once released.
     fn id(&self) -> &str;
 
-    /// What the user sees it called.
-    fn name(&self) -> &str {
-        self.id()
+    /// What the user sees it called, in the language in use.
+    fn name(&self) -> String {
+        self.id().to_owned()
     }
 
     /// The settings it takes, unset and with what they default to. It finds
@@ -357,8 +364,8 @@ impl Runner for Steam {
         "steam"
     }
 
-    fn name(&self) -> &str {
-        "Steam"
+    fn name(&self) -> String {
+        "Steam".to_owned()
     }
 
     fn check(&self, ctx: &RunContext<'_>) -> Fit {
@@ -403,8 +410,8 @@ impl Runner for Native {
         "native"
     }
 
-    fn name(&self) -> &str {
-        "Run directly"
+    fn name(&self) -> String {
+        tr!("runner-native")
     }
 
     fn check(&self, ctx: &RunContext<'_>) -> Fit {
@@ -468,7 +475,7 @@ impl Proton {
                 "proton",
             ));
         };
-        if setup.setting(PROTON, PROTON_FOLDER.key).is_some() && !proton.join("proton").is_file() {
+        if setup.setting(PROTON, PROTON_FOLDER).is_some() && !proton.join("proton").is_file() {
             return Err(Fit::Missing(tr!(
                 "run-proton-missing",
                 path = proton.display().to_string(),
@@ -512,12 +519,12 @@ impl Runner for Proton {
         PROTON
     }
 
-    fn name(&self) -> &str {
-        "Proton"
+    fn name(&self) -> String {
+        "Proton".to_owned()
     }
 
     fn settings(&self) -> Vec<SettingState> {
-        vec![unset(PROTON_FOLDER, None)]
+        vec![unset(proton_folder(), None)]
     }
 
     fn check(&self, ctx: &RunContext<'_>) -> Fit {
@@ -590,7 +597,7 @@ impl Wine {
                 path = prefix.display().to_string()
             )));
         }
-        if let Some(program) = ctx.setup.setting(WINE, WINE_PROGRAM.key)
+        if let Some(program) = ctx.setup.setting(WINE, WINE_PROGRAM)
             && !installed(program)
         {
             return Err(Fit::Missing(tr!(
@@ -608,12 +615,12 @@ impl Runner for Wine {
         WINE
     }
 
-    fn name(&self) -> &str {
-        "Wine"
+    fn name(&self) -> String {
+        "Wine".to_owned()
     }
 
     fn settings(&self) -> Vec<SettingState> {
-        vec![unset(WINE_PROGRAM, Some("wine"))]
+        vec![unset(wine_program(), Some("wine"))]
     }
 
     fn check(&self, ctx: &RunContext<'_>) -> Fit {
@@ -632,7 +639,7 @@ impl Runner for Wine {
             via: Via::Wine {
                 prefix: prefix.to_owned(),
             },
-            program: PathBuf::from(ctx.setup.setting(WINE, WINE_PROGRAM.key).unwrap_or("wine")),
+            program: PathBuf::from(ctx.setup.setting(WINE, WINE_PROGRAM).unwrap_or("wine")),
             args: std::iter::once(exe.to_string_lossy().into_owned())
                 .chain(ctx.args.iter().cloned())
                 .collect(),
@@ -854,8 +861,8 @@ impl Runner for Template {
         &self.id
     }
 
-    fn name(&self) -> &str {
-        self.def.name.as_deref().unwrap_or(&self.id)
+    fn name(&self) -> String {
+        self.def.name.clone().unwrap_or_else(|| self.id.clone())
     }
 
     fn settings(&self) -> Vec<SettingState> {
@@ -867,8 +874,8 @@ impl Runner for Template {
                     TemplateSettingKind::Text => SettingKind::Text,
                     TemplateSettingKind::Path => SettingKind::Path,
                 };
-                let mut spec = SettingSpec::new(interned(key), interned(&setting.label), kind);
-                spec.help = setting.help.as_deref().map(interned);
+                let mut spec = SettingSpec::new(interned(key), setting.label.clone(), kind);
+                spec.help = setting.help.clone().map(Into::into);
                 unset(spec, setting.default.as_deref())
             })
             .collect()

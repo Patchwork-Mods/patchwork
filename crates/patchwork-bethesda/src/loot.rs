@@ -54,16 +54,12 @@ pub fn load_order() -> String {
 
 #[async_trait]
 impl Action for LootSort {
-    fn title(&self) -> &str {
-        "Sort with LOOT"
+    fn title(&self) -> String {
+        tr!("loot-title")
     }
 
-    fn description(&self) -> Option<&str> {
-        Some(
-            "Puts plugins after their masters and in the order LOOT's masterlist gives (its \
-             groups, and which plugins load after which), otherwise keeping your order. It \
-             doesn't look at what plugins change, as LOOT itself does.",
-        )
+    fn description(&self) -> Option<String> {
+        Some(tr!("loot-description"))
     }
 
     fn shown_with(&self) -> Option<&str> {
@@ -87,10 +83,10 @@ impl Action for LootSort {
         let list = ctx.list(&id)?;
         let sorted = sort(list, &masterlist);
         Ok(Outcome {
-            message: Some(format!(
-                "Sorted {} plugins with LOOT's masterlist, which has rules for {} of them",
-                list.items.len(),
-                sorted.known
+            message: Some(tr!(
+                "loot-sorted",
+                count = list.items.len(),
+                known = sorted.known
             )),
             changes: vec![StateChange::List {
                 id,
@@ -176,7 +172,7 @@ fn is_regex(name: &str) -> bool {
 
 impl Masterlist {
     pub(crate) fn parse(yaml: &[u8]) -> Result<Self> {
-        let bad = |e: serde_norway::Error| error(format!("couldn't read LOOT's masterlist: {e}"));
+        let bad = |e: serde_norway::Error| error(tr!("loot-bad-masterlist", error = e.to_string()));
         // Entries are often built from others with merge keys (`<<: *x`).
         let mut value: serde_norway::Value = serde_norway::from_slice(yaml).map_err(bad)?;
         value.apply_merge().map_err(bad)?;
@@ -376,11 +372,7 @@ pub(crate) fn sort(list: &List, masterlist: &Masterlist) -> Sorted {
             .collect();
         let (sorted, forced) = stable_topo(items.len(), &deps, |i| (ranks[i], i));
         for i in forced {
-            warnings.push(format!(
-                "{} is in a loop of plugins that each have to load after another, so it was put \
-                 before some of them",
-                items[i].name
-            ));
+            warnings.push(tr!("loot-loop", name = items[i].name.as_str()));
         }
         order.extend(sorted.into_iter().map(|i| items[i].name.clone()));
     }

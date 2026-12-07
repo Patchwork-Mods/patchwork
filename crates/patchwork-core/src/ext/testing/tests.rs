@@ -71,8 +71,8 @@ impl Deployer for Simple {
 struct Names;
 
 impl OrderedList for Names {
-    fn title(&self) -> &str {
-        "Names"
+    fn title(&self) -> String {
+        "Names".to_owned()
     }
 
     fn items(&self, _: &ListContext<'_>, mods: &[InstalledMod]) -> Result<ListItems> {
@@ -187,8 +187,8 @@ struct Reverse {
 
 #[async_trait]
 impl Action for Reverse {
-    fn title(&self) -> &str {
-        "Reverse"
+    fn title(&self) -> String {
+        "Reverse".to_owned()
     }
 
     fn shown_with(&self) -> Option<&str> {

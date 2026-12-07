@@ -3,8 +3,8 @@ use super::*;
 struct Test;
 
 impl OrderedList for Test {
-    fn title(&self) -> &str {
-        "Plugins"
+    fn title(&self) -> String {
+        "Plugins".to_owned()
     }
 
     fn items(&self, _: &ListContext<'_>, _: &[InstalledMod]) -> Result<ListItems> {

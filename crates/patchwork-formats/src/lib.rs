@@ -1,5 +1,15 @@
 //! Built-in profile formats, for exporting and importing profiles.
 
+use patchwork_core::i18n::{Catalog, DEFAULT};
+
+/// The profile formats' own messages, in `locales/<language>/formats.ftl`.
+pub static MESSAGES: Catalog = &[(DEFAULT, include_str!("../locales/en-US/formats.ftl"))];
+
+/// Formats one of [`MESSAGES`], like `patchwork_core::tr!`.
+macro_rules! tr {
+    ($($t:tt)*) => { patchwork_core::tr!(in $crate::MESSAGES; $($t)*) };
+}
+
 mod archive;
 mod mrpack;
 mod r2modman;

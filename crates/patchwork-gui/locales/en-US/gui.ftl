@@ -544,7 +544,12 @@ mods-followed-title = You follow it, so you're told when a new version is out. C
 mods-follow-label = Follow { $mod }
 mods-unfollowed = Stopped following { $mod }
 # $reason is why no notification would come, like the background service being off.
-mods-followed-unheard = Following { $mod }, but nothing will tell you yet: { $reason } (Settings → Background)
+# $reason is why no notification would come
+mods-followed-unheard = { $reason ->
+    [daemon] Following { $mod }, but nothing will tell you yet: the background daemon isn't installed (Settings → Background)
+    [check] Following { $mod }, but nothing will tell you yet: the background update check is off (Settings → Background)
+   *[notifications] Following { $mod }, but nothing will tell you yet: update notifications are off (Settings → Background)
+}
 mods-followed = Following { $mod }; you'll get a notification when a new version is out
 mods-open-page = Open its page: { $url }
 mods-author-page = The author's mods: { $url }
@@ -2399,3 +2404,81 @@ autosave-label-instance = folder it deploys to
 autosave-label-link = way files are put in the game folder
 autosave-label-launch = way Play starts the game
 autosave-label-runner = runner
+
+
+## Text the app itself (not the window's scripts) puts together
+
+# A game's been started. $via is how: through Steam, directly, or with
+# Proton, Wine, a runner the game defines ($runner) or Java.
+launch-started = { $via ->
+    [steam] Started { $name } through Steam
+    [proton] Started { $name } with Proton
+    [wine] Started { $name } with Wine
+    [runner] Started { $name } with { $runner }
+    [java] Started { $name } with Java
+   *[direct] Started { $name }
+}
+# $dlls are the game's files Wine's been told to load instead of its own
+launch-started-overrides = { $via ->
+    [steam] Started { $name } through Steam, after telling Wine to load its own { $dlls }
+    [proton] Started { $name } with Proton, after telling Wine to load its own { $dlls }
+    [wine] Started { $name } with Wine, after telling Wine to load its own { $dlls }
+    [runner] Started { $name } with { $runner }, after telling Wine to load its own { $dlls }
+    [java] Started { $name } with Java, after telling Wine to load its own { $dlls }
+   *[direct] Started { $name }, after telling Wine to load its own { $dlls }
+}
+# $started is one of the two messages above
+launch-no-steam = { $started }; Steam doesn't look to be running, and the game may need it
+launch-exit-code = exit code { $code }
+game-added-path-failed = { $game } was added, but its install folder couldn't be set: { $error }
+game-not-set-up = { $game } hasn't been set up
+deploy-failed-partway = deploy failed partway; what was done is recorded and can be undeployed: { $error }
+undeploy-nothing-waiting = there's no undeploy waiting to be applied
+link-unknown = patchwork doesn't know what { $link } is for
+needs-download = { $count ->
+    [one] 1 mod has to be downloaded from its page first
+   *[other] { $count } mods have to be downloaded from their pages first
+}
+undeploy-stopped-partway = undeploy stopped partway; undeploy again to finish it
+cli-cant-install = this copy of patchwork can't install its command-line tool
+cli-installed = Installed the patchwork command at { $path }
+cli-installed-not-on-path = Installed the patchwork command at { $path }; add { $folder } to your PATH to use it
+cli-move-to-applications = move Patchwork to Applications first, then try again
+cli-install-failed = couldn't install the patchwork command: { $error }
+# Fetching mods' details from their sources failed for some. $doing is
+# what was being fetched, and $first what went wrong with the first.
+details-failed = { $doing ->
+    [versions] { $count ->
+        [one] Couldn't check for new versions of 1 mod; { $first }
+       *[other] Couldn't check for new versions of { $count } mods; { $first }
+    }
+   *[summary] { $count ->
+        [one] Couldn't get the details of 1 mod; { $first }
+       *[other] Couldn't get the details of { $count } mods; { $first }
+    }
+}
+language-unavailable = patchwork can't be shown in { $tag } yet
+links-windows-elsewhere = Windows still sends nxm:// links somewhere else. Pick Patchwork for them under Settings > Apps > Default apps > Choose defaults by link type.
+# Linux: $list is the file that says which app opens which links, $mime
+# the kind of link, and $file Patchwork's entry for opening them.
+links-nix = { $list } is managed by Nix (home-manager, most likely), so Patchwork can't change it. Add this to your home-manager configuration instead: xdg.mimeApps.defaultApplications."{ $mime }" = "{ $file }";
+links-unwritable = { $list } can't be changed, so Patchwork can't set { $mime } to { $file } there.
+links-xdg-mime-missing = Couldn't run xdg-mime to set { $mime } to { $file }: { $error }
+links-xdg-mime-failed = xdg-mime couldn't set { $mime } to { $file }: { $error }
+links-elsewhere = Registered, but the system still sends { $scheme }:// links elsewhere. Your desktop may keep its own default; set { $mime } to { $file } in its settings.
+folder-no-install = { $game } has no install folder set
+folder-no-prefix = patchwork hasn't found the game's Wine prefix
+move-wait-for-deploy = wait for the deploy to finish first
+# $names are what's in both the folder being moved and where it's going
+move-conflicts = { $to } already has { $names }, which the folder being moved has too
+update-underway = patchwork is updating
+update-busy = patchwork is busy (deploying or downloading); update once that's finished
+update-not-installed = this copy of patchwork wasn't installed from one of its installers; update it the way you installed it
+sync-moved = the profile moved to a new document; another computer syncing it hands that over when you're both online, unless you were removed or only follow it, in which case you need a new ticket
+sync-failed = sync failed: { $error }
+# Local mods that another computer has, which haven't come across
+sync-files-missing = { $count ->
+    [one] { $names } didn't arrive; turn on a PC that has it and open Patchwork there, then try again
+   *[other] { $names } didn't arrive; turn on a PC that has them and open Patchwork there, then try again
+}
+undo-too-old = That change is too old to undo now

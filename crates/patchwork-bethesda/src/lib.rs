@@ -7,6 +7,16 @@
 //! games can turn it on without the rest, and LOOT so that games LOOT
 //! doesn't know can leave it out.
 
+use patchwork_core::i18n::{Catalog, DEFAULT};
+
+/// The Bethesda extensions' own messages, in `locales/<language>/bethesda.ftl`.
+pub static MESSAGES: Catalog = &[(DEFAULT, include_str!("../locales/en-US/bethesda.ftl"))];
+
+/// Formats one of [`MESSAGES`], like `patchwork_core::tr!`.
+macro_rules! tr {
+    ($($t:tt)*) => { patchwork_core::tr!(in $crate::MESSAGES; $($t)*) };
+}
+
 mod fomod;
 mod loot;
 mod plugins;

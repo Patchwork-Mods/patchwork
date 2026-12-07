@@ -172,9 +172,9 @@ impl Provisioner for Provision {
     async fn plan(&self, ctx: &ProvisionContext<'_>) -> Result<Setup> {
         let config = config(ctx)?;
         let Some(version) = &ctx.env.version else {
-            return Err(error(format!(
-                "pick a Minecraft version first, as in `patchwork env {} 1.21.1`",
-                EnvDefs::VERSION
+            return Err(error(tr!(
+                "provision-pick-version",
+                axis = EnvDefs::VERSION
             )));
         };
         let loader = ctx.env.axes.get(LOADER).filter(|l| *l != "vanilla");
@@ -182,10 +182,7 @@ impl Provisioner for Provision {
             None => None,
             Some(loader) => {
                 let def = config.loaders.get(loader).ok_or_else(|| {
-                    error(format!(
-                        "can't set {loader} up yet; pick another mod loader, or set the game \
-                         up in a launcher like Prism and point patchwork at it"
-                    ))
+                    error(tr!("provision-unknown-loader", loader = loader.as_str()))
                 })?;
                 let picked = ctx.env.axes.get(LOADER_VERSION);
                 match def {
@@ -219,7 +216,7 @@ impl Provisioner for Provision {
             .versions
             .iter()
             .find(|v| v.id == *version)
-            .ok_or_else(|| error(format!("Mojang has no Minecraft version `{version}`")))?;
+            .ok_or_else(|| error(tr!("provision-no-version", version = version.as_str())))?;
         let vanilla: VersionJson = get_json(&listed.url).await?;
         let index_ref = vanilla.asset_index.as_ref().ok_or_else(|| {
             error(format!(
@@ -420,8 +417,10 @@ fn loader_values(versions: &[LoaderVersion]) -> Vec<EnvValue> {
 async fn newest_loader(loader: &str, meta: &str, version: &str) -> Result<String> {
     let versions = loader_versions(meta, version).await?;
     pick_loader(&versions).ok_or_else(|| {
-        error(format!(
-            "{loader} doesn't have a version for Minecraft {version}"
+        error(tr!(
+            "provision-no-loader-version",
+            loader = loader,
+            version = version
         ))
     })
 }
@@ -454,11 +453,11 @@ fn assemble(
             .as_deref()
             .is_some_and(|v| v != vanilla.id)
     {
-        return Err(error(format!(
-            "{} is for Minecraft {}, not {}",
-            loader.id,
-            loader.inherits_from.as_deref().unwrap_or_default(),
-            vanilla.id
+        return Err(error(tr!(
+            "provision-other-version",
+            name = loader.id.as_str(),
+            version = loader.inherits_from.as_deref().unwrap_or_default(),
+            expected = vanilla.id.as_str()
         )));
     }
     if id.is_empty()

@@ -84,9 +84,10 @@ impl Kind {
             .or(versions.first())
             .map(|v| v.value.clone())
             .ok_or_else(|| {
-                error(format!(
-                    "{} doesn't have a version for Minecraft {mc}",
-                    self.name()
+                error(tr!(
+                    "provision-no-loader-version",
+                    loader = self.name(),
+                    version = mc
                 ))
             })
     }
@@ -261,18 +262,19 @@ pub(super) async fn fetch(kind: Kind, mc: &str, version: &str) -> Result<Install
     };
     let raw: serde_json::Value = serde_json::from_slice(&read(&mut zip, "install_profile.json")?)?;
     if raw.get("install").is_some() || raw.get("json").is_none() {
-        return Err(error(format!(
-            "{} {version}'s installer is too old for patchwork to set up; pick a newer version, \
-             or set the game up in a launcher like Prism and point patchwork at it",
-            kind.name()
+        return Err(error(tr!(
+            "provision-installer-too-old",
+            loader = kind.name(),
+            version = version
         )));
     }
     let profile: InstallProfile = serde_json::from_value(raw)?;
     if profile.minecraft != mc {
-        return Err(error(format!(
-            "{} {version} is for Minecraft {}, not {mc}",
-            kind.name(),
-            profile.minecraft
+        return Err(error(tr!(
+            "provision-other-version",
+            name = format!("{} {version}", kind.name()),
+            version = profile.minecraft.as_str(),
+            expected = mc
         )));
     }
     let json = serde_json::from_slice(&read(&mut zip, profile.json.trim_start_matches('/'))?)?;

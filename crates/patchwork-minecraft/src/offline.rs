@@ -23,17 +23,14 @@ pub struct Offline;
 
 #[async_trait]
 impl AccountKind for Offline {
-    fn title(&self) -> &str {
-        "Offline account"
+    fn title(&self) -> String {
+        tr!("offline-account")
     }
 
     async fn start(&self) -> Result<SignIn> {
         Ok(SignIn::Name {
-            label: "Player name".to_owned(),
-            hint: Some(format!(
-                "Up to {MAX_LEN} letters, numbers and underscores. You can only play on your \
-                 own, in LAN worlds and on servers that don't check accounts."
-            )),
+            label: tr!("offline-player-name"),
+            hint: Some(tr!("offline-player-name-hint", max = MAX_LEN)),
             max_len: Some(MAX_LEN as u32),
             name: String::new(),
         })
@@ -73,19 +70,22 @@ fn fail(message: impl Into<String>) -> Error {
 /// Turns down names the game or servers wouldn't take.
 fn check_name(name: &str) -> Result<()> {
     if name.is_empty() {
-        return Err(fail("type in a player name"));
+        return Err(fail(tr!("offline-no-name")));
     }
     if name.chars().count() > MAX_LEN {
-        return Err(fail(format!(
-            "`{name}` is too long; player names are up to {MAX_LEN} characters"
+        return Err(fail(tr!(
+            "offline-name-too-long",
+            name = name,
+            max = MAX_LEN
         )));
     }
     if let Some(c) = name
         .chars()
         .find(|c| !(c.is_ascii_alphanumeric() || *c == '_'))
     {
-        return Err(fail(format!(
-            "player names can't have `{c}` in them, only letters, numbers and underscores"
+        return Err(fail(tr!(
+            "offline-name-character",
+            character = c.to_string()
         )));
     }
     Ok(())

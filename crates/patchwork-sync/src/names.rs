@@ -39,10 +39,10 @@ pub fn peer_names(dir: &Path) -> Result<BTreeMap<String, String>> {
 pub fn set_peer_name(dir: &Path, peer: &PublicKey, name: &str) -> Result<()> {
     let name = name.trim();
     if name.chars().count() > MAX_NAME {
-        bail!("a name can be at most {MAX_NAME} characters");
+        bail!(tr!("sync-name-too-long", max = MAX_NAME));
     }
     if name.chars().any(char::is_control) {
-        bail!("a name can't have control characters");
+        bail!(tr!("sync-name-control"));
     }
     let mut names = peer_names(dir)?;
     if name.is_empty() {

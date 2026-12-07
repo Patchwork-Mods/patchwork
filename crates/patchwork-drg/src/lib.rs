@@ -30,6 +30,16 @@
 //! kind = "drg"
 //! ```
 
+use patchwork_core::i18n::{Catalog, DEFAULT};
+
+/// The Deep Rock Galactic extension's own messages, in `locales/<language>/drg.ftl`.
+pub static MESSAGES: Catalog = &[(DEFAULT, include_str!("../locales/en-US/drg.ftl"))];
+
+/// Formats one of [`MESSAGES`], like `patchwork_core::tr!`.
+macro_rules! tr {
+    ($($t:tt)*) => { patchwork_core::tr!(in $crate::MESSAGES; $($t)*) };
+}
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{BufReader, BufWriter, Cursor, Read, Seek, Write};
@@ -196,10 +206,9 @@ impl Deployer for DrgDeployer {
                 .map(|f| f.src.as_path())
                 .collect();
             if found.is_empty() {
-                desired.warnings.push(format!(
-                    "{} has no .pak, so none of it was deployed",
-                    m.name
-                ));
+                desired
+                    .warnings
+                    .push(tr!("drg-no-pak", name = m.name.as_str()));
             }
             found.sort();
             if !found.is_empty() {
@@ -211,9 +220,10 @@ impl Deployer for DrgDeployer {
             return Ok(desired);
         }
         let (store, _, base) = locate(&build.game).ok_or_else(|| {
-            self.error(format!(
-                "the game's pak wasn't found (looked for {} in {PAKS})",
-                GAME_PAKS.join(" and ")
+            self.error(tr!(
+                "drg-no-game-pak",
+                files = patchwork_core::i18n::or_list(&GAME_PAKS),
+                folder = PAKS
             ))
         })?;
         let out = build.out.join(BUILT);
@@ -268,14 +278,12 @@ struct RawAsset {
 impl RawAsset {
     fn parse(&self, path: &str) -> std::result::Result<Asset<Cursor<&Vec<u8>>>, String> {
         let (Some(uasset), Some(uexp)) = (&self.uasset, &self.uexp) else {
-            return Err(format!(
-                "{path} isn't in the game's pak; this version of the game may not be supported"
-            ));
+            return Err(tr!("drg-not-in-game-pak", path = path));
         };
         AssetBuilder::new(Cursor::new(uasset), EngineVersion::VER_UE4_27)
             .bulk(Cursor::new(uexp))
             .build()
-            .map_err(|e| format!("couldn't read {path}: {e}"))
+            .map_err(|e| tr!("drg-unreadable", path = path, error = e.to_string()))
     }
 }
 
@@ -290,18 +298,39 @@ fn integrate_mods<W: Write + Seek>(
     report: &dyn Fn(&str),
 ) -> std::result::Result<Vec<String>, String> {
     let mut warnings = Vec::new();
-    report("reading the game's pak");
-    let mut base_reader = BufReader::new(
-        File::open(base).map_err(|e| format!("couldn't open {}: {e}", base.display()))?,
-    );
+    report(&tr!("drg-reading-game-pak"));
+    let mut base_reader = BufReader::new(File::open(base).map_err(|e| {
+        tr!(
+            "drg-unreadable",
+            path = base.display().to_string(),
+            error = e.to_string()
+        )
+    })?);
     let game_pak = repak::PakBuilder::new()
         .reader(&mut base_reader)
-        .map_err(|e| format!("couldn't read {}: {e}", base.display()))?;
+        .map_err(|e| {
+            tr!(
+                "drg-unreadable",
+                path = base.display().to_string(),
+                error = e.to_string()
+            )
+        })?;
     let registry_bytes = game_pak
         .get(ASSET_REGISTRY, &mut base_reader)
-        .map_err(|e| format!("couldn't read {ASSET_REGISTRY} from the game's pak: {e}"))?;
-    let mut registry = AssetRegistry::read(&mut Cursor::new(registry_bytes))
-        .map_err(|e| format!("couldn't read the game's {ASSET_REGISTRY}: {e}"))?;
+        .map_err(|e| {
+            tr!(
+                "drg-unreadable-in-pak",
+                path = ASSET_REGISTRY,
+                error = e.to_string()
+            )
+        })?;
+    let mut registry = AssetRegistry::read(&mut Cursor::new(registry_bytes)).map_err(|e| {
+        tr!(
+            "drg-unreadable-in-pak",
+            path = ASSET_REGISTRY,
+            error = e.to_string()
+        )
+    })?;
 
     let mut patched: BTreeMap<&str, RawAsset> = [PLAYER_CONTROLLER]
         .into_iter()
@@ -312,7 +341,11 @@ fn integrate_mods<W: Write + Seek>(
     let game_file = |path: &str, reader: &mut BufReader<File>| match game_pak.get(path, reader) {
         Ok(data) => Ok(Some(data)),
         Err(repak::Error::MissingEntry(_)) => Ok(None),
-        Err(e) => Err(format!("couldn't read {path} from the game's pak: {e}")),
+        Err(e) => Err(tr!(
+            "drg-unreadable-in-pak",
+            path = path,
+            error = e.to_string()
+        )),
     };
 
     let mut writer = PakWriter::new(out, &game_pak.files());
@@ -323,7 +356,7 @@ fn integrate_mods<W: Write + Seek>(
     let mut replaced = HashSet::new();
 
     for (mod_name, path) in paks.iter().rev() {
-        report(&format!("adding {mod_name}"));
+        report(&tr!("drg-adding", name = *mod_name));
         let context = |e: &dyn std::fmt::Display| format!("{mod_name}: {}: {e}", path.display());
         let mut reader = BufReader::new(File::open(path).map_err(|e| context(&e))?);
         let pak = repak::PakBuilder::new()
@@ -334,7 +367,12 @@ fn integrate_mods<W: Write + Seek>(
         for in_pak in pak.files() {
             let full = join_mount(&mount, &in_pak);
             let normalized = full.strip_prefix(MOUNT).ok_or_else(|| {
-                format!("{mod_name}: {in_pak} is mounted at {mount}, outside the game's folder")
+                tr!(
+                    "drg-outside-mount",
+                    name = *mod_name,
+                    path = in_pak.as_str(),
+                    mount = mount.as_str()
+                )
             })?;
             // In the game's case, so that the game's blueprints are found
             // whatever case a mod has them in.
@@ -360,12 +398,19 @@ fn integrate_mods<W: Write + Seek>(
                 .skip_data(true)
                 .build();
             match asset {
-                Ok(asset) => registry
-                    .populate(stem, &asset)
-                    .map_err(|e| format!("{mod_name}: couldn't register {normalized}: {e}"))?,
-                Err(e) => warnings.push(format!(
-                    "{mod_name}: {normalized} couldn't be read, so it's missing from the asset \
-                     registry: {e}"
+                Ok(asset) => registry.populate(stem, &asset).map_err(|e| {
+                    tr!(
+                        "drg-register-failed",
+                        name = *mod_name,
+                        path = normalized,
+                        error = e.to_string()
+                    )
+                })?,
+                Err(e) => warnings.push(tr!(
+                    "drg-not-registered",
+                    name = *mod_name,
+                    path = normalized,
+                    error = e.to_string()
                 )),
             }
         }
@@ -400,7 +445,7 @@ fn integrate_mods<W: Write + Seek>(
         }
     }
 
-    report("changing the game's blueprints");
+    report(&tr!("drg-changing-blueprints"));
     for (path, raw) in &mut patched {
         if raw.uasset.is_none() {
             raw.uasset = game_file(&format!("{path}.uasset"), &mut base_reader)?;
@@ -418,7 +463,7 @@ fn integrate_mods<W: Write + Seek>(
             SERVER_LIST_ENTRY => integrate::patch_server_list_entry(&mut asset),
             _ => integrate::patch(&mut asset),
         };
-        changed.map_err(|e| format!("couldn't change the game's {path}: {e}"))?;
+        changed.map_err(|e| tr!("drg-change-failed", path = *path, error = e))?;
         writer.write_asset(asset, path)?;
     }
 
@@ -441,11 +486,11 @@ fn integrate_mods<W: Write + Seek>(
     writer.write_asset(asset, SPAWN_MODS)?;
     writer.write_file(meta, META)?;
 
-    report("writing the asset registry");
+    report(&tr!("drg-writing-registry"));
     let mut bytes = Vec::new();
     registry
         .write(&mut bytes)
-        .map_err(|e| format!("couldn't write the asset registry: {e}"))?;
+        .map_err(|e| tr!("drg-registry-write-failed", error = e.to_string()))?;
     writer.write_file(&bytes, ASSET_REGISTRY)?;
     writer.finish()?;
     Ok(warnings)

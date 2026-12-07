@@ -24,11 +24,11 @@ use crate::{Error, Result, tr};
 #[async_trait]
 pub trait Action: Send + Sync {
     /// What a button or menu item says, like "Sort with LOOT".
-    fn title(&self) -> &str;
+    fn title(&self) -> String;
 
     /// A sentence or two on what it does, for frontends to show on hover or
     /// in help.
-    fn description(&self) -> Option<&str> {
+    fn description(&self) -> Option<String> {
         None
     }
 

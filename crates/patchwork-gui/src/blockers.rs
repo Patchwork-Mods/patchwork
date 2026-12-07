@@ -145,7 +145,7 @@ pub async fn apply_fix(
             let plan = app.pw.plan_undeploy(&target)?;
             let cancel = job.0.clone();
             if let Deployed::Cancelled { .. } = apply_cancellable(handle, plan, cancel).await? {
-                return Err("undeploy stopped partway; undeploy again to finish it".into());
+                return Err(tr!("undeploy-stopped-partway").into());
             }
         }
         Fix::SetGamePath { game, path } => {

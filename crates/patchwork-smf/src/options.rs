@@ -42,7 +42,7 @@ pub fn picked(m: &InstalledMod) -> Result<Option<Vec<String>>, String> {
     };
     let saved: Saved = toml::Value::Table(state.clone())
         .try_into()
-        .map_err(|e| format!("the options saved for it can't be read: {e}"))?;
+        .map_err(|e| tr!("smf-saved-unreadable", error = e.to_string()))?;
     Ok(Some(saved.options))
 }
 
@@ -83,8 +83,8 @@ pub fn load_order(mods: &[InstalledMod]) -> HashSet<String> {
 pub struct SmfOptions;
 
 impl ModOptions for SmfOptions {
-    fn title(&self) -> &str {
-        "Options"
+    fn title(&self) -> String {
+        tr!("smf-options")
     }
 
     fn applies(&self, _: &ModContext<'_>, m: &ModPeek<'_>) -> bool {
@@ -183,7 +183,11 @@ impl ModOptions for SmfOptions {
             .filter(|o| !o.pickable())
             .map(|option| {
                 let on = option.on(None, &load_order).unwrap_or_else(|e| {
-                    warnings.push(format!("\"{}\" is left off, since {e}", option.name));
+                    warnings.push(tr!(
+                        "smf-option-off",
+                        name = option.name.as_str(),
+                        why = e.to_string()
+                    ));
                     false
                 });
                 let mut item = item(
@@ -197,8 +201,12 @@ impl ModOptions for SmfOptions {
                 );
                 if let Some(condition) = &option.condition {
                     item.description = Some(match item.description {
-                        Some(tooltip) => format!("{tooltip}\n\nOn when: {condition}"),
-                        None => format!("On when: {condition}"),
+                        Some(tooltip) => tr!(
+                            "smf-option-condition-tooltip",
+                            tooltip = tooltip,
+                            condition = condition.as_str()
+                        ),
+                        None => tr!("smf-option-condition", condition = condition.as_str()),
                     });
                 }
                 item
@@ -207,7 +215,7 @@ impl ModOptions for SmfOptions {
         if !automatic.is_empty() {
             groups.push(Group {
                 id: layout.automatic.clone(),
-                title: format!("{} (decided by the other mods enabled)", layout.automatic),
+                title: tr!("smf-automatic", name = layout.automatic.as_str()),
                 kind: GroupKind::Pick {
                     pick: Pick::Any,
                     items: automatic,
@@ -243,7 +251,7 @@ impl ModOptions for SmfOptions {
         answers: &[Answer],
     ) -> Result<toml::Table> {
         let Some((_, manifest)) = read(m)? else {
-            return Err(invalid(m, "it has no manifest.json".to_owned()));
+            return Err(invalid(m, tr!("smf-no-manifest")));
         };
         let layout = Layout::of(&manifest);
         let saved = saved(ctx)?;
@@ -321,23 +329,29 @@ fn merged(
             .filter(|o| group_id(o) == answer.group)
             .collect();
         if in_group.is_empty() {
-            return Err(format!("it has no options \"{}\"", answer.group));
+            return Err(tr!("smf-no-group", group = answer.group.as_str()));
         }
         let mut chosen = Vec::new();
         for item in &answer.items {
-            let option = in_group
-                .iter()
-                .find(|o| o.name == *item)
-                .ok_or_else(|| format!("\"{}\" has no option \"{item}\"", answer.group))?;
+            let option = in_group.iter().find(|o| o.name == *item).ok_or_else(|| {
+                tr!(
+                    "smf-no-option",
+                    group = answer.group.as_str(),
+                    option = item.as_str()
+                )
+            })?;
             chosen.push(option.key());
         }
         let select = in_group.iter().any(|o| o.kind == OptionKind::Select);
         if select && chosen.len() != 1 {
-            let names: Vec<&str> = in_group.iter().map(|o| o.name.as_str()).collect();
-            return Err(format!(
-                "pick one of \"{}\" for \"{}\"",
-                names.join("\", \""),
-                answer.group
+            let names: Vec<String> = in_group
+                .iter()
+                .map(|o| tr!("smf-quoted", name = o.name.as_str()))
+                .collect();
+            return Err(tr!(
+                "smf-pick-one",
+                options = patchwork_core::i18n::or_list(&names),
+                group = answer.group.as_str()
             ));
         }
         let keys: Vec<String> = in_group.iter().map(|o| o.key()).collect();
@@ -360,12 +374,24 @@ fn read(m: &InstalledMod) -> Result<Option<(Option<RelPath>, Manifest)>> {
     let Some(file) = manifests(m).into_iter().next() else {
         return Ok(None);
     };
-    let text = fs::read_to_string(&file.src)
-        .map_err(|e| invalid(m, format!("its {} can't be read: {e}", file.rel)))?;
+    let text = fs::read_to_string(&file.src).map_err(|e| {
+        invalid(
+            m,
+            tr!(
+                "smf-manifest-unreadable",
+                file = file.rel.as_str(),
+                error = e.to_string()
+            ),
+        )
+    })?;
     let manifest = Manifest::parse(&text).map_err(|e| {
         invalid(
             m,
-            format!("its {} isn't a valid SMF manifest: {e}", file.rel),
+            tr!(
+                "smf-manifest-invalid",
+                file = file.rel.as_str(),
+                error = e.to_string()
+            ),
         )
     })?;
     Ok(Some((file.rel.parent(), manifest)))

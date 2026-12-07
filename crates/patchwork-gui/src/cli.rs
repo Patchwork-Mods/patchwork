@@ -70,26 +70,23 @@ pub fn cli_status() -> CliStatus {
 #[tauri::command]
 pub async fn install_cli(app: State<'_, App>) -> CmdResult<String> {
     let (Some(src), Some(dst)) = (bundled(), target()) else {
-        return Err("this copy of patchwork can't install its command-line tool".into());
+        return Err(tr!("cli-cant-install").into());
     };
     if installed_from() == Some(BundleType::App) {
         link_with_admin(&src, &dst)?;
-        return Ok(format!(
-            "Installed the patchwork command at {}",
-            dst.display()
-        ));
+        return Ok(tr!("cli-installed", path = dst.display().to_string()));
     }
     copy(&src, &dst).map_err(msg)?;
     std::fs::write(copied_marker(&app), dst.to_string_lossy().as_bytes()).map_err(msg)?;
     let on_path = std::env::var_os("PATH")
         .is_some_and(|p| std::env::split_paths(&p).any(|d| Some(d.as_path()) == dst.parent()));
     Ok(if on_path {
-        format!("Installed the patchwork command at {}", dst.display())
+        tr!("cli-installed", path = dst.display().to_string())
     } else {
-        format!(
-            "Installed the patchwork command at {}; add {} to your PATH to use it",
-            dst.display(),
-            dst.parent().unwrap_or(&dst).display()
+        tr!(
+            "cli-installed-not-on-path",
+            path = dst.display().to_string(),
+            folder = dst.parent().unwrap_or(&dst).display().to_string()
         )
     })
 }
@@ -140,7 +137,7 @@ fn copy(src: &Path, dst: &Path) -> std::io::Result<()> {
 fn link_with_admin(src: &Path, dst: &Path) -> CmdResult<()> {
     // Run from the disk image, the link would break once it's ejected.
     if src.starts_with("/Volumes") {
-        return Err("move Patchwork to Applications first, then try again".into());
+        return Err(tr!("cli-move-to-applications").into());
     }
     let dir = dst.parent().unwrap_or(Path::new("/"));
     // The paths go in as arguments, so they don't need quoting for AppleScript.
@@ -166,9 +163,9 @@ fn link_with_admin(src: &Path, dst: &Path) -> CmdResult<()> {
         let err = String::from_utf8_lossy(&output.stderr);
         // -128 is the user cancelling the password prompt.
         if err.contains("-128") {
-            Err("cancelled".into())
+            Err(patchwork_core::Error::Cancelled.into())
         } else {
-            Err(format!("couldn't install the patchwork command: {}", err.trim()).into())
+            Err(tr!("cli-install-failed", error = err.trim()).into())
         }
     }
 }

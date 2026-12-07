@@ -32,7 +32,7 @@ impl Source for LocalSource {
             message,
         };
         if version.is_some() {
-            return Err(error("local mods don't have versions".to_owned()));
+            return Err(error(tr!("local-no-versions")));
         }
         let path = expand_home(id)
             .canonicalize()
@@ -41,7 +41,7 @@ impl Source for LocalSource {
         let stem = path
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
-            .ok_or_else(|| error(format!("{} has no file name", path.display())))?;
+            .ok_or_else(|| error(tr!("local-no-file-name", path = path.display().to_string())))?;
         let is_jar = path
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("jar"));

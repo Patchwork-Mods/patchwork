@@ -30,11 +30,11 @@ use crate::{Error, Result, tr};
 /// [`Registrar::ordered_list`](crate::ext::Registrar::ordered_list).
 pub trait OrderedList: Send + Sync {
     /// Shown as the tab or the list's name, like "Plugins".
-    fn title(&self) -> &str;
+    fn title(&self) -> String;
 
     /// A sentence or two on what the order does, for frontends to show
     /// above the list.
-    fn description(&self) -> Option<&str> {
+    fn description(&self) -> Option<String> {
         None
     }
 
@@ -210,7 +210,7 @@ impl List {
         let mut list = Self {
             id,
             title: list.title().to_owned(),
-            description: list.description().map(str::to_owned),
+            description: list.description(),
             tiers: found.tiers,
             items: ordered,
             fixed: found.fixed,

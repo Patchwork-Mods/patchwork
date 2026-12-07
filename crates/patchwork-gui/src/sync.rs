@@ -99,12 +99,7 @@ fn emit(handle: &AppHandle, outcome: Result<Outcome, impl std::fmt::Display>) {
     let synced = match outcome {
         Ok(mut o) => {
             if o.moved {
-                o.warnings.push(
-                    "the profile moved to a new document; another computer syncing it hands \
-                     that over when you're both online, unless you were removed or only \
-                     follow it, in which case you need a new ticket"
-                        .to_owned(),
-                );
+                o.warnings.push(tr!("sync-moved"));
             }
             Synced {
                 profile: Some(o.profile.to_string()),
@@ -115,7 +110,7 @@ fn emit(handle: &AppHandle, outcome: Result<Outcome, impl std::fmt::Display>) {
         Err(e) => Synced {
             profile: None,
             changed: false,
-            warnings: vec![format!("sync failed: {e}")],
+            warnings: vec![tr!("sync-failed", error = e.to_string())],
         },
     };
     let _ = handle.emit("patchwork://synced", synced);
@@ -308,10 +303,10 @@ pub async fn wait_for_files(handle: &AppHandle, profile: &ProfileRef) -> CmdResu
         }
         if std::time::Instant::now() >= until {
             let names: Vec<_> = missing.iter().map(|m| m.name.as_str()).collect();
-            return Err(format!(
-                "{} didn't arrive; turn on a PC that has {} and open Patchwork there, then try again",
-                names.join(", "),
-                if names.len() == 1 { "it" } else { "them" }
+            return Err(tr!(
+                "sync-files-missing",
+                count = names.len(),
+                names = patchwork_core::i18n::and_list(&names)
             )
             .into());
         }

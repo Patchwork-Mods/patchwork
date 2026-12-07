@@ -352,8 +352,10 @@ async fn find_json<T: DeserializeOwned + Send + Sync + 'static>(
         .await
         .map_err(reqwest_error)?;
     let found: Arc<T> = Arc::new(serde_json::from_str(&text).map_err(|e| {
-        error(format!(
-            "BeatSaver sent something unexpected for {url}: {e}"
+        error(tr!(
+            "beatsaver-unexpected",
+            url = url,
+            error = e.to_string()
         ))
     })?);
     KNOWN
@@ -381,23 +383,22 @@ fn key(id: &str) -> Option<String> {
 }
 
 fn not_a_key(id: &str) -> patchwork_core::Error {
-    error(format!(
-        "`{id}` isn't a BeatSaver map; they go by their key, like 25f in `!bsr 25f`"
-    ))
+    error(tr!("beatsaver-bad-id", id = id))
 }
 
 async fn find(id: &str) -> Result<Arc<Map>> {
     let key = key(id).ok_or_else(|| not_a_key(id))?;
     find_json(&api_url(&format!("/maps/id/{key}"), &[])?)
         .await?
-        .ok_or_else(|| error(format!("there's no map {key} on BeatSaver")))
+        .ok_or_else(|| error(tr!("beatsaver-no-map", key = key.as_str())))
 }
 
 fn to_resolved(config: &Config<'_>, map: &Map) -> Result<ResolvedMod> {
     let version = map.published().ok_or_else(|| {
-        error(format!(
-            "{} ({}) isn't published on BeatSaver, so only its mapper's testers can play it",
-            map.name, map.id
+        error(tr!(
+            "beatsaver-unpublished",
+            name = map.name.as_str(),
+            key = map.id.as_str()
         ))
     })?;
     Ok(ResolvedMod {
@@ -424,52 +425,56 @@ fn to_resolved(config: &Config<'_>, map: &Map) -> Result<ResolvedMod> {
 
 // --- Searching ---
 
-/// BeatSaver's tags, as search categories: its styles, then its genres.
-const TAGS: &[(&str, &str)] = &[
-    ("accuracy", "Accuracy"),
-    ("balanced", "Balanced"),
-    ("challenge", "Challenge"),
-    ("dance-style", "Dance"),
-    ("fitness", "Fitness"),
-    ("speed", "Speed"),
-    ("tech", "Tech"),
-    ("poodle", "Poodle"),
-    ("alternative", "Alternative"),
-    ("ambient", "Ambient"),
-    ("anime", "Anime"),
-    ("classical-orchestral", "Classical & orchestral"),
-    ("comedy-meme", "Comedy & meme"),
-    ("dance", "Dance music"),
-    ("drum-and-bass", "Drum and bass"),
-    ("dubstep", "Dubstep"),
-    ("electronic", "Electronic"),
-    ("folk-acoustic", "Folk & acoustic"),
-    ("funk-disco", "Funk & disco"),
-    ("hardcore", "Hardcore"),
-    ("hip-hop-rap", "Hip hop & rap"),
-    ("holiday", "Holiday"),
-    ("house", "House"),
-    ("indie", "Indie"),
-    ("instrumental", "Instrumental"),
-    ("j-pop", "J-pop"),
-    ("j-rock", "J-rock"),
-    ("jazz", "Jazz"),
-    ("k-pop", "K-pop"),
-    ("kids-family", "Kids & family"),
-    ("metal", "Metal"),
-    ("nightcore", "Nightcore"),
-    ("pop", "Pop"),
-    ("punk", "Punk"),
-    ("rb", "R&B"),
-    ("rock", "Rock"),
-    ("soul", "Soul"),
-    ("speedcore", "Speedcore"),
-    ("swing", "Swing"),
-    ("techno", "Techno"),
-    ("trance", "Trance"),
-    ("tv-movie-soundtrack", "TV & film soundtracks"),
-    ("video-game-soundtrack", "Video game soundtracks"),
-    ("vocaloid", "Vocaloid"),
+/// BeatSaver's tags, as search categories: its styles, then its genres,
+/// with the messages they're called by.
+pub(crate) const TAGS: &[(&str, &str)] = &[
+    ("accuracy", "beatsaver-tag-accuracy"),
+    ("balanced", "beatsaver-tag-balanced"),
+    ("challenge", "beatsaver-tag-challenge"),
+    ("dance-style", "beatsaver-tag-dance-style"),
+    ("fitness", "beatsaver-tag-fitness"),
+    ("speed", "beatsaver-tag-speed"),
+    ("tech", "beatsaver-tag-tech"),
+    ("poodle", "beatsaver-tag-poodle"),
+    ("alternative", "beatsaver-tag-alternative"),
+    ("ambient", "beatsaver-tag-ambient"),
+    ("anime", "beatsaver-tag-anime"),
+    ("classical-orchestral", "beatsaver-tag-classical-orchestral"),
+    ("comedy-meme", "beatsaver-tag-comedy-meme"),
+    ("dance", "beatsaver-tag-dance"),
+    ("drum-and-bass", "beatsaver-tag-drum-and-bass"),
+    ("dubstep", "beatsaver-tag-dubstep"),
+    ("electronic", "beatsaver-tag-electronic"),
+    ("folk-acoustic", "beatsaver-tag-folk-acoustic"),
+    ("funk-disco", "beatsaver-tag-funk-disco"),
+    ("hardcore", "beatsaver-tag-hardcore"),
+    ("hip-hop-rap", "beatsaver-tag-hip-hop-rap"),
+    ("holiday", "beatsaver-tag-holiday"),
+    ("house", "beatsaver-tag-house"),
+    ("indie", "beatsaver-tag-indie"),
+    ("instrumental", "beatsaver-tag-instrumental"),
+    ("j-pop", "beatsaver-tag-j-pop"),
+    ("j-rock", "beatsaver-tag-j-rock"),
+    ("jazz", "beatsaver-tag-jazz"),
+    ("k-pop", "beatsaver-tag-k-pop"),
+    ("kids-family", "beatsaver-tag-kids-family"),
+    ("metal", "beatsaver-tag-metal"),
+    ("nightcore", "beatsaver-tag-nightcore"),
+    ("pop", "beatsaver-tag-pop"),
+    ("punk", "beatsaver-tag-punk"),
+    ("rb", "beatsaver-tag-rb"),
+    ("rock", "beatsaver-tag-rock"),
+    ("soul", "beatsaver-tag-soul"),
+    ("speedcore", "beatsaver-tag-speedcore"),
+    ("swing", "beatsaver-tag-swing"),
+    ("techno", "beatsaver-tag-techno"),
+    ("trance", "beatsaver-tag-trance"),
+    ("tv-movie-soundtrack", "beatsaver-tag-tv-movie-soundtrack"),
+    (
+        "video-game-soundtrack",
+        "beatsaver-tag-video-game-soundtrack",
+    ),
+    ("vocaloid", "beatsaver-tag-vocaloid"),
 ];
 
 fn category(tag: &str) -> Category {
@@ -478,8 +483,7 @@ fn category(tag: &str) -> Category {
         name: TAGS
             .iter()
             .find(|(t, _)| *t == tag)
-            .map_or(tag, |(_, name)| name)
-            .to_owned(),
+            .map_or_else(|| tag.to_owned(), |(_, id)| tr!(id)),
     }
 }
 
@@ -534,12 +538,14 @@ fn tag_query(query: &SearchQuery) -> Option<String> {
 }
 
 /// BeatSaver's search orders.
-static SORTS: [SearchSort; 3] = [
-    SearchSort::new("relevance", "Relevance", Some(SortBy::Relevance)),
-    SearchSort::new("latest", "Latest", Some(SortBy::Newest)),
-    // by score, not the upvotes a summary's rating has
-    SearchSort::rating("rating", "Top rated", "score"),
-];
+fn sorts() -> Vec<SearchSort> {
+    vec![
+        SearchSort::new("relevance", tr!("sort-relevance"), Some(SortBy::Relevance)),
+        SearchSort::new("latest", tr!("sort-latest"), Some(SortBy::Newest)),
+        // by score, not the upvotes a summary's rating has
+        SearchSort::rating("rating", tr!("sort-rating"), "score"),
+    ]
+}
 
 /// The search's sort, and what BeatSaver calls it: the one asked for, or
 /// by relevance when there's text, and newest first when there isn't, as
@@ -601,8 +607,8 @@ impl Source for BeatSaver {
         ID
     }
 
-    fn name(&self) -> &str {
-        "BeatSaver"
+    fn name(&self) -> String {
+        "BeatSaver".to_owned()
     }
 
     async fn resolve(
@@ -614,9 +620,10 @@ impl Source for BeatSaver {
         let config = config(ctx)?;
         let map = find(id).await?;
         if let Some(version) = version {
-            return Err(error(format!(
-                "{} has no version {version}: BeatSaver's maps only have the one their mapper last published",
-                map.name
+            return Err(error(tr!(
+                "beatsaver-no-versions",
+                name = map.name.as_str(),
+                version = version
             )));
         }
         to_resolved(&config, &map)
@@ -658,8 +665,8 @@ impl Source for BeatSaver {
         ]
     }
 
-    fn search_sorts(&self) -> &[SearchSort] {
-        &SORTS
+    fn search_sorts(&self) -> Vec<SearchSort> {
+        sorts()
     }
 
     async fn search_categories(&self, _ctx: &SourceContext<'_>) -> Result<Vec<Category>> {

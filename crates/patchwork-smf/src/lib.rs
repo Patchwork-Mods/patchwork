@@ -41,6 +41,16 @@
 //! before 3.1, and scripts. Mods that need them fail to deploy rather than
 //! half working.
 
+use patchwork_core::i18n::{Catalog, DEFAULT};
+
+/// The SMF (HITMAN) extension's own messages, in `locales/<language>/smf.ftl`.
+pub static MESSAGES: Catalog = &[(DEFAULT, include_str!("../locales/en-US/smf.ftl"))];
+
+/// Formats one of [`MESSAGES`], like `patchwork_core::tr!`.
+macro_rules! tr {
+    ($($t:tt)*) => { patchwork_core::tr!(in $crate::MESSAGES; $($t)*) };
+}
+
 mod cache;
 mod condition;
 mod dlge;
@@ -272,9 +282,8 @@ impl<'a> Build<'a> {
             && self.errors.is_empty()
             && let Err(e) = self.stage_destinations()
         {
-            self.errors.push(format!(
-                "couldn't add contracts to the Destinations menu: {e}"
-            ));
+            self.errors
+                .push(tr!("smf-destinations-failed", error = e.to_string()));
         }
         // Some problems are found once per file, but are only worth saying
         // once.
@@ -335,10 +344,8 @@ impl<'a> Build<'a> {
             .filter(|f| has_extension(f.rel.file_name(), "rpkg"))
             .collect();
         if archives.is_empty() {
-            self.warnings.push(format!(
-                "`{}` has no manifest.json or .rpkg files, so there's nothing to deploy",
-                m.name
-            ));
+            self.warnings
+                .push(tr!("smf-nothing", name = m.name.as_str()));
         }
         for file in archives {
             let partition = archive_partition(&file.rel);
@@ -361,15 +368,21 @@ impl<'a> Build<'a> {
     fn stage_framework_mod(&mut self, m: &InstalledMod, file: &ModFile) -> Result<(), String> {
         let text = fs::read_to_string(&file.src)
             .map_err(|e| format!("`{}`: couldn't read {}: {e}", m.name, file.rel))?;
-        let manifest = Manifest::parse(&text)
-            .map_err(|e| format!("`{}`: {} isn't a valid SMF manifest: {e}", m.name, file.rel))?;
+        let manifest = Manifest::parse(&text).map_err(|e| {
+            tr!(
+                "smf-bad-manifest",
+                name = m.name.as_str(),
+                file = file.rel.as_str(),
+                error = e.to_string()
+            )
+        })?;
         let root = file.rel.parent();
         let files = ModFiles::new(m, root.as_ref());
         let label = format!("`{}` ({})", m.name, manifest.id);
 
         let picked = options::picked(m).unwrap_or_else(|e| {
             self.warnings
-                .push(format!("{label} gets its default options, since {e}"));
+                .push(tr!("smf-default-options", name = label.as_str(), why = e));
             None
         });
         let (active, option_warnings) = manifest.active(picked.as_deref(), &self.load_order);
@@ -380,8 +393,10 @@ impl<'a> Build<'a> {
         let mut incompatibilities = Vec::new();
         for data in &active {
             for feature in data.unsupported() {
-                self.errors.push(format!(
-                    "{label} uses `{feature}`, which patchwork can't deploy yet"
+                self.errors.push(tr!(
+                    "smf-unsupported-feature",
+                    name = label.as_str(),
+                    feature = feature.to_string()
                 ));
             }
             for plugin in &data.peacock_plugins {
@@ -463,8 +478,10 @@ impl<'a> Build<'a> {
                 continue;
             }
             if UNSUPPORTED_TYPES.contains(&extension) {
-                self.errors.push(format!(
-                    "{label} has .{extension} files, which patchwork can't deploy yet"
+                self.errors.push(tr!(
+                    "smf-unsupported-files",
+                    name = label.to_string(),
+                    extension = extension.to_string()
                 ));
                 continue;
             }
@@ -1152,14 +1169,19 @@ impl<'a> Build<'a> {
         for (label, requirements, incompatibilities) in &self.checks {
             for id in requirements {
                 if !self.ids.contains(id) {
-                    self.warnings
-                        .push(format!("{label} needs `{id}`, which isn't being deployed"));
+                    self.warnings.push(tr!(
+                        "smf-needs",
+                        name = label.as_str(),
+                        id = id.to_string()
+                    ));
                 }
             }
             for id in incompatibilities {
                 if self.ids.contains(id) {
-                    self.warnings.push(format!(
-                        "{label} doesn't work with `{id}`, which is being deployed"
+                    self.warnings.push(tr!(
+                        "smf-incompatible",
+                        name = label.as_str(),
+                        id = id.to_string()
                     ));
                 }
             }
@@ -1202,10 +1224,8 @@ impl<'a> Build<'a> {
     fn write_package_definition(&mut self) -> Result<Placement, String> {
         let text = self.read_original(PACKAGE_DEFINITION)?;
         if text::is_patched(&text) {
-            self.warnings.push(format!(
-                "{PACKAGE_DEFINITION} has already been changed by another mod manager; \
-                 if the game misbehaves, verify its files and deploy again"
-            ));
+            self.warnings
+                .push(tr!("smf-already-patched", file = PACKAGE_DEFINITION));
         }
         let patched = text::patch_package_definition(&text, &self.package_definition)?;
         self.write_encrypted(PACKAGE_DEFINITION, patched)
@@ -1219,9 +1239,11 @@ impl<'a> Build<'a> {
 
     fn read_original(&self, file: &str) -> Result<String, String> {
         let rel = RelPath::new(file).unwrap();
-        let path = self.ctx.game.original(&rel).ok_or_else(|| {
-            format!("the game has no {file}; is its folder set to the right place?")
-        })?;
+        let path = self
+            .ctx
+            .game
+            .original(&rel)
+            .ok_or_else(|| tr!("smf-no-game-file", file = file))?;
         let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         text::decrypt(&bytes).map_err(|e| format!("couldn't decrypt {file}: {e}"))
     }

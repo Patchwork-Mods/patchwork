@@ -182,7 +182,7 @@ impl Setup {
             .filter(|p| p.file_name().is_some_and(|n| n == "pfx"))
             .and_then(Path::parent);
         let proton = compat_data.and_then(|compat_data| {
-            setting(&install.runners, runner::PROTON, runner::PROTON_FOLDER.key)
+            setting(&install.runners, runner::PROTON, runner::PROTON_FOLDER)
                 .map(PathBuf::from)
                 .or_else(|| locate::proton_install(compat_data))
         });

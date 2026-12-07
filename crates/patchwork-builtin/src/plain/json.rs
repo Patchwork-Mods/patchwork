@@ -57,13 +57,17 @@ struct Parser<'a> {
 }
 
 impl Parser<'_> {
+    /// Fails with what's wrong (`json-invalid`'s `$what`) where the
+    /// parser's got to.
     fn fail<T>(&self, what: &str) -> Result<T> {
         let line = self.text[..self.at.min(self.text.len())]
             .lines()
             .count()
             .max(1);
-        Err(Error::invalid(format!(
-            "it isn't valid JSON: {what} on line {line}"
+        Err(Error::invalid(tr!(
+            "json-invalid",
+            what = what,
+            line = line
         )))
     }
 
@@ -90,7 +94,7 @@ impl Parser<'_> {
                 self.at += 2 + end;
             } else if let Some(body) = trimmed.strip_prefix("/*") {
                 let Some(end) = body.find("*/") else {
-                    return self.fail("a comment that doesn't end");
+                    return self.fail("comment");
                 };
                 comments.extend(
                     body[..end]
@@ -106,7 +110,7 @@ impl Parser<'_> {
 
     fn value(&mut self, depth: usize) -> Result<(Node, Range<usize>)> {
         if depth > MAX_DEPTH {
-            return self.fail("too much nesting");
+            return self.fail("nesting");
         }
         let start = self.at;
         let node = match self.peek() {
@@ -123,7 +127,7 @@ impl Parser<'_> {
                     match self.peek() {
                         Some(b',') => self.at += 1,
                         Some(b']') => break,
-                        _ => return self.fail("a list without a `,` or `]`"),
+                        _ => return self.fail("list"),
                     }
                 }
                 self.at += 1;
@@ -141,12 +145,12 @@ impl Parser<'_> {
                     .unwrap_or(self.text.len() - self.at);
                 let raw = &self.text[self.at..self.at + len];
                 if raw.parse::<f64>().is_err() {
-                    return self.fail("a number that isn't one");
+                    return self.fail("number");
                 }
                 self.at += len;
                 Node::Number(raw.to_owned())
             }
-            _ => return self.fail("something that isn't a value"),
+            _ => return self.fail("value"),
         };
         Ok((node, start..self.at))
     }
@@ -156,7 +160,7 @@ impl Parser<'_> {
             self.at += word.len();
             Ok(node)
         } else {
-            self.fail("something that isn't a value")
+            self.fail("value")
         }
     }
 
@@ -169,13 +173,13 @@ impl Parser<'_> {
             match self.peek() {
                 Some(b'}') => break,
                 Some(b'"') => {}
-                _ => return self.fail("an object key that isn't in quotes"),
+                _ => return self.fail("key-quotes"),
             }
             let key_at = self.at;
             let key = self.string()?;
             self.space()?;
             if self.peek() != Some(b':') {
-                return self.fail("a key without a `:`");
+                return self.fail("key-colon");
             }
             self.at += 1;
             self.space()?;
@@ -191,7 +195,7 @@ impl Parser<'_> {
             match self.peek() {
                 Some(b',') => self.at += 1,
                 Some(b'}') => break,
-                _ => return self.fail("an object without a `,` or `}`"),
+                _ => return self.fail("object"),
             }
         }
         self.at += 1;
@@ -216,7 +220,7 @@ impl Parser<'_> {
                     Some('f') => out.push('\u{c}'),
                     Some('u') => {
                         let Some(high) = hex(&mut chars) else {
-                            return self.fail("a bad `\\u` escape");
+                            return self.fail("escape");
                         };
                         let code = if (0xd800..0xdc00).contains(&high) {
                             let low = match (chars.next(), chars.next()) {
@@ -227,7 +231,7 @@ impl Parser<'_> {
                                 Some(low) if (0xdc00..0xe000).contains(&low) => {
                                     0x10000 + ((high - 0xd800) << 10) + (low - 0xdc00)
                                 }
-                                _ => return self.fail("a bad `\\u` escape"),
+                                _ => return self.fail("escape"),
                             }
                         } else {
                             high
@@ -241,7 +245,7 @@ impl Parser<'_> {
             }
         }
         self.at = self.text.len();
-        self.fail("text that doesn't end")
+        self.fail("text")
     }
 }
 
@@ -252,19 +256,19 @@ fn hex(chars: &mut std::str::CharIndices<'_>) -> Option<u32> {
 }
 
 fn parse(file: &[u8]) -> Result<(&str, Object)> {
-    let text = std::str::from_utf8(file).map_err(|_| Error::invalid("it isn't text (UTF-8)"))?;
+    let text = std::str::from_utf8(file).map_err(|_| Error::invalid(tr!("config-not-text")))?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut parser = Parser { text, at: 0 };
     parser.space()?;
     if parser.peek() != Some(b'{') {
-        return parser.fail("something other than an object at the top");
+        return parser.fail("top");
     }
     let (Node::Object(root), _) = parser.value(0)? else {
         unreachable!("starts with `{{`");
     };
     parser.space()?;
     if parser.at < text.len() {
-        return parser.fail("more after the end");
+        return parser.fail("after");
     }
     // Offsets are from after any byte order mark.
     Ok((text, root))

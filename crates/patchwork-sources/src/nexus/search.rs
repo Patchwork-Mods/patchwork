@@ -256,13 +256,15 @@ pub(super) fn mods_filter(game_domain: &str, query: &SearchQuery) -> Value {
 
 /// The fields of Nexus's `ModsSort` that searches can sort by, biggest or
 /// newest first.
-pub(super) static SORTS: [SearchSort; 5] = [
-    SearchSort::new("relevance", "Relevance", Some(SortBy::Relevance)),
-    SearchSort::new("downloads", "Most downloaded", Some(SortBy::Downloads)),
-    SearchSort::rating("endorsements", "Most endorsed", "endorsements"),
-    SearchSort::new("updatedAt", "Last updated", Some(SortBy::Updated)),
-    SearchSort::new("createdAt", "Newest", Some(SortBy::Newest)),
-];
+pub(super) fn sorts() -> Vec<SearchSort> {
+    vec![
+        SearchSort::new("relevance", tr!("sort-relevance"), Some(SortBy::Relevance)),
+        SearchSort::new("downloads", tr!("sort-downloads"), Some(SortBy::Downloads)),
+        SearchSort::rating("endorsements", tr!("sort-endorsements"), "endorsements"),
+        SearchSort::new("updatedAt", tr!("sort-updated"), Some(SortBy::Updated)),
+        SearchSort::new("createdAt", tr!("sort-newest"), Some(SortBy::Newest)),
+    ]
+}
 
 /// The sort the site uses: by relevance when there's text to be relevant to,
 /// otherwise most downloaded.
@@ -389,11 +391,14 @@ impl Nexus {
             .map_err(reqwest_error)?;
         let response: GraphqlResponse<T> = serde_json::from_slice(&bytes)?;
         if let Some(e) = response.errors.first() {
-            return Err(error(format!("search failed: {}", e.message)));
+            return Err(error(tr!(
+                "nexus-search-failed",
+                error = e.message.as_str()
+            )));
         }
         response
             .data
-            .ok_or_else(|| error("search returned nothing"))
+            .ok_or_else(|| error(tr!("nexus-search-empty")))
     }
 }
 

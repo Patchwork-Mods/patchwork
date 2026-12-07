@@ -25,7 +25,7 @@
 //! [Fluent]: https://projectfluent.org
 
 use std::borrow::Cow;
-use std::sync::{Arc, LazyLock, RwLock};
+use std::sync::{Arc, RwLock};
 
 use fluent_bundle::FluentResource;
 use fluent_bundle::concurrent::FluentBundle;
@@ -150,10 +150,11 @@ fn app_toml(paths: &Paths) -> std::path::PathBuf {
     paths.config.join("app.toml")
 }
 
-/// Shows core's messages in `chain`'s languages from now on.
+/// Shows messages in `chain`'s languages from now on.
 pub fn set(chain: &Chain) {
-    let localizer = Arc::new(Localizer::new(CORE, chain));
-    *CURRENT.write().unwrap_or_else(|e| e.into_inner()) = Some(localizer);
+    let mut state = STATE.write().unwrap_or_else(|e| e.into_inner());
+    state.chain = Some(chain.clone());
+    state.localizers.clear();
 }
 
 /// Sets the language from what's saved in `paths`, or the system's, using
@@ -171,13 +172,24 @@ pub fn use_saved(paths: &Paths, available: &[&str]) -> Chain {
 
 /// The language in use, best first.
 pub fn current() -> Chain {
-    localizer().chain.clone()
+    STATE
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .chain
+        .clone()
+        .unwrap_or_default()
 }
 
 /// Core's message `id`, formatted with `args`. Use [`tr!`](crate::tr)
 /// instead, which names the arguments.
 pub fn tr(id: &str, args: Option<&FluentArgs>) -> String {
-    localizer().format(id, args)
+    tr_in(CORE, id, args)
+}
+
+/// Message `id` of `catalog`, formatted with `args`. Use
+/// [`tr!`](crate::tr)'s `in` form instead, which names the arguments.
+pub fn tr_in(catalog: Catalog, id: &str, args: Option<&FluentArgs>) -> String {
+    localizer(catalog).format(id, args)
 }
 
 /// Formats one of core's messages (see [`crate::i18n`]) in the language in
@@ -190,8 +202,30 @@ pub fn tr(id: &str, args: Option<&FluentArgs>) -> String {
 ///
 /// Argument names are the message's variables (`$count`, `$name`). A
 /// message there isn't comes out as its id.
+///
+/// A crate with Fluent files of its own (an extension, say) formats its
+/// messages with `tr!(in CATALOG; "id", ...)`. Such a crate defines a
+/// `tr!` of its own that does that, before its modules, so the tests that
+/// look for the ids the code asks for know which file they're in:
+///
+/// ```
+/// # use patchwork_core::i18n::{Catalog, DEFAULT};
+/// static MESSAGES: Catalog = &[(DEFAULT, "hi = Hi, { $name }!")];
+/// macro_rules! tr {
+///     ($($t:tt)*) => { patchwork_core::tr!(in MESSAGES; $($t)*) };
+/// }
+/// assert_eq!(tr!("hi", name = "Ana"), "Hi, Ana!");
+/// ```
 #[macro_export]
 macro_rules! tr {
+    (in $catalog:expr; $id:expr) => {
+        $crate::i18n::tr_in($catalog, $id, None)
+    };
+    (in $catalog:expr; $id:expr, $($name:ident = $value:expr),+ $(,)?) => {{
+        let mut args = $crate::i18n::FluentArgs::new();
+        $(args.set(stringify!($name), $value);)+
+        $crate::i18n::tr_in($catalog, $id, Some(&args))
+    }};
     ($id:expr) => {
         $crate::i18n::tr($id, None)
     };
@@ -218,7 +252,7 @@ pub fn and_list_more<S: AsRef<str>>(items: &[S], named: usize) -> String {
     if items.len() <= named {
         return and_list(items);
     }
-    let localizer = localizer();
+    let localizer = localizer(CORE);
     let separator = localizer.format_part("list-separator", None);
     let names: Vec<&str> = items[..named].iter().map(AsRef::as_ref).collect();
     let mut args = FluentArgs::new();
@@ -236,7 +270,7 @@ fn list<S: AsRef<str>>(items: &[S], kind: &str) -> String {
         args.set("first", first);
         args.set("rest", rest);
         // not bracketed in [`PSEUDO`], being part of another message
-        localizer().format_part(&format!("{kind}-{part}"), Some(&args))
+        localizer(CORE).format_part(&format!("{kind}-{part}"), Some(&args))
     };
     match items {
         [] => String::new(),
@@ -252,18 +286,40 @@ fn list<S: AsRef<str>>(items: &[S], kind: &str) -> String {
     }
 }
 
-static CURRENT: RwLock<Option<Arc<Localizer>>> = RwLock::new(None);
+/// The language in use and each catalog's messages in it, made as
+/// they're first asked for.
+struct State {
+    /// `None` for English.
+    chain: Option<Chain>,
+    localizers: Vec<(Catalog, Arc<Localizer>)>,
+}
 
-/// English, for when no frontend has picked a language.
-static ENGLISH: LazyLock<Arc<Localizer>> =
-    LazyLock::new(|| Arc::new(Localizer::new(CORE, &Chain::default())));
+/// English, until a frontend picks a language.
+static STATE: RwLock<State> = RwLock::new(State {
+    chain: None,
+    localizers: Vec::new(),
+});
 
-fn localizer() -> Arc<Localizer> {
-    CURRENT
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone()
-        .unwrap_or_else(|| ENGLISH.clone())
+/// `catalog`'s messages in the language in use.
+fn localizer(catalog: Catalog) -> Arc<Localizer> {
+    let found = |state: &State| {
+        state
+            .localizers
+            .iter()
+            .find(|(c, _)| std::ptr::eq(*c, catalog))
+            .map(|(_, l)| l.clone())
+    };
+    if let Some(l) = found(&STATE.read().unwrap_or_else(|e| e.into_inner())) {
+        return l;
+    }
+    let mut state = STATE.write().unwrap_or_else(|e| e.into_inner());
+    if let Some(l) = found(&state) {
+        return l;
+    }
+    let chain = state.chain.clone().unwrap_or_default();
+    let l = Arc::new(Localizer::new(catalog, &chain));
+    state.localizers.push((catalog, l.clone()));
+    l
 }
 
 /// A catalog's messages in a chain of languages.

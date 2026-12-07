@@ -1,4 +1,17 @@
 //! Built-in mod sources.
+//!
+//! Their text is in `locales/<language>/sources.ftl` ([`MESSAGES`]),
+//! formatted with this crate's `tr!` (see `patchwork_core::i18n`).
+
+use patchwork_core::i18n::{Catalog, DEFAULT};
+
+/// The sources' own messages.
+pub static MESSAGES: Catalog = &[(DEFAULT, include_str!("../locales/en-US/sources.ftl"))];
+
+/// Formats one of [`MESSAGES`], like `patchwork_core::tr!`.
+macro_rules! tr {
+    ($($t:tt)*) => { patchwork_core::tr!(in $crate::MESSAGES; $($t)*) };
+}
 
 mod beatmods;
 mod beatsaver;
@@ -22,3 +35,30 @@ pub use modrinth::Modrinth;
 pub use nexus::Nexus;
 pub use thunderstore::Thunderstore;
 pub use url::UrlSource;
+
+#[cfg(test)]
+mod tests {
+    use patchwork_core::i18n;
+
+    use super::*;
+
+    #[test]
+    fn messages_are_there() {
+        // core's tests check the ids written out in `tr!`; these are the
+        // ones asked for by a name kept in a table
+        assert_eq!(i18n::check(MESSAGES), Vec::<String>::new());
+        let ids = i18n::ids(MESSAGES);
+        let named = beatmods::assets::TYPE_NAMES
+            .iter()
+            .chain(beatsaver::TAGS)
+            .map(|(_, id)| *id)
+            .chain([
+                "modrinth-side-client",
+                "modrinth-side-server",
+                "modrinth-side-both",
+            ]);
+        for id in named {
+            assert!(ids.iter().any(|i| i == id), "{id}");
+        }
+    }
+}

@@ -98,20 +98,26 @@ pub struct SearchSort {
 }
 
 impl SearchSort {
-    pub const fn new(id: &'static str, label: &'static str, by: Option<SortBy>) -> Self {
+    /// `label` is in the language in use, so sources make their sorts
+    /// when they're asked for them.
+    pub fn new(id: &'static str, label: impl Into<Cow<'static, str>>, by: Option<SortBy>) -> Self {
         SearchSort {
             id: Cow::Borrowed(id),
-            label: Cow::Borrowed(label),
+            label: label.into(),
             by,
             counts: None,
         }
     }
 
     /// A [`SortBy::Rating`] sort, best first, counting `counts`.
-    pub const fn rating(id: &'static str, label: &'static str, counts: &'static str) -> Self {
+    pub fn rating(
+        id: &'static str,
+        label: impl Into<Cow<'static, str>>,
+        counts: &'static str,
+    ) -> Self {
         SearchSort {
             id: Cow::Borrowed(id),
-            label: Cow::Borrowed(label),
+            label: label.into(),
             by: Some(SortBy::Rating),
             counts: Some(Cow::Borrowed(counts)),
         }

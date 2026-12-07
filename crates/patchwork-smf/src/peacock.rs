@@ -83,16 +83,17 @@ pub fn setup_warning(game: &Path) -> Option<String> {
     let setting = format!("frameworkDeploySummaryPath={wine}");
     let file = match installs.first() {
         Some(options) => options.display().to_string(),
-        None => "its options.ini".to_owned(),
+        None => tr!("peacock-its-options"),
     };
-    let mut warning = format!("for Peacock to load the mods' plugins, set `{setting}` in {file}");
-    if !cfg!(windows) {
-        warning.push_str(&format!(
-            " (or `frameworkDeploySummaryPath={}` if Peacock isn't running in Wine)",
-            native.display()
-        ));
-    }
-    Some(warning)
+    Some(match cfg!(windows) {
+        true => tr!("peacock-set", setting = setting, file = file),
+        false => tr!(
+            "peacock-set-wine",
+            setting = setting,
+            file = file,
+            native = native.display().to_string()
+        ),
+    })
 }
 
 /// The options.ini of each Peacock in a folder directly in the game's,

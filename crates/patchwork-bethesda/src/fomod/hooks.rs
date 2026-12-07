@@ -118,10 +118,7 @@ impl ModTransform for FomodInstaller {
         let resolved = installer.resolve(&rels, picks.as_deref().unwrap_or_default(), &asking);
         let mut warnings = Vec::new();
         if picks.is_none() {
-            warnings.push(format!(
-                "`{}` has an installer whose options haven't been picked, so it gets the ones it recommends; pick them with its Installer button, or `patchwork options {}`",
-                m.name, m.name
-            ));
+            warnings.push(tr!("fomod-not-picked", name = m.name.as_str()));
         }
         warnings.extend(
             resolved
@@ -160,8 +157,8 @@ impl ModTransform for FomodInstaller {
 }
 
 impl ModOptions for FomodInstaller {
-    fn title(&self) -> &str {
-        "Installer"
+    fn title(&self) -> String {
+        tr!("fomod-title")
     }
 
     fn applies(&self, _: &ModContext<'_>, m: &ModPeek<'_>) -> bool {
@@ -226,10 +223,7 @@ impl ModOptions for FomodInstaller {
                     title: step.name,
                 })
                 .collect(),
-            summary: Some(format!(
-                "Installs {files} file{}.",
-                if files == 1 { "" } else { "s" }
-            )),
+            summary: Some(tr!("fomod-summary", count = files)),
             warnings: resolved.warnings,
             answers: resolved
                 .selections
@@ -250,7 +244,8 @@ impl ModOptions for FomodInstaller {
         let saved = Saved {
             picks: form.answers.iter().map(selection).collect(),
         };
-        toml::Table::try_from(&saved).map_err(|e| error(format!("can't save the picks: {e}")))
+        toml::Table::try_from(&saved)
+            .map_err(|e| error(tr!("fomod-save-failed", error = e.to_string())))
     }
 }
 
@@ -272,7 +267,7 @@ fn parse(xml: &ModFile, base: String) -> Result<Installer> {
     fs::read(&xml.src)
         .map_err(|e| e.to_string())
         .and_then(|bytes| Installer::parse(&bytes, base))
-        .map_err(|why| error(format!("its installer couldn't be read: {why}")))
+        .map_err(|why| error(tr!("fomod-unreadable", error = why)))
 }
 
 /// `m`'s files, untouched.

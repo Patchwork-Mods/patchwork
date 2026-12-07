@@ -261,18 +261,7 @@ fn group(id: String, fields: Vec<Field>) -> Group {
 /// A warning about `count` settings a format skips: lists, tables
 /// inside settings, and settings with no value.
 fn skipped(count: usize) -> Option<String> {
-    match count {
-        0 => None,
-        1 => Some(
-            "1 setting isn't shown, since it's a list or has no value, which can't be \
-             changed here yet"
-                .to_owned(),
-        ),
-        n => Some(format!(
-            "{n} settings aren't shown, since they're lists or have no value, which can't \
-             be changed here yet"
-        )),
-    }
+    (count > 0).then(|| tr!("config-skipped", count = count))
 }
 
 #[cfg(test)]

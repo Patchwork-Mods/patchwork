@@ -13,8 +13,8 @@ struct Fake {
 
 #[async_trait]
 impl AccountKind for Fake {
-    fn title(&self) -> &str {
-        "Fake account"
+    fn title(&self) -> String {
+        "Fake account".to_owned()
     }
 
     async fn start(&self) -> Result<SignIn> {
@@ -136,8 +136,8 @@ async fn ids_that_cant_name_a_keychain_entry_are_refused() {
     struct Dotted;
     #[async_trait]
     impl AccountKind for Dotted {
-        fn title(&self) -> &str {
-            "Dotted"
+        fn title(&self) -> String {
+            "Dotted".to_owned()
         }
         async fn start(&self) -> Result<SignIn> {
             unreachable!()
@@ -182,8 +182,8 @@ async fn a_kind_that_needs_another_waits_for_its_account() {
     struct Named;
     #[async_trait]
     impl AccountKind for Named {
-        fn title(&self) -> &str {
-            "Named"
+        fn title(&self) -> String {
+            "Named".to_owned()
         }
         async fn start(&self) -> Result<SignIn> {
             Ok(SignIn::Name {

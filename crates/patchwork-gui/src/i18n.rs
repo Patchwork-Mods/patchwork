@@ -109,7 +109,7 @@ pub fn set_language(app: State<'_, App>, language: Option<String>) -> CmdResult<
     if let Some(tag) = &language
         && !available.contains(&tag.as_str())
     {
-        return Err(msg(format!("patchwork can't be shown in {tag} yet")));
+        return Err(msg(tr!("language-unavailable", tag = tag.as_str())));
     }
     i18n::save(app.pw.paths(), language.as_deref())?;
     i18n::set(&Chain::new(language.as_deref(), &available));

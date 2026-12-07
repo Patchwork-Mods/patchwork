@@ -154,30 +154,68 @@ fn finds_used_ids() {
     assert_eq!(used_ids(source, "t("), ["three"]);
 }
 
+/// The ids in the English Fluent files under `dir`
+/// (`<dir>/locales/en-US/*.ftl`), or `None` if it hasn't any.
+fn crate_ids(dir: &Path) -> Option<Vec<String>> {
+    let files = std::fs::read_dir(dir.join("locales").join(DEFAULT)).ok()?;
+    let mut ids = Vec::new();
+    for file in files.filter_map(|e| e.ok()) {
+        if file.path().extension().is_some_and(|x| x == "ftl") {
+            let source: &'static str = std::fs::read_to_string(file.path()).unwrap().leak();
+            let catalog: Catalog = Box::leak(Box::new([(DEFAULT, source)]));
+            assert_eq!(
+                check(catalog),
+                Vec::<String>::new(),
+                "{}",
+                file.path().display()
+            );
+            ids.extend(self::ids(catalog));
+        }
+    }
+    Some(ids)
+}
+
 #[test]
-fn core_messages_are_there() {
+fn messages_are_there() {
+    // a crate with Fluent files of its own asks for its messages with a
+    // `tr!` of its own (see `tr!`'s docs), and core's with
+    // `patchwork_core::tr!`; one without asks for core's
     assert_eq!(check(CORE), Vec::<String>::new());
-    let ids = ids(CORE);
+    let core = ids(CORE);
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     let mut missing = Vec::new();
-    for entry in walkdir::WalkDir::new(crates)
-        .into_iter()
-        .filter_entry(|e| e.file_name() != "target")
-        .filter_map(|e| e.ok())
-        .filter(|e| e.path().extension().is_some_and(|x| x == "rs"))
-    {
-        let source = std::fs::read_to_string(entry.path()).unwrap();
-        for id in used_ids(&source, "tr!(") {
-            if !ids.iter().any(|i| i == id) && !entry.path().ends_with("src/i18n/tests.rs") {
-                missing.push(format!("{}: {id}", entry.path().display()));
+    for dir in std::fs::read_dir(crates).unwrap().filter_map(|e| e.ok()) {
+        let own = crate_ids(&dir.path());
+        for entry in walkdir::WalkDir::new(dir.path())
+            .into_iter()
+            .filter_entry(|e| e.file_name() != "target")
+            .filter_map(|e| e.ok())
+            .filter(|e| e.path().extension().is_some_and(|x| x == "rs"))
+            .filter(|e| !e.path().ends_with("src/i18n/tests.rs"))
+        {
+            let source = std::fs::read_to_string(entry.path()).unwrap();
+            let cores = used_ids(&source, "patchwork_core::tr!(");
+            for id in used_ids(&source, "tr!(") {
+                let ids = match &own {
+                    Some(own) if !cores.contains(&id) => own,
+                    _ => &core,
+                };
+                if !ids.iter().any(|i| i == id) {
+                    missing.push(format!("{}: {id}", entry.path().display()));
+                }
             }
         }
     }
-    assert_eq!(
-        missing,
-        Vec::<String>::new(),
-        "messages core.ftl hasn't got"
-    );
+    assert_eq!(missing, Vec::<String>::new(), "messages that aren't there");
+}
+
+#[test]
+fn crates_have_their_own_messages() {
+    static OWN: Catalog = &[(DEFAULT, "own = Own { $n }\n")];
+    assert_eq!(tr!(in OWN; "own", n = 1), "Own 1");
+    // each catalog has only its own
+    assert_eq!(tr!(in OWN; "list-separator"), "list-separator");
+    assert_eq!(tr!("own"), "own");
 }
 
 #[test]

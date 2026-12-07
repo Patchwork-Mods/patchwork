@@ -42,6 +42,16 @@
 //! file = "bin/DWrite.dll"             # what Script Extender installs
 //! ```
 
+use patchwork_core::i18n::{Catalog, DEFAULT};
+
+/// The Baldur's Gate 3 extension's own messages, in `locales/<language>/bg3.ftl`.
+pub static MESSAGES: Catalog = &[(DEFAULT, include_str!("../locales/en-US/bg3.ftl"))];
+
+/// Formats one of [`MESSAGES`], like `patchwork_core::tr!`.
+macro_rules! tr {
+    ($($t:tt)*) => { patchwork_core::tr!(in $crate::MESSAGES; $($t)*) };
+}
+
 mod meta;
 mod pak;
 
@@ -226,8 +236,11 @@ fn scan(
         let modules = match read {
             Ok(modules) => modules,
             Err(why) => {
-                warnings.push(format!(
-                    "couldn't read {file} from `{mod_name}`, so it isn't in the load order: {why}"
+                warnings.push(tr!(
+                    "bg3-unreadable",
+                    file = file.to_string(),
+                    mod_name = mod_name.to_string(),
+                    error = why
                 ));
                 continue;
             }
@@ -241,9 +254,13 @@ fn scan(
                 .position(|f| f.module.uuid.eq_ignore_ascii_case(&module.uuid))
             {
                 let old = found.remove(i);
-                warnings.push(format!(
-                    "{} is in both {} (from `{}`) and {file} (from `{mod_name}`); the game loads the one in {file}",
-                    module.name, old.pak, old.mod_name
+                warnings.push(tr!(
+                    "bg3-module-twice",
+                    name = module.name.as_str(),
+                    first = old.pak.as_str(),
+                    first_mod = old.mod_name.as_str(),
+                    second = file.to_string(),
+                    second_mod = mod_name.to_string()
                 ));
             }
             found.push(Found {
@@ -308,10 +325,10 @@ fn others(
     {
         Ok(listed) => listed,
         Err(why) => {
-            warnings.push(format!(
-                "couldn't read the game's {}, so mods that aren't in the profile are left out of \
-                 the load order: {why}",
-                dest.path
+            warnings.push(tr!(
+                "bg3-settings-unreadable",
+                file = dest.path.to_string(),
+                error = why
             ));
             return Ok(Vec::new());
         }
@@ -391,8 +408,13 @@ fn read_modules(
     let mut modules = Vec::new();
     for (entry, folder) in metas {
         let text = pak.read(&entry, file, part)?;
-        let module = meta::parse(&String::from_utf8_lossy(&text))
-            .map_err(|why| format!("its {}: {why}", entry.name))?;
+        let module = meta::parse(&String::from_utf8_lossy(&text)).map_err(|why| {
+            tr!(
+                "bg3-meta-unreadable",
+                file = entry.name.as_str(),
+                error = why
+            )
+        })?;
         let config = format!("Mods/{folder}/ScriptExtender/Config.json");
         let extender = pak
             .entries
@@ -408,7 +430,7 @@ impl Deployer for Bg3Deployer {
         KIND
     }
 
-    fn settings(&self) -> &[SettingSpec] {
+    fn settings(&self) -> Vec<SettingSpec> {
         RulesDeployer.settings()
     }
 
@@ -473,8 +495,13 @@ impl Deployer for Bg3Deployer {
             }
         }
         let out = build.out.join(OUT);
-        std::fs::write(&out, meta::modsettings(&modules))
-            .map_err(|e| error(format!("couldn't write {}: {e}", out.display())))?;
+        std::fs::write(&out, meta::modsettings(&modules)).map_err(|e| {
+            error(tr!(
+                "bg3-write-failed",
+                path = out.display().to_string(),
+                error = e.to_string()
+            ))
+        })?;
         Ok(DesiredState {
             placements: vec![Placement {
                 dst: config.file()?,
@@ -487,17 +514,12 @@ impl Deployer for Bg3Deployer {
 }
 
 impl OrderedList for Bg3LoadOrder {
-    fn title(&self) -> &str {
-        "Load order"
+    fn title(&self) -> String {
+        tr!("bg3-load-order")
     }
 
-    fn description(&self) -> Option<&str> {
-        Some(
-            "The game loads mods' modules one after another, and later ones win when two change \
-             the same thing. Turned-off modules stay installed but aren't loaded. Packages \
-             without a module of their own (overrides) are always loaded, so they aren't here. \
-             The order is written to modsettings.lsx when you deploy.",
-        )
+    fn description(&self) -> Option<String> {
+        Some(tr!("bg3-load-order-description"))
     }
 
     fn items(&self, ctx: &ListContext<'_>, mods: &[InstalledMod]) -> Result<ListItems> {
@@ -519,15 +541,23 @@ impl OrderedList for Bg3LoadOrder {
                             .map_or_else(|| d.name.clone(), |o| o.name.clone())
                     })
                     .collect();
-                let mut detail = format!(
-                    "{} {} in {}",
-                    f.module.folder,
-                    meta::version(f.module.version64),
-                    f.pak
-                );
-                if !after.is_empty() {
-                    detail.push_str(&format!("; needs {}", after.join(", ")));
-                }
+                let (folder, version) =
+                    (f.module.folder.as_str(), meta::version(f.module.version64));
+                let detail = match after.is_empty() {
+                    true => tr!(
+                        "bg3-module",
+                        folder = folder,
+                        version = version,
+                        file = f.pak.as_str()
+                    ),
+                    false => tr!(
+                        "bg3-module-needs",
+                        folder = folder,
+                        version = version,
+                        file = f.pak.as_str(),
+                        names = patchwork_core::i18n::and_list(&after)
+                    ),
+                };
                 ListItem {
                     name: f.name.clone(),
                     mod_name: f.mod_name.clone(),
@@ -549,7 +579,7 @@ impl OrderedList for Bg3LoadOrder {
             tier: 0,
             badges: Vec::new(),
             after: Vec::new(),
-            detail: Some("The game's campaign, always loaded first".to_owned()),
+            detail: Some(tr!("bg3-campaign")),
             can_disable: false,
         };
         let mut fixed = vec![base];
@@ -566,11 +596,10 @@ impl OrderedList for Bg3LoadOrder {
                 tier: 0,
                 badges: vec![NOT_IN_PROFILE.to_owned()],
                 after: Vec::new(),
-                detail: Some(format!(
-                    "{} {}; not in this profile, but turned on in the game (by its own mod \
-                     manager, or another one), so it stays loaded, before the profile's",
-                    o.folder,
-                    meta::version(o.version64)
+                detail: Some(tr!(
+                    "bg3-other-module",
+                    folder = o.folder.as_str(),
+                    version = meta::version(o.version64)
                 )),
                 can_disable: false,
             });
@@ -578,7 +607,7 @@ impl OrderedList for Bg3LoadOrder {
         Ok(ListItems {
             items,
             fixed,
-            tiers: vec!["Mods".to_owned()],
+            tiers: vec![tr!("bg3-tier-mods")],
             warnings,
         })
     }
@@ -613,11 +642,10 @@ impl Check for ExtenderCheck {
             return Vec::new();
         }
         vec![
-            Problem::warning(format!(
-                "{} {} Script Extender, which isn't installed; add it as a mod (it's on Nexus Mods and GitHub as BG3SE), or turn {} off",
-                needing.join(", "),
-                if needing.len() == 1 { "needs" } else { "need" },
-                if needing.len() == 1 { "it" } else { "them" },
+            Problem::warning(tr!(
+                "bg3-needs-extender",
+                count = needing.len(),
+                names = patchwork_core::i18n::and_list(&needing)
             ))
             .about_list(LIST),
         ]

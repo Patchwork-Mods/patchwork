@@ -208,9 +208,9 @@ fn config(ctx: &SourceContext<'_>) -> Result<Config> {
     ctx.config
         .cloned()
         .ok_or_else(|| {
-            error(format!(
-                "{} isn't on Thunderstore (no [sources.thunderstore] in its definition)",
-                ctx.game.id
+            error(tr!(
+                "thunderstore-not-for-game",
+                game = ctx.game.id.as_str()
             ))
         })?
         .try_into()
@@ -301,16 +301,18 @@ fn sort_versions(mut versions: Vec<ListedVersion>) -> Vec<String> {
 /// Thunderstore's orderings, by the names its listing takes. It can't rank
 /// by relevance; text searches match names and descriptions and are sorted
 /// like everything else.
-static SORTS: [SearchSort; 4] = [
-    SearchSort::new(
-        "most-downloaded",
-        "Most downloaded",
-        Some(SortBy::Downloads),
-    ),
-    SearchSort::new("last-updated", "Last updated", Some(SortBy::Updated)),
-    SearchSort::new("newest", "Newest", Some(SortBy::Newest)),
-    SearchSort::rating("top-rated", "Top rated", "likes"),
-];
+fn sorts() -> Vec<SearchSort> {
+    vec![
+        SearchSort::new(
+            "most-downloaded",
+            tr!("sort-downloads"),
+            Some(SortBy::Downloads),
+        ),
+        SearchSort::new("last-updated", tr!("sort-updated"), Some(SortBy::Updated)),
+        SearchSort::new("newest", tr!("sort-newest"), Some(SortBy::Newest)),
+        SearchSort::rating("top-rated", tr!("sort-rating"), "likes"),
+    ]
+}
 
 #[async_trait]
 impl Source for Thunderstore {
@@ -328,9 +330,10 @@ impl Source for Thunderstore {
         let response = get_thunderstore_package(id, version).await?;
         let listed = remember_communities(id, &response.package);
         if !listed.contains(&config.community) {
-            return Err(error(format!(
-                "{id} isn't listed in the {} community",
-                config.community
+            return Err(error(tr!(
+                "thunderstore-not-listed",
+                id = id,
+                community = config.community.as_str()
             )));
         }
         let mut resolved = thunderstore_to_resolved_mod(response.clone())
@@ -404,8 +407,11 @@ impl Source for Thunderstore {
         if let Some(community) = community
             && community != expected
         {
-            return Err(error(format!(
-                "{url} is in the {community} community, not {expected}"
+            return Err(error(tr!(
+                "thunderstore-other-community",
+                url = url,
+                community = community,
+                expected = expected.as_str()
             )));
         }
         Ok(Some(ModSpec {
@@ -424,8 +430,8 @@ impl Source for Thunderstore {
         ]
     }
 
-    fn search_sorts(&self) -> &[SearchSort] {
-        &SORTS
+    fn search_sorts(&self) -> Vec<SearchSort> {
+        sorts()
     }
 
     /// Category ids are their slugs, e.g. `tweaks-and-quality-of-life`.
@@ -458,10 +464,13 @@ impl Source for Thunderstore {
             let included = query.categories.iter().map(|c| ("included_categories", c));
             let excluded = (query.excluded_categories.iter()).map(|c| ("excluded_categories", c));
             for (param, wanted) in included.chain(excluded) {
-                let category = known
-                    .iter()
-                    .find(|c| c.slug == *wanted)
-                    .ok_or_else(|| error(format!("{community} has no category `{wanted}`")))?;
+                let category = known.iter().find(|c| c.slug == *wanted).ok_or_else(|| {
+                    error(tr!(
+                        "thunderstore-no-category",
+                        community = community.as_str(),
+                        category = wanted.as_str()
+                    ))
+                })?;
                 params.push((param, category.id.clone()));
             }
         }
@@ -536,7 +545,7 @@ async fn read_json<T: DeserializeOwned>(url: &str, response: reqwest::Response) 
 
 fn split_id(id: &str) -> Result<(&str, &str)> {
     id.split_once('-')
-        .ok_or_else(|| error(format!("`{id}` should look like `Namespace-Name`")))
+        .ok_or_else(|| error(tr!("thunderstore-bad-id", id = id)))
 }
 
 /// Which communities packages are listed in, by id, and when we asked.

@@ -28,8 +28,8 @@ impl ProfileFormat for UrlList {
         ID
     }
 
-    fn description(&self) -> &str {
-        "a comma-separated list of mod links"
+    fn description(&self) -> String {
+        tr!("urls-description")
     }
 
     fn extension(&self) -> Option<&str> {
@@ -49,17 +49,18 @@ impl ProfileFormat for UrlList {
         let mut urls = Vec::new();
         for m in &shared.mods {
             if !m.enabled {
-                ctx.warn(format!("{} is disabled; skipped", m.name));
+                ctx.warn(tr!("urls-disabled", name = m.name.as_str()));
                 continue;
             }
             let Some((source, source_ctx)) = ctx.source(&m.source)? else {
-                ctx.warn(format!("{} is from an unknown source; skipped", m.name));
+                ctx.warn(tr!("urls-unknown-source", name = m.name.as_str()));
                 continue;
             };
             let Some(url) = source.mod_url(&source_ctx, &m.id, m.version.as_deref()) else {
-                ctx.warn(format!(
-                    "{} is a {} mod, which can't be shared as a link; skipped",
-                    m.name, m.source
+                ctx.warn(tr!(
+                    "urls-no-link",
+                    name = m.name.as_str(),
+                    source = m.source.as_str()
                 ));
                 continue;
             };
@@ -67,21 +68,22 @@ impl ProfileFormat for UrlList {
                 && spec.version != m.version
                 && let Some(version) = &m.version
             {
-                ctx.warn(format!(
-                    "{}'s link can't pin version {version}; it'll import as the latest",
-                    m.name
+                ctx.warn(tr!(
+                    "urls-no-pin",
+                    name = m.name.as_str(),
+                    version = version.as_str()
                 ));
             }
             urls.push(url);
         }
         if urls.is_empty() {
-            return Err(error("none of the profile's mods can be shared as links"));
+            return Err(error(tr!("urls-none")));
         }
         Ok(format!("{}\n", urls.join(",")).into_bytes())
     }
 
     async fn import(&self, ctx: &FormatContext<'_>, input: &[u8]) -> Result<SharedProfile> {
-        let text = std::str::from_utf8(input).map_err(|_| error("not text"))?;
+        let text = std::str::from_utf8(input).map_err(|_| error(tr!("urls-not-text")))?;
         let mut seen = HashSet::new();
         let mut mods = Vec::new();
         for url in split(text) {
@@ -116,7 +118,7 @@ impl ProfileFormat for UrlList {
             });
         }
         if mods.is_empty() {
-            return Err(error("no links given"));
+            return Err(error(tr!("urls-no-links")));
         }
         Ok(SharedProfile {
             mods,
@@ -147,5 +149,5 @@ fn recognize(ctx: &FormatContext<'_>, url: &str) -> Result<ModSpec> {
             version: None,
         });
     }
-    Err(error(format!("{url} isn't a link patchwork recognizes")))
+    Err(error(tr!("urls-unknown-link", url = url)))
 }

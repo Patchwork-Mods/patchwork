@@ -58,7 +58,7 @@ pub struct Transformed {
 /// [`Registrar::mod_options`](crate::ext::Registrar::mod_options).
 pub trait ModOptions: Send + Sync {
     /// What frontends call the choices, like "Installer".
-    fn title(&self) -> &str;
+    fn title(&self) -> String;
 
     /// Whether `m` has choices to make. Called for every mod whenever a
     /// profile is shown, so it should only look for a file or two.

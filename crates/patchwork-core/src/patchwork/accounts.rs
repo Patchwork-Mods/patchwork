@@ -96,7 +96,7 @@ impl Patchwork {
         let title = self
             .account_kinds
             .get(&hook_id(hook.ext, needed))
-            .map_or(needed, |h| h.hook.title());
+            .map_or_else(|| needed.to_owned(), |h| h.hook.title());
         Ok(Some(tr!("sign-in-with", kind = title)))
     }
 

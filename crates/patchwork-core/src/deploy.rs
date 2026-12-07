@@ -189,8 +189,8 @@ pub trait Deployer: Send + Sync {
     /// The keys of its config that users can set for themselves, for each
     /// game. What they set replaces what the game definition says in
     /// [`DeployContext::config`].
-    fn settings(&self) -> &[SettingSpec] {
-        &[]
+    fn settings(&self) -> Vec<SettingSpec> {
+        Vec::new()
     }
 
     /// `mods` are in load order, with dependencies before the mods that need

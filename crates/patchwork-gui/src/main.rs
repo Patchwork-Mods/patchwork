@@ -1,6 +1,12 @@
 // Don't open a console window alongside the app on Windows release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+/// Formats one of the GUI's own messages (`gui.ftl`, which the window's
+/// scripts use too), like `patchwork_core::tr!`.
+macro_rules! tr {
+    ($($t:tt)*) => { patchwork_core::tr!(in $crate::i18n::GUI; $($t)*) };
+}
+
 mod accounts;
 mod blockers;
 mod changelog;
@@ -82,10 +88,7 @@ fn msg(e: impl Display + 'static) -> CmdError {
 fn lock_msg(handle: &AppHandle) -> impl Fn(patchwork_core::Error) -> CmdError + '_ {
     move |e| match e {
         patchwork_core::Error::NeedsDownload(pending) => {
-            let message = match pending.len() {
-                1 => "1 mod has to be downloaded from its page first".to_owned(),
-                n => format!("{n} mods have to be downloaded from their pages first"),
-            };
+            let message = tr!("needs-download", count = pending.len());
             let _ = handle.emit("patchwork://pending", pending);
             message.into()
         }
@@ -1236,9 +1239,10 @@ fn create_game(app: State<'_, App>, game: NewGame) -> CmdResult<()> {
     app.pw.add_game(def.clone()).map_err(msg)?;
     if let Some(path) = filled(game.install) {
         app.pw.set_game_path(&def.id, path.as_ref()).map_err(|e| {
-            format!(
-                "{} was added, but its install folder couldn't be set: {e}",
-                def.name
+            tr!(
+                "game-added-path-failed",
+                game = def.name.as_str(),
+                error = e.to_string()
             )
         })?;
     }
@@ -1597,7 +1601,7 @@ fn set_launch_option(app: State<'_, App>, game: String, option: String) -> CmdRe
         .pw
         .game_install(&game)
         .map_err(msg)?
-        .ok_or_else(|| format!("{game} hasn't been set up"))?;
+        .ok_or_else(|| tr!("game-not-set-up", game = game.as_str()))?;
     app.pw
         .set_game_install(
             &game,
@@ -2689,10 +2693,7 @@ async fn apply_cancellable(
                 warnings,
             }),
             Err(patchwork_core::Error::Cancelled) => Ok(Deployed::Cancelled { partway: true }),
-            Err(e) => Err(format!(
-                "deploy failed partway; what was done is recorded and can be undeployed: {e}"
-            )
-            .into()),
+            Err(e) => Err(tr!("deploy-failed-partway", error = e.to_string()).into()),
         }
     })
     .await
@@ -2745,7 +2746,7 @@ async fn apply_plan(handle: AppHandle, app: State<'_, App>) -> CmdResult<Deploye
         .lock()
         .unwrap()
         .take()
-        .ok_or("there's no undeploy waiting to be applied")?;
+        .ok_or_else(|| tr!("undeploy-nothing-waiting"))?;
     apply_cancellable(handle, plan, job.0.clone()).await
 }
 
@@ -2794,7 +2795,7 @@ async fn launch_game(
                     name,
                     ok: status.success(),
                     status: match status.code() {
-                        Some(code) => format!("exit code {code}"),
+                        Some(code) => tr!("launch-exit-code", code = code),
                         None => status.to_string(),
                     },
                     seconds: ran.as_secs(),
@@ -2811,23 +2812,31 @@ async fn launch_game(
     let started = started.map_err(msg)?;
     // only for the profile overview, so not worth failing over
     let _ = app.pw.mark_played(&r);
-    let how = match &launch.via {
-        Via::Steam { .. } => " through Steam".to_owned(),
-        Via::Direct => String::new(),
-        Via::Proton { .. } => " with Proton".to_owned(),
-        Via::Wine { .. } => " with Wine".to_owned(),
-        Via::Runner { name } => format!(" with {name}"),
-        Via::Java { .. } => " with Java".to_owned(),
+    let (via, runner) = match &launch.via {
+        Via::Steam { .. } => ("steam", ""),
+        Via::Direct => ("direct", ""),
+        Via::Proton { .. } => ("proton", ""),
+        Via::Wine { .. } => ("wine", ""),
+        Via::Runner { name } => ("runner", name.as_str()),
+        Via::Java { .. } => ("java", ""),
     };
-    let mut said = format!("Started {name}{how}");
-    if !started.added_overrides.is_empty() {
-        said.push_str(&format!(
-            ", after telling Wine to load its own {}",
-            started.added_overrides.join(", ")
-        ));
-    }
+    let mut said = match started.added_overrides.is_empty() {
+        true => tr!(
+            "launch-started",
+            name = name.as_str(),
+            via = via,
+            runner = runner
+        ),
+        false => tr!(
+            "launch-started-overrides",
+            name = name.as_str(),
+            via = via,
+            runner = runner,
+            dlls = patchwork_core::i18n::and_list(&started.added_overrides)
+        ),
+    };
     if launch.needs_steam() && launch::steam_running() == Some(false) {
-        said.push_str("; Steam doesn't look to be running, and the game may need it");
+        said = tr!("launch-no-steam", started = said);
     }
     Ok(said)
 }
@@ -3016,7 +3025,7 @@ async fn accept_link(handle: &AppHandle, link: &tauri::Url) -> LinkEvent {
     };
     let linked = match app.pw.link_file(link.as_str()).await {
         Ok(Some(linked)) => linked,
-        Ok(None) => return failed(None, format!("patchwork doesn't know what {link} is for")),
+        Ok(None) => return failed(None, tr!("link-unknown", link = link.as_str())),
         Err(e) => return failed(None, e.to_string()),
     };
     let _ = handle.emit(
@@ -3204,7 +3213,9 @@ fn set_theme_prefs(app: State<'_, App>, prefs: themes::ThemePrefs) -> CmdResult<
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Followed {
-    /// Why no notification would come, if one wouldn't.
+    /// Why no notification would come, if one wouldn't: `daemon` (it
+    /// isn't installed), `check` (the update check is off) or
+    /// `notifications` (they're off), as `mods-followed-unheard` takes it.
     unheard: Option<&'static str>,
 }
 
@@ -3226,11 +3237,11 @@ fn set_followed(
         .map_err(msg)?
         .is_none()
     {
-        Some("the background daemon isn't installed")
+        Some("daemon")
     } else if !settings.on() || updates.enabled == Some(false) {
-        Some("the background update check is off")
+        Some("check")
     } else if !updates.notifies() {
-        Some("update notifications are off")
+        Some("notifications")
     } else {
         None
     };

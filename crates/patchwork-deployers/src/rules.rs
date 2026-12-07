@@ -73,23 +73,21 @@ use serde::Deserialize;
 /// use it get those too.
 pub struct RulesDeployer;
 
-const UNMATCHED: SettingSpec = SettingSpec::new(
-    "unmatched",
-    "Files no rule matches",
-    SettingKind::Choice {
-        choices: &[
-            Choice {
-                value: "warn",
-                label: "Leave them out and warn",
-            },
-            Choice {
-                value: "error",
-                label: "Stop the deploy",
-            },
-        ],
-    },
-)
-.help("What to do with files in mods that the game's rules don't say where to put.");
+const UNMATCHED: &str = "unmatched";
+
+fn unmatched_setting() -> SettingSpec {
+    SettingSpec::new(
+        UNMATCHED,
+        tr!("rules-unmatched-setting"),
+        SettingKind::Choice {
+            choices: vec![
+                Choice::new("warn", tr!("rules-unmatched-warn")),
+                Choice::new("error", tr!("rules-unmatched-error")),
+            ],
+        },
+    )
+    .help(tr!("rules-unmatched-help"))
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -484,7 +482,11 @@ impl RulesDeployer {
                 Outcome::Skip => {}
                 Outcome::Unmatched => {
                     if setup.unmatched == Unmatched::Error {
-                        return Err(self.error(format!("no rule for {} in `{}`", file.rel, m.name)));
+                        return Err(self.error(tr!(
+                            "rules-unmatched",
+                            path = file.rel.as_str(),
+                            name = m.name.as_str()
+                        )));
                     }
                     unmatched.push(file.rel.as_str());
                 }
@@ -496,10 +498,11 @@ impl RulesDeployer {
                 .push(unmatched_warning(&m.name, &unmatched, used));
         }
         if outside > 0 {
-            desired.warnings.push(format!(
-                "left out {outside} file(s) of `{}` that aren't inside its top folder `{}`",
-                m.name,
-                top.join("/")
+            desired.warnings.push(tr!(
+                "rules-outside-top",
+                count = outside,
+                name = m.name.as_str(),
+                top = top.join("/")
             ));
         }
         Ok(())
@@ -519,20 +522,12 @@ impl RulesDeployer {
 /// something the game loads, so the warning says that.
 fn unmatched_warning(mod_name: &str, files: &[&str], used: usize) -> String {
     const SHOWN: usize = 3;
-    let mut list = files[..files.len().min(SHOWN)].join(", ");
-    if files.len() > SHOWN {
-        list.push_str(&format!(" and {} more", files.len() - SHOWN));
-    }
-    match (files.len(), used) {
-        (1, 0) => format!(
-            "nothing in `{mod_name}` goes in the game: no rule for {list}; it may be a tool to run on its own"
-        ),
-        (n, 0) => format!(
-            "nothing in `{mod_name}` goes in the game: no rule for any of its {n} files ({list}); it may be a tool to run on its own"
-        ),
-        (1, _) => format!("no rule for {list} in `{mod_name}`; skipped it"),
-        (n, _) => format!("no rule for {n} files in `{mod_name}` ({list}); skipped them"),
-    }
+    let list = patchwork_core::i18n::and_list_more(files, SHOWN);
+    let id = match used {
+        0 => "rules-unmatched-all",
+        _ => "rules-unmatched-some",
+    };
+    tr!(id, name = mod_name, count = files.len(), files = list)
 }
 
 impl CompiledRoot {
@@ -546,9 +541,10 @@ impl CompiledRoot {
             .iter()
             .find(|f| self.unless.is_match(f.rel.as_str()))
         {
-            warnings.push(format!(
-                "`{}` has {}, which patchwork can't handle yet; deployed its files as packed",
-                m.name, file.rel
+            warnings.push(tr!(
+                "rules-unless",
+                name = m.name.as_str(),
+                path = file.rel.as_str()
             ));
             return Vec::new();
         }
@@ -574,10 +570,10 @@ impl CompiledRoot {
             .collect();
         if tops.len() > 1 {
             let names: Vec<_> = tops.iter().map(|t| format!("`{}`", t.join("/"))).collect();
-            warnings.push(format!(
-                "`{}` could start at any of {}; deployed its files as packed",
-                m.name,
-                names.join(", ")
+            warnings.push(tr!(
+                "rules-many-tops",
+                name = m.name.as_str(),
+                folders = patchwork_core::i18n::or_list(&names)
             ));
             return Vec::new();
         }
@@ -684,8 +680,8 @@ impl Deployer for RulesDeployer {
         "rules"
     }
 
-    fn settings(&self) -> &[SettingSpec] {
-        &[UNMATCHED]
+    fn settings(&self) -> Vec<SettingSpec> {
+        vec![unmatched_setting()]
     }
 
     fn config_files(&self, ctx: &DeployContext<'_>) -> Result<Vec<ConfigDef>> {

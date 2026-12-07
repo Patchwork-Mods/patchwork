@@ -89,10 +89,7 @@ async fn check_file(url: &str) -> Result<Option<String>> {
             result,
         })?;
     if patchwork_core::is_web_page(&response) {
-        return Err(error(format!(
-            "{url} is a web page, not a file; link to the file itself (if it's a folder, \
-             open it and copy the link to the file you want)"
-        )));
+        return Err(error(tr!("url-web-page", url = url)));
     }
     Ok(response
         .headers()
@@ -118,11 +115,10 @@ async fn resolve_hosted(hosted: HostLink) -> Result<ResolvedMod> {
         Some(file) => (stem(&file).to_owned(), file.clone(), format_of(&file)),
         None => {
             let format = hosted.format().ok_or_else(|| {
-                error(format!(
-                    "{} won't let patchwork see what file {} is; download it yourself and \
-                     add it as a local file",
-                    hosted.host_name(),
-                    hosted.link
+                error(tr!(
+                    "url-hidden-file",
+                    host = hosted.host_name(),
+                    link = hosted.link.as_str()
                 ))
             })?;
             // the last part of a page's link is usually the file's title
@@ -134,7 +130,7 @@ async fn resolve_hosted(hosted: HostLink) -> Result<ResolvedMod> {
         }
     };
     if name.is_empty() {
-        return Err(error(format!("couldn't tell what file {} is", hosted.link)));
+        return Err(error(tr!("url-unknown-file", link = hosted.link.as_str())));
     }
     let artifact = ArtifactLocation::Source {
         file: hosted.link.clone(),
@@ -156,16 +152,16 @@ impl Source for UrlSource {
         version: Option<&str>,
     ) -> Result<ResolvedMod> {
         if version.is_some() {
-            return Err(error("direct downloads don't have versions".to_owned()));
+            return Err(error(tr!("url-no-versions")));
         }
         if !(id.starts_with("https://") || id.starts_with("http://")) {
-            return Err(error(format!("`{id}` isn't an http(s) URL")));
+            return Err(error(tr!("url-not-http", id = id)));
         }
         if let Some(folder) = ctx.links.folder(id) {
-            return Err(error(format!(
-                "{} is a folder on {}; add one of the files in it instead",
-                folder.link,
-                folder.host_name()
+            return Err(error(tr!(
+                "url-folder",
+                link = folder.link.as_str(),
+                host = folder.host_name()
             )));
         }
         if let Some(hosted) = ctx.links.find(id) {
@@ -174,7 +170,7 @@ impl Source for UrlSource {
         let artifact = ArtifactLocation::Url { url: id.to_owned() };
         let mut file_name = artifact.file_name();
         if stem(&file_name).is_empty() {
-            return Err(error(format!("{id} doesn't end in a file name")));
+            return Err(error(tr!("url-no-file-name", id = id)));
         }
         // The server's name for the file, which can say more than the
         // link's (GitHub's `.../archive/refs/heads/main.zip` is
@@ -188,11 +184,10 @@ impl Source for UrlSource {
     }
 
     async fn download(&self, ctx: &SourceContext<'_>, _id: &str, file: &str) -> Result<Download> {
-        let hosted = ctx.links.find(file).ok_or_else(|| {
-            error(format!(
-                "no file host patchwork knows has {file} any more; add the mod again"
-            ))
-        })?;
+        let hosted = ctx
+            .links
+            .find(file)
+            .ok_or_else(|| error(tr!("url-host-gone", file = file)))?;
         let needs_user = || Download::NeedsUser {
             page: hosted.link.clone(),
         };

@@ -6,6 +6,7 @@
 //! Sources and deployers list the settings they take as [`SettingSpec`]s, so
 //! frontends can show a form for them without knowing anything about them.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -17,24 +18,25 @@ use crate::i18n::{and_list, or_list};
 use crate::paths::Paths;
 use crate::{Error, Result, fsutil, tr};
 
-/// A setting a source or deployer takes.
+/// A setting a source or deployer takes. Its label and help are in the
+/// language in use, so specs are made when they're asked for.
 ///
 /// ```
 /// # use patchwork_core::settings::{SettingKind, SettingSpec};
-/// const API_KEY: SettingSpec = SettingSpec::new("api_key", "API key", SettingKind::Secret)
+/// let api_key = SettingSpec::new("api_key", "API key", SettingKind::Secret)
 ///     .help("Needed for anything but searching.")
 ///     .link("https://example.com/api-keys")
 ///     .env("EXAMPLE_API_KEY");
 /// ```
-#[derive(Debug, Clone, Copy, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct SettingSpec {
     pub key: &'static str,
-    pub label: &'static str,
+    pub label: Cow<'static, str>,
     #[serde(flatten)]
     pub kind: SettingKind,
     /// A sentence or two on what it's for.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub help: Option<&'static str>,
+    pub help: Option<Cow<'static, str>>,
     /// A page that helps with it, such as where to get an API key.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub link: Option<&'static str>,
@@ -43,7 +45,7 @@ pub struct SettingSpec {
     pub env: Option<&'static str>,
 }
 
-#[derive(Debug, Clone, Copy, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum SettingKind {
     Text,
@@ -53,23 +55,32 @@ pub enum SettingKind {
     Bool,
     /// One of a few strings.
     Choice {
-        choices: &'static [Choice],
+        choices: Vec<Choice>,
     },
     /// A file or folder.
     Path,
 }
 
-#[derive(Debug, Clone, Copy, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Choice {
     pub value: &'static str,
-    pub label: &'static str,
+    pub label: Cow<'static, str>,
+}
+
+impl Choice {
+    pub fn new(value: &'static str, label: impl Into<Cow<'static, str>>) -> Self {
+        Choice {
+            value,
+            label: label.into(),
+        }
+    }
 }
 
 impl SettingSpec {
-    pub const fn new(key: &'static str, label: &'static str, kind: SettingKind) -> Self {
+    pub fn new(key: &'static str, label: impl Into<Cow<'static, str>>, kind: SettingKind) -> Self {
         SettingSpec {
             key,
-            label,
+            label: label.into(),
             kind,
             help: None,
             link: None,
@@ -77,17 +88,17 @@ impl SettingSpec {
         }
     }
 
-    pub const fn help(mut self, help: &'static str) -> Self {
-        self.help = Some(help);
+    pub fn help(mut self, help: impl Into<Cow<'static, str>>) -> Self {
+        self.help = Some(help.into());
         self
     }
 
-    pub const fn link(mut self, link: &'static str) -> Self {
+    pub fn link(mut self, link: &'static str) -> Self {
         self.link = Some(link);
         self
     }
 
-    pub const fn env(mut self, var: &'static str) -> Self {
+    pub fn env(mut self, var: &'static str) -> Self {
         self.env = Some(var);
         self
     }
@@ -120,7 +131,7 @@ impl SettingSpec {
         Err(Error::invalid(tr!(
             "setting-wrong",
             value = shown,
-            label = self.label,
+            label = self.label.as_ref(),
             should = wanted
         )))
     }
@@ -254,10 +265,10 @@ fn file_path(paths: &Paths) -> PathBuf {
 impl Settings {
     /// Reads the settings of the sources with `specs`, by source id. Env
     /// vars come first, then the keychain, then `settings.toml`.
-    pub(crate) fn load(paths: &Paths, specs: &BTreeMap<&str, &[SettingSpec]>) -> Result<Self> {
+    pub(crate) fn load(paths: &Paths, specs: &BTreeMap<&str, Vec<SettingSpec>>) -> Result<Self> {
         let file: SettingsFile = fsutil::read_toml(&file_path(paths))?.unwrap_or_default();
         let mut settings = Settings::default();
-        for (&source, &specs) in specs {
+        for (&source, specs) in specs {
             let mut resolved = Resolved::default();
             let saved = file.sources.get(source);
             for spec in specs {
@@ -275,7 +286,7 @@ impl Settings {
                             settings.problems.push(tr!(
                                 "setting-keychain",
                                 owner = source.to_string(),
-                                label = spec.label,
+                                label = spec.label.as_ref(),
                                 error = e.to_string()
                             ));
                             None
@@ -318,7 +329,7 @@ impl Settings {
             .map(|spec| {
                 let value = resolved.and_then(|r| r.values.get(spec.key));
                 SettingState {
-                    spec: *spec,
+                    spec: spec.clone(),
                     value: value
                         .filter(|_| !matches!(spec.kind, SettingKind::Secret))
                         .cloned(),

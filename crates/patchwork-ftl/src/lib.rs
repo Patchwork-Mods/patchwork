@@ -56,6 +56,16 @@
 //! deployed in its place, so it's the game's own again when the mod is
 //! taken out, and a game update is rolled back the next time it's deployed.
 
+use patchwork_core::i18n::{Catalog, DEFAULT};
+
+/// The FTL extension's own messages, in `locales/<language>/ftl.ftl`.
+pub static MESSAGES: Catalog = &[(DEFAULT, include_str!("../locales/en-US/ftl.ftl"))];
+
+/// Formats one of [`MESSAGES`], like `patchwork_core::tr!`.
+macro_rules! tr {
+    ($($t:tt)*) => { patchwork_core::tr!(in $crate::MESSAGES; $($t)*) };
+}
+
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{BufReader, Write as _};
@@ -274,13 +284,9 @@ impl Deployer for FtlDeployer {
         if mods.is_empty() {
             return Ok(desired);
         }
-        let (rel, base) = locate(&build.game).ok_or_else(|| {
-            self.error(
-                "the game's ftl.dat wasn't found; only FTL 1.6 and later are supported".to_owned(),
-            )
-        })?;
+        let (rel, base) = locate(&build.game).ok_or_else(|| self.error(tr!("ftl-no-dat")))?;
         build.reporter.report(Event::Building {
-            step: "reading ftl.dat".to_owned(),
+            step: tr!("ftl-reading-dat"),
         });
         let index = pkg::read_index(&mut BufReader::new(File::open(&base).at(&base)?))
             .map_err(|e| Error::parse(&base, e))?;
@@ -316,10 +322,9 @@ impl Deployer for FtlDeployer {
                 rollbacks.push((m.name.clone(), patches));
             }
             if !code && !has_patches && !entries.iter().any(|(rel, _)| installed(rel)) {
-                desired.warnings.push(format!(
-                    "{} has no data/, audio/, fonts/ or img/ folder, so nothing from it is deployed",
-                    m.name
-                ));
+                desired
+                    .warnings
+                    .push(tr!("ftl-nothing", name = m.name.as_str()));
             }
         }
         build.reporter.report(Event::Building {
@@ -371,9 +376,11 @@ impl FtlDeployer {
     ) -> Result<()> {
         let rel = RelPath::new(LINUX_SCRIPT).unwrap();
         let Some(path) = build.game.original(&rel) else {
-            desired.warnings.push(format!(
-                "{mod_name}: the game has no {LINUX_SCRIPT} script to load {so} from; \
-                 start FTL.amd64 with LD_PRELOAD={so}"
+            desired.warnings.push(tr!(
+                "ftl-no-script",
+                name = mod_name.as_str(),
+                script = LINUX_SCRIPT,
+                library = so
             ));
             return Ok(());
         };
@@ -418,11 +425,14 @@ impl FtlDeployer {
         }
         if platform != Some(Platform::Windows) {
             for (mod_name, _) in rollbacks {
-                desired.warnings.push(format!(
-                    "{mod_name} rolls back the Windows game, but this copy of FTL is for {}, \
-                     so it isn't used",
-                    platform.map_or("another system", Platform::name)
-                ));
+                desired.warnings.push(match platform {
+                    Some(platform) => tr!(
+                        "ftl-rollback-unused",
+                        name = mod_name.as_str(),
+                        system = platform.name()
+                    ),
+                    None => tr!("ftl-rollback-unused-other", name = mod_name.as_str()),
+                });
             }
             return Ok(());
         }
@@ -455,7 +465,11 @@ impl FtlDeployer {
                 }
                 if made.is_none() && patch.applies_to(&exe) {
                     build.reporter.report(Event::Building {
-                        step: format!("rolling {WINDOWS_EXE} back with {}", file.rel.file_name()),
+                        step: tr!(
+                            "ftl-rolling-back",
+                            exe = WINDOWS_EXE,
+                            patch = file.rel.file_name()
+                        ),
                     });
                     made = Some(
                         patch
@@ -474,17 +488,20 @@ impl FtlDeployer {
                 });
                 return Ok(());
             }
-            desired.warnings.push(format!(
-                "{mod_name}: none of its patches is for this {WINDOWS_EXE}, so it wasn't \
-                 rolled back to FTL 1.6.9"
+            desired.warnings.push(tr!(
+                "ftl-no-rollback-patch",
+                name = mod_name.as_str(),
+                exe = WINDOWS_EXE
             ));
         }
         if rollbacks.is_empty()
             && let Some(hyperspace) = hyperspace
         {
-            desired.warnings.push(format!(
-                "{hyperspace} needs FTL 1.6.9 on Windows, and this {WINDOWS_EXE} isn't it; \
-                 add the rollback as a mod from {ROLLBACK_URL} to deploy 1.6.9 in its place"
+            desired.warnings.push(tr!(
+                "ftl-needs-rollback",
+                name = hyperspace.as_str(),
+                exe = WINDOWS_EXE,
+                url = ROLLBACK_URL
             ));
         }
         Ok(())
@@ -568,20 +585,19 @@ fn code(
         && !versions.is_empty()
         && !versions.iter().any(|v| v == game)
     {
-        desired.warnings.push(format!(
-            "{} has Hyperspace for FTL {}, but this is FTL {game}",
-            m.name,
-            versions.join(" and ")
+        desired.warnings.push(tr!(
+            "ftl-hyperspace-version",
+            name = m.name.as_str(),
+            versions = patchwork_core::i18n::or_list(&versions),
+            version = game.to_string()
         ));
     }
     if let (Some(platform), Some(other), false) = (platform, other, placed) {
-        desired.warnings.push(format!(
-            "{} has code for {}, but this copy of FTL is for {}, so it won't load; \
-             add the mod's {} download instead",
-            m.name,
-            other.name(),
-            platform.name(),
-            platform.name()
+        desired.warnings.push(tr!(
+            "ftl-other-system",
+            name = m.name.as_str(),
+            other = other.name(),
+            system = platform.name()
         ));
     }
     placed

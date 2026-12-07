@@ -603,7 +603,7 @@ impl Patchwork {
     }
 
     /// Sources that take settings, as `(id, name)`.
-    pub fn configurable_sources(&self) -> Vec<(&str, &str)> {
+    pub fn configurable_sources(&self) -> Vec<(&str, String)> {
         self.sources
             .iter()
             .filter(|(_, s)| !s.settings().is_empty())
@@ -613,7 +613,7 @@ impl Patchwork {
 
     pub fn source_settings(&self, source: &str) -> Result<Vec<SettingState>> {
         let specs = self.source(source)?.settings();
-        Ok(self.settings().states(source, specs))
+        Ok(self.settings().states(source, &specs))
     }
 
     /// Sets one of a source's settings, or clears it if `value` is `None`.
@@ -626,7 +626,8 @@ impl Patchwork {
         value: Option<toml::Value>,
     ) -> Result<Option<Origin>> {
         let found = self.source(source)?;
-        let spec = SettingSpec::find(found.settings(), found.name(), key)?;
+        let specs = found.settings();
+        let spec = SettingSpec::find(&specs, &found.name(), key)?;
         let origin = Settings::save(&self.paths, source, spec, value)?;
         let settings = Settings::load(&self.paths, &source_specs(&self.sources))?;
         *self.settings.write().unwrap() = Arc::new(settings);
@@ -708,7 +709,7 @@ impl Patchwork {
             });
         let specs = self.deployer(&def.deployer.kind)?.settings();
         for (key, value) in &deployer {
-            SettingSpec::find(specs, &format!("{}'s deployer", def.name), key)?.check(value)?;
+            SettingSpec::find(&specs, &format!("{}'s deployer", def.name), key)?.check(value)?;
         }
         let saved = self.game_install(game)?;
         // What's already saved isn't checked: a definition changing shouldn't
@@ -818,14 +819,14 @@ impl Patchwork {
         Ok(self
             .deployer(&def.deployer.kind)?
             .settings()
-            .iter()
+            .into_iter()
             .map(|spec| SettingState {
-                spec: *spec,
                 value: set.get(spec.key).cloned(),
                 default: def.deployer.config.get(spec.key).cloned(),
                 origin: set.get(spec.key).map(|_| Origin::File),
                 suggestions: Vec::new(),
                 automatic: None,
+                spec,
             })
             .collect())
     }
@@ -2130,7 +2131,7 @@ impl Patchwork {
     }
 
     /// The orders `source` can sort search results in.
-    pub fn search_sorts(&self, source: &str) -> Result<&[SearchSort]> {
+    pub fn search_sorts(&self, source: &str) -> Result<Vec<SearchSort>> {
         Ok(self.source(source)?.search_sorts())
     }
 
@@ -2169,7 +2170,7 @@ impl Patchwork {
         let sorts = source.search_sorts();
         let sort = match &query.sort {
             None => None,
-            Some(wanted) => match SearchSort::find(sorts, wanted) {
+            Some(wanted) => match SearchSort::find(&sorts, wanted) {
                 Some(sort) => Some(sort.id.to_string()),
                 None => {
                     let ids: Vec<_> = sorts.iter().map(|s| &*s.id).collect();
@@ -4361,7 +4362,7 @@ fn load_registry(
     Ok(registry)
 }
 
-fn source_specs(sources: &BTreeMap<String, Arc<dyn Source>>) -> BTreeMap<&str, &[SettingSpec]> {
+fn source_specs(sources: &BTreeMap<String, Arc<dyn Source>>) -> BTreeMap<&str, Vec<SettingSpec>> {
     sources
         .iter()
         .map(|(id, s)| (id.as_str(), s.settings()))

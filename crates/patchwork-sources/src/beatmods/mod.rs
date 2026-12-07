@@ -45,7 +45,7 @@ use patchwork_core::versions::{VersionInfo, Versions};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
-mod assets;
+pub(crate) mod assets;
 
 pub use assets::BeatModsAssets;
 
@@ -294,12 +294,9 @@ struct Config<'a> {
 
 fn config<'a>(ctx: &SourceContext<'a>) -> Result<Config<'a>> {
     let table = ctx.config;
-    let game = table.and_then(|t| t.get("game")?.as_str()).ok_or_else(|| {
-        error(format!(
-            "{} has no BeatMods game (`[sources.beatmods] game`)",
-            ctx.game.name
-        ))
-    })?;
+    let game = table
+        .and_then(|t| t.get("game")?.as_str())
+        .ok_or_else(|| error(tr!("beatmods-not-for-game", game = ctx.game.name.as_str())))?;
     let platforms = match table.and_then(|t| t.get("platforms")?.as_array()) {
         Some(list) => list.iter().filter_map(|p| p.as_str()).collect(),
         None => PLATFORMS.to_vec(),
@@ -357,7 +354,7 @@ async fn find_json<T: DeserializeOwned + Send + Sync + 'static>(
         .map_err(reqwest_error)?;
     let found: Arc<T> = Arc::new(
         serde_json::from_str(&text)
-            .map_err(|e| error(format!("BeatMods sent something unexpected for {url}: {e}")))?,
+            .map_err(|e| error(tr!("beatmods-unexpected", url = url, error = e.to_string())))?,
     );
     KNOWN
         .lock()
@@ -423,8 +420,7 @@ fn find_number(entries: &[Entry], id: &str) -> Option<u64> {
 
 async fn find(config: &Config<'_>, id: &str) -> Result<Arc<ProjectPage>> {
     let all = list(config, None).await?;
-    let number =
-        find_number(&all, id).ok_or_else(|| error(format!("there's no mod `{id}` on BeatMods")))?;
+    let number = find_number(&all, id).ok_or_else(|| error(tr!("beatmods-no-mod", id = id)))?;
     project(number).await
 }
 
@@ -460,32 +456,43 @@ fn pick<'p>(
     if let Some(wanted) = wanted {
         // A pinned version that's for another game version is still what
         // was asked for; that shows up as an issue.
-        return allowed()
-            .find(|v| v.semver == wanted)
-            .ok_or_else(|| error(format!("{name} has no version {wanted} on BeatMods")));
+        return allowed().find(|v| v.semver == wanted).ok_or_else(|| {
+            error(tr!(
+                "beatmods-no-version",
+                name = name.as_str(),
+                version = wanted
+            ))
+        });
     }
     let Some(gv) = game_version else {
-        return newest(allowed()).ok_or_else(|| error(format!("{name} has no versions")));
+        return newest(allowed())
+            .ok_or_else(|| error(tr!("beatmods-no-versions", name = name.as_str())));
     };
     newest(allowed().filter(|v| v.supports(gv))).ok_or_else(|| {
-        let latest = newest(allowed()).map(|v| {
-            let versions = v.game_list();
-            match versions.is_empty() {
-                true => format!(" (its newest is {})", v.semver),
-                false => format!(
-                    " (its newest, {}, is for {})",
-                    v.semver,
-                    versions.join(", ")
-                ),
-            }
-        });
-        patchwork_core::Error::no_fit(
-            ID,
-            format!(
-                "{name} has no version for {game} {gv} yet{}",
-                latest.unwrap_or_default()
+        let message = match newest(allowed()) {
+            None => tr!(
+                "beatmods-no-fit",
+                name = name.as_str(),
+                game = game,
+                version = gv
             ),
-        )
+            Some(v) if v.game_list().is_empty() => tr!(
+                "beatmods-no-fit-newest",
+                name = name.as_str(),
+                game = game,
+                version = gv,
+                newest = v.semver.as_str()
+            ),
+            Some(v) => tr!(
+                "beatmods-no-fit-newest-for",
+                name = name.as_str(),
+                game = game,
+                version = gv,
+                newest = v.semver.as_str(),
+                versions = patchwork_core::i18n::and_list(&v.game_list())
+            ),
+        };
+        patchwork_core::Error::no_fit(ID, message)
     })
 }
 
@@ -513,32 +520,26 @@ fn moddable(config: &Config<'_>, entries: &[Entry]) -> Option<(String, usize)> {
 /// [`moddable`]). Only the user can change the game's version, through
 /// Steam, so it's cleared by trying again.
 fn no_mods_for(game: &str, gv: &str, best: Option<(&str, usize)>) -> patchwork_core::Error {
-    let message = format!("{game} {gv} has no mods on BeatMods yet");
-    let title = format!("No mods for {game} {gv} yet");
-    let wait = "mods only work on the game version they're made for, so after an update it \
-                takes a while for them to catch up";
+    let title = tr!("beatmods-no-mods-title", game = game, version = gv);
     let (message, detail) = match best {
         Some((best, count)) => (
-            format!(
-                "{message}; switch to {best}, the newest version most mods are for, under \
-                 Betas in the game's properties in Steam"
+            tr!(
+                "beatmods-no-mods-switch",
+                game = game,
+                version = gv,
+                best = best
             ),
-            format!(
-                "{game}'s {wait}, and BeatMods doesn't have any for {gv} yet. To use mods \
-                 now, switch to {best}, the newest version most of them are for ({count} \
-                 mods): in Steam, open {game}'s Properties, pick {best} under Betas, and \
-                 try again once it's downloaded. Steam won't update the game while it's on \
-                 that branch. Otherwise, wait for mods for {gv} to come out and try again \
-                 then."
+            tr!(
+                "beatmods-no-mods-switch-detail",
+                game = game,
+                version = gv,
+                best = best,
+                count = count
             ),
         ),
         None => (
-            message,
-            format!(
-                "{game}'s {wait}, and BeatMods doesn't have any for {gv} yet. Wait for \
-                 them to come out, or pick an older version under Betas in {game}'s \
-                 Properties in Steam, and try again."
-            ),
+            tr!("beatmods-no-mods", game = game, version = gv),
+            tr!("beatmods-no-mods-detail", game = game, version = gv),
         ),
     };
     patchwork_core::Error::blocked_by(
@@ -575,9 +576,10 @@ fn to_resolved(
         .iter()
         .map(|dep| {
             let id = names.get(&dep.project).cloned().ok_or_else(|| {
-                error(format!(
-                    "{} needs BeatMods' mod number {}, which couldn't be found",
-                    project.name_id, dep.project
+                error(tr!(
+                    "beatmods-missing-dependency",
+                    name = project.name_id.as_str(),
+                    number = dep.project.to_string()
                 ))
             })?;
             Ok(Dependency {
@@ -684,11 +686,13 @@ fn rank(project: &Project, text: &str) -> u8 {
 
 /// The orders a search of BeatMods' catalog can come in, which this sorts
 /// itself; mods and assets both offer them.
-pub(crate) static CATALOG_SORTS: [SearchSort; 3] = [
-    SearchSort::new("relevance", "Relevance", Some(SortBy::Relevance)),
-    SearchSort::new("updated", "Last updated", Some(SortBy::Updated)),
-    SearchSort::new("name", "Name", Some(SortBy::Name)),
-];
+pub(crate) fn catalog_sorts() -> Vec<SearchSort> {
+    vec![
+        SearchSort::new("relevance", tr!("sort-relevance"), Some(SortBy::Relevance)),
+        SearchSort::new("updated", tr!("sort-updated"), Some(SortBy::Updated)),
+        SearchSort::new("name", tr!("sort-name"), Some(SortBy::Name)),
+    ]
+}
 
 /// One page of `entries` that `query` asks for.
 fn search_page(config: &Config<'_>, entries: &[Entry], query: &SearchQuery) -> SearchPage {
@@ -736,8 +740,8 @@ impl Source for BeatMods {
         ID
     }
 
-    fn name(&self) -> &str {
-        "BeatMods"
+    fn name(&self) -> String {
+        "BeatMods".to_owned()
     }
 
     async fn resolve(
@@ -844,8 +848,8 @@ impl Source for BeatMods {
     }
 
     /// It sorts the whole catalog itself, so by anything it has.
-    fn search_sorts(&self) -> &[SearchSort] {
-        &CATALOG_SORTS
+    fn search_sorts(&self) -> Vec<SearchSort> {
+        catalog_sorts()
     }
 
     /// The game's categories on BeatMods.

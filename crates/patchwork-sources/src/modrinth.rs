@@ -209,12 +209,7 @@ fn default_project_types() -> Vec<String> {
 fn config(ctx: &SourceContext<'_>) -> Result<Config> {
     ctx.config
         .cloned()
-        .ok_or_else(|| {
-            error(format!(
-                "{} isn't on Modrinth (no [sources.modrinth] in its definition)",
-                ctx.game.id
-            ))
-        })?
+        .ok_or_else(|| error(tr!("modrinth-not-for-game", game = ctx.game.id.as_str())))?
         .try_into()
         .map_err(|e| error(format!("bad [sources.modrinth] for {}: {e}", ctx.game.id)))
 }
@@ -431,9 +426,10 @@ fn to_resolved(
         .find(|f| f.primary)
         .or(version.files.first())
         .ok_or_else(|| {
-            error(format!(
-                "version {} of {} has no files",
-                version.version_number, project.slug
+            error(tr!(
+                "modrinth-no-files",
+                version = version.version_number.as_str(),
+                name = project.slug.as_str()
             ))
         })?;
     // `required` ones are installed with it; `incompatible` ones are only
@@ -525,17 +521,17 @@ fn side(project_type: &str, client: Option<&str>, server: Option<&str>) -> Optio
     }
     let (id, name) = match (client?, server?) {
         ("required" | "optional", "unsupported") | ("required", "optional") => {
-            ("side:client", "Client-side")
+            ("side:client", "modrinth-side-client")
         }
         ("unsupported", "required" | "optional") | ("optional", "required") => {
-            ("side:server", "Server-side")
+            ("side:server", "modrinth-side-server")
         }
-        ("required", "required") => ("side:both", "Client and server"),
+        ("required", "required") => ("side:both", "modrinth-side-both"),
         _ => return None,
     };
     Some(Category {
         id: id.to_owned(),
-        name: name.to_owned(),
+        name: tr!(name),
     })
 }
 
@@ -583,17 +579,9 @@ fn check_version_picked(ctx: &SourceContext<'_>) -> Result<()> {
     let picked = ctx.env.and_then(|e| e.version.as_deref()).is_some();
     match ctx.game.env.get(EnvDefs::VERSION) {
         Some(axis) if !picked => Err(patchwork_core::Error::blocked(
-            format!(
-                "source `{ID}`: pick the profile's {} first, so the right files can be found",
-                axis.name
-            ),
-            format!("Pick a {} first", axis.name),
-            format!(
-                "Modrinth has files for each {0}, so there's no telling which of a mod's \
-                 files to use until the profile says which {0} it's for. Pick one in the \
-                 profile's settings.",
-                axis.name
-            ),
+            tr!("modrinth-pick-version", axis = axis.name.as_str()),
+            tr!("modrinth-pick-version-title", axis = axis.name.as_str()),
+            tr!("modrinth-pick-version-detail", axis = axis.name.as_str()),
             patchwork_core::fix::Fix::ProfileSettings,
         )),
         _ => Ok(()),
@@ -673,13 +661,15 @@ fn category(id: String) -> Category {
 }
 
 /// Modrinth's search indexes, by name.
-static SORTS: [SearchSort; 5] = [
-    SearchSort::new("relevance", "Relevance", Some(SortBy::Relevance)),
-    SearchSort::new("downloads", "Most downloaded", Some(SortBy::Downloads)),
-    SearchSort::rating("follows", "Most followed", "follows"),
-    SearchSort::new("updated", "Last updated", Some(SortBy::Updated)),
-    SearchSort::new("newest", "Newest", Some(SortBy::Newest)),
-];
+fn sorts() -> Vec<SearchSort> {
+    vec![
+        SearchSort::new("relevance", tr!("sort-relevance"), Some(SortBy::Relevance)),
+        SearchSort::new("downloads", tr!("sort-downloads"), Some(SortBy::Downloads)),
+        SearchSort::rating("follows", tr!("sort-follows"), "follows"),
+        SearchSort::new("updated", tr!("sort-updated"), Some(SortBy::Updated)),
+        SearchSort::new("newest", tr!("sort-newest"), Some(SortBy::Newest)),
+    ]
+}
 
 /// Which of the game's project `types` a search looks through: those of
 /// the query's kinds, if it says, or all of them.
@@ -771,8 +761,8 @@ impl Source for Modrinth {
         ID
     }
 
-    fn name(&self) -> &str {
-        "Modrinth"
+    fn name(&self) -> String {
+        "Modrinth".to_owned()
     }
 
     async fn resolve(
@@ -793,15 +783,21 @@ impl Source for Modrinth {
             (None, Some(wanted)) => {
                 get_json(&format!("{API}/project/{}/version/{wanted}", project.id))
                     .await
-                    .map_err(|_| error(format!("{} has no version {wanted}", project.slug)))?
+                    .map_err(|_| {
+                        error(tr!(
+                            "modrinth-no-version",
+                            name = project.slug.as_str(),
+                            version = wanted
+                        ))
+                    })?
             }
             (None, None) => {
                 return Err(patchwork_core::Error::no_fit(
                     ID,
-                    format!(
-                        "{} has no version for {}",
-                        project.slug,
-                        filter.describe(ctx.game)
+                    tr!(
+                        "modrinth-no-fit",
+                        name = project.slug.as_str(),
+                        what = filter.describe(ctx.game)
                     ),
                 ));
             }
@@ -933,8 +929,8 @@ impl Source for Modrinth {
         ]
     }
 
-    fn search_sorts(&self) -> &[SearchSort] {
-        &SORTS
+    fn search_sorts(&self) -> Vec<SearchSort> {
+        sorts()
     }
 
     /// Category ids are Modrinth's, e.g. `game-mechanics`.
@@ -1004,7 +1000,7 @@ async fn project(id: &str) -> Result<Project> {
     let url = format!("{API}/project/{id}");
     let response = send(&url).await?;
     if response.status() == reqwest::StatusCode::NOT_FOUND {
-        return Err(error(format!("there's no project `{id}`")));
+        return Err(error(tr!("modrinth-no-project", id = id)));
     }
     read_json(&url, response).await
 }

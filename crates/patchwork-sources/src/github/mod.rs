@@ -58,13 +58,14 @@ const SITE: &str = "https://github.com";
 /// showing its details and changelog doesn't use up the hourly allowance.
 const FRESH_FOR: Duration = Duration::from_secs(60);
 
-const TOKEN: SettingSpec = SettingSpec::new("token", "Access token", SettingKind::Secret)
-    .help(
-        "Optional. GitHub allows 60 requests an hour without one, and 5000 with \
-         one. A fine-grained token with no permissions is enough.",
-    )
-    .link("https://github.com/settings/personal-access-tokens/new")
-    .env("GITHUB_TOKEN");
+const TOKEN: &str = "token";
+
+fn token_setting() -> SettingSpec {
+    SettingSpec::new(TOKEN, tr!("github-token"), SettingKind::Secret)
+        .help(tr!("github-token-help"))
+        .link("https://github.com/settings/personal-access-tokens/new")
+        .env("GITHUB_TOKEN")
+}
 
 /// The first parts of github.com links that aren't users or organizations.
 const NOT_OWNERS: &[&str] = &[
@@ -147,14 +148,12 @@ impl<'a> ModId<'a> {
     fn parse(id: &'a str) -> Result<Self> {
         let mut parts = id.splitn(3, '/');
         let (Some(owner), Some(repo)) = (parts.next(), parts.next()) else {
-            return Err(error(format!(
-                "`{id}` isn't `owner/repo` or `owner/repo/file pattern`"
-            )));
+            return Err(error(tr!("github-bad-id", id = id)));
         };
         let pattern = parts.next().filter(|p| !p.is_empty());
         for name in [owner, repo] {
             if !is_name(name) {
-                return Err(error(format!("`{name}` in `{id}` isn't a GitHub name")));
+                return Err(error(tr!("github-bad-name", name = name, id = id)));
             }
         }
         Ok(ModId {
@@ -238,11 +237,11 @@ fn release<'a>(
         Some(tag) => releases
             .iter()
             .find(|r| r.tag_name == tag)
-            .ok_or_else(|| error(format!("{} has no release `{tag}`", id.repo()))),
+            .ok_or_else(|| error(tr!("github-no-release", repo = id.repo(), tag = tag))),
         None => newest(releases, id.pattern).ok_or_else(|| {
             error(match id.pattern {
-                Some(p) => format!("no release of {} has a file matching `{p}`", id.repo()),
-                None => format!("{} has no releases with files", id.repo()),
+                Some(p) => tr!("github-no-matching-release", repo = id.repo(), pattern = p),
+                None => tr!("github-no-releases", repo = id.repo()),
             })
         }),
     }
@@ -297,15 +296,17 @@ fn choices(id: &ModId<'_>, release: &Release) -> Vec<FileChoice> {
         .iter()
         .map(|asset| {
             let pattern = pattern::infer(&asset.name, &release.tag_name);
-            let later = match pattern.contains('*') {
-                true => format!("updates pick {pattern}"),
-                false => format!("updates pick files named exactly {pattern}"),
-            };
+            let wildcard = pattern.contains('*').to_string();
             FileChoice {
                 id: id.with(&pattern),
                 name: asset.name.clone(),
                 size: asset.size,
-                description: Some(format!("From {}; {later}", release.tag_name)),
+                description: Some(tr!(
+                    "github-file-from",
+                    tag = release.tag_name.as_str(),
+                    pattern = pattern.as_str(),
+                    wildcard = wildcard
+                )),
                 ..Default::default()
             }
         })
@@ -348,7 +349,7 @@ fn parse_link(url: &str) -> Option<String> {
 
 fn token(settings: Option<&toml::Table>) -> Option<&str> {
     settings?
-        .get(TOKEN.key)?
+        .get(TOKEN)?
         .as_str()
         .filter(|t| !t.trim().is_empty())
 }
@@ -375,7 +376,7 @@ async fn get_json<T: DeserializeOwned>(
         return Err(error(not_found()));
     }
     if status == reqwest::StatusCode::UNAUTHORIZED {
-        return Err(error("GitHub doesn't accept the access token"));
+        return Err(error(tr!("github-token-refused")));
     }
     if let Some(message) = rate_limited(&response) {
         return Err(error(message));
@@ -403,15 +404,10 @@ fn rate_limited(response: &reqwest::Response) -> Option<String> {
     let minutes = header("x-ratelimit-reset")
         .and_then(|r| r.parse::<i64>().ok())
         .map(|reset| (reset - Timestamp::now().as_second()).max(0) / 60 + 1);
-    let when = match minutes {
-        Some(1) => "in a minute".to_owned(),
-        Some(m) => format!("in {m} minutes"),
-        None => "later".to_owned(),
-    };
-    Some(format!(
-        "GitHub's limit on requests is used up; try again {when}, or set an access token \
-         (patchwork config set github.token) for a higher limit"
-    ))
+    Some(match minutes {
+        Some(m) => tr!("github-rate-limited", minutes = m),
+        None => tr!("github-rate-limited-later"),
+    })
 }
 
 type Releases = Arc<Vec<Release>>;
@@ -530,7 +526,7 @@ fn matches_text(summary: &ModSummary, text: &str) -> bool {
 }
 
 fn no_repo(id: &ModId<'_>) -> String {
-    format!("there's no GitHub repo {} (or it's private)", id.repo())
+    tr!("github-no-repo", repo = id.repo())
 }
 
 #[async_trait]
@@ -539,12 +535,12 @@ impl Source for GitHub {
         ID
     }
 
-    fn name(&self) -> &str {
-        "GitHub"
+    fn name(&self) -> String {
+        "GitHub".to_owned()
     }
 
-    fn settings(&self) -> &[SettingSpec] {
-        &[TOKEN]
+    fn settings(&self) -> Vec<SettingSpec> {
+        vec![token_setting()]
     }
 
     async fn check_settings(&self, settings: Option<&toml::Table>) -> Result<Option<String>> {
@@ -552,10 +548,10 @@ impl Source for GitHub {
             return Ok(None);
         }
         let user: User = get_json(settings, &format!("{API}/user"), || {
-            "GitHub doesn't know this token".to_owned()
+            tr!("github-unknown-token")
         })
         .await?;
-        Ok(Some(format!("Signed in as {}", user.login)))
+        Ok(Some(tr!("github-signed-in", user = user.login.as_str())))
     }
 
     async fn resolve(
@@ -569,19 +565,20 @@ impl Source for GitHub {
         let release = release(&releases, &id, version)?;
         if let Some(pattern) = id.pattern {
             let asset = pick_asset(release, pattern).ok_or_else(|| {
-                error(format!(
-                    "{} of {} has no file matching `{pattern}`",
-                    release.tag_name,
-                    id.repo()
+                error(tr!(
+                    "github-no-matching-file",
+                    tag = release.tag_name.as_str(),
+                    repo = id.repo(),
+                    pattern = pattern
                 ))
             })?;
             return Ok(to_resolved(&id, pattern, release, asset));
         }
         match release.assets.as_slice() {
-            [] => Err(error(format!(
-                "{} of {} has no files",
-                release.tag_name,
-                id.repo()
+            [] => Err(error(tr!(
+                "github-no-files",
+                tag = release.tag_name.as_str(),
+                repo = id.repo()
             ))),
             [only] => {
                 let pattern = pattern::infer(&only.name, &release.tag_name);
@@ -592,10 +589,10 @@ impl Source for GitHub {
                     .into_iter()
                     .map(|c| format!("{ID}:{}", c.id))
                     .collect();
-                Err(error(format!(
-                    "{}'s releases have more than one file, so say which: {}",
-                    id.repo(),
-                    ids.join(", ")
+                Err(error(tr!(
+                    "github-which-file",
+                    repo = id.repo(),
+                    ids = patchwork_core::i18n::or_list(&ids)
                 )))
             }
         }
@@ -699,13 +696,12 @@ impl Source for GitHub {
 
     /// Only the mods the game lists can be searched, so only games that
     /// list some offer it.
-    fn search_sorts(&self) -> &[SearchSort] {
-        static SORTS: [SearchSort; 1] = [SearchSort::new(
+    fn search_sorts(&self) -> Vec<SearchSort> {
+        vec![SearchSort::new(
             "relevance",
-            "Relevance",
+            tr!("sort-relevance"),
             Some(SortBy::Relevance),
-        )];
-        &SORTS
+        )]
     }
 
     /// The mods the game lists, in its order, that have every word of the

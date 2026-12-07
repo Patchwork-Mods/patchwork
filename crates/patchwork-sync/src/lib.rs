@@ -40,6 +40,16 @@
 //! Write access can't be taken back from a document, so removing a friend
 //! moves everyone else to a new one (see [`moves`]).
 
+use patchwork_core::i18n::{Catalog, DEFAULT};
+
+/// Syncing's own messages, in `locales/<language>/sync.ftl`.
+pub static MESSAGES: Catalog = &[(DEFAULT, include_str!("../locales/en-US/sync.ftl"))];
+
+/// Formats one of [`MESSAGES`], like `patchwork_core::tr!`.
+macro_rules! tr {
+    ($($t:tt)*) => { patchwork_core::tr!(in $crate::MESSAGES; $($t)*) };
+}
+
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
@@ -437,9 +447,7 @@ impl Node {
         let doc = match self.synced_profile(profile)? {
             Some(synced) => {
                 if writable && !synced.writable {
-                    bail!(
-                        "this machine only follows the profile, so it can't let others change it"
-                    );
+                    bail!(tr!("sync-follower-cant-share"));
                 }
                 self.open(&synced).await?
             }
@@ -469,18 +477,17 @@ impl Node {
     /// is deployed. Linked computers' profiles arrive in the background,
     /// while [`Node::run`] runs.
     pub async fn join(&self, pw: &Patchwork, ticket: &str, timeout: Duration) -> Result<Joined> {
-        let ticket: DocTicket = ticket.trim().parse().context("that isn't a sync ticket")?;
+        let ticket: DocTicket = ticket
+            .trim()
+            .parse()
+            .with_context(|| tr!("sync-not-a-ticket"))?;
         let writable = matches!(ticket.capability.kind(), CapabilityKind::Write);
         let (doc, events) = self.docs.import_and_subscribe(ticket).await?;
         let doc = self.keep(doc).await?;
         wait_for_sync(events, timeout).await;
         let entries = self.read_entries(&doc).await?;
         if entries.is_empty() {
-            bail!(
-                "nothing arrived from the other computer within {}s; \
-                 check that it's still sharing and try again",
-                timeout.as_secs()
-            );
+            bail!(tr!("sync-nothing-arrived", seconds = timeout.as_secs()));
         }
         if entries.contains_key(DEVICES) {
             return self.join_devices(pw, doc, &entries).await;
@@ -504,7 +511,7 @@ impl Node {
         let mut list = read_list(&self.dir)?;
         let id = doc.id().to_string();
         if list.devices.as_ref().is_some_and(|d| *d != id) {
-            bail!("this computer is already linked to others; unlink it first");
+            bail!(tr!("sync-already-linked"));
         }
         list.devices = Some(id);
         self.save_list(&list)?;
@@ -522,7 +529,7 @@ impl Node {
     /// on any others as they are, but linked computers no longer pick it up.
     pub async fn leave(&self, pw: &Patchwork, profile: &ProfileRef) -> Result<()> {
         let Some(synced) = self.synced_profile(profile)? else {
-            bail!("that profile isn't synced");
+            bail!(tr!("sync-not-synced"));
         };
         self.drop_doc(Watched::Profile(profile.uuid), synced.namespace()?)
             .await?;
@@ -567,7 +574,7 @@ impl Node {
     pub async fn unlink_devices(&self) -> Result<()> {
         let mut list = read_list(&self.dir)?;
         let Some(id) = list.devices.take() else {
-            bail!("this computer isn't linked to any others");
+            bail!(tr!("sync-not-linked"));
         };
         let id: NamespaceId = id
             .parse()
@@ -658,8 +665,8 @@ impl Node {
                 continue;
             }
             let ticket: String = serde_json::from_slice(value)
-                .with_context(|| format!("the ticket for profile {uuid} can't be read"))?;
-            let ticket: DocTicket = ticket.parse().context("that isn't a sync ticket")?;
+                .with_context(|| tr!("sync-ticket-unreadable", profile = uuid.to_string()))?;
+            let ticket: DocTicket = ticket.parse().with_context(|| tr!("sync-not-a-ticket"))?;
             let writable = matches!(ticket.capability.kind(), CapabilityKind::Write);
             let profile_doc = self.keep(self.docs.import(ticket).await?).await?;
             self.remember(SyncedProfile::new(uuid, &profile_doc, writable, false))?;
@@ -941,7 +948,7 @@ impl Node {
                 Ok(_) => changes = pw.unsynced_changes(&profile)?,
                 // the change goes out anyway, to be locked wherever it's
                 // next locked
-                Err(e) => warnings.push(format!("couldn't lock the profile: {e}")),
+                Err(e) => warnings.push(tr!("sync-lock-failed", error = e.to_string())),
             }
         }
         self.write(doc, changes).await?;
@@ -1035,9 +1042,10 @@ impl Node {
             Ok(()) => {}
             Err(Error::NeedsDownload(pending)) => {
                 for p in pending {
-                    warnings.push(format!(
-                        "`{}` has to be downloaded by hand: {}",
-                        p.name, p.page
+                    warnings.push(tr!(
+                        "sync-download-by-hand",
+                        name = p.name.as_str(),
+                        page = p.page.as_str()
                     ));
                 }
             }
@@ -1254,11 +1262,11 @@ impl Node {
             .filter_map(|p| PublicKey::from_bytes(p).ok())
             .collect();
         if peers.is_empty() {
-            bail!("no other machine is known to have it");
+            bail!(tr!("sync-no-one-has-it"));
         }
         tokio::time::timeout(FETCH_TIMEOUT, self.downloader.download(hash, peers))
             .await
-            .context("timed out")??;
+            .with_context(|| tr!("sync-timed-out"))??;
         Ok(())
     }
 

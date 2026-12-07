@@ -10,6 +10,16 @@
 //! can't change once released, since game definitions and profiles name
 //! them.
 
+use patchwork_core::i18n::{Catalog, DEFAULT};
+
+/// The built-in extensions' own messages, in `locales/<language>/builtin.ftl`.
+pub static MESSAGES: Catalog = &[(DEFAULT, include_str!("../locales/en-US/builtin.ftl"))];
+
+/// Formats one of [`MESSAGES`], like `patchwork_core::tr!`.
+macro_rules! tr {
+    ($($t:tt)*) => { patchwork_core::tr!(in $crate::MESSAGES; $($t)*) };
+}
+
 mod bepinex;
 mod plain;
 

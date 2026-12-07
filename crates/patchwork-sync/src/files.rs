@@ -139,7 +139,7 @@ async fn receive_dir(node: &Node, doc: &Doc, m: &LockedMod, dest: &Path) -> Resu
         return Ok(false);
     };
     let manifest: Manifest = serde_json::from_slice(&manifest)
-        .with_context(|| format!("the file list for `{}` can't be read", m.name))?;
+        .with_context(|| tr!("sync-file-list-unreadable", name = m.name.as_str()))?;
     for rel in manifest.files {
         // it came from another machine, so it mustn't point outside `dest`
         let rel = RelPath::new(&rel).map_err(anyhow::Error::msg)?;

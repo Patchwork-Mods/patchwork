@@ -61,42 +61,40 @@ impl Pak {
         let mut file = File::open(path).map_err(|e| e.to_string())?;
         let len = file.metadata().map_err(|e| e.to_string())?.len();
         let mut head = [0u8; 4 + HEADER];
-        let not_pak = || "it isn't a Larian package (it doesn't start with LSPK)".to_owned();
+        let not_pak = || tr!("pak-not-lspk");
         file.read_exact(&mut head[..4]).map_err(|_| not_pak())?;
         if &head[..4] != SIGNATURE {
             return Err(not_pak());
         }
         file.read_exact(&mut head[4..])
-            .map_err(|_| "it's too short to be a package".to_owned())?;
+            .map_err(|_| tr!("pak-too-short"))?;
         let version = u32_at(&head, 4);
         if version != VERSION {
-            return Err(format!(
-                "it's a version {version} package, and only version {VERSION} (Baldur's Gate 3's) can be read"
-            ));
+            return Err(tr!("pak-version", version = version, supported = VERSION));
         }
         let list_offset = u64::from_le_bytes(head[8..16].try_into().unwrap());
         let flags = head[20];
         if flags & SOLID != 0 {
-            return Err("it's a solid package, which can't be read yet".to_owned());
+            return Err(tr!("pak-solid"));
         }
 
         file.seek(SeekFrom::Start(list_offset))
             .map_err(|e| e.to_string())?;
         let mut counts = [0u8; 8];
         file.read_exact(&mut counts)
-            .map_err(|_| "its file list is cut short".to_owned())?;
+            .map_err(|_| tr!("pak-list-short"))?;
         let count = u32_at(&counts, 0) as usize;
         let compressed = u32_at(&counts, 4) as u64;
         if count > MAX_FILES || list_offset + 8 + compressed > len {
-            return Err("its file list is broken".to_owned());
+            return Err(tr!("pak-list-broken"));
         }
         let mut packed = vec![0u8; compressed as usize];
         file.read_exact(&mut packed)
-            .map_err(|_| "its file list is cut short".to_owned())?;
+            .map_err(|_| tr!("pak-list-short"))?;
         let list = lz4_flex::block::decompress(&packed, count * ENTRY)
-            .map_err(|e| format!("its file list is broken: {e}"))?;
+            .map_err(|e| tr!("pak-list-broken-why", error = e.to_string()))?;
         if list.len() != count * ENTRY {
-            return Err("its file list is broken".to_owned());
+            return Err(tr!("pak-list-broken"));
         }
         let entries = list
             .as_chunks::<ENTRY>()
@@ -117,21 +115,27 @@ impl Pak {
         part: &dyn Fn(&str) -> Option<PathBuf>,
     ) -> Result<Vec<u8>, String> {
         if entry.size_on_disk > MAX_FILE || entry.uncompressed > MAX_FILE {
-            return Err(format!("{} is too big", entry.name));
+            return Err(tr!("pak-entry-too-big", name = entry.name.as_str()));
         }
         let mut other;
         let (data_file, len) = if entry.part == 0 {
             (&mut self.file, self.len)
         } else {
             let name = part_name(file, entry.part);
-            let missing = || format!("{} is in {name}, which isn't there", entry.name);
+            let missing = || {
+                tr!(
+                    "pak-entry-part-missing",
+                    name = entry.name.as_str(),
+                    part = name.to_string()
+                )
+            };
             let path = part(&name).ok_or_else(missing)?;
             other = File::open(path).map_err(|_| missing())?;
             let len = other.metadata().map_err(|e| e.to_string())?.len();
             (&mut other, len)
         };
         if entry.offset + entry.size_on_disk as u64 > len {
-            return Err(format!("{} is cut short", entry.name));
+            return Err(tr!("pak-entry-short", name = entry.name.as_str()));
         }
         data_file
             .seek(SeekFrom::Start(entry.offset))
@@ -139,9 +143,9 @@ impl Pak {
         let mut data = vec![0u8; entry.size_on_disk as usize];
         data_file
             .read_exact(&mut data)
-            .map_err(|_| format!("{} is cut short", entry.name))?;
+            .map_err(|_| tr!("pak-entry-short", name = entry.name.as_str()))?;
         let size = entry.uncompressed as usize;
-        let bad = |e: String| format!("couldn't uncompress {}: {e}", entry.name);
+        let bad = |e: String| tr!("pak-uncompress", name = entry.name.as_str(), error = e);
         match entry.flags & 0x0f {
             NONE => Ok(data),
             ZLIB => {
@@ -162,7 +166,7 @@ impl Pak {
                     .map_err(|e| bad(e.to_string()))?;
                 Ok(out)
             }
-            other => Err(bad(format!("unknown compression method {other}"))),
+            other => Err(bad(tr!("pak-compression", method = other.to_string()))),
         }
     }
 }

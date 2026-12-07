@@ -200,7 +200,7 @@ fn picks_the_version_for_the_game() {
         err.contains("BSIPA has no version for Beat Saber 1.46.0 yet"),
         "{err}"
     );
-    assert!(err.contains("4.3.7, is for 1.41.1, 1.44.1)"), "{err}");
+    assert!(err.contains("4.3.7, is for 1.41.1 and 1.44.1)"), "{err}");
 }
 
 #[test]
