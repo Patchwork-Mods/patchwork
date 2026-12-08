@@ -350,11 +350,7 @@ function gameCard(g, profiles, favorite) {
       g.missing
         ? h("span", { class: "badge", title: t("games-missing-title", { path: g.install }) }, t("games-missing"))
         : null,
-      g.origin === "user"
-        ? h("span", { class: "badge" }, t("games-added-by-you"))
-        : g.origin.endsWith("+ user")
-          ? h("span", { class: "badge" }, t("games-customized"))
-          : null,
+      g.origin === "user" ? h("span", { class: "badge" }, t("games-added-by-you")) : null,
     ),
   );
   onContext(card, () => gameMenu(g));
@@ -994,8 +990,13 @@ function renderLaunching(settings, install) {
 
   const launch = settingsForm.elements.launch;
   $("#game-settings-launch").hidden = options.length < 2;
+  const fallback = options.find((o) => o.id === settings.defaultLaunch);
   launch.replaceChildren(
-    h("option", { value: "" }, t("game-settings-launch-default")),
+    h(
+      "option",
+      { value: "" },
+      fallback ? t("game-settings-launch-default-is", { launch: fallback.name }) : t("game-settings-launch-default"),
+    ),
     ...options.map((o) =>
       h("option", { value: o.id, disabled: !!o.unavailable, title: o.unavailable }, o.name),
     ),

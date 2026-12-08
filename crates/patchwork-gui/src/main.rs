@@ -1482,6 +1482,10 @@ struct GameSettings {
     prefix: Option<String>,
     /// The ways the game can be started. Empty until it's been set up.
     launch_options: Vec<LaunchOption>,
+    /// The launch option used when none is picked: the definition's
+    /// default, or the usual way if that can't be used. `None` until it's
+    /// been set up.
+    default_launch: Option<String>,
     /// What can run the game. `None` if patchwork starts it itself, or until
     /// it's been set up.
     runners: Option<launch::RunnerChoices>,
@@ -1518,8 +1522,17 @@ fn game_settings(app: State<'_, App>, game: String) -> CmdResult<GameSettings> {
             allow: root.allow.iter().map(|a| a.as_str().to_owned()).collect(),
         })
         .collect();
+    let install = app.pw.game_install(&game).map_err(msg)?;
+    // the options without the user's pick, whose default is the game's own
+    let default_launch = install.as_ref().and_then(|i| {
+        launch::options(def, &i.path, None)
+            .into_iter()
+            .find(|o| o.default)
+            .map(|o| o.id)
+    });
     Ok(GameSettings {
-        install: app.pw.game_install(&game).map_err(msg)?,
+        install,
+        default_launch,
         default_link: def.link,
         deployer: app.pw.deployer_settings(&game).map_err(msg)?,
         roots,

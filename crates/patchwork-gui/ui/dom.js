@@ -291,3 +291,48 @@ document.addEventListener(
   },
   true,
 );
+
+// Tabs (`[role=tablist]` of `[role=tab]` buttons, the one showing marked
+// aria-selected="true"): only the one showing is a Tab stop, and the arrow
+// keys, Home and End move between them, showing each as they go. A tablist
+// marked data-manual (the profile's tabs, where Add mods starts a search)
+// only moves focus, and Enter or Space shows the tab, as for any button.
+// Whoever shows a tab only has to set aria-selected; the Tab stops follow.
+
+/** The tabs of `list` that can be picked: shown and enabled. */
+const pickableTabs = (list) =>
+  [...list.querySelectorAll("[role=tab]")].filter((tab) => !tab.disabled && tab.getClientRects().length);
+
+/** Makes the tab showing in `list` its only Tab stop (or the first, if none is). */
+function rove(list) {
+  const tabs = [...list.querySelectorAll("[role=tab]")];
+  const stop = tabs.find((tab) => tab.getAttribute("aria-selected") === "true") ?? tabs[0];
+  for (const tab of tabs) tab.tabIndex = tab === stop ? 0 : -1;
+}
+
+for (const list of document.querySelectorAll("[role=tablist]")) rove(list);
+new MutationObserver((changes) => {
+  const lists = new Set(changes.map((c) => c.target.closest?.("[role=tablist]")).filter(Boolean));
+  for (const list of lists) rove(list);
+}).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["aria-selected"] });
+
+document.addEventListener("keydown", (e) => {
+  if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  const tab = e.target.closest?.("[role=tab]");
+  const list = tab?.closest("[role=tablist]");
+  if (!list) return;
+  const tabs = pickableTabs(list);
+  const at = tabs.indexOf(tab);
+  if (at < 0) return;
+  const rtl = getComputedStyle(list).direction === "rtl";
+  const step = { ArrowRight: rtl ? -1 : 1, ArrowLeft: rtl ? 1 : -1 }[e.key];
+  const to =
+    e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : step ? (at + step + tabs.length) % tabs.length : null;
+  if (to == null) return;
+  e.preventDefault();
+  const next = tabs[to];
+  // the one focused is the Tab stop until another's shown
+  for (const other of tabs) other.tabIndex = other === next ? 0 : -1;
+  next.focus();
+  if (!("manual" in list.dataset)) next.click();
+});

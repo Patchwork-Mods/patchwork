@@ -51,7 +51,7 @@ games-install-cli = Install command-line tool
 games-find = Find games
     .title = Look for games in Steam, GOG and Epic, and check the ones set up are still there
 games-settings = Settings
-    .title = Accounts for where mods come from, and linking your computers
+    .title = Accounts, linked computers, background syncing, folders and appearance (Ctrl+,)
 games-self-update-button =
     .title = Check for a newer version of Patchwork
 games-self-update = Check for updates
@@ -76,7 +76,6 @@ games-add-note = Set up one patchwork doesn't know yet
 games-missing = Folder missing
 games-missing-title = Not found at { $path }
 games-added-by-you = Added by you
-games-customized = Customized
 # Under a game's name, when sorted by mods: its mods, and for each profile.
 games-mods =
     { $count ->
@@ -1482,6 +1481,7 @@ game-settings-path-empty = The install folder can't be empty.
 # The first choice of how files go in the game folder, with what that is.
 game-settings-link-default = Default ({ $link })
 game-settings-launch-default = The game's default
+game-settings-launch-default-is = Default ({ $launch })
 game-settings-runner-automatic = Automatic
 game-settings-runner-automatic-is = Automatic ({ $runner })
 game-settings-runner-unavailable = { $runner } (unavailable)

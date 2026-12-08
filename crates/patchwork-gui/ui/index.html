@@ -36,7 +36,7 @@
 					</button>
 					<!-- Sources' settings, such as API keys, and linking this computer
                to the user's others; see settings.js and sync.js. -->
-					<button id="app-settings" data-l10n-id="games-settings" type="button" title="Accounts for where mods come from, and linking your computers">
+					<button id="app-settings" data-l10n-id="games-settings" type="button" title="Accounts, linked computers, background syncing, folders and appearance (Ctrl+,)">
 						Settings
 					</button>
 					<!-- Marked with a "!" while a newer patchwork is out; see
@@ -139,8 +139,10 @@
 				</div>
 				<!-- Mods, Plugins for games that have them, Config, then Add mods;
              see renderTabs() in browse.js. Drawn on a row of their own
-             under the rest of the header (see default.css). -->
-				<div id="tabs" class="tabs" role="tablist">
+             under the rest of the header (see default.css). Arrow keys
+             only move between them (data-manual, see dom.js), as showing
+             Add mods starts a search. -->
+				<div id="tabs" class="tabs" role="tablist" data-manual>
 					<button role="tab" data-tab="mods" aria-selected="true">Mods</button>
 				</div>
 				<!-- Only shown while the profile differs from what was last deployed. -->

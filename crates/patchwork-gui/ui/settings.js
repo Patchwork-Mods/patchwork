@@ -347,6 +347,14 @@ export async function openSettings(tab) {
 
 $("#app-settings").addEventListener("click", () => openSettings().catch(() => {}));
 
+// Ctrl+, opens Settings from anywhere but another dialog, as in most apps.
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "," || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.defaultPrevented) return;
+  if (document.querySelector("dialog[open]:not(.page)")) return;
+  e.preventDefault();
+  openSettings().catch(() => {});
+});
+
 // back where it was after the language changed
 const reopen = sessionStorage.getItem(REOPEN);
 if (reopen) {
