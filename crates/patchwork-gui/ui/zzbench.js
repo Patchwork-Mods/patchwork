@@ -92,7 +92,8 @@ function start(label, t0) {
 // profile's mods as a list and sweeps a stand-in for the pointer over the
 // rows, a new element each frame. Every `:hover` rule has `.bh` put in
 // its place, so the class does what hovering would. Variants: notheme
-// (no game theme), css:<rules> (extra CSS), cards (card view).
+// (no game theme), theme:<game> (that game's theme instead), css:<rules>
+// (extra CSS), cards (card view).
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let copyOnly = null;
@@ -159,7 +160,10 @@ async function hoverBench(mode) {
   const { applyTheme } = await import("./theme.js");
   state.game = state.overview.profiles.find((p) => p.id === profile).game;
   await openProfile(profile);
-  await applyTheme(state.game);
+  // theme:<game> puts another game's theme on this profile, to compare
+  // themes over the same mods
+  const themeOf = variants.find((v) => v.startsWith("theme:"));
+  await applyTheme(themeOf ? themeOf.slice(6) : state.game);
   document.body.dataset.screen = "game";
   for (const [el, shown] of [["games-screen", false], ["sidebar", true], ["main", true]]) document.getElementById(el).hidden = !shown;
   setModsView(variants.includes("cards") ? "cards" : "list");
@@ -249,6 +253,8 @@ async function hoverBench(mode) {
     await sleep(5000);
     rows[1].classList.remove("bh");
   }
+  const root = document.documentElement;
+  log(`HOVER theme=${root.dataset.gameTheme} inactive=${root.hasAttribute("data-inactive")} motion=${root.dataset.motion} dust=${getComputedStyle(root).getPropertyValue("--hk-dust")}`);
   await phase("idle", 4000);
   await phase("hover", 6000, step);
   for (const el of chain) el.classList.remove("bh");

@@ -663,7 +663,8 @@ body[data-sidebar="collapsed"] #sidebar[data-open] #profiles :is(.profile-name, 
   font-size: 26px;
   line-height: 1;
   text-align: right;
-  text-shadow: 0 0 10px rgb(207 220 240 / 0.35);
+  /* No glow (text-shadow): a blur on every row's numeral made hovering the
+     list cost noticeably more to draw. */
 }
 
 .mod-row .row-title > .mod-name {
@@ -674,11 +675,12 @@ body[data-sidebar="collapsed"] #sidebar[data-open] #profiles :is(.profile-name, 
 }
 
 /* The icon as the slot's portrait: round, like the Knight's mask in its
-   circle. */
+   circle. The ring is an outline, not a box-shadow, which is cheaper to
+   redraw as the pointer crosses the list. */
 .mod-row img,
 .mod-row .no-icon {
   border-radius: 50%;
-  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.25);
+  outline: 1px solid rgb(255 255 255 / 0.25);
 }
 
 /* The open row's details line up under the name, past the numeral. */
