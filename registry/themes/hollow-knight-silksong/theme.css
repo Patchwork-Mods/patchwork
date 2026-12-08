@@ -4,13 +4,15 @@
  * game = "hollow-knight-silksong"
  * modes = ["dark"]
  *
- * Plain white text in a serif on near-black, as in the game's menus. Nothing
- * is boxed in with hard lines: what needs an outline gets ornamented
- * corners whose short arms fade out along the edges, and dividers are lines
- * that thin away. The chosen tab, profile or option is underlined and a
- * little larger rather than coloured. Smaller text, like settings and notes,
- * is lighter than the main text. Silksong's red is kept for the main
- * actions. Behind it all is the title screen's red glow rising from below,
+ * The Hollow Knight theme's sibling: plain white text in a serif on
+ * near-black, as in the game's menus. Things are kept apart by space, not
+ * outlined; where a section needs marking off it gets one long white
+ * stroke that thins out to each end and sweeps up there into a wing tip
+ * of feathers, and dialogs get one along the top with Hornet's head in the
+ * middle and one along the bottom. Mods in the list are laid out like the
+ * game's save slots. What's chosen has a small wing pointing at it from
+ * either side. Smaller text is lighter than the main text. Silksong's red
+ * is kept for the main actions. Behind it all is the title screen's red glow rising from below,
  * with sparks drifting up through it.
  *
  * [[option]]
@@ -42,24 +44,32 @@
  * default = "#a8303a"
  */
 
+/* EB Garamond and Cinzel (SIL Open Font Licence, see fonts/) stand in for
+   Perpetua and Trajan when those aren't installed, so the theme looks the
+   same everywhere. Both are variable: one file has every weight. */
+@font-face {
+  font-family: "EB Garamond";
+  font-weight: 400 700;
+  src: url("fonts/eb-garamond.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Cinzel";
+  font-weight: 400 700;
+  src: url("fonts/cinzel.woff2") format("woff2");
+}
+
 :root {
   color-scheme: dark;
 
-  --sk-ivory: #ece7dc; /* the ornaments */
-  --sk-line: rgb(236 231 220 / 0.22); /* a divider at its strongest */
   --sk-red: #a8303a;
   --sk-wash: rgb(255 255 255 / 0.05); /* behind a button */
   --sk-wash-hover: rgb(255 255 255 / 0.1);
   --sk-panel: rgb(14 12 13 / 0.94); /* dialogs and menus */
-  /* A line along the top that fades out at both ends. */
-  --sk-divider: linear-gradient(90deg, transparent, var(--sk-line) 25% 75%, transparent);
-  /* The underline under what's chosen. */
-  --sk-underline: linear-gradient(90deg, transparent, #fff 18% 82%, transparent);
 
   /* The game's own fonts if they're installed (Perpetua comes with
-     Microsoft Office), otherwise the nearest of some common serifs. */
-  --pw-font: "Perpetua", "EB Garamond", "Cormorant Garamond", "Palatino Linotype", Palatino,
-    "Book Antiqua", Georgia, serif;
+     Microsoft Office), otherwise the bundled EB Garamond and Cinzel. */
+  --pw-font: "Perpetua", "EB Garamond", serif;
   --sk-title-font: "Trajan Pro", "Trajan Pro 3", "Cinzel", var(--pw-font);
   --pw-radius: 2px;
 
@@ -219,57 +229,140 @@ legend,
   font-weight: 300;
 }
 
-/* ---- Edges: lines that fade out rather than hard borders ---- */
+/* ---- Edges: space, and a few heavy swoops ---- */
+
+/* As in the game, things are kept apart by space rather than outlined.
+   Where a section does need marking off, it gets one long line that
+   swells a little in the middle and at each end sweeps up into a wing
+   tip, a few feathers fanning out under it, sometimes with Hornet's head
+   in the middle. The pieces are separate pictures (the ends, and the band
+   stretched between them) so the wing tips keep their shape at any
+   width. */
+:root {
+  --sk-bar-h: 28px;
+  --sk-bar-end: 56px;
+}
 
 #sidebar {
-  background:
-    linear-gradient(transparent, var(--sk-line) 30% 70%, transparent) right / 1px 100% no-repeat,
-    rgb(0 0 0 / 0.35);
+  background: rgb(0 0 0 / 0.6);
   border-right: none;
 }
 
 #statusbar {
-  background: var(--sk-divider) top / 100% 1px no-repeat, rgb(0 0 0 / 0.45);
+  background: rgb(0 0 0 / 0.45);
   border-top: none;
 }
 
+/* The profile's header as a title card, like the game's: its name in the
+   middle, large, with a divider under it: Hornet's head, and each side of
+   it one stroke that starts clear of the head and waves out to the edge,
+   splitting at both ends into two thick, loose curls,
+   a silk thread twined about it and ribbons curling off its crests and
+   troughs. The buttons stay at the top right, on a row of their own that the
+   title then rises into, and the tabs go underneath. */
 #profile-header {
-  background: var(--sk-divider) bottom / 100% 1px no-repeat;
   border-bottom: none;
+  padding-bottom: 14px;
+}
+
+#profile-header::before {
+  content: "";
+  flex: 1;
+  order: -2;
+}
+
+#revert,
+#update,
+#deploy-split {
+  order: -1;
+}
+
+#profile-header > div:first-child {
+  flex-basis: 100%;
+  margin-top: -30px;
+  text-align: center;
+  pointer-events: none;
+}
+
+#profile-header > div:first-child > * {
+  pointer-events: auto;
+}
+
+#profile-header .profile-heading {
+  justify-content: center;
+}
+
+#profile-title {
+  font-size: 30px;
+  letter-spacing: 0.06em;
+  text-shadow: 0 0 14px rgb(240 226 210 / 0.45);
+}
+
+#profile-header > div:first-child::after {
+  content: "";
+  display: block;
+  height: 56px;
+  margin-top: 2px;
+  background: url("img/divider.svg") center / min(640px, 100%) auto no-repeat;
+}
+
+
+/* Lesser breaks are set apart by space alone. */
+#hidden-mods,
+#dependencies {
+  border-top: none;
+  margin-top: 28px;
 }
 
 hr {
   border: none;
-  height: 1px;
-  background: var(--sk-divider);
+  height: var(--sk-bar-h);
+  margin: 18px 0;
+  background:
+    url("img/bar-left.svg") left / var(--sk-bar-end) 100% no-repeat,
+    url("img/bar-right.svg") right / var(--sk-bar-end) 100% no-repeat,
+    url("img/bar-band.svg") center / calc(100% - 2 * var(--sk-bar-end)) 100% no-repeat;
 }
 
+/* Sections are set apart by space and a title. */
 fieldset {
   border: none;
-  background: var(--sk-divider) top / 100% 1px no-repeat;
+  background: none;
+  padding-top: 4px;
 }
 
-/* Boxes that need an outline get the ornamented corners, drawn just
-   outside them. */
+fieldset + fieldset {
+  margin-top: 18px;
+}
+
+legend {
+  font-size: 1.1em;
+  padding: 0;
+}
+
 dialog,
-.mod-list,
 .menu-items,
 .settings-menu {
-  border: 1px solid transparent;
-  border-image: url("img/frame.svg") 40 / 40px / 4px;
+  border: none;
   border-radius: 0;
 }
 
+/* Dialogs as the game's: no sides, a heavy crested line across the top
+   and a plain one across the bottom. */
 dialog {
-  background: var(--sk-panel);
+  background:
+    url("img/bar-knot.svg") center top 4px / 72px var(--sk-bar-h) no-repeat,
+    url("img/bar-left.svg") left 14px top 4px / var(--sk-bar-end) var(--sk-bar-h) no-repeat,
+    url("img/bar-right.svg") right 14px top 4px / var(--sk-bar-end) var(--sk-bar-h) no-repeat,
+    url("img/bar-band.svg") center top 4px / calc(100% - 28px - 2 * var(--sk-bar-end))
+      var(--sk-bar-h) no-repeat,
+    url("img/bar-left.svg") left 14px bottom 4px / var(--sk-bar-end) var(--sk-bar-h) no-repeat,
+    url("img/bar-right.svg") right 14px bottom 4px / var(--sk-bar-end) var(--sk-bar-h) no-repeat,
+    url("img/bar-band.svg") center bottom 4px / calc(100% - 28px - 2 * var(--sk-bar-end))
+      var(--sk-bar-h) no-repeat,
+    var(--sk-panel);
   box-shadow: 0 20px 60px rgb(0 0 0 / 0.8);
-  padding: 22px 26px;
-}
-
-dialog h2:first-child,
-dialog form > h2:first-child {
-  padding-bottom: 12px;
-  background: url("img/rule.svg") left bottom / 240px 10px no-repeat;
+  padding: calc(var(--sk-bar-h) + 18px) 32px calc(var(--sk-bar-h) + 14px);
 }
 
 .menu-items,
@@ -294,6 +387,7 @@ button:not(
     .remove,
     .theme-choice,
     #game-settings,
+    #game-art-link,
     :is(.menu-items, .card-update, .settings-menu, .tabs, #profiles) button
   ),
 .menu summary {
@@ -314,6 +408,7 @@ button:not(
     .remove,
     .theme-choice,
     #game-settings,
+    #game-art-link,
     :is(.menu-items, .card-update, .settings-menu, .tabs, #profiles) button
   ):hover:not(:disabled),
 .menu summary:hover,
@@ -323,7 +418,7 @@ button:not(
 
 button.primary,
 .split > button.primary + .menu > summary {
-  background: var(--sk-red);
+  background: var(--sk-blue);
   color: #fff;
 }
 
@@ -413,13 +508,24 @@ select {
   border-color: transparent;
 }
 
-/* ---- What's chosen: underlined and a little larger ---- */
+/* ---- What's chosen: the game's pointers either side ---- */
 
+/* A tab or profile that's chosen has a pointer each side of it, a small
+   wing whose feathers sweep back away from it, as the game's menus mark
+   the item you're on. The tabs are
+   spaced out to leave the pointers room. Small switches (Cards / List) get
+   a short heavy line under them instead. */
 .tabs button,
-#profiles button,
-.segmented button {
+#profiles button {
   position: relative;
-  transition: transform 0.15s;
+}
+
+.tabs button {
+  padding-inline: 24px;
+}
+
+#tabs {
+  margin-left: -24px;
 }
 
 .tabs button[aria-selected="true"],
@@ -428,28 +534,60 @@ select {
   background: none;
   box-shadow: none;
   font-weight: inherit;
-  transform: scale(1.08);
 }
 
-.segmented button[aria-pressed="true"] {
-  font-weight: 400;
-}
-
-/* Profiles grow from their left edge, so they stay lined up. */
-#profiles button[aria-current="true"] {
-  transform-origin: left center;
-}
-
+.tabs button[aria-selected="true"]::before,
 .tabs button[aria-selected="true"]::after,
-#profiles button[aria-current="true"]::after,
+#profiles button[aria-current="true"]::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 19px;
+  height: 16px;
+  margin-top: -8px;
+  background: url("img/fleur-left.svg") center / contain no-repeat;
+  pointer-events: none;
+}
+
+.tabs button[aria-selected="true"]::before {
+  left: 2px;
+}
+
+.tabs button[aria-selected="true"]::after {
+  right: 2px;
+  background-image: url("img/fleur-right.svg");
+}
+
+#profiles button[aria-current="true"]::before {
+  left: -2px;
+}
+
+/* Room for the pointer before every profile's name, chosen or not, so
+   names don't shift. The collapsed sidebar fixes the button's padding
+   (the built-in look's !important wins over a later layer's), so there the
+   name and summary make the room themselves once it opens; in the rail the
+   short name is centred and clears it. */
+#profiles button {
+  padding-left: 24px;
+}
+
+body[data-sidebar="collapsed"] #sidebar[data-open] #profiles :is(.profile-name, .profile-summary) {
+  padding-left: 16px;
+}
+
+.segmented button {
+  position: relative;
+}
+
 .segmented button[aria-pressed="true"]::after {
   content: "";
   position: absolute;
-  left: 8px;
-  right: 8px;
-  bottom: 1px;
-  height: 1px;
-  background: var(--sk-underline);
+  left: 7px;
+  right: 7px;
+  bottom: 0;
+  height: 8px;
+  /* The band's line is 20px down its 28. */
+  background: url("img/bar-band.svg") center top -16px / 100% var(--sk-bar-h) no-repeat;
   pointer-events: none;
 }
 
@@ -467,24 +605,81 @@ select {
   border-bottom: none;
 }
 
-/* ---- Mods ---- */
+/* ---- Mods: the game's save slots ---- */
+
+/* Each row is laid out like a save slot on the game's file screen: no box
+   and no line, a large numeral on the left and the name in the title font.
+   Smaller than the game's, so a long list still fits. The numbers run
+   through folders, in the order the rows are shown. */
 
 .mod-list {
-  background: rgb(0 0 0 / 0.45);
-  padding: 6px 10px;
+  background: none;
+  border: none;
+  padding: 0;
 }
 
-.mod-row + .mod-row {
+#mods {
+  counter-reset: sk-slot;
+}
+
+.mod-row,
+.mod-list > .mod-folder {
+  padding: 10px 10px 10px 4px;
+  background: none;
+  transition: background-color 0.12s;
+}
+
+.mod-row + .mod-row,
+.mod-list > .mod-folder + li,
+.mod-list > li + .mod-folder {
   border-top: none;
-  background: var(--sk-divider) top / 100% 1px no-repeat;
+}
+
+.mod-folder > .mod-list {
+  border-left: none;
+  margin-left: 18px;
+}
+
+#mods .mod-row {
+  counter-increment: sk-slot;
+}
+
+#mods .mod-row .row-head::before {
+  content: counter(sk-slot) ".";
+  flex: none;
+  min-width: 1.9em;
+  font-family: var(--sk-title-font);
+  font-size: 26px;
+  line-height: 1;
+  text-align: right;
+  text-shadow: 0 0 10px rgb(240 226 210 / 0.35);
+}
+
+.mod-row .row-title > .mod-name {
+  font-family: var(--sk-title-font);
+  font-weight: 400;
+  font-size: 1.05em;
+  letter-spacing: 0.05em;
+}
+
+/* The icon as the slot's portrait, in a circle. */
+.mod-row img,
+.mod-row .no-icon {
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.25);
+}
+
+/* The open row's details line up under the name, past the numeral. */
+#mods .mod-row .row-details {
+  padding-left: calc(46px + 1.9em * 26 / 15 + 10px);
 }
 
 .mod-row:hover {
-  background-color: var(--sk-wash);
+  background-color: rgb(255 255 255 / 0.04);
 }
 
 .mod-row.expanded {
-  background-color: rgb(255 255 255 / 0.035);
+  background-color: rgb(255 255 255 / 0.05);
 }
 
 .mod-list > li.dragging {

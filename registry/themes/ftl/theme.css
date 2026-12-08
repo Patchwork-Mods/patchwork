@@ -35,6 +35,23 @@
  * ]
  */
 
+/* The game's text is in Justin Ma's pixel fonts (JustinFont11, JustinFont12Bold
+   and so on). Pixeloid Sans (SIL Open Font Licence, see fonts/), a pixel
+   font too, stands in for them when they aren't installed, so the theme
+   looks the same everywhere. It's drawn on a 9px grid, so it's sharpest
+   at 9, 18 and 27px. */
+@font-face {
+  font-family: "Pixeloid Sans";
+  font-weight: 400;
+  src: url("fonts/pixeloid-sans.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Pixeloid Sans";
+  font-weight: 700;
+  src: url("fonts/pixeloid-sans-bold.woff2") format("woff2");
+}
+
 :root {
   color-scheme: dark;
 
@@ -67,9 +84,8 @@
   --ftl-outline: -2px -2px 0 #000, 0 -2px 0 #000, 2px -2px 0 #000, 2px 0 0 #000, 2px 2px 0 #000,
     0 2px 0 #000, -2px 2px 0 #000, -2px 0 0 #000;
 
-  /* FTL's own font if it's installed, otherwise a narrow sans. */
-  --pw-font: "JustinFont12Bold", "Bahnschrift", "Barlow Semi Condensed", "Roboto Condensed",
-    "Arial Narrow", system-ui, sans-serif;
+  /* FTL's own font if it's installed, otherwise the bundled Pixeloid Sans. */
+  --pw-font: "JustinFont12Bold", "Pixeloid Sans", system-ui, sans-serif;
   --pw-radius: 0;
 
   --pw-bg: #070a10;
@@ -137,6 +153,16 @@ legend,
   box-shadow: inset -1px 0 var(--ftl-grey);
 }
 
+/* The collapsed sidebar's pictures fit the built-in look's 1px edge; this
+   one's 3px, so they're narrower to stay centred. */
+body[data-sidebar="collapsed"] #sidebar {
+  --rail: calc(76px - 3px - 2 * var(--pw-gap));
+
+  #game-banner {
+    width: calc(var(--open) - 3px - 2 * var(--pw-gap));
+  }
+}
+
 #profile-header {
   border-bottom: 2px solid var(--ftl-grey);
   background: rgb(7 10 16 / 0.6);
@@ -176,6 +202,7 @@ button:where(
       .edit-game,
       .game-card,
       #game-settings,
+      #game-art-link,
       :is(.menu-items, .card-update, .settings-menu, .color-pick-popover) button
     )
   ),

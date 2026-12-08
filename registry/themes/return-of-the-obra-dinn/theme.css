@@ -51,6 +51,20 @@
  * ]
  */
 
+/* The IM Fell types (SIL Open Font Licence, see fonts/), which are close to
+   the game's lettering, so the theme looks the same everywhere. */
+@font-face {
+  font-family: "IM Fell English";
+  font-weight: 400;
+  src: url("fonts/im-fell-english.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "IM Fell English SC";
+  font-weight: 400;
+  src: url("fonts/im-fell-english-sc.woff2") format("woff2");
+}
+
 /* The --pw-* colours are written out here (the Macintosh palette) so the
    picker's sample can read them; the palette rules below swap them. */
 :root {
@@ -60,8 +74,7 @@
   --od-paper: #e5ffff;
   --od-red: #dc6c60;
 
-  --pw-font: "IM Fell English", "Libre Caslon Text", "Iowan Old Style", "Palatino Linotype",
-    Palatino, "Book Antiqua", Georgia, serif;
+  --pw-font: "IM Fell English", serif;
   --od-title-font: "IM Fell English SC", var(--pw-font);
   --pw-radius: 0;
 
@@ -275,6 +288,7 @@ button:not(
     .remove,
     .theme-choice,
     #game-settings,
+    #game-art-link,
     :is(.menu-items, .card-update, .settings-menu, .tabs, #profiles) button
   ),
 .menu summary {
@@ -296,6 +310,7 @@ button:not(
     .remove,
     .theme-choice,
     #game-settings,
+    #game-art-link,
     :is(.menu-items, .card-update, .settings-menu, .tabs, #profiles) button
   ):hover:not(:disabled),
 .menu summary:hover,

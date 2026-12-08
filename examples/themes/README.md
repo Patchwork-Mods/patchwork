@@ -17,7 +17,7 @@ starting with `@theme` says what it is:
 ```
 
 Games' own themes come with the registry, in
-[`registry/themes/`](../../registry/themes): `risk-of-rain-2.css` is a
+[`registry/themes/`](../../registry/themes): `risk-of-rain-2/` is a
 full one to start from (cut-corner HUD panels, item rarity colours on mod
 cards, health-bar switches). Copy one into `<config>/themes/` to change it:
 a file there with the same name takes its place. Themes for every game,

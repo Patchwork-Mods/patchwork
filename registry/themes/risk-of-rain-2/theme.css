@@ -17,6 +17,15 @@
  * so the HUD stays readable.
  */
 
+/* Saira (SIL Open Font Licence, see fonts/) stands in for the game's font when
+   that isn't installed, so the theme looks the same everywhere. It's
+   variable: one file has every weight. */
+@font-face {
+  font-family: "Saira";
+  font-weight: 400 700;
+  src: url("fonts/saira.woff2") format("woff2");
+}
+
 :root {
   color-scheme: dark;
 
@@ -44,8 +53,7 @@
   /* A common item's white, for the strip along the top of each mod card. */
   --ror-common: #e9ecef;
 
-  --pw-font: "Bombardier", "Bahnschrift", "DIN Alternate", "Barlow Semi Condensed",
-    "Roboto Condensed", "Arial Narrow", system-ui, sans-serif;
+  --pw-font: "Bombardier", "Saira", system-ui, sans-serif;
   --pw-radius: 2px;
 
   --pw-bg: #0d1318;
@@ -69,8 +77,10 @@
   --pw-backdrop: rgb(3 5 7 / 0.72);
 }
 
-/* The menu backdrop: a dim, cold sky. */
+/* The menu backdrop: a dim, cold sky. Text is a size up from the built-in
+   look's 14px, which suits Saira better. */
 body {
+  font-size: 15px;
   background:
     radial-gradient(ellipse 80% 60% at 70% -10%, rgb(96 128 150 / 0.22), transparent 70%),
     radial-gradient(ellipse 60% 50% at 0% 110%, rgb(66 82 97 / 0.35), transparent 70%),
@@ -158,6 +168,7 @@ button:not(
     .remove,
     .theme-choice,
     #game-settings,
+    #game-art-link,
     :is(.menu-items, .card-update, .settings-menu, .tabs, #profiles) button
   ),
 .menu summary {
@@ -180,6 +191,7 @@ button:not(
     .remove,
     .theme-choice,
     #game-settings,
+    #game-art-link,
     :is(.menu-items, .card-update, .settings-menu, .tabs, #profiles) button
   ):hover:not(:disabled),
 .menu summary:hover,
@@ -589,6 +601,13 @@ fieldset {
 .mod-row .mod-name {
   font-weight: 700;
   color: #fff;
+}
+
+/* Saira's regular weight is thin at the built-in 12px. */
+.mod-row .author,
+.result .author {
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .mod-row:hover {

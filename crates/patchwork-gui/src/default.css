@@ -845,23 +845,41 @@ body[data-sidebar="collapsed"] #sidebar {
     padding-left: 6px;
   }
 
+  /* New profile's + is drawn, not a glyph, centred over the rail whatever
+     the theme's padding, border or font (a font's + sits off its line's
+     middle), and stays there as the sidebar opens: it's placed against
+     #new-profile, which has no border, rather than inside the button. */
+  #new-profile {
+    position: relative;
+  }
+
   #new-profile-button {
     display: grid;
     grid-template-columns: var(--short) minmax(0, 1fr);
     gap: 0;
     align-items: center;
     justify-items: start;
-    padding-inline: 2px;
+    /* important: game themes are a later cascade layer; the + mustn't be
+       placed against the button */
+    position: static !important;
+    padding-inline: 0 !important;
     overflow: hidden;
     white-space: nowrap;
 
     >[aria-hidden] {
-      justify-self: center;
-      font-size: 18px;
-      line-height: 1;
+      position: absolute;
+      inset-block: 0;
+      inset-inline-start: 0;
+      width: var(--rail);
+      font-size: 0;
+      background:
+        linear-gradient(currentColor, currentColor) center / 12px 2px no-repeat,
+        linear-gradient(currentColor, currentColor) center / 2px 12px no-repeat;
+      pointer-events: none;
     }
 
     >.new-profile-label {
+      grid-column: 2;
       padding-left: 6px;
     }
   }

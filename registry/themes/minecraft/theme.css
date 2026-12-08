@@ -285,6 +285,7 @@ button:where(:not(
     .game-card,
     .profile-card-name,
     #game-settings,
+    #game-art-link,
     #play-as,
     :is(.menu-items, .card-update, .settings-menu, .context-menu) button
   )),
@@ -314,6 +315,7 @@ button:where(:not(
     .game-card,
     .profile-card-name,
     #game-settings,
+    #game-art-link,
     #play-as,
     :is(.menu-items, .card-update, .settings-menu, .context-menu) button
   )):hover:not(:disabled),
@@ -576,10 +578,6 @@ body:not([data-sidebar="collapsed"]) #game-title {
    not, so what the rail shows stays put as it opens. */
 body[data-sidebar="collapsed"] #sidebar #profiles button {
   padding-inline: 6px;
-}
-
-body[data-sidebar="collapsed"] #sidebar #new-profile-button {
-  padding-inline: 2px;
 }
 
 /* Focus: the white edge the game puts on what the keyboard is on. */
