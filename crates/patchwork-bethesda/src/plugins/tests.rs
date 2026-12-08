@@ -73,6 +73,7 @@ impl Env {
             name: "Skyrim".to_owned(),
             description: None,
             image: None,
+            banner: None,
             hidden: false,
             accent: None,
             provided: Vec::new(),

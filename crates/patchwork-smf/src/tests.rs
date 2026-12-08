@@ -232,6 +232,7 @@ fn hitman_def() -> GameDef {
         name: "HITMAN World of Assassination".to_owned(),
         description: None,
         image: None,
+        banner: None,
         hidden: false,
         accent: None,
         provided: Vec::new(),

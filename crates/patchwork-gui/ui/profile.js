@@ -64,7 +64,15 @@ export function renderSidebar() {
       game.name,
     ),
   );
+  // its picture does the same in the collapsed sidebar
+  const artLink = $("#game-art-link");
+  Object.assign(artLink, {
+    title: t("sidebar-game-title", { game: game.name }),
+    onclick: () => go(showOverview),
+  });
+  artLink.setAttribute("aria-label", game.name);
   $("#game-art").replaceWith(gameArt(game, "game-art"));
+  showBanner(artLink, game);
   const ps = profilesOf(game.id);
   // profiles with folders of their own can differ a lot, so say how
   const summaries = game.ownFolders;
@@ -309,6 +317,30 @@ export function issueAction(p, i, { done } = {}) {
   const onclick = () => showGameVersions(m);
   const title = t("issue-it-works-title", { mod: m.name });
   return h("button", { type: "button", class: "issue-action", title, onclick }, t("issue-it-works"));
+}
+
+/**
+ * Puts the game's wide picture in the collapsed sidebar's `link`, which
+ * shows it as it opens; until it's loaded, or if it won't, the sidebar
+ * keeps the game's usual picture, as it does with none.
+ */
+function showBanner(link, game) {
+  if (link.dataset.banner === (game.banner ?? "")) return;
+  link.dataset.banner = game.banner ?? "";
+  link.classList.remove("has-banner");
+  link.querySelector("#game-banner")?.remove();
+  if (!game.banner) return;
+  const img = h("img", {
+    id: "game-banner",
+    src: game.banner,
+    alt: "",
+    // only once the sidebar's collapsed, which shows it
+    loading: "lazy",
+    decoding: "async",
+    onload: () => link.classList.add("has-banner"),
+    onerror: () => img.remove(),
+  });
+  link.append(img);
 }
 
 /**

@@ -392,6 +392,7 @@ const COSMETIC_GAME_FIELDS: &[&str] = &[
     "name",
     "description",
     "image",
+    "banner",
     "hidden",
     "accent",
     "detect",
@@ -451,17 +452,19 @@ fn merge(base: &mut toml::Table, overlay: toml::Table) {
     }
 }
 
-/// Makes a relative `image` path absolute, so it still points at the right
-/// file once merged with entries from other directories.
+/// Makes relative `image` and `banner` paths absolute, so they still point
+/// at the right file once merged with entries from other directories.
 fn resolve_image(table: &mut toml::Table, path: &Path) {
-    let Some(toml::Value::String(image)) = table.get_mut("image") else {
-        return;
-    };
-    if image.contains("://") || Path::new(image.as_str()).is_absolute() {
-        return;
-    }
-    if let Some(dir) = path.parent() {
-        *image = dir.join(image.as_str()).to_string_lossy().into_owned();
+    for key in ["image", "banner"] {
+        let Some(toml::Value::String(image)) = table.get_mut(key) else {
+            continue;
+        };
+        if image.contains("://") || Path::new(image.as_str()).is_absolute() {
+            continue;
+        }
+        if let Some(dir) = path.parent() {
+            *image = dir.join(image.as_str()).to_string_lossy().into_owned();
+        }
     }
 }
 

@@ -26,6 +26,11 @@ pub struct GameDef {
     /// the definition file's directory when the registry is loaded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
+    /// A wide picture of it (like Steam's library hero), which the GUI's
+    /// collapsed sidebar shows in place of `image` while it's open. A URL or
+    /// a path, like `image`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub banner: Option<String>,
     /// Left out of game lists, for builtin games a user doesn't play.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,

@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use super::runner::{Fit, RunContext, Runner, fill, unset};
 use super::{Launch, Via};
 use crate::deploy::Os;
+use crate::i18n::and_list;
 use crate::provision::{self, JavaLaunch};
 use crate::settings::{SettingKind, SettingSpec, SettingState, Suggestion};
 use crate::{Result, tr};
@@ -87,10 +88,10 @@ impl Java {
                 Some(exe) => {
                     let exe = exe.under(provisioned.runtime);
                     if !exe.is_file() {
-                        return Err(Fit::Missing(format!(
-                            "the Java patchwork downloaded for {} isn't at {} any more; set the game up again",
-                            ctx.game.name,
-                            exe.display()
+                        return Err(Fit::Missing(tr!(
+                            "java-downloaded-gone",
+                            game = ctx.game.name.as_str(),
+                            path = exe.display().to_string()
                         )));
                     }
                     exe
@@ -259,11 +260,8 @@ fn automatic(java: &JavaLaunch, runtime: &Path, installed: &[detect::Installed])
     let on_path = detect::on_path();
     match detect::pick(installed, java.java, on_path.as_deref()) {
         Some(found) => found.label(),
-        None if java.java.is_none() && on_path.is_some() => "the system's Java".to_owned(),
-        None => match java.java {
-            Some(v) => format!("none found; needs Java {v}"),
-            None => "none found".to_owned(),
-        },
+        None if java.java.is_none() && on_path.is_some() => tr!("java-system"),
+        None => tr!("java-none-found", wanted = java.java.unwrap_or(0)),
     }
 }
 
@@ -281,17 +279,29 @@ fn installed_java(ctx: &RunContext<'_>, wanted: Option<u32>) -> std::result::Res
     {
         return Ok(exe);
     }
-    let version = wanted.map_or(String::new(), |v| format!(" {v}"));
+    let game = ctx.game.name.as_str();
+    let wanted = wanted.unwrap_or(0);
+    if installed.is_empty() {
+        return Err(Fit::Missing(tr!(
+            "java-not-found",
+            game = game,
+            wanted = wanted
+        )));
+    }
     let found: Vec<_> = installed
         .iter()
-        .map(|j| format!("{} at {}", j.label(), j.home.display()))
+        .map(|j| {
+            tr!(
+                "java-found-at",
+                java = j.label(),
+                path = j.home.display().to_string()
+            )
+        })
         .collect();
-    let found = match found.is_empty() {
-        true => "couldn't find any".to_owned(),
-        false => format!("only found {}", found.join(", ")),
-    };
-    Err(Fit::Missing(format!(
-        "{} needs Java{version}, and patchwork {found}; install it, or set the Java runner's `program` to it",
-        ctx.game.name
+    Err(Fit::Missing(tr!(
+        "java-only-found",
+        game = game,
+        wanted = wanted,
+        found = and_list(&found)
     )))
 }

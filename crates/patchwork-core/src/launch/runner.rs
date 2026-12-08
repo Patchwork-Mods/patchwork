@@ -884,7 +884,7 @@ impl Runner for Template {
     fn check(&self, ctx: &RunContext<'_>) -> Fit {
         let applies = &self.def.applies;
         if !applies.os.is_empty() && !applies.os.contains(&ctx.setup.os) {
-            return Fit::Unsuited(format!("{} isn't for this system", self.name()));
+            return Fit::Unsuited(tr!("run-not-for-system", runner = self.name()));
         }
         if let Some(pattern) = &self.exe {
             let exe = match ctx.exe() {
@@ -892,7 +892,11 @@ impl Runner for Template {
                 Err(fit) => return fit,
             };
             if !exe.file_name().is_some_and(|name| pattern.is_match(name)) {
-                return Fit::Unsuited(format!("{} doesn't run {}", self.name(), exe.display()));
+                return Fit::Unsuited(tr!(
+                    "run-not-for-exe",
+                    runner = self.name(),
+                    path = exe.display().to_string()
+                ));
             }
         }
         let vars = self.vars(ctx);
@@ -901,9 +905,10 @@ impl Runner for Template {
         }
         let program = fill(&self.def.command[0], &vars);
         if !installed(&program) {
-            return Fit::Missing(format!(
-                "{} needs {program}, and patchwork couldn't find it",
-                self.name()
+            return Fit::Missing(tr!(
+                "run-command-missing",
+                runner = self.name(),
+                program = program.as_str()
             ));
         }
         Fit::Ready

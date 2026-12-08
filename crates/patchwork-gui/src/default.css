@@ -677,96 +677,231 @@ button.link {
 }
 
 /* Collapsing (#sidebar-collapse, see sidebar.js): the sidebar shrinks to a
-   compact form, the game's picture for its name and the start of each
-   profile's, and opens over the main area at its usual width while the
-   pointer is over it or, moving by keyboard, while focus is in it
-   (#sidebar[data-open]). Open, its contents keep that width throughout, so
-   they don't reflow as it widens. */
+   rail showing the game's picture (for its name), the start of each
+   profile's name and New profile's +, and opens over the main area at its
+   usual width while the pointer is over it or, moving by keyboard, while
+   focus is in it (#sidebar[data-open]). Open or not, it's laid out the same
+   way, so nothing moves or changes height: what the rail shows keeps its
+   place on the left, a profile's name takes the place of its start, a
+   wide picture of the game (#game-banner, if it has one) the place of its
+   cover, and the rest is cut off on the right while it's closed. */
 body[data-sidebar="collapsed"]:not([data-screen="games"]) {
   grid-template-columns: 76px minmax(0, 1fr);
 }
 
+/* How far the collapsed sidebar's cover has given way to its wide picture
+   (#game-banner), 0 to 1. A registered property, so its transition runs on
+   the page's main thread, in step with the sidebar widening: WebKit runs a
+   transition of `opacity` itself on the compositor, which lost track of it
+   as the layout changed under it each frame, so the two pictures flickered
+   between each other while the sidebar opened. */
+@property --banner {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+/* Only in the collapsed sidebar. */
+#game-art-link,
+#game-banner,
+.profile-short {
+  display: none;
+}
+
 body[data-sidebar="collapsed"] #sidebar {
+  /* the rail's contents, inside its padding */
+  --rail: calc(76px - 2 * var(--pw-gap));
+  --open: clamp(150px, 24vw, 240px);
+  /* New profile's + */
+  --short: calc(var(--rail) - 4px);
   position: relative;
   /* over the main area, under menus and popovers */
   z-index: 9;
   width: 76px;
   overflow: hidden;
   transition: width 0.15s ease, box-shadow 0.15s ease;
-}
 
-body[data-sidebar="collapsed"] #sidebar[data-open] {
-  width: clamp(150px, 24vw, 240px);
-  overflow-y: auto;
-  box-shadow: var(--pw-shadow-lg);
-}
+  .back {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+  }
 
-body[data-sidebar="collapsed"] #sidebar[data-open]>* {
-  flex: none;
-  width: calc(clamp(150px, 24vw, 240px) - 2 * var(--pw-gap));
-}
+  /* the picture, with the gear under it */
+  .game-heading {
+    display: grid;
+    grid-template-columns: var(--rail) minmax(0, 1fr);
+    gap: 4px;
+  }
 
-body[data-sidebar="collapsed"] #sidebar[data-open] #profiles {
-  flex: 1 0 auto;
-}
-
-/* The compact form. */
-#game-art,
-.profile-short {
-  display: none;
-}
-
-body[data-sidebar="collapsed"] #sidebar:not([data-open]) {
-  .back-label,
-  #sidebar-collapse,
-  #game-title,
-  .profile-name,
-  .new-profile-label {
+  #game-title {
     display: none;
   }
 
-  .game-heading {
-    flex-direction: column;
-    gap: 4px;
+  /* opens the game's overview, as its name does */
+  #game-art-link {
+    display: grid;
+    grid-column: 1;
+    padding: 0;
+    border: none;
+    background: none;
+    border-radius: var(--pw-radius);
+    overflow: hidden;
+    transition: --banner 0.15s ease;
   }
 
   #game-art {
     display: grid;
-    width: 100%;
+    grid-area: 1 / 1;
+    width: var(--rail);
     margin: 0;
     border-radius: var(--pw-radius);
     font-size: 16px;
+    opacity: calc(1 - var(--banner));
   }
 
+  /* A wide picture across the top as it opens, the cover's height; it's as
+     wide as it is open throughout, so it's uncovered rather than rescaled. */
+  #game-art-link.has-banner {
+    grid-column: 1 / -1;
+  }
+
+  #game-banner {
+    display: block;
+    grid-area: 1 / 1;
+    width: calc(var(--open) - 2 * var(--pw-gap));
+    /* the cover's */
+    height: calc(var(--rail) * 4 / 3);
+    object-fit: cover;
+    opacity: var(--banner);
+    pointer-events: none;
+  }
+
+  /* as wide as the picture above it, the cover or, as it opens, the
+     wide one */
+  #game-settings {
+    grid-area: 2 / 1;
+    justify-self: stretch;
+    justify-content: center;
+  }
+
+  #game-art-link.has-banner ~ #game-settings {
+    grid-column: 1 / -1;
+  }
+
+  /* columns that shrink to nothing in the rail, rather than overflow it:
+     a button centers what overflows it */
   #profiles button,
   #profiles button:has(.profile-summary) {
-    display: flex;
-    justify-content: center;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, max-content) minmax(0, max-content);
+    gap: 0;
+    align-items: center;
+    /* important: game themes are a later cascade layer, and their usual
+       padding would leave the rail's short names no room */
+    padding-inline: 6px !important;
+    overflow: hidden;
+  }
+
+  /* As many whole letters as fit, rather than one and an ellipsis: it
+     breaks between any two letters, and only its first line shows,
+     centered in the room the letters left. */
+  .profile-short {
+    grid-column: 1;
+    min-width: 0;
+    height: 1lh;
+    overflow: hidden;
+    white-space: normal;
+    word-break: break-all;
+    text-align: center;
+  }
+
+  .profile-name,
+  #profiles .profile-summary {
+    grid-column: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .profile-short,
+  .profile-name {
+    grid-row: 1;
+  }
+
+  #profiles .profile-summary {
+    grid-row: 2;
+  }
+
+  #profiles .synced {
+    grid-area: 1 / 2;
+    margin: 0;
+    padding: 0 0 0 6px;
+  }
+
+  #profiles button>.muted:last-child {
+    grid-area: 1 / 3;
+    padding-left: 6px;
+  }
+
+  #new-profile-button {
+    display: grid;
+    grid-template-columns: var(--short) minmax(0, 1fr);
+    gap: 0;
+    align-items: center;
+    justify-items: start;
     padding-inline: 2px;
+    overflow: hidden;
+    white-space: nowrap;
+
+    >[aria-hidden] {
+      justify-self: center;
+      font-size: 18px;
+      line-height: 1;
+    }
+
+    >.new-profile-label {
+      padding-left: 6px;
+    }
+  }
+}
+
+body[data-sidebar="collapsed"] #sidebar[data-open] {
+  width: var(--open);
+  overflow-y: auto;
+  box-shadow: var(--pw-shadow-lg);
+
+  .has-banner {
+    --banner: 1;
+  }
+}
+
+body[data-sidebar="collapsed"] #sidebar:not([data-open]) {
+  /* kept in place, so the row keeps its height */
+  #sidebar-collapse,
+  #profiles .profile-summary {
+    visibility: hidden;
+  }
+
+  /* the counts and sync marks too: their columns would take the room
+     before the name's */
+  .profile-name,
+  #profiles .muted:not(.profile-summary),
+  #profiles>p {
+    display: none;
   }
 
   .profile-short {
     display: block;
   }
-
-  /* the mod counts and sync marks too: there's no room */
-  #profiles .muted {
-    display: none;
-  }
-
-  #profiles>p {
-    display: none;
-  }
-
-  /* New profile is just its + */
-  #new-profile-button {
-    padding-inline: 2px;
-    font-size: 18px;
-  }
 }
 
 :root[data-motion="reduced"] body[data-sidebar="collapsed"] #sidebar {
-  transition: none;
+  &,
+  #game-art-link {
+    transition: none;
+  }
 }
 
 .brand {

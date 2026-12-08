@@ -761,6 +761,9 @@ run-wine-proton-prefix = { $path } is a prefix Proton made, which Wine shouldn't
 run-program-missing = patchwork couldn't find { $program }, which { $game }'s settings say to run it with
 run-needs-program = { $runner } has to be told which program to run, in { $game }'s settings
 run-needs-steam = { $runner } needs a game from Steam, which { $game } isn't
+run-not-for-system = { $runner } isn't for this system
+run-not-for-exe = { $runner } doesn't run { $path }
+run-command-missing = { $runner } needs { $program }, and patchwork couldn't find it
 
 ## Going back to an earlier deploy when shared sets it had changed since
 ## (history.rs). $deploy is the deploy's number, or 0 for the last one;
@@ -877,6 +880,28 @@ java-only-set-up = Java only starts games that patchwork set up itself
 java-downloaded-version = Java { $version }, downloaded by patchwork
 java-downloaded = the Java patchwork downloaded
 java-downloaded-missing = the Java patchwork downloaded, which is missing; set the game up again
+java-downloaded-gone = the Java patchwork downloaded for { $game } isn't at { $path } any more; set the game up again
+java-system = the system's Java
+# $wanted is the Java version the game needs, or 0 if any will do
+java-none-found = { $wanted ->
+    [0] none found
+   *[other] none found; needs Java { $wanted }
+}
+java-not-found = { $wanted ->
+    [0] { $game } needs Java, and patchwork couldn't find any; install it, or set the Java runner's `program` to it
+   *[other] { $game } needs Java { $wanted }, and patchwork couldn't find any; install it, or set the Java runner's `program` to it
+}
+# $found is a list of java-found-at
+java-only-found = { $wanted ->
+    [0] { $game } needs Java, and patchwork only found { $found }; install it, or set the Java runner's `program` to it
+   *[other] { $game } needs Java { $wanted }, and patchwork only found { $found }; install it, or set the Java runner's `program` to it
+}
+java-found-at = { $java } at { $path }
+# An installed Java; $arch is a processor it's for, which isn't this one
+java-installed = Java { $version }
+java-installed-vendor = Java { $version } ({ $vendor })
+java-installed-wrong-arch = Java { $version } ({ $arch }, won't run here)
+java-installed-vendor-wrong-arch = Java { $version } ({ $vendor }, { $arch }, won't run here)
 deploy-left-changed = { $file } was changed after it was deployed, so it was left in place
 deploy-left-changed-backup = { $file } was changed after it was deployed, so it was left in place (the original is at { $backup })
 download-record-failed = couldn't record the download: { $error }

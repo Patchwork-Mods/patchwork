@@ -35,23 +35,46 @@ button.addEventListener("click", () => {
 });
 
 // A moment's wait before opening, so passing over it on the way somewhere
-// doesn't open it.
+// (like out of the window to its left) doesn't open it.
 let timer;
+// Whether the pointer's over it, kept from its own events: `:hover` can stay
+// set after the pointer leaves the window.
+let pointerIn = false;
 const keyboardFocus = () => !root.hasAttribute("data-pointer") && sidebar.contains(document.activeElement);
 
 function open(wait) {
   clearTimeout(timer);
-  timer = setTimeout(() => sidebar.setAttribute("data-open", ""), wait);
+  timer = setTimeout(() => {
+    if (pointerIn || keyboardFocus()) sidebar.setAttribute("data-open", "");
+  }, wait);
 }
 
 function close() {
   clearTimeout(timer);
-  if (sidebar.matches(":hover") || keyboardFocus()) return;
+  if (pointerIn || keyboardFocus()) return;
   sidebar.removeAttribute("data-open");
 }
 
-sidebar.addEventListener("pointerenter", () => open(120));
-sidebar.addEventListener("pointerleave", close);
+function pointerOut() {
+  pointerIn = false;
+  close();
+}
+
+sidebar.addEventListener("pointerenter", () => {
+  pointerIn = true;
+  open(120);
+});
+sidebar.addEventListener("pointerleave", pointerOut);
+// Leaving the window doesn't always send the sidebar a pointerleave, but
+// it's an `out` to nowhere, or the window losing focus to another one.
+document.addEventListener("pointerout", (e) => {
+  if (!e.relatedTarget) pointerOut();
+});
+document.addEventListener("mouseout", (e) => {
+  if (!e.relatedTarget) pointerOut();
+});
+document.documentElement.addEventListener("mouseleave", pointerOut);
+window.addEventListener("blur", pointerOut);
 sidebar.addEventListener("focusin", () => {
   if (!root.hasAttribute("data-pointer")) open(0);
 });

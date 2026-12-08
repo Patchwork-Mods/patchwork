@@ -529,13 +529,13 @@ button.danger:hover:not(:disabled) {
 }
 
 /* The name and the gear are one row of buttons the same height. The
-   compact sidebar hides the name, so it's left alone there. */
+   collapsed sidebar lays them out its own way (default.css). */
 .game-heading {
   align-items: stretch;
   gap: 6px;
 }
 
-:is(body:not([data-sidebar="collapsed"]), #sidebar[data-open]) #game-title {
+body:not([data-sidebar="collapsed"]) #game-title {
   flex: 1;
   display: flex;
 }
@@ -572,8 +572,13 @@ button.danger:hover:not(:disabled) {
   padding: 7px 10px;
 }
 
-/* The compact sidebar's narrow buttons, as the built-in look has them. */
-body[data-sidebar="collapsed"] #sidebar:not([data-open]) :is(#profiles button, #new-profile-button) {
+/* The collapsed sidebar's buttons, as the built-in look has them, open or
+   not, so what the rail shows stays put as it opens. */
+body[data-sidebar="collapsed"] #sidebar #profiles button {
+  padding-inline: 6px;
+}
+
+body[data-sidebar="collapsed"] #sidebar #new-profile-button {
   padding-inline: 2px;
 }
 

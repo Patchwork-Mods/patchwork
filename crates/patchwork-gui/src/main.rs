@@ -251,6 +251,9 @@ struct GameInfo {
     /// Something an `<img>` can load: the definition's URL, or a local
     /// image file inlined as a data URL, since the webview can't read paths.
     image: Option<String>,
+    /// A wide picture, as `image` is: the definition's `banner`, or Steam's
+    /// library hero. The window uses it only if it loads.
+    banner: Option<String>,
     /// The sources mods for it can be searched on, for the Add mods tab,
     /// which works without a profile.
     search_sources: Vec<String>,
@@ -538,6 +541,10 @@ async fn overview(app: State<'_, App>) -> CmdResult<Overview> {
                     Some(image) => image_src(image),
                     None => game.detect.steam.first().map(|&app| steam_capsule(app)),
                 },
+                banner: match &game.banner {
+                    Some(banner) => image_src(banner),
+                    None => game.detect.steam.first().map(|&app| steam_hero(app)),
+                },
                 search_sources,
                 search_sorts,
                 kinds: game
@@ -611,7 +618,15 @@ fn steam_capsule(app: u32) -> String {
     )
 }
 
-/// Turns a game's `image` into something the webview can show, or `None` if
+/// Steam's wide library art for an app (no logo on it), used for games with
+/// no `banner`. If Steam has none, the window goes without.
+fn steam_hero(app: u32) -> String {
+    format!(
+        "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{app}/library_hero.jpg"
+    )
+}
+
+/// Turns a game's `image` or `banner` into something the webview can show, or `None` if
 /// it's a file that can't be read, so the card falls back to initials.
 fn image_src(image: &str) -> Option<String> {
     if image.contains("://") || image.starts_with("data:") {
@@ -1215,6 +1230,7 @@ fn create_game(app: State<'_, App>, game: NewGame) -> CmdResult<()> {
         name: game.name.trim().to_owned(),
         description: None,
         image: None,
+        banner: None,
         hidden: false,
         accent: None,
         provided: Vec::new(),

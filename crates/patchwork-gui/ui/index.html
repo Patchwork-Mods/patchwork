@@ -76,7 +76,7 @@
 
 		<!-- One game: its profiles on the left, the selected one on the right. -->
 		<!-- With collapsing on (#sidebar-collapse, body[data-sidebar="collapsed"]),
-		     it shows a compact form (#game-art, .profile-short) until the pointer
+		     it shows a compact form (#game-art-link, .profile-short) until the pointer
 		     is over it; see sidebar.js. -->
 		<aside id="sidebar" hidden>
 			<div class="sidebar-top">
@@ -89,8 +89,8 @@
 				</button>
 			</div>
 			<div class="game-heading">
-				<!-- The game's picture, in place of its name while compact. -->
-				<div id="game-art" class="game-art" aria-hidden="true"></div>
+				<!-- The game's picture, in place of its name while collapsed. -->
+				<button id="game-art-link" type="button"><div id="game-art" class="game-art" aria-hidden="true"></div></button>
 				<h1 id="game-title" class="brand"></h1>
 				<button id="game-settings" data-l10n-id="game-settings-button" title="Game settings" aria-label="Game settings">
 					<svg viewBox="0 0 24 24" aria-hidden="true">

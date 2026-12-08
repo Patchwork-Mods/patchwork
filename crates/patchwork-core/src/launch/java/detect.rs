@@ -13,6 +13,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use serde::Serialize;
 
+use crate::tr;
+
 /// A Java found on this computer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Installed {
@@ -34,18 +36,23 @@ pub struct Installed {
 impl Installed {
     /// What to call it: `Java 21.0.5 (Eclipse Adoptium)`.
     pub fn label(&self) -> String {
-        let mut label = format!("Java {}", self.version);
-        let mut notes = Vec::new();
-        if let Some(vendor) = &self.vendor {
-            notes.push(vendor.clone());
+        let version = self.version.as_str();
+        let wrong_arch = self.arch.as_deref().filter(|a| !arch_fits(Some(a)));
+        match (&self.vendor, wrong_arch) {
+            (None, None) => tr!("java-installed", version = version),
+            (Some(vendor), None) => tr!(
+                "java-installed-vendor",
+                version = version,
+                vendor = vendor.as_str()
+            ),
+            (None, Some(arch)) => tr!("java-installed-wrong-arch", version = version, arch = arch),
+            (Some(vendor), Some(arch)) => tr!(
+                "java-installed-vendor-wrong-arch",
+                version = version,
+                vendor = vendor.as_str(),
+                arch = arch
+            ),
         }
-        if let Some(arch) = self.arch.as_deref().filter(|a| !arch_fits(Some(a))) {
-            notes.push(format!("{arch}, won't run here"));
-        }
-        if !notes.is_empty() {
-            label.push_str(&format!(" ({})", notes.join(", ")));
-        }
-        label
     }
 
     /// Whether it can run on this computer, as far as it says.

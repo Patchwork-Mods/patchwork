@@ -137,6 +137,7 @@ pub(super) fn new_game(id: &str, kind: &str) -> GameDef {
         name: "My Game".to_owned(),
         description: None,
         image: None,
+        banner: None,
         hidden: false,
         accent: None,
         provided: Vec::new(),

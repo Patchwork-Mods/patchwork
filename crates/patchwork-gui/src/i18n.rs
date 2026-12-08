@@ -145,14 +145,91 @@ mod tests {
                 _ => continue,
             };
             let source = std::fs::read_to_string(&path).unwrap();
-            for call in used {
-                for id in i18n::used_ids(&source, call) {
-                    if !ids.iter().any(|i| i == id) {
-                        missing.push(format!("{}: {id}", path.display()));
-                    }
+            let mut used: Vec<&str> = used
+                .iter()
+                .flat_map(|call| i18n::used_ids(&source, call))
+                .collect();
+            if path.extension().is_some_and(|e| e == "js") {
+                used.extend(picked_ids(&source));
+            }
+            for id in used {
+                if !ids.iter().any(|i| i == id) {
+                    missing.push(format!("{}: {id}", path.display()));
                 }
             }
         }
         assert_eq!(missing, Vec::<String>::new(), "messages gui.ftl hasn't got");
+    }
+
+    #[test]
+    fn finds_picked_ids() {
+        let source = r#"
+            status(t(on ? "a-on" : "a-off"));
+            t(n ? (many ? "b-many" : "b-one") : "b-none", { n });
+            t(
+              redo ? "c-redo"
+                : "c-undo",
+            );
+            t("plain", { x: y ? "not-an-id" : "nor-this" });
+            set(x ? "not-t" : "no");
+            t(`d-${kind}`);
+            t(x === "compared" ? "e-yes" : "e-no");
+        "#;
+        assert_eq!(
+            picked_ids(source),
+            [
+                "a-on", "a-off", "b-many", "b-one", "b-none", "c-redo", "c-undo", "e-yes", "e-no"
+            ]
+        );
+    }
+
+    /// The ids a script picks with `?:` in `t(…)`'s first argument, like
+    /// `t(on ? "daemon-task-on" : "daemon-task-off")`: each string that
+    /// begins one of its branches, nested ones too.
+    fn picked_ids(source: &str) -> Vec<&str> {
+        let mut ids = Vec::new();
+        for (at, _) in source.match_indices("t(") {
+            let before = source[..at].chars().next_back();
+            if before.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.' || c == '$') {
+                continue;
+            }
+            let argument = &source[at + 2..];
+            if argument.starts_with('"') {
+                continue; // a plain id, which used_ids has
+            }
+            let (mut depth, mut last, mut branches) = (0usize, '(', false);
+            let mut chars = argument.char_indices();
+            let mut found = Vec::new();
+            while let Some((i, c)) = chars.next() {
+                match c {
+                    '(' | '[' | '{' => depth += 1,
+                    ')' | ']' | '}' if depth == 0 => break,
+                    ')' | ']' | '}' => depth -= 1,
+                    ',' | ';' if depth == 0 => break,
+                    '?' if depth == 0 => branches = true,
+                    '"' | '\'' | '`' => {
+                        let end = argument[i + 1..]
+                            .find(c)
+                            .map_or(argument.len(), |e| i + 1 + e);
+                        let starts_branch =
+                            matches!(last, '?' | ':') || (depth == 0 && last == '(');
+                        if c == '"' && starts_branch {
+                            found.push(&argument[i + 1..end]);
+                        }
+                        while chars.next().is_some_and(|(j, _)| j < end) {}
+                        last = c;
+                        continue;
+                    }
+                    _ => {}
+                }
+                if !c.is_whitespace() {
+                    last = c;
+                }
+            }
+            if branches {
+                ids.extend(found);
+            }
+        }
+        ids
     }
 }
