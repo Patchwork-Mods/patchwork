@@ -6006,6 +6006,7 @@ version = "0.3.1"
 dependencies = [
  "patchwork-bethesda",
  "patchwork-bg3",
+ "patchwork-celeste",
  "patchwork-core",
  "patchwork-deployers",
  "patchwork-drg",
@@ -6017,6 +6018,19 @@ dependencies = [
  "patchwork-sources",
  "toml 1.1.6+spec-1.1.0",
  "toml_edit 0.25.15+spec-1.1.0",
+]
+
+[[package]]
+name = "patchwork-celeste"
+version = "0.3.1"
+dependencies = [
+ "async-trait",
+ "patchwork-core",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml 1.1.6+spec-1.1.0",
 ]
 
 [[package]]

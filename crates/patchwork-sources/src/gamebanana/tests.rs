@@ -376,6 +376,9 @@ const SEARCH: &str = r#"
   Files:
   - URL: https://gamebanana.com/mmdl/1500000
     Name: collabutils2.zip
+  - Description: ARCHIVED - 1.0.0 - v1.0.0
+    URL: https://gamebanana.com/mmdl/1100000
+    Name: collab-utils-old.zip
 - PageURL: https://gamebanana.com/tools/6850
   Files:
   - URL: https://gamebanana.com/mmdl/1400000
@@ -409,6 +412,8 @@ fn everest_catalog() {
         catalog.locate("MaxHelpingHand"),
         Some(Located::Mod { id: "53687".into() })
     );
+    // an archived file of another line doesn't count, as GameBanana
+    // doesn't list it
     assert_eq!(
         catalog.locate("CollabUtils2"),
         Some(Located::Mod { id: "53704".into() })

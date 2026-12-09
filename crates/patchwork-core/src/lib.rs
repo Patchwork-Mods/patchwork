@@ -34,6 +34,7 @@ pub mod fix;
 pub mod follow;
 pub mod fsutil;
 pub mod game;
+pub mod game_setup;
 pub mod hash;
 pub mod i18n;
 pub mod issue;
@@ -76,10 +77,10 @@ pub use error::{Error, Result};
 pub use patchwork::{
     AvailableUpdate, Builder, Captured, Change, Checkpoint, ConfigFileInfo, ConfigSet, ConfigView,
     Copied, DataMove, DeployStatus, Detected, Edit, FoundPack, FoundUpdates, GameInstall,
-    HISTORY_LIMIT, HistoryEntry, ImportOptions, Imported, InstanceContents, KnownSummary,
-    KnownVersions, ListInfo, Lookup, ModOptionsInfo, ModOptionsView, Movable, MoveProgress,
-    Patchwork, ProfileChange, ProfileRunner, Provisioned, SaveTo, SharedSetting, StoreCleanup,
-    SyncApplied, ToolRan, UpdateFailure,
+    GameSetupStatus, HISTORY_LIMIT, HistoryEntry, ImportOptions, Imported, InstanceContents,
+    KnownSummary, KnownVersions, ListInfo, Lookup, ModOptionsInfo, ModOptionsView, Movable,
+    MoveProgress, Patchwork, ProfileChange, ProfileRunner, Provisioned, SaveTo, SetUp,
+    SharedSetting, StoreCleanup, SyncApplied, ToolRan, UpdateFailure,
 };
 
 /// The HTTP client every request shares, so connections to a host are kept

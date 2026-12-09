@@ -4449,6 +4449,109 @@ impl Source for WithDependencies {
     }
 }
 
+/// Names `app`'s dependency `lib/main` (and offers `extra/main`), but
+/// locks each by its id alone, as GameBanana can when its catalog and its
+/// site count a mod's files differently.
+struct Aliased(std::sync::Arc<Versioned>);
+
+#[async_trait::async_trait]
+impl Source for Aliased {
+    fn id(&self) -> &str {
+        "aliased"
+    }
+
+    async fn resolve(
+        &self,
+        ctx: &SourceContext<'_>,
+        id: &str,
+        requested: Option<&str>,
+    ) -> Result<crate::source::ResolvedMod> {
+        let id = id.split_once('/').map_or(id, |(id, _)| id);
+        let mut resolved = self.0.resolve(ctx, id, requested).await?;
+        if id == "app" {
+            resolved.dependencies = vec![crate::source::Dependency {
+                source: "aliased".to_owned(),
+                id: "lib/main".to_owned(),
+                req: crate::source::VersionReq::AtLeast("1.0".to_owned()),
+            }];
+            resolved.soft_dependencies = ["lib", "extra"]
+                .into_iter()
+                .map(|id| crate::source::SoftDependency {
+                    key: Some(format!("aliased:{id}/main")),
+                    name: Some(id.to_owned()),
+                    need: crate::source::Need::Optional,
+                    notes: None,
+                    note: None,
+                    url: None,
+                })
+                .collect();
+        }
+        Ok(resolved)
+    }
+}
+
+#[tokio::test]
+async fn dependencies_locked_under_another_key_are_deployed_and_synced() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("mods");
+    fs::create_dir_all(&dir).unwrap();
+    let source = std::sync::Arc::new(Versioned {
+        dir,
+        version: std::sync::Mutex::new("1.0".to_owned()),
+    });
+    let pw = Patchwork::builder(Paths::rooted(tmp.path()))
+        .source(Aliased(source))
+        .deployer(NoDeployer)
+        .open()
+        .unwrap();
+    pw.add_game(new_game("my-game", "none")).unwrap();
+    set_up_game(&pw, tmp.path());
+    let profile = pw.create_profile("my-game", "default").unwrap();
+    let spec = |id: &str| ModSpec {
+        source: "aliased".to_owned(),
+        id: id.to_owned(),
+        version: None,
+    };
+    pw.add_mod(&profile, spec("app"), None, true).await.unwrap();
+
+    let lock = pw.lock(&profile, false).await.unwrap();
+    let keys: Vec<String> = lock.mods.iter().map(LockedMod::key).collect();
+    assert_eq!(keys, ["aliased:app", "aliased:lib"]);
+    let app = &lock.mods[0];
+    assert_eq!(app.dependencies, ["aliased:lib"]);
+    assert_eq!(
+        app.requires.keys().collect::<Vec<_>>(),
+        ["aliased:lib"],
+        "so its requirement is checked against what was locked"
+    );
+    let soft: Vec<_> = app
+        .soft_dependencies
+        .iter()
+        .map(|s| s.key.as_deref().unwrap())
+        .collect();
+    // only what was locked is renamed
+    assert_eq!(soft, ["aliased:lib", "aliased:extra/main"]);
+
+    // both are deployed, and deploying leaves it deployed
+    let plan = pw.plan_deploy(&profile).await.unwrap();
+    pw.apply(&plan).unwrap();
+    assert_eq!(pw.deploy_status(&profile).unwrap(), DeployStatus::Deployed);
+    let loaded = pw.load_profile(&profile).unwrap();
+    assert_eq!(deploy_order(&loaded, &lock).len(), 2);
+    assert!(!pw.has_changes(&profile).unwrap());
+
+    // and syncing it keeps the dependency
+    let entries = crate::sync::to_entries(&loaded, Some(&lock));
+    let synced = crate::sync::from_entries(&entries).unwrap();
+    assert_eq!(synced.lock.unwrap().mods.len(), 2);
+
+    // added by its own key too, it's still only locked once
+    pw.add_mod(&profile, spec("lib"), None, true).await.unwrap();
+    let lock = pw.lock(&profile, true).await.unwrap();
+    let keys: Vec<String> = lock.mods.iter().map(LockedMod::key).collect();
+    assert_eq!(keys, ["aliased:app", "aliased:lib"]);
+}
+
 #[tokio::test]
 async fn replaced_dependencies_give_way_to_the_mod_replacing_them() {
     let tmp = tempfile::tempdir().unwrap();

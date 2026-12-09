@@ -72,6 +72,7 @@ impl Patchwork {
                 .map(|h| h.name),
         );
         names.extend(self.action_names(ext));
+        names.extend(self.game_setup_names(ext));
         names
     }
 

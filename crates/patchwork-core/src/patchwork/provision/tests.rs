@@ -15,7 +15,7 @@ use crate::provision::JavaLaunch;
 
 /// Serves each of `files` (by path) to any number of requests, returning
 /// the server's URL.
-fn serve(files: &'static [(&'static str, &'static [u8])]) -> String {
+pub(crate) fn serve(files: &'static [(&'static str, &'static [u8])]) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     std::thread::spawn(move || {

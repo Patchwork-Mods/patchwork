@@ -179,6 +179,17 @@ pub enum Fix {
     Deploy,
     /// Use `path` as where `game` is installed.
     SetGamePath { game: String, path: PathBuf },
+    /// Install what `game` needs in its folder before its mods work: its
+    /// game setup `setup` (by hook id), which installs `name` (Everest,
+    /// say), at `version` (as the profile picked it), or its newest if
+    /// that's `None`; see
+    /// [`Patchwork::set_up_game`](crate::Patchwork::set_up_game).
+    SetUpGame {
+        game: String,
+        setup: String,
+        name: String,
+        version: Option<String>,
+    },
     /// Ask the user where `game` is installed. Only a frontend can do this;
     /// it ends in [`Fix::SetGamePath`].
     ChooseGamePath { game: String },
@@ -269,6 +280,11 @@ impl Fix {
             Fix::Deploy => tr!("fix-deploy"),
             Fix::SetGamePath { .. } => tr!("fix-set-game-path"),
             Fix::ChooseGamePath { .. } => tr!("fix-choose-game-path"),
+            Fix::SetUpGame { name, version, .. } => tr!(
+                "fix-set-up-game",
+                name = name.as_str(),
+                version = version.as_deref().unwrap_or("none")
+            ),
             Fix::Lock => tr!("fix-lock"),
             Fix::Sync => tr!("fix-sync"),
             Fix::UpdatePatchwork => tr!("fix-update-patchwork"),
@@ -304,6 +320,11 @@ impl Fix {
             Fix::SetGamePath { .. } | Fix::ChooseGamePath { .. } => {
                 tr!("fix-set-game-path-doing")
             }
+            Fix::SetUpGame { name, version, .. } => tr!(
+                "fix-set-up-game-doing",
+                name = name.as_str(),
+                version = version.as_deref().unwrap_or("none")
+            ),
             Fix::Lock => tr!("fix-lock-doing"),
             Fix::Sync => tr!("fix-sync-doing"),
             Fix::UpdatePatchwork => tr!("fix-update-patchwork-doing"),
@@ -368,6 +389,17 @@ impl Fix {
                 format!("patchwork game set-path {game} {}", path.display())
             }
             Fix::ChooseGamePath { game } => format!("patchwork game set-path {game} <dir>"),
+            Fix::SetUpGame {
+                game,
+                setup,
+                version,
+                ..
+            } => match version {
+                Some(version) => format!(
+                    "patchwork game setup {game} --install --setup {setup} --version {version}"
+                ),
+                None => format!("patchwork game setup {game} --install --setup {setup}"),
+            },
             Fix::Lock => on("lock".to_owned()),
             Fix::Sync => "patchwork sync".to_owned(),
             Fix::UpdatePatchwork => "patchwork self-update".to_owned(),

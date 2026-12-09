@@ -43,6 +43,16 @@ fix-deploy = Deploy
 fix-deploy-doing = Deploying…
 fix-set-game-path = Use this folder
 fix-choose-game-path = Choose folder…
+# $name is what's installed, like Everest (a name, so not translated), and
+# $version the version a profile picked for it, or "none" for its newest
+fix-set-up-game = { $version ->
+        [none] Install { $name }
+       *[other] Install { $name } { $version }
+    }
+fix-set-up-game-doing = { $version ->
+        [none] Installing { $name }…
+       *[other] Installing { $name } { $version }…
+    }
 fix-set-game-path-doing = Setting the game's folder…
 fix-lock = Download
 fix-lock-doing = Downloading…
@@ -222,6 +232,30 @@ not-downloaded-detail = { $name } has to be downloaded before its files can be l
 on-another-pc = `{ $name }` is a local mod from another machine, and its file isn't on this one
 on-another-pc-title = { $name } is on another PC
 on-another-pc-detail = { $name } was added from a file on another PC this profile syncs with, and that file hasn't been copied here yet. Syncing copies it over once that PC is on and running Patchwork.
+# Game setups: something a game needs installed into its own folder before
+# its mods work (Celeste's Everest, say). $name is what it installs, a name.
+game-setup-missing = { $name } isn't installed in { $game }'s folder, and its mods need it
+game-setup-missing-title = Install { $name }?
+game-setup-missing-detail = { $game }'s mods need { $name }, which isn't in the game's folder. Patchwork can install its newest version there. It changes the game's own files, so undeploying won't take it out, and an update to the game can undo it.
+issue-game-setup-missing = { $name } isn't installed in { $game }'s folder, so its mods won't load
+# $installed is the version in the game's folder, $wanted the one the profile picks
+game-setup-wrong-version = { $game }'s folder has { $name } { $installed }, but this profile uses { $wanted }
+game-setup-wrong-version-title = Switch to { $name } { $wanted }?
+game-setup-wrong-version-detail = This profile uses { $name } { $wanted }, but { $game }'s folder has { $installed }, which every profile of the game shares. Patchwork can install { $wanted } in its place. Deploying another profile that picks a different version will ask to switch again; one that doesn't pick a version uses whichever is installed.
+issue-game-setup-wrong-version = { $game }'s folder has { $name } { $installed }, but this profile uses { $wanted }
+game-setup-still-wrong = { $name } { $installed } is still installed after the installer for { $wanted } ran
+game-setup-unknown = couldn't tell whether { $name } is installed: { $error }
+game-setup-installing = Installing { $name }
+game-setup-no-program = { $name }'s download doesn't have { $path }, which installs it
+game-setup-failed = installing { $name } failed ({ $status }):
+    { $output }
+    { $log ->
+        [none] {""}
+       *[other] More is in { $log }.
+    }
+game-setup-still-missing = { $name } still isn't installed after its installer ran
+no-game-setup = { $game } doesn't need anything installed into its folder
+no-such-game-setup = { $game } has nothing called { $id } to install into its folder
 not-installed = patchwork doesn't know where { $game } is installed
 not-installed-title = Where's { $game } installed?
 not-installed-found = Patchwork hasn't been told where { $game } is installed yet, but it looks to be in { $path }. Use that folder, or choose where it is from the game's settings.

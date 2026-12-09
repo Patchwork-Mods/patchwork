@@ -17,6 +17,7 @@ patchwork-bethesda = { path = "crates/patchwork-bethesda" }
 patchwork-bg3 = { path = "crates/patchwork-bg3" }
 # Frontends pick the games through their own features (see patchwork-cli).
 patchwork-builtin = { path = "crates/patchwork-builtin", default-features = false }
+patchwork-celeste = { path = "crates/patchwork-celeste" }
 patchwork-core = { path = "crates/patchwork-core" }
 patchwork-daemon = { path = "crates/patchwork-daemon" }
 patchwork-sources = { path = "crates/patchwork-sources" }

@@ -96,6 +96,29 @@ impl LockedMod {
         is_key(&self.source, &self.id, key)
     }
 
+    /// Points its dependencies, requirements and soft dependencies named
+    /// by a key in `aliases` at the key it maps to: the key the mod they
+    /// name was locked under, when that isn't the one asked for.
+    pub(crate) fn rename_keys(&mut self, aliases: &HashMap<String, String>) {
+        let renamed = |key: &String| aliases.get(key).unwrap_or(key).clone();
+        let mut seen = HashSet::new();
+        self.dependencies = self
+            .dependencies
+            .iter()
+            .map(renamed)
+            .filter(|key| seen.insert(key.clone()))
+            .collect();
+        self.requires = std::mem::take(&mut self.requires)
+            .into_iter()
+            .map(|(key, req)| (renamed(&key), req))
+            .collect();
+        for soft in &mut self.soft_dependencies {
+            if let Some(key) = &mut soft.key {
+                *key = renamed(key);
+            }
+        }
+    }
+
     /// Whether its dependencies were replaced just as `replacements` (from
     /// [`crate::profile::Profile::replacements`]) says they should be. If
     /// not, it has to be resolved again to find which they are.

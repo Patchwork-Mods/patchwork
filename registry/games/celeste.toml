@@ -1,0 +1,52 @@
+schema = 1
+id = "celeste"
+name = "Celeste"
+description = "Takes Everest mods from GameBanana, with the mods they need from the Everest update checker's catalog, as Olympus does, and installs Everest itself into the game's folder when it isn't there. Mods' zips go in Mods as they are."
+# Maps and collabs are zips of tens or hundreds of megabytes, which are
+# linked rather than copied into the game folder (falling back to a copy
+# across drives).
+link = "hardlink"
+# Everest isn't a mod: it patches the game, so the celeste extension
+# installs it into the game's folder (as Olympus does) before deploying,
+# and mods that list it (or Olympus, which installs it) don't offer it.
+provided = ["Everest", "Everest *", "Olympus*"]
+
+# Installs Everest when it's missing. `branch` picks stable (the default),
+# beta or dev builds.
+[ext.celeste.everest]
+branch = "stable"
+
+# The Everest build a profile uses, like 1.6722.0 (or 6722). Deploying a
+# profile that picks one installs it in place of the one in the game's
+# folder, older or newer. Left unpicked, whichever's installed will do (the
+# newest on `branch`, if none is).
+[env.everest]
+name = "Everest version"
+
+# Everest says what a mod needs in the everest.yaml in its zip, which the
+# update checker collects (see the gamebanana source's everest module).
+# Everest loads zips from Mods as they are, so they aren't unpacked.
+[sources.gamebanana]
+game = 6460
+catalog = "everest"
+unpack = false
+
+[deployer]
+kind = "rules"
+
+# Zips from GameBanana, as they are.
+[[deployer.rules]]
+sources = "gamebanana"
+to = "Mods/{file}"
+
+# A mod added from a folder or a zip of its own (which is unpacked) gets a
+# folder in Mods, which Everest loads the same way.
+[[deployer.rules]]
+to = "Mods/{mod}/{path}"
+
+[detect]
+steam = [504230]
+folder = "Celeste"
+# Celeste.exe on Windows, the FNA build's launcher on Linux, and the
+# Celeste.dll that Everest's .NET build adds
+exe = ["Celeste.exe", "Celeste.bin.x86_64", "Celeste.dll"]

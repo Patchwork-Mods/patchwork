@@ -132,6 +132,10 @@ impl Patchwork {
         if !def.choices.is_empty() {
             return Ok(None);
         }
+        // a version of something installed into the game's folder
+        if let Some(values) = self.setup_env_values(game, axis).await? {
+            return Ok(Some(values));
+        }
         let Some((_, hook)) = self.provisioner_on(game) else {
             return Ok(None);
         };
@@ -433,7 +437,7 @@ fn is_present(path: &Path, size: Option<u64>) -> bool {
 }
 
 #[cfg(unix)]
-fn make_executable(path: &Path) -> Result<()> {
+pub(super) fn make_executable(path: &Path) -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let mut permissions = fs::metadata(path).at(path)?.permissions();
     permissions.set_mode(permissions.mode() | 0o111);
@@ -441,7 +445,7 @@ fn make_executable(path: &Path) -> Result<()> {
 }
 
 #[cfg(not(unix))]
-fn make_executable(_: &Path) -> Result<()> {
+pub(super) fn make_executable(_: &Path) -> Result<()> {
     Ok(())
 }
 
@@ -486,7 +490,7 @@ async fn fetch_file(runtime: &Path, file: &RuntimeFile) -> Result<u64> {
     Ok(size)
 }
 
-async fn download(url: &str, dest: &Path) -> Result<()> {
+pub(super) async fn download(url: &str, dest: &Path) -> Result<()> {
     use std::io::Write;
     let reqwest_error = |result| Error::Reqwest {
         url: url.to_owned(),
@@ -549,4 +553,4 @@ fn unpack_zips(runtime: &Path, to: &Path, zips: &[(&RuntimeFile, &Unpack)]) -> R
 mod steps;
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

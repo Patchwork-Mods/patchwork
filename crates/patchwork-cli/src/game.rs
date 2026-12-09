@@ -7,6 +7,7 @@ use clap::Subcommand;
 use patchwork_core::Patchwork;
 use patchwork_core::deploy::{DeployTarget, RootId, RootOrigin};
 use patchwork_core::edits::game::{GAME_FIELDS, game_field};
+use patchwork_core::game_setup::Installed;
 use patchwork_core::launch::{self};
 use patchwork_core::locate::Locator;
 
@@ -20,6 +21,29 @@ pub(crate) enum GameCommand {
     Show { id: String },
     /// Tell patchwork where a game is installed.
     SetPath { id: String, path: PathBuf },
+    /// Install what a game needs in its folder before its mods work, like
+    /// Celeste's Everest, or update it to the newest version (or another
+    /// with `--version`). Without `--install`, says whether it's installed.
+    /// This changes the game's own files, which undeploying doesn't take
+    /// back out. A profile can pick the version it uses with `env` (for
+    /// Celeste, `patchwork env everest 1.6722.0`), and deploying it asks for
+    /// that version to be installed.
+    Setup {
+        id: String,
+        /// Install it (or update it), rather than only saying whether it's
+        /// installed.
+        #[arg(long)]
+        install: bool,
+        /// Which of the game's setups, by id (`celeste.everest`); defaults
+        /// to its first.
+        #[arg(long)]
+        setup: Option<String>,
+        /// The version to install, newer or older than what's there, as
+        /// `patchwork env <axis> --list` lists them; the newest if left
+        /// out.
+        #[arg(long, requires = "install")]
+        version: Option<String>,
+    },
     /// Look for where games are installed: in every Steam library, and by
     /// GOG Galaxy, the Epic Games Launcher, Heroic and Legendary. Give a
     /// game to look for only that one.
@@ -62,7 +86,7 @@ pub(crate) enum GameCommand {
     },
 }
 
-pub(crate) fn run(pw: &Patchwork, command: GameCommand) -> Result<()> {
+pub(crate) async fn run(pw: &Patchwork, command: GameCommand) -> Result<()> {
     match command {
         GameCommand::Edit { id, set, reset } => {
             let changes = field_changes(set, reset, |f| game_field(f).map(|f| f.kind))?;
@@ -100,6 +124,46 @@ pub(crate) fn run(pw: &Patchwork, command: GameCommand) -> Result<()> {
             print!("{}", toml::to_string_pretty(&entry.value)?);
             if let Some(env) = pw.game_env(&DeployTarget::Game(id))? {
                 println!("# installed: {env}");
+            }
+        }
+        GameCommand::Setup {
+            id,
+            install: true,
+            setup,
+            version,
+        } => {
+            let done = pw
+                .set_up_game(&id, setup.as_deref(), version.as_deref())
+                .await?;
+            println!("installed {} {}", done.name, done.version);
+        }
+        GameCommand::Setup { id, setup, .. } => {
+            let setups = pw.game_setups(&id)?;
+            if setups.is_empty() && pw.game_install(&id)?.is_none() {
+                bail!("{id} isn't set up; run `patchwork game set-path {id} <dir>` first");
+            }
+            if setups.is_empty() {
+                println!("{id} doesn't need anything installed into its folder");
+            }
+            for s in setups
+                .iter()
+                .filter(|s| setup.as_ref().is_none_or(|id| *id == s.id))
+            {
+                match &s.installed {
+                    Installed::Missing => println!(
+                        "{} ({}): not installed; run `patchwork game setup {id} --install`",
+                        s.name, s.id
+                    ),
+                    Installed::Present { version } => println!(
+                        "{} ({}): installed{}",
+                        s.name,
+                        s.id,
+                        version
+                            .as_ref()
+                            .map(|v| format!(", {v}"))
+                            .unwrap_or_default()
+                    ),
+                }
             }
         }
         GameCommand::SetPath { id, path } => {

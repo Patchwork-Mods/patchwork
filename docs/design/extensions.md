@@ -533,6 +533,40 @@ These feed the existing `issue` machinery. Missing dependencies, the
 plugin limit, and "this Minecraft mod is for Forge but the profile uses
 Fabric" all become checks, instead of warnings tucked inside other hooks.
 
+### `GameSetup`: what has to be in the game's folder first
+
+```rust
+#[async_trait]
+pub trait GameSetup: Send + Sync {
+    fn name(&self) -> String;
+    fn status(&self, ctx: &GameSetupContext<'_>) -> Result<Installed>;
+    async fn plan(&self, ctx: &GameSetupContext<'_>, version: Option<&str>) -> Result<Install>;
+    // optional: letting profiles pick a version
+    fn version_axis(&self) -> Option<&'static str>;
+    async fn versions(&self, ctx: &GameSetupContext<'_>) -> Result<Vec<EnvValue>>;
+    fn is_version(&self, installed: &str, picked: &str) -> bool;
+}
+```
+
+For a mod loader that patches the game rather than being a file in it,
+like Celeste's Everest (`celeste.everest`). `status` looks at the game's
+folder before every deploy; while it's `Missing`, deploying is blocked
+with `Fix::SetUpGame` and the profile has a `GameSetupMissing` issue,
+since a game update can undo it. `plan` says what to download, which part
+of the zip to unpack over the game, what to remove first and which
+program in it to run. Core does all that (`Patchwork::set_up_game`,
+`patchwork game setup <game> --install`), before any deploy and never
+in one, since it changes the game's own files, which undeploying
+doesn't track.
+
+Like a Minecraft profile's `loader-version`, a profile can pick the
+version with an `[env]` axis the setup names (`version_axis`; Celeste's
+is `everest`), whose values `versions` suggests. The game's folder is
+shared by its profiles, so deploying one that picks a version other than
+the one installed is blocked too (a `GameSetupVersion` issue), with
+`Fix::SetUpGame` carrying the version to install over it, older or newer.
+A profile that doesn't pick takes whatever's installed.
+
 ## Frontends become generic
 
 After this change, the CLI and GUI talk to extensions through a handful of

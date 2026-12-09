@@ -473,6 +473,7 @@ impl Builder {
             config_formats: registered.config_formats,
             account_kinds: registered.account_kinds,
             provisioners: registered.provisioners,
+            game_setups: registered.game_setups,
             accounts_lock: Mutex::default(),
             account_refresh: tokio::sync::Mutex::default(),
             uses: registered.uses,
@@ -540,6 +541,8 @@ pub struct Patchwork {
     account_kinds: BTreeMap<String, Hook<dyn crate::account::AccountKind>>,
     /// By hook id; see [`crate::provision`].
     provisioners: BTreeMap<String, Hook<dyn crate::provision::Provisioner>>,
+    /// By hook id; see [`crate::game_setup`].
+    game_setups: BTreeMap<String, Hook<dyn crate::game_setup::GameSetup>>,
     /// Held while an extension's accounts file is read and written again.
     accounts_lock: Mutex<()>,
     /// Held while an account's tokens are refreshed for a launch.
@@ -2606,6 +2609,9 @@ impl Patchwork {
             for (ext, name) in self.unknown_hooks(def) {
                 issues.push(Issue::unknown_hook(&def.name, ext, name));
             }
+            if let DeployTarget::Game(_) = target {
+                issues.extend(self.game_setup_issues(def, &def.env.picks(&loaded.env))?);
+            }
         }
         let state = self.deploy_state(&target)?;
         if state.profile.as_deref() != Some(profile.to_string().as_str()) {
@@ -2781,6 +2787,13 @@ impl Patchwork {
         // what's already locked, and stays as it is
         let mut seen = fixed.clone();
         let mut resolved_keys = HashSet::new();
+        // A source may lock a dependency under another key than the mod
+        // that needs it names it by (GameBanana's line of files, say, when
+        // its catalog and its site count them differently). Those keys are
+        // pointed at what was locked once the walk's done, or the
+        // dependency would be locked but never deployed or synced.
+        let mut aliases: HashMap<String, String> = HashMap::new();
+        let mut locked_keys = fixed.clone();
         let mut mods = Vec::new();
         let mut pending = Vec::new();
         let mut changed = Vec::new();
@@ -2791,9 +2804,9 @@ impl Patchwork {
                 .into_iter()
                 .filter(|(spec, ..)| seen.insert(mod_key(&spec.source, &spec.id)))
                 .collect();
-            let brought: Vec<(Option<String>, Option<Brought>)> = todo
+            let brought: Vec<(String, Option<String>, Option<Brought>)> = todo
                 .iter()
-                .map(|(_, name, by)| (name.clone(), by.clone()))
+                .map(|(spec, name, by)| (mod_key(&spec.source, &spec.id), name.clone(), by.clone()))
                 .collect();
             let locked: Vec<Result<Locking>> = stream::iter(todo)
                 .map(|(spec, name, _)| {
@@ -2803,10 +2816,22 @@ impl Patchwork {
                 .collect()
                 .await;
             level = Vec::new();
-            for (locking, (name, by)) in locked.into_iter().zip(brought) {
+            for (locking, (asked, name, by)) in locked.into_iter().zip(brought) {
                 let (parent, dependencies) = match locking {
                     Ok(Locking::Locked(locked, resolved)) => {
+                        let key = locked.key();
+                        if key != asked {
+                            if resolved.is_some() {
+                                resolved_keys.insert(key.clone());
+                            }
+                            aliases.insert(asked, key.clone());
+                            seen.insert(key.clone());
+                        }
                         resolved_keys.extend(resolved);
+                        // asked for by both keys, it's only locked once
+                        if !locked_keys.insert(key) {
+                            continue;
+                        }
                         let dependencies = locked.dependencies.clone();
                         let parent = locked.name.clone();
                         mods.push(*locked);
@@ -2870,6 +2895,11 @@ impl Patchwork {
         }
         if !pending.is_empty() {
             return Err(Error::NeedsDownload(pending));
+        }
+        if !aliases.is_empty() {
+            for m in &mut mods {
+                m.rename_keys(&aliases);
+            }
         }
         Ok((mods, resolved_keys))
     }
@@ -3934,6 +3964,11 @@ impl Patchwork {
         };
         let roots = resolved.roots();
         let root = roots.game_path().to_owned();
+        // what the game needs in its own folder (Everest, say), which a
+        // profile with an instance of its own doesn't use
+        if let DeployTarget::Game(_) = target {
+            self.check_game_setups(game, &root, &game.env.picks(&loaded.env))?;
+        }
         let deployer = self.deployer(&game.deployer.kind)?;
         let (config, link, overrides) = self.deploy_config(game)?;
 
@@ -4652,6 +4687,8 @@ mod config;
 mod copying;
 mod extensions;
 mod folders;
+mod game_setup;
+pub use game_setup::{GameSetupStatus, SetUp};
 mod history;
 mod instances;
 mod keep;

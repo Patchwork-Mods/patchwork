@@ -1,0 +1,20 @@
+[package]
+name = "patchwork-celeste"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Celeste support for Patchwork: installs Everest, the mod loader"
+
+[dependencies]
+patchwork-core.workspace = true
+async-trait.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+reqwest.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+toml.workspace = true

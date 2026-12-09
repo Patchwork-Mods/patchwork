@@ -73,6 +73,17 @@ struct SearchFile {
     url: String,
     #[serde(rename = "Name", default)]
     name: String,
+    /// `ARCHIVED - <version> - <description>` for a file the author has
+    /// archived.
+    #[serde(rename = "Description", default)]
+    description: String,
+}
+
+impl SearchFile {
+    /// Whether it's been archived, so GameBanana doesn't list it.
+    fn archived(&self) -> bool {
+        self.description.starts_with("ARCHIVED")
+    }
 }
 
 /// The GameBanana item a file is in.
@@ -172,9 +183,12 @@ impl Everest {
             let Ok(number) = number.parse() else {
                 continue;
             };
+            // counted as the source does, from the files GameBanana lists,
+            // so a mod's id is the same both ways
             let lines = item
                 .files
                 .iter()
+                .filter(|f| !f.archived())
                 .map(|f| line(&f.name))
                 .collect::<HashSet<_>>()
                 .len();

@@ -138,6 +138,19 @@ pub enum IssueKind {
         removed: Vec<String>,
         changed: Vec<String>,
     },
+    /// Something the game needs installed into its folder, its game
+    /// setup `setup` (by hook id), which installs `name`, isn't there; see
+    /// [`crate::game_setup`]. It can't be deployed until it is.
+    GameSetupMissing { setup: String, name: String },
+    /// The game's folder has version `installed` of its game setup `setup`
+    /// (by hook id), which installs `name`, but the profile picks
+    /// `wanted`. It can't be deployed until that's installed instead.
+    GameSetupVersion {
+        setup: String,
+        name: String,
+        installed: String,
+        wanted: String,
+    },
     /// What an extension's [`Check`](crate::check::Check) found.
     Check {
         /// The check's id, `<extension>.<check>`.
@@ -364,6 +377,52 @@ impl Issue {
             },
             other_fixes: Vec::new(),
             fix: Some(Fix::Lock),
+        }
+    }
+
+    /// `game`'s game setup `setup` (by hook id), which installs `name`,
+    /// isn't in its folder.
+    pub fn game_setup_missing(game: &str, setup: &str, name: &str) -> Self {
+        Issue {
+            severity: Severity::Error,
+            mods: Vec::new(),
+            message: tr!("issue-game-setup-missing", game = game, name = name),
+            kind: IssueKind::GameSetupMissing {
+                setup: setup.to_owned(),
+                name: name.to_owned(),
+            },
+            other_fixes: Vec::new(),
+            fix: None,
+        }
+    }
+
+    /// `game`'s folder has version `installed` of its game setup `setup`
+    /// (by hook id), which installs `name`, but the profile picks `wanted`.
+    pub fn game_setup_version(
+        game: &str,
+        setup: &str,
+        name: &str,
+        installed: &str,
+        wanted: &str,
+    ) -> Self {
+        Issue {
+            severity: Severity::Error,
+            mods: Vec::new(),
+            message: tr!(
+                "issue-game-setup-wrong-version",
+                game = game,
+                name = name,
+                installed = installed,
+                wanted = wanted
+            ),
+            kind: IssueKind::GameSetupVersion {
+                setup: setup.to_owned(),
+                name: name.to_owned(),
+                installed: installed.to_owned(),
+                wanted: wanted.to_owned(),
+            },
+            other_fixes: Vec::new(),
+            fix: None,
         }
     }
 

@@ -3,7 +3,7 @@
 Each release's section is its GitHub release notes and what the app's update
 dialog shows, so the heading has to match the version being released.
 
-## 0.3.2
+## 0.4.0
 
 - Added Folders to the mod list
   - Folders can be shared between a game's profiles
@@ -26,6 +26,7 @@ dialog shows, so the heading has to match the version being released.
 - A download that broke off partway tries to continue
 - Ctrl+Z and Ctrl+Shift+Z undo and redo changes to the mod list: removing or adding mods, folders, moving, sorting, turning mods on or off and more
 - Added the concept of profile "Overviews", riffing on some of the UI for miencraft mod managers (like Prism) as we're supporting minecraft now
+- Added support for mods from GameBanana
 - Major UI overhauls
 - Settings and game settings are now pages over the window instead of pop-ups
 
@@ -33,9 +34,9 @@ dialog shows, so the heading has to match the version being released.
 - Added Minecraft support
   - Full support for mods, shader packs, texture packs, etc.
   - Pasting a Modrinth modpack's link into New profile or Import opens a list of the pack's versions to pick from, filtered by game version, loader and channel
+- Added Celeste support using Everest
 - Added Beat Saber and BeatMods support
-  - On a game version with no mods yet, Patchwork says so and which version to switch to in Steam
-  - Sabers, notes, avatars and platforms from BeatMods' assets, each with the mod that loads it; paste an asset's page or one-click link to add it
+  - supports Sabers, notes, avatars and platforms
   - Custom maps from BeatSaver, with SongCore to load them
 - Added Baldur's Gate 3 support
 - HELLDIVERS 2 mods now let you pick their options and mixes in the mod's settings

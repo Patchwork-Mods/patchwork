@@ -9,9 +9,10 @@ homepage.workspace = true
 description = "Registers the extensions bundled with Patchwork"
 
 [features]
-default = ["bethesda", "bg3", "drg", "ftl", "helldivers", "minecraft", "smf"]
+default = ["bethesda", "bg3", "celeste", "drg", "ftl", "helldivers", "minecraft", "smf"]
 bethesda = ["dep:patchwork-bethesda"]
 bg3 = ["dep:patchwork-bg3"]
+celeste = ["dep:patchwork-celeste"]
 drg = ["dep:patchwork-drg"]
 ftl = ["dep:patchwork-ftl"]
 helldivers = ["dep:patchwork-helldivers"]
@@ -25,6 +26,7 @@ patchwork-deployers.workspace = true
 patchwork-formats.workspace = true
 patchwork-bethesda = { workspace = true, optional = true }
 patchwork-bg3 = { workspace = true, optional = true }
+patchwork-celeste = { workspace = true, optional = true }
 patchwork-drg = { workspace = true, optional = true }
 patchwork-ftl = { workspace = true, optional = true }
 patchwork-helldivers = { workspace = true, optional = true }

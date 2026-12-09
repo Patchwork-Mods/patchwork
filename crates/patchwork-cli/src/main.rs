@@ -484,7 +484,7 @@ async fn run(cli: Cli) -> Result<()> {
     }
 
     match command {
-        Command::Game(command) => game::run(&pw, command)?,
+        Command::Game(command) => game::run(&pw, command).await?,
         Command::Config(command) => config::run(&pw, command).await?,
         Command::Account { command } => account::run(&pw, command).await?,
         Command::Sync { command } => sync::run(&pw, command, &cli.profile).await?,

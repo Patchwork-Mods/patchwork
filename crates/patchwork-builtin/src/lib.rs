@@ -5,7 +5,7 @@
 //! deployers and formats from the crates those live in. Games' own are in
 //! a crate each, behind a feature of the same name (all on by default):
 //! `bethesda` ([`Bethesda`], [`Fomod`] and [`Loot`]), `bg3` ([`Bg3`]),
-//! `drg` ([`Drg`]), `ftl` ([`Ftl`]), `helldivers` ([`Helldivers`]),
+//! `celeste` ([`Celeste`]), `drg` ([`Drg`]), `ftl` ([`Ftl`]), `helldivers` ([`Helldivers`]),
 //! `minecraft` ([`Minecraft`]) and `smf` ([`Smf`]). The ids
 //! can't change once released, since game definitions and profiles name
 //! them.
@@ -38,6 +38,8 @@ pub use plain::{IniConfig, JsonConfig, TomlConfig};
 pub use patchwork_bethesda::{Bethesda, Fomod, Loot};
 #[cfg(feature = "bg3")]
 pub use patchwork_bg3::Bg3;
+#[cfg(feature = "celeste")]
+pub use patchwork_celeste::Celeste;
 #[cfg(feature = "drg")]
 pub use patchwork_drg::Drg;
 #[cfg(feature = "ftl")]
@@ -67,6 +69,8 @@ pub fn register(builder: Builder) -> Builder {
     let builder = builder.extension(Bethesda).extension(Fomod).extension(Loot);
     #[cfg(feature = "bg3")]
     let builder = builder.extension(Bg3);
+    #[cfg(feature = "celeste")]
+    let builder = builder.extension(Celeste);
     #[cfg(feature = "drg")]
     let builder = builder.extension(Drg);
     #[cfg(feature = "ftl")]

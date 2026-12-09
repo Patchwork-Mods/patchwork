@@ -27,6 +27,7 @@ use crate::action::Action;
 use crate::check::Check;
 use crate::config::ConfigFormat;
 use crate::deploy::Deployer;
+use crate::game_setup::GameSetup;
 use crate::launch::Runner;
 use crate::list::OrderedList;
 use crate::options::{ModOptions, ModTransform};
@@ -202,6 +203,14 @@ impl Registrar<'_> {
         self
     }
 
+    /// Adds something its games need installed into their folders, like
+    /// a mod loader that patches the game, as `<extension>.<name>`; see
+    /// [`crate::game_setup`].
+    pub fn game_setup(&mut self, name: &'static str, setup: impl GameSetup + 'static) -> &mut Self {
+        self.registered.game_setup(self.ext, name, setup);
+        self
+    }
+
     /// Says the extension uses another's hook `id` (`<extension>.<name>`),
     /// such as a list its actions read and rearrange. The build can't open
     /// without it, the extension's hooks are only on for games that have it
@@ -254,6 +263,8 @@ pub(crate) struct Registered {
     pub account_kinds: BTreeMap<String, Hook<dyn AccountKind>>,
     /// By hook id.
     pub provisioners: BTreeMap<String, Hook<dyn Provisioner>>,
+    /// By hook id.
+    pub game_setups: BTreeMap<String, Hook<dyn GameSetup>>,
     /// The other extensions' hooks each extension uses, by extension.
     pub uses: BTreeMap<&'static str, Vec<&'static str>>,
     /// Which extension registered each thing, by `(kind, id)`, so a clash
@@ -424,6 +435,22 @@ impl Registered {
                 hook: Arc::new(provisioner) as Arc<dyn Provisioner>,
             };
             self.provisioners.insert(id, hook);
+        }
+    }
+
+    pub fn game_setup(
+        &mut self,
+        ext: &'static str,
+        name: &'static str,
+        setup: impl GameSetup + 'static,
+    ) {
+        if let Some(id) = self.hook("game setup", ext, name) {
+            let hook = Hook {
+                ext,
+                name,
+                hook: Arc::new(setup) as Arc<dyn GameSetup>,
+            };
+            self.game_setups.insert(id, hook);
         }
     }
 

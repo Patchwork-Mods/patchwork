@@ -20,10 +20,11 @@ path = "src/main.rs"
 [features]
 # The games' extensions; `release` is what release builds use. Keep in step
 # with patchwork-cli, which says why.
-default = ["bethesda", "bg3", "drg", "ftl", "helldivers", "minecraft", "smf"]
-release = ["bethesda", "bg3", "ftl", "helldivers", "minecraft"]
+default = ["bethesda", "bg3", "celeste", "drg", "ftl", "helldivers", "minecraft", "smf"]
+release = ["bethesda", "bg3", "celeste", "ftl", "helldivers", "minecraft"]
 bethesda = ["patchwork-builtin/bethesda"]
 bg3 = ["patchwork-builtin/bg3"]
+celeste = ["patchwork-builtin/celeste"]
 drg = ["patchwork-builtin/drg"]
 ftl = ["patchwork-builtin/ftl"]
 helldivers = ["patchwork-builtin/helldivers"]

@@ -151,6 +151,17 @@ pub async fn apply_fix(
         Fix::SetGamePath { game, path } => {
             app.pw.set_game_path(&game, Path::new(&path))?;
         }
+        Fix::SetUpGame {
+            game,
+            setup,
+            version,
+            ..
+        } => {
+            let _work = app.work.start()?;
+            app.pw
+                .set_up_game(&game, Some(&setup), version.as_deref())
+                .await?;
+        }
         Fix::Lock => {
             let _work = app.work.start()?;
             app.pw
