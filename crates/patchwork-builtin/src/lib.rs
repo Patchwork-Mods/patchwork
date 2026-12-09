@@ -29,8 +29,8 @@ use patchwork_core::ext::{Extension, Registrar};
 use patchwork_deployers::RulesDeployer;
 use patchwork_formats::{Archive, Mrpack, R2modman, ThunderstoreCode, UrlList};
 use patchwork_sources::{
-    BeatMods, BeatModsAssets, BeatSaver, GitHub, LocalSource, ModIo, ModLinks, Modrinth, Nexus,
-    Thunderstore, UrlSource,
+    BeatMods, BeatModsAssets, BeatSaver, GameBanana, GitHub, LocalSource, ModIo, ModLinks,
+    Modrinth, Nexus, Thunderstore, UrlSource,
 };
 pub use plain::{IniConfig, JsonConfig, TomlConfig};
 
@@ -58,6 +58,7 @@ pub fn register(builder: Builder) -> Builder {
         .extension(ModrinthExtension)
         .extension(GitHubExtension)
         .extension(ModIoExtension)
+        .extension(GameBananaExtension)
         .extension(ModLinksExtension)
         .extension(BeatModsExtension)
         .extension(BeatSaverExtension)
@@ -164,6 +165,20 @@ impl Extension for ModIoExtension {
 
     fn register(&self, ext: &mut Registrar<'_>) {
         ext.source(ModIo);
+    }
+}
+
+/// GameBanana, for any game it has mods for, and Celeste's Everest
+/// catalog with it.
+pub struct GameBananaExtension;
+
+impl Extension for GameBananaExtension {
+    fn id(&self) -> &'static str {
+        "gamebanana"
+    }
+
+    fn register(&self, ext: &mut Registrar<'_>) {
+        ext.source(GameBanana);
     }
 }
 

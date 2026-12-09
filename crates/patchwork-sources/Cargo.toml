@@ -11,12 +11,14 @@ description = "Patchwork's mod sources: local files, links, Nexus Mods, Thunders
 [dependencies]
 patchwork-core.workspace = true
 async-trait.workspace = true
-reqwest.workspace = true
+reqwest = { workspace = true, features = ["gzip"] }
 roxmltree.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+serde_norway.workspace = true
 sha1.workspace = true
 jiff.workspace = true
+tokio = { workspace = true, features = ["sync", "rt"] }
 toml.workspace = true
 zip.workspace = true
 

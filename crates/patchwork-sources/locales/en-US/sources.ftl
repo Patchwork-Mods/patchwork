@@ -61,6 +61,28 @@ modio-other-game = { $url } is a mod for { $game }, not { $expected }
 modio-key-refused = mod.io doesn't accept this API key
 modio-token-refused = mod.io doesn't accept this access token; it may have expired or been revoked
 modio-rate-limited = mod.io says too many requests have been made with these credentials; try again in a minute
+gamebanana-not-for-game = { $game } isn't on GameBanana (no [sources.gamebanana] in its definition)
+gamebanana-bad-id = `{ $id }` isn't a GameBanana mod; ids are the number in a mod page's address, like 53687 for gamebanana.com/mods/53687
+gamebanana-no-mod = GameBanana has no mod { $id }
+gamebanana-trashed = { $name } ({ $id }) has been deleted from GameBanana
+gamebanana-withheld = { $name } ({ $id }) has been withheld by GameBanana's moderators
+gamebanana-private = { $name } ({ $id }) is private on GameBanana
+gamebanana-other-game = { $name } ({ $id }) is a mod for { $other }, not { $game }
+gamebanana-no-files = { $name } has no files on GameBanana
+gamebanana-only-elsewhere = { $name } has no files on GameBanana, only a link to { $url }; add that link instead
+gamebanana-no-matching-file = { $name } has no file like `{ $line }` any more
+gamebanana-no-version = { $name } has no version { $version } on GameBanana, which only keeps the files its author hasn't archived
+gamebanana-file-gone = file { $file } of GameBanana mod { $id } has been archived or removed; update the mod to get its current file
+gamebanana-flagged = GameBanana's virus scan flagged { $file } ({ $result }), so patchwork won't install it
+gamebanana-rate-limited = GameBanana says too many requests have been made; try again in a minute
+gamebanana-api-error = GameBanana said: { $message }
+# A dependency that GameBanana has as a tool or a work in progress
+# ($kind is "tool" or "wip"), not as a mod.
+gamebanana-not-a-mod = { $kind ->
+    [tool] It's a tool on GameBanana, not a mod, so patchwork can't install it; get it from its page.
+    [wip] It's a work in progress on GameBanana, not a mod, so patchwork can't install it; get it from its page.
+   *[other] It's on GameBanana, but not as a mod, so patchwork can't install it; get it from its page.
+}
 
 ## ModLinks (Hollow Knight)
 

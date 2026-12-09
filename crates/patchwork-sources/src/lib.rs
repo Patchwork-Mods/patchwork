@@ -15,6 +15,7 @@ macro_rules! tr {
 
 mod beatmods;
 mod beatsaver;
+mod gamebanana;
 mod github;
 mod local;
 mod modio;
@@ -27,6 +28,7 @@ mod url;
 
 pub use beatmods::{BeatMods, BeatModsAssets};
 pub use beatsaver::BeatSaver;
+pub use gamebanana::GameBanana;
 pub use github::GitHub;
 pub use local::LocalSource;
 pub use modio::ModIo;
@@ -54,6 +56,7 @@ mod tests {
             .map(|(_, id)| *id)
             .chain([
                 thunderstore::UNLISTED,
+                gamebanana::NOT_A_MOD,
                 beatsaver::USES,
                 "modrinth-side-client",
                 "modrinth-side-server",

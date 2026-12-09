@@ -362,6 +362,7 @@ const SOURCE_NAMES = {
   nexus: "Nexus Mods",
   github: "GitHub",
   modio: "mod.io",
+  gamebanana: "GameBanana",
 };
 
 /** What to call a source, like "Nexus Mods" for `nexus`. */
