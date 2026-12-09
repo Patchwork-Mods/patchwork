@@ -54,7 +54,7 @@ const JAVA_RUNTIMES: &str = "https://launchermeta.mojang.com/v1/products/java-ru
 const LEGACY_JAVA: &str = "jre-legacy";
 
 /// The `[env]` axis with the mod loader in it.
-const LOADER: &str = "loader";
+pub(crate) const LOADER: &str = "loader";
 /// The `[env]` axis with the mod loader's version in it.
 const LOADER_VERSION: &str = "loader-version";
 

@@ -9,7 +9,7 @@
 import { invoke, invokeResolving, offerKeepInBackground, run, state, status, windowFixes } from "./state.js";
 import { $, h } from "./dom.js";
 import { openProfile, runProfileAction, showProfile, switchProfile } from "./profile.js";
-import { askSwitch, worthAsking } from "./envswitch.js";
+import { askSwitch, backUp, worthAsking } from "./envswitch.js";
 import { freeName } from "./profilestart.js";
 import { go } from "./nav.js";
 import { selectTab } from "./browse.js";
@@ -261,16 +261,17 @@ windowFixes.migrate = async (_fix, id) => {
     invoke("profile", { id }),
     invokeResolving("plan_profile_env", { id, picks: {} }),
   ]);
-  let actions = plan.actions;
+  let { actions, backup } = plan;
   if (worthAsking(p, plan)) {
     const choice = await askSwitch(p, plan, { gameUpdate: true });
     if (!choice) {
       status(t("status-ready"));
       return false;
     }
-    actions = choice.actions;
+    ({ actions, backup } = choice);
   }
   if (plan.changesEnv) {
+    await backUp(id, backup);
     status(t("switch-updating", { profile: p.name }));
     await update(id, () => invokeResolving("follow_game_update", { id, actions }));
   }
@@ -331,7 +332,7 @@ async function switchAxis(p, axis, value) {
   const picks = { [axis]: value };
   status(t("switch-checking"));
   const plan = await invokeResolving("plan_profile_env", { id, picks });
-  let choice = { copy: false, actions: plan.actions };
+  let choice = { copy: false, actions: plan.actions, backup: plan.backup };
   if (worthAsking(p, plan)) {
     choice = await askSwitch(p, plan);
     if (!choice) {
@@ -340,9 +341,10 @@ async function switchAxis(p, axis, value) {
     }
   }
   if (choice.copy) {
-    await switchCopy(p, picks, choice.actions);
+    await switchCopy(p, picks, choice.actions, choice.backup);
     return null;
   }
+  await backUp(id, choice.backup);
   status(t("switch-switching", { profile: p.name }));
   const n = await invoke("begin_change").catch(() => null);
   let changed = false;
@@ -362,10 +364,11 @@ async function switchAxis(p, axis, value) {
 
 /**
  * Makes a copy of profile `p`, switches it to `picks`, doing `actions` to
- * its mods, and opens it. If switching fails, the copy's kept as it was
- * made, to try again in.
+ * its mods, and opens it, backing up `backup` from where the copy deploys
+ * first (which is nothing, for a copy with an instance of its own). If
+ * switching fails, the copy's kept as it was made, to try again in.
  */
-async function switchCopy(p, picks, actions) {
+async function switchCopy(p, picks, actions, backup) {
   const name = freeName(
     p.game,
     t("profile-copy-name", { profile: p.name }),
@@ -374,6 +377,7 @@ async function switchCopy(p, picks, actions) {
   const id = await invoke("duplicate_profile", { id: p.id, name });
   state.overview = await run("overview");
   await go(() => switchProfile(id));
+  await backUp(id, backup);
   status(t("switch-switching", { profile: name }));
   showProfile(await invokeResolving("set_profile_env", { id, picks, actions }));
   status(t("switch-copied", { name, profile: p.name }));

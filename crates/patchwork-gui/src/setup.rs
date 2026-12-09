@@ -129,6 +129,9 @@ pub struct EnvPlan {
     /// Whether it changes what the profile runs on at all.
     changes_env: bool,
     actions: BTreeMap<String, ModAction>,
+    /// The folders its notes offer to back up, for
+    /// `back_up_for_profile_env`.
+    backup: Vec<String>,
 }
 
 /// Works out an [`EnvPlan`] for the Switch dialog.
@@ -146,9 +149,27 @@ pub async fn plan_profile_env(
     let actions = plan.default_actions(&ModAction::Disable);
     Ok(EnvPlan {
         changes_env: plan.changes_env(),
+        backup: plan.backup(),
         plan,
         actions,
     })
+}
+
+/// Copies `folders` (an [`EnvPlan`]'s `backup`) from where the profile's
+/// deployed into patchwork's backups before it's switched, returning
+/// where they went, or `None` if there was nothing to copy.
+#[tauri::command]
+pub async fn back_up_for_profile_env(
+    app: State<'_, App>,
+    id: String,
+    folders: Vec<String>,
+) -> CmdResult<Option<String>> {
+    let _work = app.work.start()?;
+    let r = profile_ref(&id)?;
+    // a big instance's worlds can take a while to copy
+    let dir =
+        tokio::task::block_in_place(|| app.pw.back_up_for_migration(&r, &folders)).map_err(msg)?;
+    Ok(dir.map(|d| d.display().to_string()))
 }
 
 /// Switches the profile to `picks` (as `plan_profile_env` takes them),

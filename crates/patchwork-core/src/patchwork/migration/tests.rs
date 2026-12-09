@@ -770,3 +770,109 @@ async fn keeping_up_to_date_leaves_a_game_update_with_unfit_mods_to_the_user() {
     assert_eq!(pass().await.unwrap(), outcome);
     assert_eq!(it.old_resolved.load(Ordering::SeqCst), resolved);
 }
+
+/// Says going back to an older version needs `saves` backed up, and
+/// anything at all needs `empty` backed up (which is), and has a plain
+/// note.
+struct Worlds;
+
+impl crate::ext::Extension for Worlds {
+    fn id(&self) -> &'static str {
+        "worlds"
+    }
+
+    fn register(&self, ext: &mut crate::ext::Registrar<'_>) {
+        ext.migration_notes("notes", WorldNotes);
+    }
+}
+
+struct WorldNotes;
+
+impl crate::migration_note::MigrationNotes for WorldNotes {
+    fn notes(&self, ctx: &MigrationContext<'_>) -> Vec<MigrationNote> {
+        let mut notes = vec![
+            MigrationNote::new("empty").back_up("empty"),
+            MigrationNote::new(format!("plain {:?}", ctx.changed("version"))),
+        ];
+        if ctx.older() {
+            notes.push(MigrationNote::new("older").back_up("saves"));
+        }
+        notes
+    }
+}
+
+#[tokio::test]
+async fn extensions_notes_go_in_the_plan_and_their_folders_can_be_backed_up() {
+    let tmp = tempfile::tempdir().unwrap();
+    let jars = tmp.path().join("jars");
+    fs::create_dir_all(&jars).unwrap();
+    fs::write(jars.join("fabric.jar"), "fabric").unwrap();
+    let pw = Patchwork::builder(Paths::rooted(tmp.path()))
+        .source(ByEnv(jars))
+        .deployer(NoDeployer)
+        .extension(Worlds)
+        .open()
+        .unwrap();
+    let mut def = new_game("blocks", "none");
+    def.env = toml::from_str(
+        r#"
+        version = { name = "Game version" }
+        loader = { name = "Mod loader", choices = ["fabric"], default = "fabric" }
+        "#,
+    )
+    .unwrap();
+    def.ext.insert("worlds".to_owned(), toml::Table::new());
+    pw.add_game(def).unwrap();
+    let game = tmp.path().join("game");
+    fs::create_dir_all(game.join("saves/World")).unwrap();
+    fs::write(game.join("saves/World/level.dat"), "world").unwrap();
+    fs::create_dir_all(game.join("empty")).unwrap();
+    pw.set_game_path("blocks", &game).unwrap();
+    let profile = pw.create_profile("blocks", "default").unwrap();
+    pw.set_env(&profile, "version", Some("1.21.1")).unwrap();
+
+    let version = |v: &str| BTreeMap::from([("version".to_owned(), Some(v.to_owned()))]);
+    let messages = |plan: &MigrationPlan| -> Vec<String> {
+        plan.notes.iter().map(|n| n.message.clone()).collect()
+    };
+    let newer = pw
+        .plan_migration(&profile, &version("1.21.4"))
+        .await
+        .unwrap();
+    assert_eq!(
+        messages(&newer),
+        [r#"plain Some((Some("1.21.1"), Some("1.21.4")))"#]
+    );
+    assert!(newer.backup().is_empty());
+    // nothing changes, nothing to say
+    let same = pw.plan_migration(&profile, &BTreeMap::new()).await.unwrap();
+    assert!(same.notes.is_empty());
+
+    let older = pw
+        .plan_migration(&profile, &version("1.20.1"))
+        .await
+        .unwrap();
+    assert_eq!(messages(&older)[1], "older");
+    assert_eq!(older.backup(), ["saves"]);
+
+    let backup = pw
+        .back_up_for_migration(&profile, &older.backup())
+        .unwrap()
+        .unwrap();
+    assert!(backup.starts_with(tmp.path()));
+    assert_eq!(
+        fs::read_to_string(backup.join("saves/World/level.dat")).unwrap(),
+        "world"
+    );
+    // the worlds themselves are left where they are
+    assert!(game.join("saves/World/level.dat").exists());
+    assert_eq!(
+        pw.back_up_for_migration(&profile, &["missing".to_owned()])
+            .unwrap(),
+        None
+    );
+    assert!(
+        pw.back_up_for_migration(&profile, &["../up".to_owned()])
+            .is_err()
+    );
+}

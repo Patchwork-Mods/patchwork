@@ -292,6 +292,8 @@ impl Patchwork {
             }
             let was = self.load_lock(profile)?;
             let actions = std::collections::BTreeMap::new();
+            // done for the user, so what the notes offer to back up is
+            self.back_up_for_migration(profile, &plan.backup())?;
             cancel
                 .guard(self.migrate(profile, &picks, &actions))
                 .await?;

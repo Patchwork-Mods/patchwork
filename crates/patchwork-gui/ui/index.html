@@ -1298,12 +1298,17 @@
 
 		<!-- Switching a profile to another game version or mod loader (the
 		     game's [env] axes), with what that does to its mods; see
-		     envswitch.js. #switch-unfit lists the mods with nothing that fits,
-		     each with a select of what to do with it. -->
+		     envswitch.js. #switch-notes are what the game's extensions say
+		     about it (worlds that could be damaged, say), with
+		     #switch-backup offering to copy the folders they name first.
+		     #switch-unfit lists the mods with nothing that fits, each with a
+		     select of what to do with it. -->
 		<dialog id="switch-dialog">
 			<form method="dialog" class="stack">
 				<h2 id="switch-title"></h2>
 				<ul id="switch-axes" class="switch-axes"></ul>
+				<ul id="switch-notes" class="switch-notes" hidden></ul>
+				<label id="switch-backup" class="row" hidden><input type="checkbox" id="switch-backup-on" checked> <span id="switch-backup-label"></span></label>
 				<p id="switch-summary" class="hint"></p>
 				<div id="switch-unfit" class="stack" hidden>
 					<h3 data-l10n-id="switch-unfit-heading">Nothing fits these</h3>

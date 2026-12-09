@@ -3521,6 +3521,7 @@ fn main() {
             setup::plan_profile_env,
             setup::set_profile_env,
             setup::follow_game_update,
+            setup::back_up_for_profile_env,
             setup::set_profile_instance,
             keep::set_keep_up_to_date,
             keep::keep_up_to_date_now,

@@ -63,3 +63,12 @@ microsoft-account = Microsoft account
 offline-account = Offline account
 offline-player-name = Player name
 offline-player-name-hint = Up to { $max } letters, numbers and underscores. You can only play on your own, in LAN worlds and on servers that don't check accounts.
+
+## Switching a profile to another Minecraft version or mod loader
+
+# $from and $to are Minecraft versions, like "1.21.1"
+notes-older = Worlds last played in Minecraft { $from } can be damaged by opening them in { $to }, which is older. Back them up first.
+# $from and $to are mod loaders, like "fabric" and "neoforge"
+notes-other-loader = Worlds played with { $from } lose the blocks and items of any mods that aren't on { $to } too. Back them up first.
+# $from is a mod loader, like "fabric"
+notes-no-loader = Worlds played with { $from } lose the blocks and items its mods added once they're opened without them. Back them up first.

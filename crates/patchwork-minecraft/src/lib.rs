@@ -4,7 +4,9 @@
 //! itself up in a profile's instance with its mod loader
 //! (`minecraft.provision`, see [`Provision`]), which core's `java` runner
 //! then starts; and shader packs' settings, as config files beside the
-//! packs (`minecraft.shaderpack`, see [`ShaderPackConfig`]).
+//! packs (`minecraft.shaderpack`, see [`ShaderPackConfig`]); and what
+//! switching a profile's Minecraft version or mod loader means for its
+//! worlds (`minecraft.notes`, see [`Notes`]).
 
 use patchwork_core::i18n::{Catalog, DEFAULT};
 
@@ -17,11 +19,13 @@ macro_rules! tr {
 }
 
 mod microsoft;
+mod notes;
 mod offline;
 mod provision;
 mod shaderpack;
 
 pub use microsoft::{CLIENT_ID, Microsoft};
+pub use notes::Notes;
 pub use offline::Offline;
 use patchwork_core::ext::{Extension, Registrar};
 pub use provision::Provision;
@@ -43,5 +47,6 @@ impl Extension for Minecraft {
         ext.account_kind("offline", Offline);
         ext.provisioner("provision", Provision);
         ext.config_format("shaderpack", ShaderPackConfig::default());
+        ext.migration_notes("notes", Notes);
     }
 }

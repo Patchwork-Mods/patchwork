@@ -9,6 +9,12 @@
 // synced profile can be switched as a copy instead, leaving it as it is
 // everywhere. setup.js does the switching.
 //
+// Above the mods go the game's extensions' notes on the switch (plan.notes),
+// like Minecraft's that worlds opened in an older version can be damaged,
+// and a checkbox, on to begin with, to copy the folders they name
+// (plan.backup) into patchwork's backups first (`back_up_for_profile_env`,
+// see backUp()).
+//
 // It also shows what updating a profile's mods for a game that updated
 // under it does (plan.game, for games whose version is found out rather
 // than picked), with `{ gameUpdate: true }`: there's no copy to make then,
@@ -16,6 +22,7 @@
 
 import { $, h, openExternal } from "./dom.js";
 import { andList, t, translate } from "./i18n.js";
+import { invoke, status } from "./state.js";
 
 const dialog = $("#switch-dialog");
 
@@ -26,7 +33,7 @@ const dialog = $("#switch-dialog");
  */
 export function worthAsking(p, plan) {
   if (!plan.changesEnv) return false;
-  if (p.synced) return true;
+  if (p.synced || plan.notes.length) return true;
   return plan.mods.some((m) => m.outcome.kind !== "same") || plan.added.length > 0 || plan.dropped.length > 0;
 }
 
@@ -114,9 +121,10 @@ function unfitReasons(m) {
 
 /**
  * Shows `plan` (from `plan_profile_env`) for profile `p` and resolves to
- * what was picked: null if it's cancelled, otherwise `{ copy, actions }`,
- * whether to switch a copy, and what to do with each mod that doesn't fit
- * (for `set_profile_env`). With `gameUpdate`, it's for moving the mods to
+ * what was picked: null if it's cancelled, otherwise `{ copy, actions,
+ * backup }`, whether to switch a copy, what to do with each mod that
+ * doesn't fit (for `set_profile_env`), and the folders to back up first
+ * (for backUp()). With `gameUpdate`, it's for moving the mods to
  * the game's new version (for `follow_game_update`) rather than switching.
  */
 export function askSwitch(p, plan, { gameUpdate = false } = {}) {
@@ -125,6 +133,11 @@ export function askSwitch(p, plan, { gameUpdate = false } = {}) {
     : t("switch-title", { profile: p.name });
   $("#switch-go").textContent = gameUpdate ? t("switch-update") : t("switch-switch");
   $("#switch-axes").replaceChildren(...axisLines(p, plan));
+  $("#switch-notes").hidden = !plan.notes.length;
+  $("#switch-notes").replaceChildren(...plan.notes.map((n) => h("li", {}, n.message)));
+  $("#switch-backup").hidden = !plan.backup.length;
+  $("#switch-backup-on").checked = true;
+  $("#switch-backup-label").textContent = t("switch-backup", { folders: andList(plan.backup) });
 
   const count = (kind) => plan.mods.filter((m) => m.outcome.kind === kind).length;
   const same = count("same");
@@ -206,9 +219,25 @@ export function askSwitch(p, plan, { gameUpdate = false } = {}) {
           }
           actions[select.dataset.mod] = select.value;
         }
-        resolve({ copy: picked === "copy", actions });
+        const backup = $("#switch-backup-on").checked ? plan.backup : [];
+        resolve({ copy: picked === "copy", actions, backup });
       },
       { once: true },
     ),
   );
+}
+
+/**
+ * Copies `folders` (from a plan's `backup`, as askSwitch() resolved them)
+ * from where profile `id` is deployed into patchwork's backups, saying
+ * where they went in the status bar and Activity, so it's there to find
+ * once the switch has moved on. Resolves once they're copied, or straight away if
+ * there are none.
+ */
+export async function backUp(id, folders) {
+  if (!folders?.length) return;
+  const names = andList(folders);
+  status(t("switch-backing-up", { folders: names }));
+  const path = await invoke("back_up_for_profile_env", { id, folders });
+  if (path) status(t("switch-backed-up", { folders: names, path }), false, { record: true });
 }

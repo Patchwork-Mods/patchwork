@@ -3835,6 +3835,12 @@ dialog::backdrop {
   margin: 0;
 }
 
+.switch-notes {
+  margin: 0;
+  padding-left: 1.2em;
+  color: var(--pw-warning);
+}
+
 #changelog-body,
 #self-update-notes {
   max-height: 60vh;

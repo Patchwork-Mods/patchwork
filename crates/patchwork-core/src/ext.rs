@@ -11,8 +11,8 @@
 //!
 //! Sources, deployers and profile formats keep the ids they
 //! have always had (profiles and game definitions name them). Other hooks,
-//! like [`OrderedList`]s, [`ModTransform`]s, [`Check`]s, [`Action`]s and
-//! [`ConfigFormat`]s, are `<extension>.<name>`; each is configured by the
+//! like [`OrderedList`]s, [`ModTransform`]s, [`Check`]s, [`Action`]s,
+//! [`MigrationNotes`] and [`ConfigFormat`]s, are `<extension>.<name>`; each is configured by the
 //! game's `[ext.<extension>.<name>]` table, and can be turned off with
 //! `off = ["<name>"]` in `[ext.<extension>]`.
 
@@ -30,6 +30,7 @@ use crate::deploy::Deployer;
 use crate::game_setup::GameSetup;
 use crate::launch::Runner;
 use crate::list::OrderedList;
+use crate::migration_note::MigrationNotes;
 use crate::options::{ModOptions, ModTransform};
 use crate::provision::Provisioner;
 use crate::share::ProfileFormat;
@@ -165,6 +166,18 @@ impl Registrar<'_> {
         self
     }
 
+    /// Adds something that says what moving a profile to other `[env]`
+    /// picks means beyond its mods, as `<extension>.<name>`, configured by
+    /// `[ext.<extension>.<name>]`; see [`crate::migration_note`].
+    pub fn migration_notes(
+        &mut self,
+        name: &'static str,
+        notes: impl MigrationNotes + 'static,
+    ) -> &mut Self {
+        self.registered.migration_notes(self.ext, name, notes);
+        self
+    }
+
     /// Adds a way of reading and writing config files, as
     /// `<extension>.<name>`, which game definitions' and rulesets'
     /// `[[config]]` name it by, configured by `[ext.<extension>.<name>]`.
@@ -257,6 +270,8 @@ pub(crate) struct Registered {
     pub checks: BTreeMap<String, Hook<dyn Check>>,
     /// By hook id.
     pub actions: BTreeMap<String, Hook<dyn Action>>,
+    /// By hook id.
+    pub migration_notes: BTreeMap<String, Hook<dyn MigrationNotes>>,
     /// By hook id.
     pub config_formats: BTreeMap<String, Hook<dyn ConfigFormat>>,
     /// By hook id.
@@ -387,6 +402,22 @@ impl Registered {
                 hook: Arc::new(action) as Arc<dyn Action>,
             };
             self.actions.insert(id, hook);
+        }
+    }
+
+    pub fn migration_notes(
+        &mut self,
+        ext: &'static str,
+        name: &'static str,
+        notes: impl MigrationNotes + 'static,
+    ) {
+        if let Some(id) = self.hook("migration notes", ext, name) {
+            let hook = Hook {
+                ext,
+                name,
+                hook: Arc::new(notes) as Arc<dyn MigrationNotes>,
+            };
+            self.migration_notes.insert(id, hook);
         }
     }
 

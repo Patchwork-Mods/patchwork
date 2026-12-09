@@ -2533,3 +2533,8 @@ switch-update = Update mods
 switch-updating = Updating { $profile }'s mods…
 switch-done = Switched { $profile }
 switch-copied = Made { $name } from { $profile } and switched it
+# $folders are folder names, like "saves", joined as a list
+switch-backup = Copy { $folders } into patchwork's backups first
+switch-backing-up = Backing up { $folders }…
+# $path is the folder they were copied to
+switch-backed-up = Backed up { $folders } to { $path }

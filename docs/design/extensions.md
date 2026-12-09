@@ -76,6 +76,7 @@ The docs for rung 3 are mostly a "you need X → use hook Y" table:
 | a button or command that runs once | `Action` | "Sort with LOOT" |
 | settings in a kind of config file shown as a form | `ConfigFormat` | BepInEx `.cfg` |
 | problems reported before deploying | `Check` | plugin limit, missing masters |
+| warnings (and folders to back up) before switching game version or loader | `MigrationNotes` | Minecraft worlds on a downgrade |
 | a new profile share format | `ProfileFormat` | r2modman codes |
 
 ## Shape of an extension

@@ -497,6 +497,7 @@ impl Builder {
             options: registered.options,
             checks: registered.checks,
             actions: registered.actions,
+            migration_notes: registered.migration_notes,
             config_formats: registered.config_formats,
             account_kinds: registered.account_kinds,
             provisioners: registered.provisioners,
@@ -562,6 +563,8 @@ pub struct Patchwork {
     checks: BTreeMap<String, Hook<dyn crate::check::Check>>,
     /// By hook id; see [`crate::action`].
     actions: BTreeMap<String, Hook<dyn crate::action::Action>>,
+    /// By hook id; see [`crate::migration_note`].
+    migration_notes: BTreeMap<String, Hook<dyn crate::migration_note::MigrationNotes>>,
     /// By hook id; see [`crate::config`].
     config_formats: BTreeMap<String, Hook<dyn crate::config::ConfigFormat>>,
     /// By hook id; see [`crate::account`].

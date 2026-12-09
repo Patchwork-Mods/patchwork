@@ -45,6 +45,7 @@ pub mod list;
 pub mod locate;
 pub mod lock;
 pub mod matching;
+pub mod migration_note;
 pub mod options;
 pub mod order;
 pub mod packaging;

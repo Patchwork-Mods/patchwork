@@ -574,6 +574,10 @@ pub(crate) struct Env {
     /// that doesn't; do what `--unfit` says with it instead.
     #[arg(long)]
     no_replace: bool,
+    /// Don't copy the folders the game's notes on switching offer to back
+    /// up (like a Minecraft instance's worlds) before switching.
+    #[arg(long)]
+    no_backup: bool,
     /// Move the profile's mods to versions that fit the version of the
     /// game installed now, for a game that updated since the profile was
     /// deployed (one whose version patchwork finds out rather than the
@@ -600,6 +604,7 @@ pub(crate) async fn env(pw: &Patchwork, explicit: &Option<String>, args: Env) ->
         dry_run,
         unfit,
         no_replace,
+        no_backup,
         game_updated,
     } = args;
     let (profile, loaded) = selected(pw, explicit)?;
@@ -630,10 +635,11 @@ pub(crate) async fn env(pw: &Patchwork, explicit: &Option<String>, args: Env) ->
         let picks = BTreeMap::new();
         let plan = pw.plan_migration(&profile, &picks).await?;
         let actions = actions_for(&plan);
-        print_migration(pw, &loaded.game, &plan, &actions, dry_run)?;
+        print_migration(pw, &loaded.game, &plan, &actions, dry_run, no_backup)?;
         if dry_run {
             return Ok(());
         }
+        back_up(pw, &profile, &plan, no_backup)?;
         let lock = pw.migrate(&profile, &picks, &actions).await?;
         println!(
             "relocked {} mods for {}; deploy to use them",
@@ -651,10 +657,11 @@ pub(crate) async fn env(pw: &Patchwork, explicit: &Option<String>, args: Env) ->
         let picks = BTreeMap::from([(axis.clone(), value.clone())]);
         let plan = pw.plan_migration(&profile, &picks).await?;
         let actions = actions_for(&plan);
-        print_migration(pw, &loaded.game, &plan, &actions, dry_run)?;
+        print_migration(pw, &loaded.game, &plan, &actions, dry_run, no_backup)?;
         if dry_run {
             return Ok(());
         }
+        back_up(pw, &profile, &plan, no_backup)?;
         let lock = pw.migrate(&profile, &picks, &actions).await?;
         println!("relocked {} mods", lock.mods.len());
     }
@@ -741,15 +748,34 @@ async fn list_env_values(
     Ok(())
 }
 
+/// Copies the folders `plan`'s notes offer to back up, unless `no_backup`.
+fn back_up(
+    pw: &Patchwork,
+    profile: &ProfileRef,
+    plan: &MigrationPlan,
+    no_backup: bool,
+) -> Result<()> {
+    let folders = plan.backup();
+    if no_backup || folders.is_empty() {
+        return Ok(());
+    }
+    if let Some(dir) = pw.back_up_for_migration(profile, &folders)? {
+        println!("backed up {} to {}", folders.join(", "), dir.display());
+    }
+    Ok(())
+}
+
 /// Prints what switching would do: what the profile runs on before and
-/// after, then each of its mods that changes, with what's done to it
-/// (`actions`; with `dry_run`, what would be).
+/// after, what the game's extensions say about it, then each of its mods
+/// that changes, with what's done to it (`actions`; with `dry_run`, what
+/// would be).
 fn print_migration(
     pw: &Patchwork,
     game: &str,
     plan: &MigrationPlan,
     actions: &BTreeMap<String, ModAction>,
     dry_run: bool,
+    no_backup: bool,
 ) -> Result<()> {
     let registry = pw.registry();
     let defs = &registry.game(game)?.value.env;
@@ -766,6 +792,18 @@ fn print_migration(
     }
     if !plan.changes_env() {
         println!("that's what the profile runs on already");
+    }
+    for note in &plan.notes {
+        println!("note: {}", note.message);
+    }
+    let backup = plan.backup();
+    if !backup.is_empty() {
+        let folders = backup.join(", ");
+        match (no_backup, dry_run) {
+            (true, _) => println!("{folders} won't be backed up (--no-backup)"),
+            (false, true) => println!("{folders} would be backed up first (--no-backup not to)"),
+            (false, false) => {}
+        }
     }
     let done = |name: &str| {
         let what = match (actions.get(name), dry_run) {

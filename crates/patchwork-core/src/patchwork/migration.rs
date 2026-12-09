@@ -21,16 +21,21 @@
 //! that differs from the one deployed in [`MigrationPlan::game`]; see
 //! [`Patchwork::game_update`].
 
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::PathBuf;
 
 use futures_util::{StreamExt, stream};
 use serde::{Deserialize, Serialize};
 
 use super::{LOCK_CONCURRENCY, Patchwork, set_pick};
 use crate::environment::GameEnv;
+use crate::fsutil;
 use crate::game::EnvDefs;
 use crate::lock::{Lockfile, mod_key, replace_dependencies};
+use crate::migration_note::{MigrationContext, MigrationNote};
 use crate::profile::{Profile, ProfileMod, ProfileRef};
+use crate::relpath::RelPath;
 use crate::search::{HiddenMods, SearchQuery};
 use crate::source::{ModSpec, ResolvedMod, SourceContext};
 use crate::{Error, Result, tr};
@@ -56,6 +61,9 @@ pub struct MigrationPlan {
     /// For a game whose version is found out from the install, how it's
     /// changed since the profile was deployed, if it has.
     pub game: Option<GameUpdate>,
+    /// What the game's extensions say about the move beyond its mods; see
+    /// [`crate::migration_note`].
+    pub notes: Vec<MigrationNote>,
 }
 
 /// A game, whose version is found out from its install rather than picked,
@@ -160,6 +168,18 @@ pub enum ModAction {
 }
 
 impl MigrationPlan {
+    /// The folders its notes offer to back up, each once, for
+    /// [`Patchwork::back_up_for_migration`].
+    pub fn backup(&self) -> Vec<String> {
+        let mut folders: Vec<String> = Vec::new();
+        for folder in self.notes.iter().flat_map(|n| &n.backup) {
+            if !folders.contains(folder) {
+                folders.push(folder.clone());
+            }
+        }
+        folders
+    }
+
     /// Whether it changes what the profile runs on at all, or the game has
     /// updated under it.
     pub fn changes_env(&self) -> bool {
@@ -411,6 +431,9 @@ impl Patchwork {
             .map(|m| m.name.clone())
             .collect();
         dropped.sort();
+        let notes = self
+            .migration_notes(profile, &target, &from, &to, game.as_ref())
+            .await?;
         Ok(MigrationPlan {
             from,
             to,
@@ -419,7 +442,119 @@ impl Patchwork {
             added,
             dropped,
             game,
+            notes,
         })
+    }
+
+    /// What the hooks that are on for `target`'s game say about moving
+    /// `profile` from `from` to `to` (as `target` has it), with the
+    /// folders they offer to back up that aren't there or are empty left
+    /// out.
+    async fn migration_notes(
+        &self,
+        profile: &ProfileRef,
+        target: &Profile,
+        from: &BTreeMap<String, String>,
+        to: &BTreeMap<String, String>,
+        game: Option<&GameUpdate>,
+    ) -> Result<Vec<MigrationNote>> {
+        let (mut from, mut to) = (from.clone(), to.clone());
+        if let Some(game) = game {
+            from.insert(EnvDefs::VERSION.to_owned(), game.from.clone());
+            to.insert(EnvDefs::VERSION.to_owned(), game.to.clone());
+        }
+        if from == to {
+            return Ok(Vec::new());
+        }
+        let hooks: Vec<_> = {
+            let registry = self.registry();
+            let def = &registry.game(&target.game)?.value;
+            self.migration_notes
+                .values()
+                .filter(|hook| self.hook_on(def, hook.ext, hook.name))
+                .map(|hook| (hook.ext, hook.name, hook.hook.clone()))
+                .collect()
+        };
+        if hooks.is_empty() {
+            return Ok(Vec::new());
+        }
+        let version = match (from.get(EnvDefs::VERSION), to.get(EnvDefs::VERSION)) {
+            (Some(a), Some(b)) if a != b => self.order_versions(profile, a, b).await,
+            _ => None,
+        };
+        let root = self.target_root(&self.deploy_target(target)?)?;
+        let has_something = |folder: &str| {
+            let Ok(rel) = RelPath::new(folder) else {
+                return false;
+            };
+            root.as_ref().is_some_and(|root| {
+                std::fs::read_dir(rel.under(root)).is_ok_and(|mut d| d.next().is_some())
+            })
+        };
+        let registry = self.registry();
+        let def = &registry.game(&target.game)?.value;
+        let empty = toml::Table::new();
+        let mut notes = Vec::new();
+        for (ext, name, hook) in hooks {
+            let config = def.hook_config(ext, name).unwrap_or(&empty);
+            let ctx = MigrationContext::new(def, config, &from, &to, version);
+            for mut note in hook.notes(&ctx) {
+                let asked = !note.backup.is_empty();
+                note.backup.retain(|f| has_something(f));
+                if asked && note.backup.is_empty() {
+                    continue;
+                }
+                notes.push(note);
+            }
+        }
+        Ok(notes)
+    }
+
+    /// How game version `b` compares with `a`: by where they are in what
+    /// the game can be set up with, if both are there, otherwise by their
+    /// numbers.
+    async fn order_versions(&self, profile: &ProfileRef, a: &str, b: &str) -> Option<Ordering> {
+        if let Ok(Some(values)) = self.env_values(profile, EnvDefs::VERSION).await {
+            let at = |v: &str| values.iter().position(|x| x.value == v);
+            // newest first
+            if let (Some(a), Some(b)) = (at(a), at(b)) {
+                return Some(a.cmp(&b));
+            }
+        }
+        crate::version::compare(b, a)
+    }
+
+    /// Copies `folders` (under the game's or instance's folder that
+    /// `profile` deploys to, as [`MigrationPlan::backup`] gives them) into
+    /// a new folder in the backups, before a move whose notes offer it.
+    /// Returns that folder, or `None` if there was nothing to copy.
+    pub fn back_up_for_migration(
+        &self,
+        profile: &ProfileRef,
+        folders: &[String],
+    ) -> Result<Option<PathBuf>> {
+        let loaded = self.load_profile(profile)?;
+        let Some(root) = self.target_root(&self.deploy_target(&loaded)?)? else {
+            return Ok(None);
+        };
+        let stamp = jiff::Zoned::now().strftime("%Y-%m-%d %H%M%S").to_string();
+        let dir = self
+            .paths
+            .backups()
+            .join("before-switching")
+            .join(profile.to_string())
+            .join(stamp);
+        let mut copied = false;
+        for folder in folders {
+            let rel = RelPath::new(folder).map_err(Error::Invalid)?;
+            let from = rel.under(&root);
+            if !from.is_dir() {
+                continue;
+            }
+            fsutil::copy_dir(&from, &rel.under(&dir))?;
+            copied = true;
+        }
+        Ok(copied.then_some(dir))
     }
 
     /// How the game `profile` is deployed to has updated since it was, for
