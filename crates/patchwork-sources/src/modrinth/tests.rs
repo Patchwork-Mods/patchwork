@@ -593,3 +593,38 @@ fn files_are_identified_only_as_a_versions_main_file() {
     // its sources jar isn't what resolving it downloads
     assert_eq!(identified(version, "aaa"), None);
 }
+
+#[test]
+fn tells_which_envs_a_project_fits_without_asking_for_each() {
+    let game = minecraft();
+    let config = config(&ctx(&game, None)).unwrap();
+    let project: Project = serde_json::from_str(PROJECT).unwrap();
+    let mut old = version("0.5", "release");
+    old.game_versions = vec!["1.20.1".into()];
+    old.loaders = vec!["Fabric".into()];
+    let mut new = version("0.6", "release");
+    new.game_versions = vec!["1.21.1".into()];
+    new.loaders = vec!["neoforge".into()];
+    let support = Support::of(&[old, new]);
+    let fits = |version: Option<&str>, loader: &str| {
+        let e = env(version, loader);
+        Filter::for_env(&game, &config, Some(&project.loaders), Some(&e)).admits(&support)
+    };
+    assert!(fits(Some("1.20.1"), "fabric"));
+    // quilt runs fabric's files
+    assert!(fits(Some("1.20.1"), "quilt"));
+    assert!(!fits(Some("1.20.1"), "neoforge"));
+    assert!(fits(Some("1.21.1"), "neoforge"));
+    assert!(!fits(Some("1.21.1"), "fabric"));
+    assert!(!fits(Some("1.19"), "fabric"));
+    // with no version known, any version will do
+    assert!(fits(None, "fabric"));
+    assert!(!fits(None, "forge"));
+    // a resource pack runs on no loader, so any loader's fine
+    let mut pack = project.clone();
+    pack.loaders = vec!["minecraft".into()];
+    let e = env(Some("1.20.1"), "forge");
+    assert!(Filter::for_env(&game, &config, Some(&pack.loaders), Some(&e)).admits(&support));
+    // nothing fits a project with no versions
+    assert!(!Filter::default().admits(&Support::of(&[])));
+}

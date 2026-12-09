@@ -349,6 +349,22 @@ impl EnvDefs {
             .collect()
     }
 
+    /// The axes that depend on `axis` (see [`EnvAxis::depends`]), and the
+    /// ones that depend on those, and so on.
+    pub fn dependents(&self, axis: &str) -> Vec<&str> {
+        let mut found: Vec<&str> = Vec::new();
+        let mut todo = vec![axis];
+        while let Some(of) = todo.pop() {
+            for (id, def) in self.iter() {
+                if def.depends.iter().any(|d| d == of) && id != axis && !found.contains(&id) {
+                    found.push(id);
+                    todo.push(id);
+                }
+            }
+        }
+        found
+    }
+
     /// Checks that `value` can be picked for `axis`, and gives it as the
     /// axis spells it.
     pub fn check(&self, axis: &str, value: &str) -> Result<String, Error> {
@@ -396,6 +412,15 @@ impl TryFrom<BTreeMap<String, EnvAxis>> for EnvDefs {
             if axis.choices.iter().any(|c| c.trim().is_empty()) {
                 return Err(format!("env `{id}` has an empty choice"));
             }
+            if let Some(other) = axis
+                .depends
+                .iter()
+                .find(|d| !axes.contains_key(*d) || *d == id)
+            {
+                return Err(format!(
+                    "env `{id}` depends on `{other}`, which isn't another of the game's axes"
+                ));
+            }
             if let Some(default) = &axis.default
                 && !axis.choices.is_empty()
                 && axis.choice(default).is_none()
@@ -428,6 +453,12 @@ pub struct EnvAxis {
     /// mod loader's own version.
     #[serde(default = "yes", skip_serializing_if = "is_yes")]
     pub summary: bool,
+    /// Other axes whose pick this one only makes sense with, like a mod
+    /// loader's own version, which is a version of the loader that's
+    /// picked for the game version that's picked. Picking something else
+    /// for one of them goes back to this axis's default.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub depends: Vec<String>,
 }
 
 fn yes() -> bool {

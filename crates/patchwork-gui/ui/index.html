@@ -477,8 +477,7 @@
 					<fieldset id="profile-settings-env" class="stack" hidden>
 						<legend data-l10n-id="profile-settings-game">Game</legend>
 						<div id="profile-settings-axes" class="stack"></div>
-						<small class="muted" data-l10n-id="profile-settings-game-note">Changing these finds the version of each mod that suits them, which can mean
-							downloading.</small>
+						<small class="muted" data-l10n-id="profile-settings-game-note">Changing these shows first what it does to the profile's mods, then finds the version of each that suits them, which can mean downloading.</small>
 					</fieldset>
 					<fieldset id="profile-settings-instance" class="stack" hidden>
 						<legend data-l10n-id="profile-settings-instance">Deploy location</legend>
@@ -1293,6 +1292,34 @@
 				<div class="row end">
 					<button value="cancel" data-l10n-id="cancel">Cancel</button>
 					<button value="update" class="primary" data-l10n-id="update-update">Update</button>
+				</div>
+			</form>
+		</dialog>
+
+		<!-- Switching a profile to another game version or mod loader (the
+		     game's [env] axes), with what that does to its mods; see
+		     envswitch.js. #switch-unfit lists the mods with nothing that fits,
+		     each with a select of what to do with it. -->
+		<dialog id="switch-dialog">
+			<form method="dialog" class="stack">
+				<h2 id="switch-title"></h2>
+				<ul id="switch-axes" class="switch-axes"></ul>
+				<p id="switch-summary" class="hint"></p>
+				<div id="switch-unfit" class="stack" hidden>
+					<h3 data-l10n-id="switch-unfit-heading">Nothing fits these</h3>
+					<p data-l10n-id="switch-unfit-hint" class="hint">Mods turned off stay in the profile, to turn back on once they fit.</p>
+					<ul id="switch-unfit-list" class="update-list switch-list"></ul>
+				</div>
+				<details id="switch-moves" hidden>
+					<summary id="switch-moves-summary"></summary>
+					<ul id="switch-moves-list" class="update-list switch-list"></ul>
+				</details>
+				<p id="switch-deps" class="hint" hidden></p>
+				<p id="switch-synced" data-l10n-id="switch-synced" class="hint" hidden>This profile is synced, so it switches on every computer it's on. Switch a copy to keep this one as it is.</p>
+				<div class="row end">
+					<button value="cancel" data-l10n-id="cancel">Cancel</button>
+					<button value="copy" id="switch-copy" data-l10n-id="switch-copy" hidden>Switch a copy</button>
+					<button value="switch" class="primary" data-l10n-id="switch-switch">Switch</button>
 				</div>
 			</form>
 		</dialog>

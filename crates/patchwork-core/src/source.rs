@@ -547,6 +547,22 @@ pub trait Source: Send + Sync {
         })
     }
 
+    /// For each of `envs`, things a profile of the game could run on (other
+    /// game versions or mod loaders, say), whether `id` has a version that
+    /// fits it, without resolving it for each. It's how UIs say how ready a
+    /// profile is for each before switching it, so a quick answer that
+    /// overlooks what [`Source::resolve`] would go on to find (that a
+    /// dependency has nothing that fits, say) will do. `Ok(None)` means it
+    /// can't tell, which is what most sources say.
+    async fn fits(
+        &self,
+        _ctx: &SourceContext<'_>,
+        _id: &str,
+        _envs: &[GameEnv],
+    ) -> Result<Option<Vec<bool>>> {
+        Ok(None)
+    }
+
     /// `id` as a [`Pack`], if it's one: a whole profile to import rather
     /// than a mod to add. `Ok(None)` means it's a mod, which is all most
     /// sources ever have. Every version is listed, whatever a profile picks,

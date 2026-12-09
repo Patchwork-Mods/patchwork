@@ -6,7 +6,11 @@ use anyhow::{Context, Result, bail};
 use patchwork_core::deploy::Dest;
 use patchwork_core::options::{Answer, Field, FieldKind, Form, ItemState, Pick, Value};
 use patchwork_core::profile::ProfileRef;
-use patchwork_core::{ConfigFileInfo, ConfigView, ModOptionsView, Patchwork, SaveTo};
+use patchwork_core::provision::EnvValue;
+use patchwork_core::{
+    ConfigFileInfo, ConfigView, MigrationOutcome, MigrationPlan, ModAction, ModOptionsView,
+    Patchwork, SaveTo,
+};
 
 use crate::common::{print_setting, selected};
 
@@ -553,10 +557,27 @@ pub(crate) struct Env {
     /// Go back to the game's default.
     #[arg(long, requires = "axis", conflicts_with = "value")]
     reset: bool,
-    /// List what the axis can be set to, for axes like the game's version
-    /// whose values patchwork can look up.
+    /// List what the axis can be set to (its choices, or for axes like the
+    /// game's version, what patchwork can look up), with how many of the
+    /// profile's mods are ready for each.
     #[arg(long, requires = "axis", conflicts_with_all = ["value", "reset"])]
     list: bool,
+    /// Show what switching would do to the profile's mods, without
+    /// switching.
+    #[arg(long)]
+    dry_run: bool,
+    /// What to do with mods that have nothing that fits what the profile
+    /// switches to (or need something that doesn't).
+    #[arg(long, value_enum, default_value_t = Unfit::Disable)]
+    unfit: Unfit,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub(crate) enum Unfit {
+    /// Turn them off, so they're left out until they're turned back on.
+    Disable,
+    /// Take them out of the profile.
+    Remove,
 }
 
 /// `patchwork env`.
@@ -566,27 +587,28 @@ pub(crate) async fn env(pw: &Patchwork, explicit: &Option<String>, args: Env) ->
         value,
         reset,
         list,
+        dry_run,
+        unfit,
     } = args;
     let (profile, loaded) = selected(pw, explicit)?;
     if let Some(axis) = axis.as_deref().filter(|_| list) {
-        match pw.env_values(&profile, axis).await? {
-            Some(values) => {
-                for v in values {
-                    match v.note {
-                        Some(note) => println!("{} ({note})", v.value),
-                        None => println!("{}", v.value),
-                    }
-                }
-            }
-            None => println!("patchwork can't list what `{axis}` can be"),
-        }
-        return Ok(());
+        return list_env_values(pw, &profile, &loaded.game, axis).await;
     }
     if let Some(axis) = &axis
         && (reset || value.is_some())
     {
-        pw.set_env(&profile, axis, value.as_deref())?;
-        let lock = pw.lock(&profile, false).await?;
+        let picks = BTreeMap::from([(axis.clone(), value.clone())]);
+        let plan = pw.plan_migration(&profile, &picks).await?;
+        let unfit = match unfit {
+            Unfit::Disable => ModAction::Disable,
+            Unfit::Remove => ModAction::Remove,
+        };
+        let actions = plan.default_actions(unfit);
+        print_migration(pw, &loaded.game, &plan, &actions, dry_run)?;
+        if dry_run {
+            return Ok(());
+        }
+        let lock = pw.migrate(&profile, &picks, &actions).await?;
         println!("relocked {} mods", lock.mods.len());
     }
     let loaded = pw.load_profile(&profile).unwrap_or(loaded);
@@ -613,6 +635,145 @@ pub(crate) async fn env(pw: &Patchwork, explicit: &Option<String>, args: Env) ->
         && game.env.get(axis).is_none()
     {
         game.env.check(axis, "")?;
+    }
+    Ok(())
+}
+
+/// `patchwork env <axis> --list`: what `axis` can be, with how many of the
+/// profile's mods are ready for each, where that tells them apart.
+async fn list_env_values(
+    pw: &Patchwork,
+    profile: &ProfileRef,
+    game: &str,
+    axis: &str,
+) -> Result<()> {
+    let values = match pw.env_values(profile, axis).await? {
+        Some(values) => values,
+        None => {
+            let registry = pw.registry();
+            let choices = registry
+                .game(game)?
+                .value
+                .env
+                .get(axis)
+                .map(|def| def.choices.clone())
+                .unwrap_or_default();
+            if choices.is_empty() {
+                println!("patchwork can't list what `{axis}` can be");
+                return Ok(());
+            }
+            choices.into_iter().map(EnvValue::new).collect()
+        }
+    };
+    let candidates = BTreeMap::from([(
+        axis.to_owned(),
+        values.iter().map(|v| v.value.clone()).collect(),
+    )]);
+    let readiness = match pw.env_readiness(profile, &candidates).await {
+        Ok(mut found) => found.remove(axis).unwrap_or_default(),
+        Err(e) => {
+            eprintln!("can't tell which mods are ready: {e}");
+            BTreeMap::new()
+        }
+    };
+    // where every value has everything ready, it says nothing
+    let telling = readiness.values().any(|r| r.ready < r.known());
+    for v in values {
+        let mut line = v.value.clone();
+        if let Some(note) = &v.note {
+            line.push_str(&format!(" ({note})"));
+        }
+        if let Some(r) = readiness.get(&v.value).filter(|r| telling && r.known() > 0) {
+            line.push_str(&format!(" — {}/{} mods ready", r.ready, r.known()));
+            if r.unknown > 0 {
+                line.push_str(&format!(", {} can't be checked", r.unknown));
+            }
+        }
+        println!("{line}");
+    }
+    Ok(())
+}
+
+/// Prints what switching would do: what the profile runs on before and
+/// after, then each of its mods that changes, with what's done to it
+/// (`actions`; with `dry_run`, what would be).
+fn print_migration(
+    pw: &Patchwork,
+    game: &str,
+    plan: &MigrationPlan,
+    actions: &BTreeMap<String, ModAction>,
+    dry_run: bool,
+) -> Result<()> {
+    let registry = pw.registry();
+    let defs = &registry.game(game)?.value.env;
+    let unset = "not picked".to_owned();
+    for (id, def) in defs.iter() {
+        let (from, to) = (plan.from.get(id), plan.to.get(id));
+        if from != to {
+            let (from, to) = (from.unwrap_or(&unset), to.unwrap_or(&unset));
+            println!("{}: {from} → {to}", def.name);
+        }
+    }
+    if !plan.changes_env() {
+        println!("that's what the profile runs on already");
+    }
+    let done = |name: &str| {
+        let what = match (actions.get(name), dry_run) {
+            (None, _) => return String::new(),
+            (Some(ModAction::Disable), true) => "would be turned off",
+            (Some(ModAction::Disable), false) => "turned off",
+            (Some(ModAction::Remove), true) => "would be removed",
+            (Some(ModAction::Remove), false) => "removed",
+            (Some(ModAction::Unpin), true) => "would be unpinned",
+            (Some(ModAction::Unpin), false) => "unpinned",
+        };
+        format!(" ({what})")
+    };
+    let mut same = 0;
+    for m in &plan.mods {
+        let off = if m.enabled { "" } else { " (off)" };
+        let from = m.from.as_deref().unwrap_or("?");
+        match &m.outcome {
+            MigrationOutcome::Same => same += 1,
+            MigrationOutcome::Moves { to } => {
+                println!(
+                    "  {}{off}: {from} → {}",
+                    m.name,
+                    to.as_deref().unwrap_or("?")
+                )
+            }
+            MigrationOutcome::NoFit { problems } => {
+                println!("  {}{off}: nothing fits{}", m.name, done(&m.name));
+                for p in problems {
+                    println!("    {p}");
+                }
+            }
+            MigrationOutcome::Pinned { version, latest } => match latest {
+                Some(latest) => println!(
+                    "  {}{off}: pinned to {version}, which doesn't fit; {latest} does{}",
+                    m.name,
+                    done(&m.name)
+                ),
+                None => println!(
+                    "  {}{off}: pinned to {version}, which doesn't fit, and nothing else does{}",
+                    m.name,
+                    done(&m.name)
+                ),
+            },
+            MigrationOutcome::Kept => println!(
+                "  {}{off}: stays as it's locked (it's on another computer, so it can't be checked)",
+                m.name
+            ),
+        }
+    }
+    if same > 0 {
+        println!("  {same} other mods stay as they are");
+    }
+    if !plan.added.is_empty() {
+        println!("brings in {}", plan.added.join(", "));
+    }
+    if !plan.dropped.is_empty() {
+        println!("no longer needs {}", plan.dropped.join(", "));
     }
     Ok(())
 }

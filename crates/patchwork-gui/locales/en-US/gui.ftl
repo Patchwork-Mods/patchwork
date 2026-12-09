@@ -1185,7 +1185,7 @@ profile-settings-keep-update = Update and keep deployed: update its mods too
 profile-settings-keep-note = Only on this computer. It's deployed again when what's deployed falls behind (a sync from another computer, the game updating), never while the game's running, and only while it's the profile deployed. Anything that needs a decision stops it and shows in the warnings. The background service does it while patchwork's closed.
 # What the profile picks about the game it runs, like its version.
 profile-settings-game = Game
-profile-settings-game-note = Changing these finds the version of each mod that suits them, which can mean downloading.
+profile-settings-game-note = Changing these shows first what it does to the profile's mods, then finds the version of each that suits them, which can mean downloading.
 profile-settings-instance = Deploy location
 profile-settings-instance-label = Deploy to
 profile-settings-instance-on = A folder of its own
@@ -1199,6 +1199,13 @@ profile-settings-runner-note = Only on this computer, and only for this profile.
 # Left empty, an env axis (like the game's version) is the installed game's.
 profile-settings-env-installed = The installed game's
 profile-settings-env-none = Not picked
+# How many of a profile's mods (those turned on, whose source can tell)
+# have a version for a game version or mod loader it could switch to,
+# shown next to it in the list to pick from. $note is a word on the value,
+# like "latest".
+profile-settings-value-ready = { $ready }/{ $total } mods ready
+profile-settings-value-note-ready = { $note }, { $ready }/{ $total } mods ready
+profile-settings-choice-ready = { $value } ({ $ready }/{ $total } mods ready)
 profile-settings-instance-default =
     { $own ->
         [yes] Default (a folder of its own)
@@ -1206,7 +1213,6 @@ profile-settings-instance-default =
     }
 profile-settings-dir = Its own folder is { $path }
 profile-settings-no-dir = The profile's own folder isn't there yet; deploying it to its own folder makes it
-profile-settings-finding = Finding versions of the mods that suit…
 profile-rename = Rename…
 profile-duplicate = Duplicate…
 profile-export = Export…
@@ -2482,3 +2488,40 @@ sync-files-missing = { $count ->
    *[other] { $names } didn't arrive; turn on a PC that has them and open Patchwork there, then try again
 }
 undo-too-old = That change is too old to undo now
+
+## Switching a profile to another game version or mod loader (envswitch.js)
+
+switch-title = Switch { $profile }?
+# One line per thing that changes, like "Minecraft version: 1.20.1 → 1.21.4".
+switch-axis = { $axis }: { $from } → { $to }
+switch-not-picked = not picked
+switch-checking = Checking which mods fit…
+switch-same = { $count ->
+    [one] One mod stays as it is.
+   *[other] { $count } mods stay as they are.
+}
+switch-kept = { $count ->
+    [one] One mod is on another computer, so it can't be checked here; it stays as it is.
+   *[other] { $count } mods are on another computer, so they can't be checked here; they stay as they are.
+}
+switch-moves = { $count ->
+    [one] One mod moves to a version that fits
+   *[other] { $count } mods move to versions that fit
+}
+switch-unfit-heading = Nothing fits these
+switch-unfit-hint = Mods turned off stay in the profile, to turn back on once they fit.
+switch-pinned = Pinned to { $version }, which doesn't fit
+switch-pinned-latest = Pinned to { $version }, which doesn't fit; { $latest } does
+switch-mod-action = What to do with { $mod }
+switch-action-disable = Turn off
+switch-action-off = Leave off
+switch-action-remove = Remove
+switch-action-unpin = Use { $version }
+switch-added = Brings in { $mods }.
+switch-dropped = No longer needs { $mods }.
+switch-synced = This profile is synced, so it switches on every computer it's on. Switch a copy to keep this one as it is.
+switch-copy = Switch a copy
+switch-switch = Switch
+switch-switching = Switching { $profile }…
+switch-done = Switched { $profile }
+switch-copied = Made { $name } from { $profile } and switched it

@@ -1,0 +1,677 @@
+//! Moving a profile to something else for the game's `[env]` axes, like
+//! another Minecraft version or mod loader, seeing first what that does to
+//! its mods.
+//!
+//! [`Patchwork::plan_migration`] resolves every mod for what the profile
+//! would run on, without saving or downloading anything, and says for each
+//! of the profile's own mods whether it stays as it is, moves to another
+//! version, or has nothing that fits (itself, or a dependency it needs).
+//! [`Patchwork::migrate`] then makes the move, with what the user chose to
+//! do about the ones that don't fit, and relocks. If relocking fails,
+//! everything goes back to how it was, so a profile is never left picking
+//! one thing and locked for another.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use futures_util::{StreamExt, stream};
+use serde::{Deserialize, Serialize};
+
+use super::{LOCK_CONCURRENCY, Patchwork, set_pick};
+use crate::environment::GameEnv;
+use crate::lock::{Lockfile, mod_key, replace_dependencies};
+use crate::profile::{Profile, ProfileMod, ProfileRef};
+use crate::source::{ModSpec, ResolvedMod, SourceContext};
+use crate::{Error, Result, tr};
+
+/// What moving a profile to other `[env]` picks would do; see
+/// [`Patchwork::plan_migration`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MigrationPlan {
+    /// What the profile runs on now, each axis's pick or default.
+    pub from: BTreeMap<String, String>,
+    /// What it would run on.
+    pub to: BTreeMap<String, String>,
+    /// The profile's own picks after the move, which is what
+    /// [`Patchwork::migrate`] is given back.
+    pub picks: BTreeMap<String, String>,
+    /// The profile's own mods, in its order.
+    pub mods: Vec<ModMigration>,
+    /// Dependencies that would come in that aren't locked now, by name.
+    pub added: Vec<String>,
+    /// Locked dependencies nothing would need any more, by name.
+    pub dropped: Vec<String>,
+}
+
+/// What a move does to one of the profile's own mods.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModMigration {
+    pub name: String,
+    /// Whether it's turned on now.
+    pub enabled: bool,
+    /// The version it's locked at now, if it's locked and has one.
+    pub from: Option<String>,
+    pub outcome: Outcome,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Outcome {
+    /// It stays at the version it's locked at.
+    Same,
+    /// It moves to version `to` (`None` if its source doesn't say).
+    Moves { to: Option<String> },
+    /// It, or something it needs, has nothing that fits: each problem,
+    /// worded.
+    #[serde(rename_all = "camelCase")]
+    NoFit { problems: Vec<String> },
+    /// It's pinned to `version`, which doesn't fit. Unpinned, it'd move to
+    /// `latest`; `None` if nothing fits then either.
+    Pinned {
+        version: String,
+        latest: Option<String>,
+    },
+    /// It can't be looked up here (a local file on another computer), so it
+    /// stays as it's locked.
+    Kept,
+}
+
+impl Outcome {
+    /// Whether the user has to say what to do about it before moving.
+    pub fn needs_action(&self) -> bool {
+        matches!(self, Outcome::NoFit { .. } | Outcome::Pinned { .. })
+    }
+}
+
+/// What to do about a mod when a profile moves; see [`Patchwork::migrate`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ModAction {
+    /// Turn it off, so it's left unlocked until it's turned back on.
+    Disable,
+    /// Take it out of the profile.
+    Remove,
+    /// Stop asking for the version it's pinned to.
+    Unpin,
+}
+
+impl MigrationPlan {
+    /// Whether it changes what the profile runs on at all.
+    pub fn changes_env(&self) -> bool {
+        self.from != self.to
+    }
+
+    /// What to do about each mod that needs something done (see
+    /// [`Outcome::needs_action`]): `unfit` for those with nothing that
+    /// fits, and pinned ones unpinned where something newer fits. Mods
+    /// that are already off are left as they are.
+    pub fn default_actions(&self, unfit: ModAction) -> BTreeMap<String, ModAction> {
+        self.mods
+            .iter()
+            .filter_map(|m| {
+                let action = match &m.outcome {
+                    Outcome::Pinned {
+                        latest: Some(_), ..
+                    } => ModAction::Unpin,
+                    _ if !m.enabled && unfit == ModAction::Disable => return None,
+                    Outcome::NoFit { .. } | Outcome::Pinned { .. } => unfit,
+                    _ => return None,
+                };
+                Some((m.name.clone(), action))
+            })
+            .collect()
+    }
+}
+
+/// How ready a profile is to move to something else for one of its game's
+/// `[env]` axes; see [`Patchwork::env_readiness`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Readiness {
+    /// How many of the profile's mods that are turned on have a version
+    /// that fits.
+    pub ready: usize,
+    /// Those with nothing that fits, by name.
+    pub unfit: Vec<String>,
+    /// How many can't be told without resolving them (their source can't
+    /// say, or couldn't be reached), which are in neither.
+    pub unknown: usize,
+}
+
+impl Readiness {
+    /// How many could be told about.
+    pub fn known(&self) -> usize {
+        self.ready + self.unfit.len()
+    }
+}
+
+/// One mod as resolved for the plan, by key.
+enum Resolved {
+    Fits {
+        version: Option<String>,
+        name: String,
+        dependencies: Vec<String>,
+    },
+    NoFit(String),
+    /// Locked, and can't be looked up here.
+    Kept {
+        dependencies: Vec<String>,
+    },
+}
+
+impl Patchwork {
+    /// What moving `profile` to `picks` (for each axis, a value, or `None`
+    /// for the game's default; axes left out stay as they are) would do to
+    /// its mods. Every mod is looked up for what it'd run on, but nothing
+    /// is saved or downloaded.
+    pub async fn plan_migration(
+        &self,
+        profile: &ProfileRef,
+        picks: &BTreeMap<String, Option<String>>,
+    ) -> Result<MigrationPlan> {
+        let loaded = self.load_profile(profile)?;
+        let lock = self.load_lock(profile)?;
+        let target = self.moved(&loaded, picks)?;
+        let registry = self.registry();
+        let defs = &registry.game(&loaded.game)?.value.env;
+        let from = defs.picks(&loaded.env);
+        let to = defs.picks(&target.env);
+        drop(registry);
+
+        let resolved = self.resolve_for_plan(&target, lock.as_ref()).await?;
+        let locked_version = |key: &str| {
+            lock.as_ref()
+                .and_then(|l| l.mods.iter().find(|m| m.has_key(key)))
+                .map(|m| m.version.clone())
+        };
+        let name_of = |key: &str| match resolved.get(key) {
+            Some(Resolved::Fits { name, .. }) => name.clone(),
+            _ => lock
+                .as_ref()
+                .and_then(|l| l.mods.iter().find(|m| m.has_key(key)))
+                .map_or_else(|| key.to_owned(), |m| m.name.clone()),
+        };
+
+        let mut mods = Vec::new();
+        // everything the profile's mods would bring in, by key
+        let mut needed: HashSet<String> = HashSet::new();
+        for m in &loaded.mods {
+            let key = mod_key(&m.source, &m.id);
+            let from = locked_version(&key).flatten();
+            let mut problems = Vec::new();
+            let outcome = match resolved.get(&key) {
+                Some(Resolved::Kept { .. }) => Outcome::Kept,
+                Some(Resolved::NoFit(message)) => match &m.version {
+                    Some(version) => Outcome::Pinned {
+                        version: version.clone(),
+                        latest: match resolved.get(&unpinned_key(&key)) {
+                            Some(Resolved::Fits { version, .. }) => {
+                                Some(version.clone().unwrap_or_default())
+                            }
+                            _ => None,
+                        },
+                    },
+                    None => {
+                        problems.push(message.clone());
+                        Outcome::NoFit {
+                            problems: Vec::new(),
+                        }
+                    }
+                },
+                // filled in with what it needs below
+                Some(Resolved::Fits { version, .. }) => match locked_version(&key) {
+                    Some(locked) if locked == *version => Outcome::Same,
+                    _ => Outcome::Moves {
+                        to: version.clone(),
+                    },
+                },
+                None => Outcome::Kept,
+            };
+            // What it needs, as resolved: a pinned one that doesn't fit is
+            // followed as it'd be unpinned.
+            let start = match &outcome {
+                Outcome::Pinned { .. } => unpinned_key(&key),
+                _ => key.clone(),
+            };
+            let mut seen = HashSet::new();
+            let mut todo = vec![(start, None::<String>)];
+            while let Some((key, by)) = todo.pop() {
+                if !seen.insert(key.clone()) {
+                    continue;
+                }
+                // A dependency that's one of the profile's mods, pinned to a
+                // version that doesn't fit, is followed as it'd be unpinned,
+                // which is what it's done with unless the user says
+                // otherwise.
+                let looked_up = match resolved.get(&key) {
+                    Some(Resolved::NoFit(_))
+                        if by.is_some()
+                            && matches!(
+                                resolved.get(&unpinned_key(&key)),
+                                Some(Resolved::Fits { .. })
+                            ) =>
+                    {
+                        unpinned_key(&key)
+                    }
+                    _ => key.clone(),
+                };
+                let dependencies = match resolved.get(&looked_up) {
+                    Some(Resolved::Fits { dependencies, .. })
+                    | Some(Resolved::Kept { dependencies }) => dependencies,
+                    Some(Resolved::NoFit(message)) => {
+                        if let Some(by) = &by {
+                            problems.push(tr!(
+                                "no-fit-needed-by",
+                                message = message.as_str(),
+                                by = by.as_str()
+                            ));
+                        }
+                        continue;
+                    }
+                    None => continue,
+                };
+                if by.is_some() {
+                    needed.insert(key.clone());
+                }
+                let name = name_of(&key);
+                for dep in dependencies {
+                    todo.push((dep.clone(), Some(name.clone())));
+                }
+            }
+            let outcome = match outcome {
+                // unpinned, it'd still need something that doesn't fit
+                Outcome::Pinned { version, .. } if !problems.is_empty() => Outcome::Pinned {
+                    version,
+                    latest: None,
+                },
+                Outcome::Pinned { .. } | Outcome::Kept => outcome,
+                _ if !problems.is_empty() => Outcome::NoFit { problems },
+                outcome => outcome,
+            };
+            mods.push(ModMigration {
+                name: m.name.clone(),
+                enabled: m.enabled,
+                from,
+                outcome,
+            });
+        }
+
+        let own: HashSet<String> = loaded
+            .mods
+            .iter()
+            .map(|m| mod_key(&m.source, &m.id))
+            .collect();
+        let locked: HashSet<String> = lock.iter().flat_map(|l| &l.mods).map(|m| m.key()).collect();
+        let mut added: Vec<String> = needed
+            .iter()
+            .filter(|k| !own.contains(*k) && !locked.contains(*k))
+            .map(|k| name_of(k))
+            .collect();
+        added.sort();
+        let mut dropped: Vec<String> = lock
+            .iter()
+            .flat_map(|l| &l.mods)
+            // ones with nothing that fits are among their mods' problems
+            .filter(|m| !matches!(resolved.get(&m.key()), Some(Resolved::NoFit(_))))
+            .filter(|m| !own.contains(&m.key()) && !needed.contains(&m.key()))
+            .map(|m| m.name.clone())
+            .collect();
+        dropped.sort();
+        Ok(MigrationPlan {
+            from,
+            to,
+            picks: target.env,
+            mods,
+            added,
+            dropped,
+        })
+    }
+
+    /// Moves `profile` to `picks` (as [`Patchwork::plan_migration`] takes
+    /// them), doing `actions` to the mods they name first, then relocks it
+    /// for them. If relocking fails, the profile is put back as it was,
+    /// unless it's only waiting on downloads the user has to start, which
+    /// locking again picks up once they're done.
+    pub async fn migrate(
+        &self,
+        profile: &ProfileRef,
+        picks: &BTreeMap<String, Option<String>>,
+        actions: &BTreeMap<String, ModAction>,
+    ) -> Result<Lockfile> {
+        let before = self.checkpoint()?;
+        let loaded = self.load_profile(profile)?;
+        let mut target = self.moved(&loaded, picks)?;
+        let label = target.label();
+        let mut removed = Vec::new();
+        for (name, action) in actions {
+            let m = target
+                .find_mut(name)
+                .ok_or_else(|| super::no_such_mod(&label, name))?;
+            match action {
+                ModAction::Disable => m.enabled = false,
+                ModAction::Unpin => m.version = None,
+                ModAction::Remove => removed.push(name.clone()),
+            }
+        }
+        target.mods.retain(|m| !removed.contains(&m.name));
+        self.save_profile(profile, &target)?;
+        match self.lock(profile, false).await {
+            Ok(lock) => Ok(lock),
+            Err(e @ Error::NeedsDownload(_)) => Err(e),
+            Err(e) => {
+                if let Some(edit) = self.edit_since(&before)? {
+                    self.undo_edit(&edit)?;
+                }
+                Err(e)
+            }
+        }
+    }
+
+    /// For each of `candidates` (an axis and values it could be given, the
+    /// others staying as they are), how many of `profile`'s mods that are
+    /// turned on have a version that fits it, going by what each one's
+    /// source says ([`crate::source::Source::fits`]) rather than resolving
+    /// them, so it's quick enough to show next to every version of the
+    /// game. Values that can't be picked, or that leave nothing to go on
+    /// (an install whose version isn't known, say), are left out.
+    pub async fn env_readiness(
+        &self,
+        profile: &ProfileRef,
+        candidates: &BTreeMap<String, Vec<String>>,
+    ) -> Result<BTreeMap<String, BTreeMap<String, Readiness>>> {
+        let loaded = self.load_profile(profile)?;
+        let mut envs: Vec<GameEnv> = Vec::new();
+        // the axis and value each of `envs` is for
+        let mut slots: Vec<(&str, &str)> = Vec::new();
+        for (axis, values) in candidates {
+            for value in values {
+                let picks = BTreeMap::from([(axis.clone(), Some(value.clone()))]);
+                let Ok(target) = self.moved(&loaded, &picks) else {
+                    continue;
+                };
+                if let Some(env) = self.env_of(&target)? {
+                    envs.push(env);
+                    slots.push((axis, value));
+                }
+            }
+        }
+        let mut found: BTreeMap<String, BTreeMap<String, Readiness>> = BTreeMap::new();
+        for (axis, value) in &slots {
+            found
+                .entry((*axis).to_owned())
+                .or_default()
+                .insert((*value).to_owned(), Readiness::default());
+        }
+        if envs.is_empty() {
+            return Ok(found);
+        }
+
+        let env = self.env_of(&loaded)?;
+        let mods: Vec<_> = loaded.mods.iter().filter(|m| m.enabled).collect();
+        // Gathered first, as a stream mapping them over borrowed mods isn't
+        // Send for every lifetime, which a Tauri command needs.
+        let mut asking = Vec::new();
+        for m in &mods {
+            asking.push(self.mod_fits(&loaded, env.as_ref(), m, &envs));
+        }
+        let mut answers: Vec<Result<Option<Vec<bool>>>> = stream::iter(asking)
+            .buffered(LOCK_CONCURRENCY)
+            .collect()
+            .await;
+        // Offline, say: nothing could be told, which is worth saying.
+        if answers.iter().all(Result::is_err)
+            && let Some(Err(e)) = answers.pop()
+        {
+            return Err(e);
+        }
+        for (m, answer) in mods.iter().zip(answers) {
+            let answer = answer
+                .ok()
+                .flatten()
+                .filter(|fits| fits.len() == envs.len());
+            for (i, (axis, value)) in slots.iter().enumerate() {
+                let readiness = found
+                    .get_mut(*axis)
+                    .and_then(|values| values.get_mut(*value))
+                    .expect("every slot has an entry");
+                match answer.as_ref().map(|fits| fits[i]) {
+                    Some(true) => readiness.ready += 1,
+                    Some(false) => readiness.unfit.push(m.name.clone()),
+                    None => readiness.unknown += 1,
+                }
+            }
+        }
+        Ok(found)
+    }
+
+    /// What `m`'s source says of which of `envs` it fits, for
+    /// [`Patchwork::env_readiness`]; `loaded` runs on `env` now.
+    async fn mod_fits(
+        &self,
+        loaded: &Profile,
+        env: Option<&GameEnv>,
+        m: &ProfileMod,
+        envs: &[GameEnv],
+    ) -> Result<Option<Vec<bool>>> {
+        let source = self.source(&m.source)?;
+        let registry = self.registry();
+        let game = &registry.game(&loaded.game)?.value;
+        let settings = self.settings();
+        let ctx = SourceContext {
+            game,
+            config: game.sources.get(&m.source),
+            settings: settings.source(&m.source),
+            env,
+            links: registry.links(),
+        };
+        source.fits(&ctx, &m.id, envs).await
+    }
+
+    /// `loaded` as it'd be with `picks` picked.
+    fn moved(&self, loaded: &Profile, picks: &BTreeMap<String, Option<String>>) -> Result<Profile> {
+        let registry = self.registry();
+        let defs = &registry.game(&loaded.game)?.value.env;
+        let mut target = loaded.clone();
+        for (axis, value) in picks {
+            let value = value.as_deref().map(str::trim).filter(|v| !v.is_empty());
+            set_pick(defs, &mut target.env, axis, value)?;
+        }
+        Ok(target)
+    }
+
+    /// Resolves `target`'s mods and everything they need, by key, without
+    /// downloading anything. A pinned mod that doesn't fit is resolved
+    /// unpinned too, under [`unpinned_key`].
+    async fn resolve_for_plan(
+        &self,
+        target: &Profile,
+        lock: Option<&Lockfile>,
+    ) -> Result<HashMap<String, Resolved>> {
+        let replacements = target.replacements();
+        let mut results: HashMap<String, Resolved> = HashMap::new();
+        let mut level: Vec<(String, ModSpec, Option<String>)> = target
+            .mods
+            .iter()
+            .map(|m| {
+                let spec = ModSpec {
+                    source: m.source.clone(),
+                    id: m.id.clone(),
+                    version: m.version.clone(),
+                };
+                (mod_key(&m.source, &m.id), spec, Some(m.name.clone()))
+            })
+            .collect();
+        let mut seen: HashSet<String> = HashSet::new();
+        while !level.is_empty() {
+            let todo: Vec<_> = level
+                .into_iter()
+                .filter(|(key, ..)| seen.insert(key.clone()))
+                .collect();
+            let done: Vec<(String, Option<String>, Result<Resolved>)> = stream::iter(todo)
+                .map(|(key, spec, name)| {
+                    let replacements = &replacements;
+                    async move {
+                        let result = self
+                            .resolve_planned(target, &spec, name.as_deref(), lock, replacements)
+                            .await;
+                        (key, spec.version, result)
+                    }
+                })
+                .buffered(LOCK_CONCURRENCY)
+                .collect()
+                .await;
+            level = Vec::new();
+            for (key, pinned, result) in done {
+                let resolved = result?;
+                match &resolved {
+                    Resolved::Fits { dependencies, .. } | Resolved::Kept { dependencies } => {
+                        for dep in dependencies {
+                            if let Some((source, id)) = dep.split_once(':') {
+                                let spec = ModSpec {
+                                    source: source.to_owned(),
+                                    id: id.to_owned(),
+                                    version: None,
+                                };
+                                level.push((dep.clone(), spec, None));
+                            }
+                        }
+                    }
+                    Resolved::NoFit(_) => {
+                        if let (Some(_), Some((source, id))) = (pinned, key.split_once(':'))
+                            && !key.ends_with(UNPINNED)
+                        {
+                            let spec = ModSpec {
+                                source: source.to_owned(),
+                                id: id.to_owned(),
+                                version: None,
+                            };
+                            level.push((unpinned_key(&key), spec, None));
+                        }
+                    }
+                }
+                results.insert(key, resolved);
+            }
+        }
+        Ok(results)
+    }
+
+    /// One mod for [`Patchwork::resolve_for_plan`].
+    async fn resolve_planned(
+        &self,
+        target: &Profile,
+        spec: &ModSpec,
+        name: Option<&str>,
+        lock: Option<&Lockfile>,
+        replacements: &BTreeMap<String, String>,
+    ) -> Result<Resolved> {
+        let key = mod_key(&spec.source, &spec.id);
+        if self.local_elsewhere(&spec.source, &spec.id)? {
+            let dependencies = lock
+                .and_then(|l| l.mods.iter().find(|m| m.has_key(&key)))
+                .map(|m| m.dependencies.clone())
+                .unwrap_or_default();
+            return Ok(Resolved::Kept { dependencies });
+        }
+        let label = name.map_or_else(|| key.clone(), str::to_owned);
+        self.reporter
+            .report(crate::event::Event::Resolving { name: label });
+        let pinned = spec.version.is_some();
+        let version = match &spec.version {
+            Some(_) => None,
+            None => self.channel_pick(target, spec, &key).await?,
+        };
+        let spec = ModSpec {
+            version: version.or_else(|| spec.version.clone()),
+            ..spec.clone()
+        };
+        match self.resolve(target, &spec).await {
+            // A pinned version resolves whatever it's for, so whether it
+            // fits is up to what it says it's for.
+            Ok(resolved)
+                if pinned && let Some(message) = self.unfit_pin(target, &key, &resolved)? =>
+            {
+                Ok(Resolved::NoFit(message))
+            }
+            Ok(resolved) => {
+                let (dependencies, _) = replace_dependencies(
+                    &mod_key(&spec.source, &resolved.id),
+                    resolved
+                        .dependencies
+                        .iter()
+                        .map(|d| mod_key(&d.source, &d.id))
+                        .collect(),
+                    replacements,
+                );
+                Ok(Resolved::Fits {
+                    version: resolved.version,
+                    name: name.map_or(resolved.name, str::to_owned),
+                    dependencies,
+                })
+            }
+            Err(Error::NoFit { message, .. }) => Ok(Resolved::NoFit(message)),
+            Err(e) => Err(e),
+        }
+    }
+}
+
+impl Patchwork {
+    /// Why `resolved`, a pinned version of `target`'s mod `key` (or a
+    /// dependency's), doesn't fit what `target` runs on, going by the game
+    /// versions and `[env]` values it says it's for (or the profile says
+    /// for it); `None` if it fits, or there's no telling.
+    fn unfit_pin(
+        &self,
+        target: &Profile,
+        key: &str,
+        resolved: &ResolvedMod,
+    ) -> Result<Option<String>> {
+        let Some(env) = self.env_of(target)? else {
+            return Ok(None);
+        };
+        let name = resolved.name.as_str();
+        let version = resolved.version.as_deref().unwrap_or_default();
+        let supports = target
+            .mods
+            .iter()
+            .find(|m| mod_key(&m.source, &m.id) == key)
+            .and_then(|m| m.game_versions.as_ref())
+            .or(resolved.game_versions.as_ref());
+        let registry = self.registry();
+        let game = &registry.game(&target.game)?.value;
+        if let (Some(installed), Some(supports)) = (&env.version, supports)
+            && supports.matches(installed) == Some(false)
+        {
+            return Ok(Some(tr!(
+                "migration-pinned-game",
+                name = name,
+                version = version,
+                game = game.name.as_str(),
+                supports = supports.to_string(),
+                installed = installed.as_str()
+            )));
+        }
+        if let Some((axis, values)) = resolved.env.unmet(&env).first() {
+            let axis_name = game.env_name(axis).unwrap_or_else(|| (*axis).to_owned());
+            return Ok(Some(tr!(
+                "migration-pinned-env",
+                name = name,
+                version = version,
+                axis = axis_name,
+                supports = crate::i18n::or_list(values),
+                value = env.get(axis).unwrap_or_default()
+            )));
+        }
+        Ok(None)
+    }
+}
+
+/// What a pinned mod's key is resolved under unpinned.
+const UNPINNED: &str = "#unpinned";
+
+fn unpinned_key(key: &str) -> String {
+    format!("{key}{UNPINNED}")
+}
+
+#[cfg(test)]
+mod tests;

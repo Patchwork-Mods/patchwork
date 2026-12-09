@@ -26,10 +26,12 @@ default = "fabric"
 
 # The mod loader's own version, for instances patchwork sets up. The
 # newest stable one if it isn't picked. Kept out of the line under a
-# profile's name, which it'd crowd.
+# profile's name, which it'd crowd. Picking another Minecraft version or
+# mod loader goes back to the newest.
 [env.loader-version]
 name = "Mod loader version"
 summary = false
+depends = ["version", "loader"]
 
 # Each profile has a folder of its own (an instance), which patchwork sets
 # the game up in and starts it in itself. `patchwork instance off` deploys

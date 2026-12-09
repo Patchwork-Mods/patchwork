@@ -29,6 +29,7 @@ dialog shows, so the heading has to match the version being released.
 - Added support for mods from GameBanana
 - Major UI overhauls
 - Settings and game settings are now pages over the window instead of pop-ups
+- Support updating game/mod loader versions and checks for compatible/incompatible mods
 
 ### Games
 - Added Minecraft support

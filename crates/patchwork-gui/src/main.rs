@@ -3517,6 +3517,8 @@ fn main() {
             game_env,
             set_game_settings,
             setup::profile_env_values,
+            setup::profile_env_readiness,
+            setup::plan_profile_env,
             setup::set_profile_env,
             setup::set_profile_instance,
             keep::set_keep_up_to_date,

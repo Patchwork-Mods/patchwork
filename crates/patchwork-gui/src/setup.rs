@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use patchwork_core::capture::ToolOutput;
 use patchwork_core::keep::KeepUpToDate;
 use patchwork_core::profile::Profile;
-use patchwork_core::{Captured, Patchwork, ProfileRunner};
+use patchwork_core::{Captured, MigrationPlan, ModAction, Patchwork, ProfileRunner};
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
@@ -39,6 +39,21 @@ pub async fn profile_env_values(
 ) -> CmdResult<Option<Vec<patchwork_core::provision::EnvValue>>> {
     app.pw
         .env_values(&profile_ref(&id)?, &axis)
+        .await
+        .map_err(msg)
+}
+
+/// For each of `candidates` (an axis and values it could be given), how
+/// many of the profile's mods are ready for it (see
+/// `Patchwork::env_readiness`), for the settings to show next to each.
+#[tauri::command]
+pub async fn profile_env_readiness(
+    app: State<'_, App>,
+    id: String,
+    candidates: BTreeMap<String, Vec<String>>,
+) -> CmdResult<BTreeMap<String, BTreeMap<String, patchwork_core::Readiness>>> {
+    app.pw
+        .env_readiness(&profile_ref(&id)?, &candidates)
         .await
         .map_err(msg)
 }
@@ -102,29 +117,59 @@ pub fn profile_setup(pw: &Patchwork, profile: &Profile) -> CmdResult<ProfileSetu
     })
 }
 
-/// Picks values for the game's `[env]` axes (`None` goes back to the
-/// game's default), then relocks every mod to suit, as `patchwork env`
-/// does. The picks are kept even if relocking fails.
+/// What switching the profile to `picks` (for each axis, a value, or
+/// `None` for the game's default) would do to its mods, for the Switch
+/// dialog to show, with what it'd suggest doing about the ones that don't
+/// fit (`actions`). Nothing's saved.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvPlan {
+    #[serde(flatten)]
+    plan: MigrationPlan,
+    /// Whether it changes what the profile runs on at all.
+    changes_env: bool,
+    actions: BTreeMap<String, ModAction>,
+}
+
+/// Works out an [`EnvPlan`] for the Switch dialog.
+#[tauri::command]
+pub async fn plan_profile_env(
+    app: State<'_, App>,
+    id: String,
+    picks: BTreeMap<String, Option<String>>,
+) -> CmdResult<EnvPlan> {
+    let plan = app
+        .pw
+        .plan_migration(&profile_ref(&id)?, &picks)
+        .await
+        .map_err(msg)?;
+    let actions = plan.default_actions(ModAction::Disable);
+    Ok(EnvPlan {
+        changes_env: plan.changes_env(),
+        plan,
+        actions,
+    })
+}
+
+/// Switches the profile to `picks` (as `plan_profile_env` takes them),
+/// doing `actions` to the mods they name, then relocks every mod to suit,
+/// as `patchwork env` does. If relocking fails, the profile's left as it
+/// was.
 #[tauri::command]
 pub async fn set_profile_env(
     handle: AppHandle,
     app: State<'_, App>,
     id: String,
     picks: BTreeMap<String, Option<String>>,
+    actions: Option<BTreeMap<String, ModAction>>,
 ) -> CmdResult<ProfileDetail> {
     let _work = app.work.start()?;
     let r = profile_ref(&id)?;
-    for (axis, value) in &picks {
-        app.pw
-            .set_env(
-                &r,
-                axis,
-                value.as_deref().map(str::trim).filter(|v| !v.is_empty()),
-            )
-            .map_err(msg)?;
-    }
     if !picks.is_empty() {
-        app.pw.lock(&r, false).await.map_err(lock_msg(&handle))?;
+        app.pw
+            .migrate(&r, &picks, &actions.unwrap_or_default())
+            .await
+            .map_err(lock_msg(&handle))?;
     }
     profile_detail(&app.pw, id)
 }

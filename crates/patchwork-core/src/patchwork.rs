@@ -218,6 +218,33 @@ struct NoFit {
 /// One [`Error::Blocked`] for every mod in `unfit`: removing them (or the
 /// profile's mods that need them) clears it, and so might picking another
 /// game version or loader, if the game has those to pick (`env`).
+/// Picks `value` for `axis` in a profile's `picks` (`None`: the game's
+/// default), checked against `defs`. If that changes what the profile runs
+/// on, the axes that depend on it go back to their defaults.
+fn set_pick(
+    defs: &crate::game::EnvDefs,
+    picks: &mut BTreeMap<String, String>,
+    axis: &str,
+    value: Option<&str>,
+) -> Result<()> {
+    let before = defs.picks(picks).get(axis).cloned();
+    match value {
+        Some(value) => {
+            let value = defs.check(axis, value)?;
+            picks.insert(axis.to_owned(), value);
+        }
+        None => {
+            picks.remove(axis);
+        }
+    }
+    if defs.picks(picks).get(axis) != before.as_ref() {
+        for dependent in defs.dependents(axis) {
+            picks.remove(dependent);
+        }
+    }
+    Ok(())
+}
+
 fn no_fit_blocked(unfit: &[NoFit], env: bool) -> Error {
     let lines: Vec<String> = unfit
         .iter()
@@ -1633,18 +1660,14 @@ impl Patchwork {
     /// Picks `value` for one of the game's `[env]` axes, or with `None`
     /// goes back to the game's default. Every mod is resolved again the
     /// next time the profile's locked, to suit it.
+    ///
+    /// Picks that depend on `axis` (see [`crate::game::EnvAxis::depends`])
+    /// go back to their defaults if this changes what it's picked as.
     pub fn set_env(&self, profile: &ProfileRef, axis: &str, value: Option<&str>) -> Result<()> {
         let mut loaded = self.load_profile(profile)?;
-        match value {
-            Some(value) => {
-                let registry = self.registry();
-                let value = registry.game(&loaded.game)?.value.env.check(axis, value)?;
-                loaded.env.insert(axis.to_owned(), value);
-            }
-            None => {
-                loaded.env.remove(axis);
-            }
-        }
+        let registry = self.registry();
+        let defs = &registry.game(&loaded.game)?.value.env;
+        set_pick(defs, &mut loaded.env, axis, value)?;
         self.save_profile(profile, &loaded)
     }
 
@@ -2798,6 +2821,8 @@ impl Patchwork {
         let mut pending = Vec::new();
         let mut changed = Vec::new();
         let mut unfit = Vec::new();
+        // disabled mods that have, or need, something that doesn't fit
+        let mut put_aside: HashSet<String> = HashSet::new();
 
         while !level.is_empty() {
             let todo: Vec<_> = level
@@ -2850,6 +2875,17 @@ impl Patchwork {
                     // Its dependencies can't be known, but the rest of the
                     // walk goes on, so every mod like it is found at once.
                     Err(Error::NoFit { message, .. }) => {
+                        // A disabled mod with nothing that fits, or a
+                        // dependency it brought in, is left unlocked until
+                        // it's turned back on, like one that's been put
+                        // aside when the profile moved to another version.
+                        let root = name.as_ref().or(by.as_ref().map(|b| &b.root));
+                        if let Some(root) = root
+                            && loaded.find(root).is_some_and(|m| !m.enabled)
+                        {
+                            put_aside.insert(root.clone());
+                            continue;
+                        }
                         unfit.push(NoFit {
                             in_profile: name.clone(),
                             message,
@@ -2881,6 +2917,14 @@ impl Patchwork {
                 }
             }
         }
+        // and those aren't locked at all, so they can't be deployed without
+        // what they need once they're turned on
+        mods.retain(|m| {
+            !put_aside.contains(&m.name)
+                || !roots
+                    .iter()
+                    .any(|r| r.name == m.name && m.has_key(&mod_key(&r.source, &r.id)))
+        });
         // nothing can be locked until these are seen to, so they come
         // before what can wait
         if !unfit.is_empty() {
@@ -4689,11 +4733,15 @@ mod extensions;
 mod folders;
 mod game_setup;
 pub use game_setup::{GameSetupStatus, SetUp};
+pub use migration::{
+    MigrationPlan, ModAction, ModMigration, Outcome as MigrationOutcome, Readiness,
+};
 mod history;
 mod instances;
 mod keep;
 mod lists;
 mod local;
+mod migration;
 mod options;
 mod personal;
 mod profiles;

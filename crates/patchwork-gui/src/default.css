@@ -3818,6 +3818,23 @@ dialog::backdrop {
   margin-top: 6px;
 }
 
+/* The Switch dialog (see envswitch.js): what changes, then the mods with
+   nothing that fits, each with what to do with it, and those that move. */
+.switch-axes {
+  margin: 0;
+  padding-left: 1.2em;
+}
+
+#switch-moves-list>li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#switch-unfit h3 {
+  margin: 0;
+}
+
 #changelog-body,
 #self-update-notes {
   max-height: 60vh;

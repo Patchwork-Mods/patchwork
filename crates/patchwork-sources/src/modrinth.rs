@@ -33,7 +33,7 @@
 //! quilt = ["quilt", "fabric"]
 //! ```
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::sync::{LazyLock, Mutex};
 
@@ -42,6 +42,7 @@ use jiff::Timestamp;
 use patchwork_core::Result;
 use patchwork_core::changelog::ChangelogEntry;
 use patchwork_core::compat::{EnvSupport, GameVersions};
+use patchwork_core::environment::GameEnv;
 use patchwork_core::game::{EnvDefs, GameDef};
 use patchwork_core::order::SortField;
 use patchwork_core::search::{Category, ModSummary, SearchPage, SearchQuery, SearchSort, SortBy};
@@ -265,8 +266,17 @@ impl Filter {
     /// For a project whose loaders on Modrinth are `loaders`; `None` for
     /// any project.
     fn new(ctx: &SourceContext<'_>, config: &Config, loaders: Option<&[String]>) -> Self {
-        let env = ctx.env;
-        let runs_on_loader = loaders.is_none_or(|l| !mod_loaders(ctx.game, l).is_empty());
+        Self::for_env(ctx.game, config, loaders, ctx.env)
+    }
+
+    /// [`Filter::new`], for a profile of `game` that runs on `env`.
+    fn for_env(
+        game: &GameDef,
+        config: &Config,
+        loaders: Option<&[String]>,
+        env: Option<&GameEnv>,
+    ) -> Self {
+        let runs_on_loader = loaders.is_none_or(|l| !mod_loaders(game, l).is_empty());
         let loader = env
             .and_then(|e| e.get(LOADER))
             .filter(|_| runs_on_loader)
@@ -279,6 +289,24 @@ impl Filter {
                 .unwrap_or_default(),
             loader,
         }
+    }
+
+    /// Whether any of the versions `support` describes suits it, as
+    /// Modrinth would filter them.
+    fn admits(&self, support: &Support) -> bool {
+        let loaders = match &self.game_version {
+            Some(v) => match support.by_game_version.get(v) {
+                Some(loaders) => loaders,
+                None => return false,
+            },
+            None if support.any => &support.loaders,
+            None => return false,
+        };
+        self.accepts.is_empty()
+            || self
+                .accepts
+                .iter()
+                .any(|a| loaders.contains(&a.to_ascii_lowercase()))
     }
 
     fn params(&self) -> Vec<(&'static str, String)> {
@@ -302,6 +330,38 @@ impl Filter {
             text.push_str(&format!(" with {l}"));
         }
         text
+    }
+}
+
+/// What a project's versions are for: Modrinth's loaders, for each game
+/// version and for any, so [`Filter::admits`] can tell whether a version
+/// suits a filter without asking for each.
+#[derive(Debug, Default)]
+struct Support {
+    by_game_version: HashMap<String, HashSet<String>>,
+    loaders: HashSet<String>,
+    /// Whether there are any versions at all.
+    any: bool,
+}
+
+impl Support {
+    fn of(versions: &[Version]) -> Self {
+        let mut support = Support {
+            any: !versions.is_empty(),
+            ..Default::default()
+        };
+        for v in versions {
+            let loaders: Vec<String> = v.loaders.iter().map(|l| l.to_ascii_lowercase()).collect();
+            for gv in &v.game_versions {
+                support
+                    .by_game_version
+                    .entry(gv.clone())
+                    .or_default()
+                    .extend(loaders.iter().cloned());
+            }
+            support.loaders.extend(loaders);
+        }
+        support
     }
 }
 
@@ -834,6 +894,28 @@ impl Source for Modrinth {
         let project = project(id).await?;
         let filter = Filter::new(ctx, &config, Some(&project.loaders));
         Ok(to_versions(project_versions(&project.id, &filter).await?))
+    }
+
+    /// Looks at every version of the project once, and filters them for
+    /// each of `envs` as [`Source::resolve`] would have Modrinth do.
+    async fn fits(
+        &self,
+        ctx: &SourceContext<'_>,
+        id: &str,
+        envs: &[GameEnv],
+    ) -> Result<Option<Vec<bool>>> {
+        let config = config(ctx)?;
+        let project = project(id).await?;
+        let versions = project_versions(&project.id, &Filter::default()).await?;
+        let support = Support::of(&versions);
+        Ok(Some(
+            envs.iter()
+                .map(|env| {
+                    Filter::for_env(ctx.game, &config, Some(&project.loaders), Some(env))
+                        .admits(&support)
+                })
+                .collect(),
+        ))
     }
 
     /// Modpacks, whose files are `.mrpack`s. Every version is listed, since

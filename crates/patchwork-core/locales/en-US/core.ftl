@@ -878,6 +878,14 @@ game-field-color = Accent Color
 
 # $message says why there's none, $by is the mod that needs it
 no-fit-needed-by = { $message } (needed by { $by })
+# A mod pinned to a version that doesn't suit what a profile would switch
+# to: $game is the game's name and $supports the versions it's for
+# ("1.20–1.20.4"); $installed the version the profile would run.
+migration-pinned-game = `{ $name }` { $version } is for { $game } { $supports }, not { $installed }
+# $axis is what the game calls something the profile picks, like "mod
+# loader", and $supports a list of what the mod works with ("Fabric or
+# Quilt").
+migration-pinned-env = `{ $name }` { $version } is for { $axis } { $supports }, not { $value }
 no-fit-title-mod = { $name } has no version for this profile
 no-fit-title-dependency = A mod's dependency has no version for this profile
 no-fit-title-many = { $count } mods have no version for this profile
