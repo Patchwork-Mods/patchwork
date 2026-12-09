@@ -189,6 +189,28 @@ pub struct KeepRecord {
     /// The mods the last pass that looked for updates couldn't update.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skipped: Vec<SkippedUpdate>,
+    /// An update to the game the last pass left to the user, since some of
+    /// the profile's mods have nothing that fits it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_game: Option<HeldGameUpdate>,
+}
+
+/// An update to the game a pass left to the user (see
+/// [`KeepRecord::held_game`]), which later passes don't look into again
+/// until [`HeldGameUpdate::TTL`] has passed, since that resolves every mod.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeldGameUpdate {
+    /// The version of the game it's for.
+    pub version: String,
+    /// When it was looked into.
+    pub planned: Timestamp,
+}
+
+impl HeldGameUpdate {
+    /// How long until it's looked into again, in case the mods that didn't
+    /// fit have versions that do by then.
+    pub const TTL: jiff::SignedDuration = jiff::SignedDuration::from_hours(6);
 }
 
 /// Whether any profile is kept up to date on this machine, going by the

@@ -2646,7 +2646,8 @@ impl Patchwork {
             && deployed != now
         {
             let name = self.registry().game(&loaded.game)?.value.name.clone();
-            issues.push(Issue::game_changed(&name, deployed, now));
+            let migrate = self.game_update_of(profile, &loaded)?.is_some();
+            issues.push(Issue::game_changed(&name, deployed, now, migrate));
         }
         if !drifted.is_empty() {
             issues.push(Issue::files_changed(&drifted));
@@ -4734,7 +4735,8 @@ mod folders;
 mod game_setup;
 pub use game_setup::{GameSetupStatus, SetUp};
 pub use migration::{
-    MigrationPlan, ModAction, ModMigration, Outcome as MigrationOutcome, Readiness, Replacement,
+    GameUpdate, MigrationPlan, ModAction, ModMigration, Outcome as MigrationOutcome, Readiness,
+    Replacement,
 };
 mod history;
 mod instances;

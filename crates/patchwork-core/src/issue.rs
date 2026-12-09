@@ -426,19 +426,34 @@ impl Issue {
         }
     }
 
-    pub fn game_changed(game: &str, from: GameEnv, to: GameEnv) -> Self {
+    /// `game` isn't what it was when the profile was deployed. If its
+    /// version changed, and isn't one the profile picks, moving its mods
+    /// to versions that fit it (`migrate`) comes before just deploying.
+    pub fn game_changed(game: &str, from: GameEnv, to: GameEnv, migrate: bool) -> Self {
+        let (fix, other_fixes) = match migrate {
+            true => (Fix::Migrate, vec![Fix::Deploy]),
+            false => (Fix::Deploy, Vec::new()),
+        };
         Issue {
             severity: Severity::Warning,
             mods: Vec::new(),
-            message: tr!(
-                "issue-game-changed",
-                game = game,
-                from = from.to_string(),
-                to = to.to_string()
-            ),
+            message: match migrate {
+                true => tr!(
+                    "issue-game-updated",
+                    game = game,
+                    from = from.to_string(),
+                    to = to.to_string()
+                ),
+                false => tr!(
+                    "issue-game-changed",
+                    game = game,
+                    from = from.to_string(),
+                    to = to.to_string()
+                ),
+            },
             kind: IssueKind::GameChanged { from, to },
-            other_fixes: Vec::new(),
-            fix: Some(Fix::Deploy),
+            other_fixes,
+            fix: Some(fix),
         }
     }
 

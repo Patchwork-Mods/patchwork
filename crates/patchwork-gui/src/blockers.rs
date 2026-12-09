@@ -195,6 +195,7 @@ pub async fn apply_fix(
             enable,
         } => crate::daemon::keep_in_background(&app, install, turn_on, enable).await?,
         Fix::Deploy
+        | Fix::Migrate
         | Fix::GoBack { .. }
         | Fix::ChooseGamePath { .. }
         | Fix::UpdatePatchwork

@@ -7,14 +7,17 @@ use futures_util::{StreamExt, stream};
 use jiff::Timestamp;
 use serde::Serialize;
 
-use super::{KnownVersions, Patchwork};
+use super::{KnownVersions, ModAction, Patchwork};
 use crate::cancel::Cancel;
 use crate::deploy::{Check, DeployOp, DeployTarget};
 use crate::error::IoContext;
 use crate::fix::{Blocker, Fix};
 use crate::fsutil;
 use crate::issue::{Issue, IssueKind, Severity};
-use crate::keep::{self, KeepOutcome, KeepRecord, KeepUpToDate, KeptUpdate, SkippedUpdate};
+use crate::keep::{
+    self, HeldGameUpdate, KeepOutcome, KeepRecord, KeepUpToDate, KeptUpdate, SkippedUpdate,
+};
+use crate::lock::Lockfile;
 use crate::profile::ProfileRef;
 use crate::{DeployStatus, Error, Result, tr};
 
@@ -162,6 +165,13 @@ impl Patchwork {
     /// is, and the rest are updated and deployed without it; it's kept in
     /// the record as skipped, and is an issue, until a pass updates it.
     ///
+    /// If it updates mods and the game updated since it was deployed (see
+    /// [`Patchwork::game_update`]), every mod is moved to its newest
+    /// version that fits the game as it is now, as long as that needs
+    /// nothing decided; if some mod that's on has nothing that fits, it's
+    /// left to the user ([`crate::fix::Fix::Migrate`]), and not looked
+    /// into again for a while.
+    ///
     /// It's left alone while it isn't deployed or another profile is.
     /// Anything that needs a decision stops it before the game's changed:
     /// a blocker (a file that changed since it was locked, which is also
@@ -184,9 +194,9 @@ impl Patchwork {
             return Ok(KeepOutcome::Off);
         }
         let before = self.keep_record(profile)?;
-        let mut skipped = None;
+        let mut notes = PassNotes::default();
         let outcome = match self
-            .keep_pass(profile, level, before.as_ref(), &mut skipped, cancel)
+            .keep_pass(profile, level, before.as_ref(), &mut notes, cancel)
             .await
         {
             Ok(outcome) => outcome,
@@ -208,11 +218,13 @@ impl Patchwork {
             last_change: None,
             last_updated: Vec::new(),
             skipped: Vec::new(),
+            held_game: None,
         });
         record.checked = now;
-        if let Some(skipped) = skipped {
+        if let Some(skipped) = notes.skipped {
             record.skipped = skipped;
         }
+        record.held_game = notes.held_game;
         record.outcome = outcome.clone();
         if let KeepOutcome::Deployed { updated, .. } = &outcome {
             record.last_change = Some(now);
@@ -227,7 +239,7 @@ impl Patchwork {
         profile: &ProfileRef,
         level: KeepUpToDate,
         before: Option<&KeepRecord>,
-        skipped: &mut Option<Vec<SkippedUpdate>>,
+        notes: &mut PassNotes,
         cancel: &Cancel,
     ) -> Result<KeepOutcome> {
         let loaded = self.load_profile(profile)?;
@@ -250,6 +262,45 @@ impl Patchwork {
             Some(KeepOutcome::WaitingForGame { updated }) => updated.clone(),
             _ => Vec::new(),
         };
+        if level == KeepUpToDate::Update
+            && let Some(update) = self.game_update_of(profile, &loaded)?
+        {
+            let held = before.and_then(|r| {
+                let held = r.held_game.as_ref()?;
+                let recent = held.version == update.to
+                    && Timestamp::now() < held.planned + HeldGameUpdate::TTL;
+                let blocked = matches!(r.outcome, KeepOutcome::NeedsYou { .. });
+                (recent && blocked).then(|| (held.clone(), r.outcome.clone()))
+            });
+            if let Some((held, outcome)) = held {
+                notes.held_game = Some(held);
+                return Ok(outcome);
+            }
+            // no picks: what's installed now
+            let picks = std::collections::BTreeMap::new();
+            let plan = cancel.guard(self.plan_migration(profile, &picks)).await?;
+            let unfit = plan.default_actions(&ModAction::Disable).len();
+            if unfit > 0 {
+                notes.held_game = Some(HeldGameUpdate {
+                    version: update.to.clone(),
+                    planned: Timestamp::now(),
+                });
+                let game = self.registry().game(&loaded.game)?.value.name.clone();
+                return Ok(KeepOutcome::NeedsYou {
+                    blocker: game_updated(&game, &update.from, &update.to, unfit),
+                });
+            }
+            let was = self.load_lock(profile)?;
+            let actions = std::collections::BTreeMap::new();
+            cancel
+                .guard(self.migrate(profile, &picks, &actions))
+                .await?;
+            note_moves(
+                was.as_ref(),
+                self.load_lock(profile)?.as_ref(),
+                &mut updated,
+            );
+        }
         if level == KeepUpToDate::Update {
             let since = Timestamp::now() - KnownVersions::TTL;
             let found = cancel
@@ -269,26 +320,11 @@ impl Patchwork {
             if !found.updates.is_empty() {
                 let was = self.load_lock(profile)?;
                 couldnt.extend(self.update_each(profile, &found.updates, cancel).await?);
-                let now = self.load_lock(profile)?;
-                for m in now.iter().flat_map(|l| &l.mods) {
-                    let from = was
-                        .as_ref()
-                        .and_then(|l| l.mods.iter().find(|w| w.key() == m.key()))
-                        .map(|w| w.version.clone());
-                    // only mods that were there before and moved count
-                    let Some(from) = from.filter(|from| *from != m.version) else {
-                        continue;
-                    };
-                    match updated.iter_mut().find(|u| u.key == m.key()) {
-                        Some(u) => u.to = m.version.clone(),
-                        None => updated.push(KeptUpdate {
-                            key: m.key(),
-                            name: m.name.clone(),
-                            from,
-                            to: m.version.clone(),
-                        }),
-                    }
-                }
+                note_moves(
+                    was.as_ref(),
+                    self.load_lock(profile)?.as_ref(),
+                    &mut updated,
+                );
             }
             for c in &couldnt {
                 self.reporter.report(crate::event::Event::Warning(format!(
@@ -296,7 +332,7 @@ impl Patchwork {
                     c.name, c.error
                 )));
             }
-            *skipped = Some(couldnt);
+            notes.skipped = Some(couldnt);
         }
         if self.deploy_status(profile)? == DeployStatus::Deployed {
             return Ok(KeepOutcome::UpToDate);
@@ -434,11 +470,12 @@ impl Patchwork {
 
     fn held_back_issue(&self, outcome: KeepOutcome) -> Option<Issue> {
         match outcome {
+            // a file that changed and a game update are issues of their own
             KeepOutcome::NeedsYou { blocker }
                 if !blocker
                     .fixes
                     .iter()
-                    .any(|f| matches!(f, Fix::AcceptChanged { .. })) =>
+                    .any(|f| matches!(f, Fix::AcceptChanged { .. } | Fix::Migrate)) =>
             {
                 let mut fixes = blocker.fixes.into_iter();
                 Some(Issue {
@@ -471,6 +508,53 @@ impl Patchwork {
     fn keep_file(&self, profile: &ProfileRef) -> PathBuf {
         self.profile_state_dir(profile).join("keep.json")
     }
+}
+
+/// What a pass learns besides its outcome, for the record.
+#[derive(Default)]
+struct PassNotes {
+    /// The mods it couldn't update, if it looked for updates.
+    skipped: Option<Vec<SkippedUpdate>>,
+    /// The update to the game it left to the user, if it did.
+    held_game: Option<HeldGameUpdate>,
+}
+
+/// Adds the mods that moved to another version between `was` and `now`
+/// (only those that were there before) to `updated`.
+fn note_moves(was: Option<&Lockfile>, now: Option<&Lockfile>, updated: &mut Vec<KeptUpdate>) {
+    for m in now.iter().flat_map(|l| &l.mods) {
+        let from = was
+            .and_then(|l| l.mods.iter().find(|w| w.key() == m.key()))
+            .map(|w| w.version.clone());
+        let Some(from) = from.filter(|from| *from != m.version) else {
+            continue;
+        };
+        match updated.iter_mut().find(|u| u.key == m.key()) {
+            Some(u) => u.to = m.version.clone(),
+            None => updated.push(KeptUpdate {
+                key: m.key(),
+                name: m.name.clone(),
+                from,
+                to: m.version.clone(),
+            }),
+        }
+    }
+}
+
+/// What holds a pass back when `game` updated from `from` to `to` and
+/// `unfit` of the profile's mods have nothing that fits it.
+fn game_updated(game: &str, from: &str, to: &str, unfit: usize) -> Blocker {
+    Blocker::with_fixes(
+        tr!("keep-game-updated-title", game = game),
+        tr!(
+            "keep-game-updated-detail",
+            game = game,
+            from = from,
+            to = to,
+            count = unfit
+        ),
+        vec![Fix::Migrate, Fix::Deploy],
+    )
 }
 
 /// The issue for a mod a pass couldn't update: what clears what was in the

@@ -13,6 +13,7 @@ import { askSwitch, worthAsking } from "./envswitch.js";
 import { freeName } from "./profilestart.js";
 import { go } from "./nav.js";
 import { selectTab } from "./browse.js";
+import { deployProfile } from "./deploy.js";
 import { autosave } from "./autosave.js";
 import { readSetting, settingField } from "./settings.js";
 import { t } from "./i18n.js";
@@ -247,6 +248,33 @@ for (const button of page.querySelectorAll("[data-profile-action]")) {
 // tried again once the settings are saved, by whoever does it.
 windowFixes.profileSettings = async () => {
   selectTab(SETTINGS_TAB);
+  return false;
+};
+
+// An issue's Update mods for it (see state.js): the game updated since the
+// profile was deployed, so its mods move to versions that fit the version
+// installed now, once the Switch dialog has shown what that does (if
+// there's anything to show), and it's deployed again.
+windowFixes.migrate = async (_fix, id) => {
+  status(t("switch-checking"));
+  const [p, plan] = await Promise.all([
+    invoke("profile", { id }),
+    invokeResolving("plan_profile_env", { id, picks: {} }),
+  ]);
+  let actions = plan.actions;
+  if (worthAsking(p, plan)) {
+    const choice = await askSwitch(p, plan, { gameUpdate: true });
+    if (!choice) {
+      status(t("status-ready"));
+      return false;
+    }
+    actions = choice.actions;
+  }
+  if (plan.changesEnv) {
+    status(t("switch-updating", { profile: p.name }));
+    await update(id, () => invokeResolving("follow_game_update", { id, actions }));
+  }
+  await deployProfile(id);
   return false;
 };
 

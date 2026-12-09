@@ -574,6 +574,12 @@ pub(crate) struct Env {
     /// that doesn't; do what `--unfit` says with it instead.
     #[arg(long)]
     no_replace: bool,
+    /// Move the profile's mods to versions that fit the version of the
+    /// game installed now, for a game that updated since the profile was
+    /// deployed (one whose version patchwork finds out rather than the
+    /// profile picking it). Deploy it again after.
+    #[arg(long, conflicts_with_all = ["axis", "value", "reset", "list"])]
+    game_updated: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -594,20 +600,14 @@ pub(crate) async fn env(pw: &Patchwork, explicit: &Option<String>, args: Env) ->
         dry_run,
         unfit,
         no_replace,
+        game_updated,
     } = args;
     let (profile, loaded) = selected(pw, explicit)?;
-    if let Some(axis) = axis.as_deref().filter(|_| list) {
-        return list_env_values(pw, &profile, &loaded.game, axis).await;
-    }
-    if let Some(axis) = &axis
-        && (reset || value.is_some())
-    {
-        let picks = BTreeMap::from([(axis.clone(), value.clone())]);
-        let plan = pw.plan_migration(&profile, &picks).await?;
-        let unfit = match unfit {
-            Unfit::Disable => ModAction::Disable,
-            Unfit::Remove => ModAction::Remove,
-        };
+    let unfit = match unfit {
+        Unfit::Disable => ModAction::Disable,
+        Unfit::Remove => ModAction::Remove,
+    };
+    let actions_for = |plan: &MigrationPlan| {
         let mut actions = plan.default_actions(&unfit);
         if no_replace {
             for action in actions.values_mut() {
@@ -616,6 +616,41 @@ pub(crate) async fn env(pw: &Patchwork, explicit: &Option<String>, args: Env) ->
                 }
             }
         }
+        actions
+    };
+    if game_updated {
+        let Some(update) = pw.game_update(&profile)? else {
+            println!(
+                "{} hasn't updated since {} was deployed",
+                pw.registry().game(&loaded.game)?.value.name,
+                loaded.label()
+            );
+            return Ok(());
+        };
+        let picks = BTreeMap::new();
+        let plan = pw.plan_migration(&profile, &picks).await?;
+        let actions = actions_for(&plan);
+        print_migration(pw, &loaded.game, &plan, &actions, dry_run)?;
+        if dry_run {
+            return Ok(());
+        }
+        let lock = pw.migrate(&profile, &picks, &actions).await?;
+        println!(
+            "relocked {} mods for {}; deploy to use them",
+            lock.mods.len(),
+            update.to
+        );
+        return Ok(());
+    }
+    if let Some(axis) = axis.as_deref().filter(|_| list) {
+        return list_env_values(pw, &profile, &loaded.game, axis).await;
+    }
+    if let Some(axis) = &axis
+        && (reset || value.is_some())
+    {
+        let picks = BTreeMap::from([(axis.clone(), value.clone())]);
+        let plan = pw.plan_migration(&profile, &picks).await?;
+        let actions = actions_for(&plan);
         print_migration(pw, &loaded.game, &plan, &actions, dry_run)?;
         if dry_run {
             return Ok(());
@@ -725,6 +760,9 @@ fn print_migration(
             let (from, to) = (from.unwrap_or(&unset), to.unwrap_or(&unset));
             println!("{}: {from} → {to}", def.name);
         }
+    }
+    if let Some(update) = &plan.game {
+        println!("game version: {} → {} (updated)", update.from, update.to);
     }
     if !plan.changes_env() {
         println!("that's what the profile runs on already");

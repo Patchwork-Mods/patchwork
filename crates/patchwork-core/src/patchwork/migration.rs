@@ -14,6 +14,12 @@
 //! For a mod with nothing that fits, the plan looks for another of the same
 //! name that does (a port to the other loader, say) by searching the game's
 //! sources for it, and offers that as its [`ModMigration::replacement`].
+//!
+//! Games whose version is found out from the install rather than picked
+//! (most Steam games) move when the game updates instead: a plan with no
+//! picks resolves every mod for the version installed now, and says how
+//! that differs from the one deployed in [`MigrationPlan::game`]; see
+//! [`Patchwork::game_update`].
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -22,6 +28,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{LOCK_CONCURRENCY, Patchwork, set_pick};
 use crate::environment::GameEnv;
+use crate::game::EnvDefs;
 use crate::lock::{Lockfile, mod_key, replace_dependencies};
 use crate::profile::{Profile, ProfileMod, ProfileRef};
 use crate::search::{HiddenMods, SearchQuery};
@@ -46,6 +53,21 @@ pub struct MigrationPlan {
     pub added: Vec<String>,
     /// Locked dependencies nothing would need any more, by name.
     pub dropped: Vec<String>,
+    /// For a game whose version is found out from the install, how it's
+    /// changed since the profile was deployed, if it has.
+    pub game: Option<GameUpdate>,
+}
+
+/// A game, whose version is found out from its install rather than picked,
+/// that's updated since a profile was deployed to it; see
+/// [`Patchwork::game_update`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GameUpdate {
+    /// The version that was deployed to.
+    pub from: String,
+    /// The version installed now.
+    pub to: String,
 }
 
 /// What a move does to one of the profile's own mods.
@@ -138,9 +160,10 @@ pub enum ModAction {
 }
 
 impl MigrationPlan {
-    /// Whether it changes what the profile runs on at all.
+    /// Whether it changes what the profile runs on at all, or the game has
+    /// updated under it.
     pub fn changes_env(&self) -> bool {
-        self.from != self.to
+        self.from != self.to || self.game.is_some()
     }
 
     /// What to do about each mod that needs something done (see
@@ -224,6 +247,7 @@ impl Patchwork {
         let to = defs.picks(&target.env);
         drop(registry);
 
+        let game = self.game_update_of(profile, &target)?;
         let resolved = self.resolve_for_plan(&target, lock.as_ref()).await?;
         let locked_version = |key: &str| {
             lock.as_ref()
@@ -394,12 +418,54 @@ impl Patchwork {
             mods,
             added,
             dropped,
+            game,
         })
+    }
+
+    /// How the game `profile` is deployed to has updated since it was, for
+    /// a game whose version is found out from its install rather than
+    /// picked: `None` if the profile picks it, isn't what's deployed, or
+    /// either version isn't known. [`Patchwork::plan_migration`] with no
+    /// picks says what that does to its mods, and [`Patchwork::migrate`]
+    /// moves them.
+    pub fn game_update(&self, profile: &ProfileRef) -> Result<Option<GameUpdate>> {
+        self.game_update_of(profile, &self.load_profile(profile)?)
+    }
+
+    /// [`Patchwork::game_update`] for `profile` as `loaded`.
+    pub(super) fn game_update_of(
+        &self,
+        profile: &ProfileRef,
+        loaded: &Profile,
+    ) -> Result<Option<GameUpdate>> {
+        let picked = self
+            .registry()
+            .game(&loaded.game)?
+            .value
+            .env
+            .picks(&loaded.env)
+            .contains_key(EnvDefs::VERSION);
+        if picked {
+            return Ok(None);
+        }
+        let state = self.deploy_state(&self.deploy_target(loaded)?)?;
+        if state.profile.as_deref() != Some(profile.to_string().as_str()) {
+            return Ok(None);
+        }
+        let Some(from) = state.env.and_then(|env| env.version) else {
+            return Ok(None);
+        };
+        let Some(to) = self.env_of(loaded)?.and_then(|env| env.version) else {
+            return Ok(None);
+        };
+        Ok((from != to).then_some(GameUpdate { from, to }))
     }
 
     /// Moves `profile` to `picks` (as [`Patchwork::plan_migration`] takes
     /// them), doing `actions` to the mods they name first, then relocks it
-    /// for them. If relocking fails, the profile is put back as it was,
+    /// for them, every mod moving to its newest version that fits, as the
+    /// plan has them. With no picks, that's for the version of the game
+    /// installed now. If relocking fails, the profile is put back as it was,
     /// unless it's only waiting on downloads the user has to start, which
     /// locking again picks up once they're done.
     pub async fn migrate(
@@ -441,7 +507,7 @@ impl Patchwork {
         }
         target.mods.retain(|m| !removed.contains(&m.name));
         self.save_profile(profile, &target)?;
-        match self.lock(profile, false).await {
+        match self.lock(profile, true).await {
             Ok(lock) => Ok(lock),
             Err(e @ Error::NeedsDownload(_)) => Err(e),
             Err(e) => {

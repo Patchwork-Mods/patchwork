@@ -41,6 +41,8 @@ fix-redeploy = Undeploy and deploy again
 fix-undeploy-doing = Undeploying…
 fix-deploy = Deploy
 fix-deploy-doing = Deploying…
+fix-migrate = Update mods for it
+fix-migrate-doing = Updating mods for the new version of the game…
 fix-set-game-path = Use this folder
 fix-choose-game-path = Choose folder…
 # $name is what's installed, like Everest (a name, so not translated), and
@@ -104,6 +106,7 @@ issue-on-another-pc = { $count } mods were added from files on another PC that h
 issue-download-blocked-one = `{ $name }` can't be downloaded: { $title }
 issue-download-blocked = { $count } mods can't be downloaded: { $title }
 issue-game-changed = { $game } has changed since this profile was deployed ({ $from } -> { $to }); deploy again, and check that its mods work with this version
+issue-game-updated = { $game } has updated since this profile was deployed ({ $from } -> { $to }), so its mods may need other versions
 issue-files-changed = { $changed ->
     [0] { $missing ->
         [one] 1 file patchwork deployed is missing
@@ -324,6 +327,11 @@ keep-deployed = { $count ->
     [one] { $profile } was deployed with 1 update
    *[other] { $profile } was deployed with { $count } updates
 }
+keep-game-updated-title = { $game } updated, and some mods don't fit
+keep-game-updated-detail = { $game } updated from { $from } to { $to }. { $count ->
+    [one] One of the profile's mods has
+   *[other] { $count } of the profile's mods have
+} nothing that fits the new version, so patchwork won't update them by itself. See what updating them would do, and choose what to do with the ones that don't fit.
 keep-needs-you = { $profile } can't be kept up to date: { $title }
 keep-deploy-failed-profile = { $profile } couldn't be deployed: { $error }
 keep-deploy-failed = Deploying it failed: { $error }

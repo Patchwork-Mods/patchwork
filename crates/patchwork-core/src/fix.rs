@@ -177,6 +177,12 @@ pub enum Fix {
     },
     /// Deploy the profile again.
     Deploy,
+    /// Move the profile's mods to versions that fit the version of the game
+    /// installed now, which has updated since it was deployed, then deploy
+    /// it; see [`Patchwork::game_update`](crate::Patchwork::game_update).
+    /// Frontends show what that does first, and ask about mods with
+    /// nothing that fits.
+    Migrate,
     /// Use `path` as where `game` is installed.
     SetGamePath { game: String, path: PathBuf },
     /// Install what `game` needs in its folder before its mods work: its
@@ -278,6 +284,7 @@ impl Fix {
             Fix::Undeploy { .. } => tr!("fix-undeploy"),
             Fix::Redeploy { .. } => tr!("fix-redeploy"),
             Fix::Deploy => tr!("fix-deploy"),
+            Fix::Migrate => tr!("fix-migrate"),
             Fix::SetGamePath { .. } => tr!("fix-set-game-path"),
             Fix::ChooseGamePath { .. } => tr!("fix-choose-game-path"),
             Fix::SetUpGame { name, version, .. } => tr!(
@@ -317,6 +324,7 @@ impl Fix {
             Fix::RemoveMods { names } => tr!("fix-remove-mods-doing", names = and_list(names)),
             Fix::Undeploy { .. } | Fix::Redeploy { .. } => tr!("fix-undeploy-doing"),
             Fix::Deploy => tr!("fix-deploy-doing"),
+            Fix::Migrate => tr!("fix-migrate-doing"),
             Fix::SetGamePath { .. } | Fix::ChooseGamePath { .. } => {
                 tr!("fix-set-game-path-doing")
             }
@@ -385,6 +393,11 @@ impl Fix {
                 format!("patchwork undeploy {game}")
             }
             Fix::Deploy => on("deploy".to_owned()),
+            Fix::Migrate => format!(
+                "{} && {}",
+                on("env --game-updated".to_owned()),
+                on("deploy".to_owned())
+            ),
             Fix::SetGamePath { game, path } => {
                 format!("patchwork game set-path {game} {}", path.display())
             }

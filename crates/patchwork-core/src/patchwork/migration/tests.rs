@@ -520,3 +520,253 @@ async fn readiness_goes_by_what_sources_say() {
         None::<&String>
     );
 }
+
+/// Resolves every mod at the version of the game that's installed, except
+/// `old`, which only has a version for 1.0, counting how often it's
+/// resolved.
+struct ForInstalled {
+    dir: PathBuf,
+    old_resolved: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+#[async_trait::async_trait]
+impl Source for ForInstalled {
+    fn id(&self) -> &str {
+        "installed"
+    }
+
+    async fn resolve(
+        &self,
+        ctx: &SourceContext<'_>,
+        id: &str,
+        requested: Option<&str>,
+    ) -> Result<crate::source::ResolvedMod> {
+        let installed = ctx.env.and_then(|e| e.version.clone()).unwrap();
+        if id == "old" {
+            self.old_resolved
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if installed != "1.0" {
+                return Err(Error::no_fit(
+                    "installed",
+                    format!("old has nothing for {installed}"),
+                ));
+            }
+        }
+        let version = requested.unwrap_or(&installed).to_owned();
+        let path = self.dir.join(format!("{id}-{version}.txt"));
+        fs::write(&path, format!("{id} {version}")).unwrap();
+        Ok(crate::source::ResolvedMod {
+            id: id.to_owned(),
+            name: id.to_owned(),
+            version: Some(version),
+            artifact: ArtifactLocation::Path { path },
+            format: ArtifactFormat::File,
+            dependencies: Vec::new(),
+            soft_dependencies: Vec::new(),
+            incompatible: Default::default(),
+            game_versions: None,
+            env: Default::default(),
+            kind: None,
+        })
+    }
+}
+
+struct Installed {
+    _tmp: tempfile::TempDir,
+    pw: Patchwork,
+    profile: ProfileRef,
+    game: PathBuf,
+    old_resolved: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl Installed {
+    fn set_version(&self, version: &str) {
+        fs::write(
+            self.game.join("version.json"),
+            format!(r#"{{"version": "{version}"}}"#),
+        )
+        .unwrap();
+    }
+
+    fn locked(&self, id: &str) -> Option<String> {
+        let lock = self.pw.load_lock(&self.profile).unwrap().unwrap();
+        lock.mods.iter().find(|m| m.id == id)?.version.clone()
+    }
+}
+
+/// A game whose version is read from its install, at 1.0, with a profile
+/// of `mods` deployed to it.
+async fn installed(mods: &[&str]) -> Installed {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("mods");
+    fs::create_dir_all(&dir).unwrap();
+    let old_resolved = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let pw = Patchwork::builder(Paths::rooted(tmp.path()))
+        .source(ForInstalled {
+            dir,
+            old_resolved: old_resolved.clone(),
+        })
+        .deployer(NoDeployer)
+        .open()
+        .unwrap();
+    let mut def = new_game("my-game", "none");
+    def.detect.version = vec![crate::game::VersionProbe::Json {
+        file: crate::relpath::RelPath::new("version.json").unwrap(),
+        key: "version".to_owned(),
+    }];
+    pw.add_game(def).unwrap();
+    let game = tmp.path().join("game");
+    fs::create_dir_all(&game).unwrap();
+    let profile = pw.create_profile("my-game", "default").unwrap();
+    let it = Installed {
+        _tmp: tmp,
+        pw,
+        profile,
+        game,
+        old_resolved,
+    };
+    it.set_version("1.0");
+    it.pw.set_game_path("my-game", &it.game).unwrap();
+    for id in mods {
+        let spec = ModSpec {
+            source: "installed".to_owned(),
+            id: (*id).to_owned(),
+            version: None,
+        };
+        it.pw.add_mod(&it.profile, spec, None, true).await.unwrap();
+    }
+    let plan = it.pw.plan_deploy(&it.profile).await.unwrap();
+    it.pw.apply(&plan).unwrap();
+    it
+}
+
+#[tokio::test]
+async fn a_game_update_moves_mods_to_versions_for_it() {
+    let it = installed(&["new", "old"]).await;
+    let (pw, profile) = (&it.pw, &it.profile);
+    assert_eq!(pw.game_update(profile).unwrap(), None);
+    assert_eq!(it.locked("new").as_deref(), Some("1.0"));
+
+    it.set_version("1.1");
+    let update = pw.game_update(profile).unwrap().unwrap();
+    assert_eq!((update.from.as_str(), update.to.as_str()), ("1.0", "1.1"));
+    // the issue offers moving the mods first, then just deploying
+    let issues = pw.issues(profile).unwrap();
+    let changed = issues
+        .iter()
+        .find(|i| matches!(i.kind, crate::issue::IssueKind::GameChanged { .. }))
+        .unwrap();
+    assert_eq!(changed.fix, Some(crate::fix::Fix::Migrate));
+    assert_eq!(changed.other_fixes, [crate::fix::Fix::Deploy]);
+    assert!(
+        changed.message.contains("(1.0 -> 1.1)"),
+        "{}",
+        changed.message
+    );
+
+    let plan = pw.plan_migration(profile, &BTreeMap::new()).await.unwrap();
+    assert!(plan.changes_env());
+    assert_eq!(plan.game, Some(update));
+    assert_eq!(
+        outcome(&plan, "new"),
+        &Outcome::Moves {
+            to: Some("1.1".to_owned())
+        }
+    );
+    assert!(matches!(outcome(&plan, "old"), Outcome::NoFit { .. }));
+    // planning changes nothing
+    assert_eq!(it.locked("new").as_deref(), Some("1.0"));
+
+    let actions = plan.default_actions(&ModAction::Disable);
+    assert_eq!(
+        actions,
+        BTreeMap::from([("old".to_owned(), ModAction::Disable)])
+    );
+    pw.migrate(profile, &BTreeMap::new(), &actions)
+        .await
+        .unwrap();
+    assert_eq!(it.locked("new").as_deref(), Some("1.1"));
+    assert_eq!(it.locked("old"), None);
+    assert!(
+        !pw.load_profile(profile)
+            .unwrap()
+            .find("old")
+            .unwrap()
+            .enabled
+    );
+
+    // deploying records the new version, so it's dealt with
+    pw.apply(&pw.plan_deploy(profile).await.unwrap()).unwrap();
+    assert_eq!(pw.game_update(profile).unwrap(), None);
+    assert!(
+        !pw.issues(profile)
+            .unwrap()
+            .iter()
+            .any(|i| matches!(i.kind, crate::issue::IssueKind::GameChanged { .. }))
+    );
+}
+
+#[tokio::test]
+async fn a_profile_whose_game_picks_its_version_has_no_game_updates() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (pw, profile) = setup(tmp.path()).await;
+    assert_eq!(pw.game_update(&profile).unwrap(), None);
+    let plan = pw.plan_migration(&profile, &to_forge()).await.unwrap();
+    assert_eq!(plan.game, None);
+}
+
+#[tokio::test]
+async fn keeping_up_to_date_follows_a_game_update_that_needs_nothing_decided() {
+    use crate::keep::{KeepOutcome, KeepUpToDate};
+    let it = installed(&["new"]).await;
+    let (pw, profile) = (&it.pw, &it.profile);
+    pw.set_keep_up_to_date(profile, KeepUpToDate::Update)
+        .unwrap();
+    it.set_version("1.1");
+    let outcome = pw
+        .keep_up_to_date_pass(profile, &crate::cancel::Cancel::never())
+        .await
+        .unwrap();
+    let KeepOutcome::Deployed { updated, .. } = outcome else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(updated.len(), 1);
+    assert_eq!(updated[0].to.as_deref(), Some("1.1"));
+    assert_eq!(it.locked("new").as_deref(), Some("1.1"));
+    assert_eq!(pw.game_update(profile).unwrap(), None);
+}
+
+#[tokio::test]
+async fn keeping_up_to_date_leaves_a_game_update_with_unfit_mods_to_the_user() {
+    use crate::keep::{KeepOutcome, KeepUpToDate};
+    use std::sync::atomic::Ordering;
+    let it = installed(&["new", "old"]).await;
+    let (pw, profile) = (&it.pw, &it.profile);
+    pw.set_keep_up_to_date(profile, KeepUpToDate::Update)
+        .unwrap();
+    it.set_version("1.1");
+    let never = crate::cancel::Cancel::never();
+    let pass = || pw.keep_up_to_date_pass(profile, &never);
+    let outcome = pass().await.unwrap();
+    let KeepOutcome::NeedsYou { blocker } = &outcome else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(blocker.fix(), Some(&crate::fix::Fix::Migrate));
+    assert!(blocker.detail.contains("1.0 to 1.1"), "{}", blocker.detail);
+    // nothing moved, and nothing's deployed
+    assert_eq!(it.locked("new").as_deref(), Some("1.0"));
+    assert!(pw.game_update(profile).unwrap().is_some());
+    // the game update's issue is the one that says so
+    let issues = pw.issues(profile).unwrap();
+    assert!(
+        !issues
+            .iter()
+            .any(|i| matches!(i.kind, crate::issue::IssueKind::KeepUpToDate { .. })),
+        "{issues:?}"
+    );
+
+    // the next pass doesn't look into it again so soon
+    let resolved = it.old_resolved.load(Ordering::SeqCst);
+    assert_eq!(pass().await.unwrap(), outcome);
+    assert_eq!(it.old_resolved.load(Ordering::SeqCst), resolved);
+}

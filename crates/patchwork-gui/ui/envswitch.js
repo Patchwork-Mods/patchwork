@@ -8,6 +8,11 @@
 // searching the game's sources, `replacement`). A
 // synced profile can be switched as a copy instead, leaving it as it is
 // everywhere. setup.js does the switching.
+//
+// It also shows what updating a profile's mods for a game that updated
+// under it does (plan.game, for games whose version is found out rather
+// than picked), with `{ gameUpdate: true }`: there's no copy to make then,
+// since the game's the same for every profile.
 
 import { $, h, openExternal } from "./dom.js";
 import { andList, t, translate } from "./i18n.js";
@@ -27,7 +32,10 @@ export function worthAsking(p, plan) {
 
 /** The lines for what changes about what profile `p` runs on. */
 function axisLines(p, plan) {
-  return p.setup.env
+  const game = plan.game
+    ? [h("li", {}, t("switch-game-version", { from: plan.game.from, to: plan.game.to }))]
+    : [];
+  return game.concat(p.setup.env
     .filter((axis) => (plan.from[axis.id] ?? null) !== (plan.to[axis.id] ?? null))
     .map((axis) =>
       h(
@@ -39,7 +47,7 @@ function axisLines(p, plan) {
           to: plan.to[axis.id] ?? t("switch-not-picked"),
         }),
       ),
-    );
+    ));
 }
 
 /** What `action` (core's ModAction: a name, or `{ replace: {…} }`) is called in the select. */
@@ -108,10 +116,14 @@ function unfitReasons(m) {
  * Shows `plan` (from `plan_profile_env`) for profile `p` and resolves to
  * what was picked: null if it's cancelled, otherwise `{ copy, actions }`,
  * whether to switch a copy, and what to do with each mod that doesn't fit
- * (for `set_profile_env`).
+ * (for `set_profile_env`). With `gameUpdate`, it's for moving the mods to
+ * the game's new version (for `follow_game_update`) rather than switching.
  */
-export function askSwitch(p, plan) {
-  $("#switch-title").textContent = t("switch-title", { profile: p.name });
+export function askSwitch(p, plan, { gameUpdate = false } = {}) {
+  $("#switch-title").textContent = gameUpdate
+    ? t("switch-update-title", { profile: p.name })
+    : t("switch-title", { profile: p.name });
+  $("#switch-go").textContent = gameUpdate ? t("switch-update") : t("switch-switch");
   $("#switch-axes").replaceChildren(...axisLines(p, plan));
 
   const count = (kind) => plan.mods.filter((m) => m.outcome.kind === kind).length;
@@ -170,8 +182,9 @@ export function askSwitch(p, plan) {
   $("#switch-deps").hidden = !deps.length;
   $("#switch-deps").textContent = deps.join(" ");
 
-  $("#switch-synced").hidden = !p.synced;
-  $("#switch-copy").hidden = !p.synced;
+  $("#switch-synced").hidden = !p.synced || gameUpdate;
+  $("#switch-synced-update").hidden = !p.synced || !gameUpdate;
+  $("#switch-copy").hidden = !p.synced || gameUpdate;
 
   dialog.returnValue = "";
   dialog.showModal();

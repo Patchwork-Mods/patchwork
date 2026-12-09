@@ -174,6 +174,27 @@ pub async fn set_profile_env(
     profile_detail(&app.pw, id)
 }
 
+/// Moves the profile's mods to versions that fit the version of the game
+/// installed now, for a game that's updated since it was deployed (see
+/// core's `Patchwork::game_update`), doing `actions` to the mods they
+/// name, as the Switch dialog showed with `plan_profile_env` and no picks.
+/// Deploying is the window's to do after. If relocking fails, the
+/// profile's left as it was.
+#[tauri::command]
+pub async fn follow_game_update(
+    handle: AppHandle,
+    app: State<'_, App>,
+    id: String,
+    actions: BTreeMap<String, ModAction>,
+) -> CmdResult<ProfileDetail> {
+    let _work = app.work.start()?;
+    app.pw
+        .migrate(&profile_ref(&id)?, &BTreeMap::new(), &actions)
+        .await
+        .map_err(lock_msg(&handle))?;
+    profile_detail(&app.pw, id)
+}
+
 /// Sets whether the profile is deployed to an instance of its own on this
 /// machine, or with `None` goes back to the game's default. It has to be
 /// undeployed first if that moves where it's deployed.
