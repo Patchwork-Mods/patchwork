@@ -10,6 +10,10 @@
 //! do about the ones that don't fit, and relocks. If relocking fails,
 //! everything goes back to how it was, so a profile is never left picking
 //! one thing and locked for another.
+//!
+//! For a mod with nothing that fits, the plan looks for another of the same
+//! name that does (a port to the other loader, say) by searching the game's
+//! sources for it, and offers that as its [`ModMigration::replacement`].
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -20,6 +24,7 @@ use super::{LOCK_CONCURRENCY, Patchwork, set_pick};
 use crate::environment::GameEnv;
 use crate::lock::{Lockfile, mod_key, replace_dependencies};
 use crate::profile::{Profile, ProfileMod, ProfileRef};
+use crate::search::{HiddenMods, SearchQuery};
 use crate::source::{ModSpec, ResolvedMod, SourceContext};
 use crate::{Error, Result, tr};
 
@@ -53,6 +58,34 @@ pub struct ModMigration {
     /// The version it's locked at now, if it's locked and has one.
     pub from: Option<String>,
     pub outcome: Outcome,
+    /// For one that's on and has nothing that fits, another mod going by
+    /// the same name that does, if one could be found.
+    pub replacement: Option<Replacement>,
+}
+
+/// A mod that could take the place of one with nothing that fits; see
+/// [`ModMigration::replacement`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Replacement {
+    pub source: String,
+    pub id: String,
+    pub name: String,
+    /// The version it'd be locked at, if its source says.
+    pub version: Option<String>,
+    /// Its page on its source's site.
+    pub url: Option<String>,
+}
+
+impl Replacement {
+    /// What [`Patchwork::migrate`] is told to do to put it in place.
+    pub fn action(&self) -> ModAction {
+        ModAction::Replace {
+            source: self.source.clone(),
+            id: self.id.clone(),
+            name: self.name.clone(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -85,7 +118,7 @@ impl Outcome {
 }
 
 /// What to do about a mod when a profile moves; see [`Patchwork::migrate`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ModAction {
     /// Turn it off, so it's left unlocked until it's turned back on.
@@ -94,6 +127,14 @@ pub enum ModAction {
     Remove,
     /// Stop asking for the version it's pinned to.
     Unpin,
+    /// Put another mod in its place (see [`ModMigration::replacement`]),
+    /// keeping where it is in the profile, its folder, priority and
+    /// whether it's on. It takes `name`, unless another mod has it.
+    Replace {
+        source: String,
+        id: String,
+        name: String,
+    },
 }
 
 impl MigrationPlan {
@@ -103,10 +144,11 @@ impl MigrationPlan {
     }
 
     /// What to do about each mod that needs something done (see
-    /// [`Outcome::needs_action`]): `unfit` for those with nothing that
-    /// fits, and pinned ones unpinned where something newer fits. Mods
-    /// that are already off are left as they are.
-    pub fn default_actions(&self, unfit: ModAction) -> BTreeMap<String, ModAction> {
+    /// [`Outcome::needs_action`]): pinned ones unpinned where something
+    /// newer fits, those with a [`ModMigration::replacement`] replaced,
+    /// and `unfit` for the rest. Mods that are already off are left as
+    /// they are.
+    pub fn default_actions(&self, unfit: &ModAction) -> BTreeMap<String, ModAction> {
         self.mods
             .iter()
             .filter_map(|m| {
@@ -114,8 +156,11 @@ impl MigrationPlan {
                     Outcome::Pinned {
                         latest: Some(_), ..
                     } => ModAction::Unpin,
-                    _ if !m.enabled && unfit == ModAction::Disable => return None,
-                    Outcome::NoFit { .. } | Outcome::Pinned { .. } => unfit,
+                    _ if !m.enabled && *unfit == ModAction::Disable => return None,
+                    Outcome::NoFit { .. } | Outcome::Pinned { .. } => match &m.replacement {
+                        Some(r) => r.action(),
+                        None => unfit.clone(),
+                    },
                     _ => return None,
                 };
                 Some((m.name.clone(), action))
@@ -294,7 +339,31 @@ impl Patchwork {
                 enabled: m.enabled,
                 from,
                 outcome,
+                replacement: None,
             });
+        }
+
+        // Replacements for the ones that are on and have nothing that fits,
+        // gathered first, as with `env_readiness`.
+        let mut finding = Vec::new();
+        let mut finding_for = Vec::new();
+        for (i, (m, planned)) in loaded.mods.iter().zip(&mods).enumerate() {
+            if m.enabled
+                && matches!(
+                    planned.outcome,
+                    Outcome::NoFit { .. } | Outcome::Pinned { latest: None, .. }
+                )
+            {
+                finding.push(self.find_replacement(&target, m, &to));
+                finding_for.push(i);
+            }
+        }
+        let found: Vec<Option<Replacement>> = stream::iter(finding)
+            .buffered(LOCK_CONCURRENCY)
+            .collect()
+            .await;
+        for (i, replacement) in finding_for.into_iter().zip(found) {
+            mods[i].replacement = replacement;
         }
 
         let own: HashSet<String> = loaded
@@ -345,6 +414,19 @@ impl Patchwork {
         let label = target.label();
         let mut removed = Vec::new();
         for (name, action) in actions {
+            if let ModAction::Replace { source, id, .. } = action
+                && target
+                    .mods
+                    .iter()
+                    .any(|m| m.source == *source && m.id == *id)
+            {
+                return Err(Error::invalid(tr!("mod-already-there", profile = label)));
+            }
+            let free = |new: &str| !target.mods.iter().any(|m| m.name == new);
+            let new_name = match action {
+                ModAction::Replace { name: new, .. } if free(new) => Some(new.clone()),
+                _ => None,
+            };
             let m = target
                 .find_mut(name)
                 .ok_or_else(|| super::no_such_mod(&label, name))?;
@@ -352,6 +434,9 @@ impl Patchwork {
                 ModAction::Disable => m.enabled = false,
                 ModAction::Unpin => m.version = None,
                 ModAction::Remove => removed.push(name.clone()),
+                ModAction::Replace { source, id, .. } => {
+                    *m = replaced(m, source, id, new_name);
+                }
             }
         }
         target.mods.retain(|m| !removed.contains(&m.name));
@@ -663,6 +748,148 @@ impl Patchwork {
             )));
         }
         Ok(None)
+    }
+}
+
+impl Patchwork {
+    /// Another mod going by `m`'s name that fits `target` (what `m`'s
+    /// profile would run on, with `to` picked), with everything it needs:
+    /// the best few found by searching the game's sources for its name,
+    /// `m`'s own source first, are resolved for it. Searches that fail (a
+    /// source that's offline or wants an API key) are passed over.
+    async fn find_replacement(
+        &self,
+        target: &Profile,
+        m: &ProfileMod,
+        to: &BTreeMap<String, String>,
+    ) -> Option<Replacement> {
+        let mut sources: Vec<String> = self
+            .search_sources(&target.game)
+            .ok()?
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        sources.sort_by_key(|s| *s != m.source);
+        let taken: HashSet<String> = target
+            .mods
+            .iter()
+            .map(|m| mod_key(&m.source, &m.id))
+            .collect();
+        // words a port's name can add to the name, like the loader it's for
+        let mut extra: HashSet<String> = PORT_WORDS.iter().map(|w| (*w).to_owned()).collect();
+        extra.extend(to.values().flat_map(|v| words(v)));
+        let query = SearchQuery {
+            text: Some(m.name.clone()),
+            ..SearchQuery::default()
+        };
+        let mut candidates = Vec::new();
+        for source in &sources {
+            let Ok(page) = self.search(&target.game, source, &query).await else {
+                continue;
+            };
+            let hidden = HiddenMods::of(&self.registry(), source).unwrap_or_default();
+            for item in page.items.into_iter().take(SEARCHED) {
+                if taken.contains(&mod_key(&item.source, &item.id)) || hidden.hides(&item.id) {
+                    continue;
+                }
+                if let Some(rank) = name_match(&m.name, &item.name, &extra) {
+                    candidates.push((rank, candidates.len(), item));
+                }
+            }
+        }
+        candidates.sort_by_key(|(rank, order, _)| (*rank, *order));
+        for (_, _, item) in candidates.into_iter().take(TRIED) {
+            let mut alone = target.clone();
+            alone.mods = vec![replaced(m, &item.source, &item.id, Some(item.name.clone()))];
+            let Ok(resolved) = self.resolve_for_plan(&alone, None).await else {
+                continue;
+            };
+            if resolved.values().any(|r| matches!(r, Resolved::NoFit(_))) {
+                continue;
+            }
+            let version = match resolved.get(&mod_key(&item.source, &item.id)) {
+                Some(Resolved::Fits { version, .. }) => version.clone(),
+                _ => None,
+            };
+            return Some(Replacement {
+                source: item.source,
+                id: item.id,
+                name: item.name,
+                version,
+                url: item.url,
+            });
+        }
+        None
+    }
+}
+
+/// How many of a search's results are looked at for a replacement, and how
+/// many of those that go by the right name are resolved.
+const SEARCHED: usize = 10;
+const TRIED: usize = 3;
+
+/// Words a mod's port or continuation adds to its name. They're matched, not
+/// shown, so they're English, as mods' names mostly are.
+const PORT_WORDS: &[&str] = &[
+    "port",
+    "ported",
+    "forgified",
+    "fork",
+    "unofficial",
+    "continued",
+    "continuation",
+    "reforged",
+    "updated",
+    "edition",
+];
+
+/// A name's words, lower case, split at anything that isn't a letter or
+/// digit.
+fn words(name: &str) -> Vec<String> {
+    name.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
+        .collect()
+}
+
+/// Whether `found` goes by `name`: `Some(0)` if it's the same name, give or
+/// take case, spaces and punctuation, `Some(1)` if it is once words from
+/// `extra` that `name` doesn't have are left out of it (`Xaero's Minimap
+/// (Fabric)` for `Xaeros Minimap`, `Forgified Fabric API` for `Fabric
+/// API`), `None` if it's another name (`Sodium Extra` for `Sodium`).
+fn name_match(name: &str, found: &str, extra: &HashSet<String>) -> Option<u8> {
+    let ours = words(name);
+    let wanted = ours.concat();
+    if wanted.is_empty() {
+        return None;
+    }
+    let theirs = words(found);
+    if theirs.concat() == wanted {
+        return Some(0);
+    }
+    let kept: String = theirs
+        .iter()
+        .filter(|w| ours.contains(w) || !extra.contains(*w))
+        .map(String::as_str)
+        .collect();
+    (kept == wanted).then_some(1)
+}
+
+/// `m` with another mod in its place, `source:id`, called `name` (or what
+/// `m` is called). What was said about `m` itself (its version, the game
+/// versions it's for, what it looks like, soft dependencies to ignore)
+/// goes; where it is, whether it's on and its priority stay.
+fn replaced(m: &ProfileMod, source: &str, id: &str, name: Option<String>) -> ProfileMod {
+    ProfileMod {
+        name: name.unwrap_or_else(|| m.name.clone()),
+        source: source.to_owned(),
+        id: id.to_owned(),
+        version: None,
+        seen: None,
+        game_versions: None,
+        ignores: Vec::new(),
+        edits: Default::default(),
+        ..m.clone()
     }
 }
 

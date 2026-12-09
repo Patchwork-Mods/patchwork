@@ -4734,7 +4734,7 @@ mod folders;
 mod game_setup;
 pub use game_setup::{GameSetupStatus, SetUp};
 pub use migration::{
-    MigrationPlan, ModAction, ModMigration, Outcome as MigrationOutcome, Readiness,
+    MigrationPlan, ModAction, ModMigration, Outcome as MigrationOutcome, Readiness, Replacement,
 };
 mod history;
 mod instances;

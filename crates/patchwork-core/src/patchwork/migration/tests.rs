@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
 
@@ -97,6 +97,50 @@ impl Source for ByEnv {
                 .collect(),
         ))
     }
+
+    fn search_sorts(&self) -> Vec<crate::search::SearchSort> {
+        vec![crate::search::SearchSort::new(
+            "relevance",
+            "Relevance",
+            None,
+        )]
+    }
+
+    /// Searching for `fabric-only` finds it, a port of it that fits
+    /// anything and a mod by another name.
+    async fn search(
+        &self,
+        _ctx: &SourceContext<'_>,
+        query: &crate::search::SearchQuery,
+    ) -> Result<crate::search::SearchPage> {
+        let mut page = crate::search::SearchPage::empty("relevance");
+        if query.text() != Some("fabric-only") {
+            return Ok(page);
+        }
+        for (id, name) in [
+            ("fabric-only", "fabric-only"),
+            ("fabric-only-extra", "Fabric Only Extra"),
+            ("only-forge", "Fabric Only (Forge port)"),
+        ] {
+            page.items.push(crate::search::ModSummary {
+                source: "by-env".to_owned(),
+                id: id.to_owned(),
+                name: name.to_owned(),
+                file: None,
+                url: Some(format!("https://example.com/{id}")),
+                author: None,
+                author_url: None,
+                summary: None,
+                icon_url: None,
+                downloads: None,
+                rating: None,
+                updated: None,
+                latest_version: None,
+                categories: Vec::new(),
+            });
+        }
+        Ok(page)
+    }
 }
 
 fn spec(id: &str, version: Option<&str>) -> ModSpec {
@@ -109,8 +153,14 @@ fn spec(id: &str, version: Option<&str>) -> ModSpec {
 
 /// A profile on 1.21.1 with Fabric and the loader version picked, with
 /// `both`, `fabric-only`, `app` (needing `fabric-lib`) and `pinned`
-/// (pinned to its Fabric version), locked.
+/// (pinned to its Fabric version), locked. The source isn't set up for
+/// searching, so nothing's found to replace them.
 async fn setup(tmp: &std::path::Path) -> (Patchwork, ProfileRef) {
+    setup_with(tmp, false).await
+}
+
+/// [`setup`], with the source set up for searching if `searchable`.
+async fn setup_with(tmp: &std::path::Path, searchable: bool) -> (Patchwork, ProfileRef) {
     let jars = tmp.join("jars");
     fs::create_dir_all(&jars).unwrap();
     for loader in ["fabric", "forge"] {
@@ -130,6 +180,9 @@ async fn setup(tmp: &std::path::Path) -> (Patchwork, ProfileRef) {
         "#,
     )
     .unwrap();
+    if searchable {
+        def.sources.insert("by-env".to_owned(), toml::Table::new());
+    }
     pw.add_game(def).unwrap();
     let profile = pw.create_profile("blocks", "default").unwrap();
     pw.set_env(&profile, "version", Some("1.21.1")).unwrap();
@@ -241,7 +294,7 @@ async fn a_plan_says_what_moving_does_to_each_mod_without_changing_anything() {
     assert!(plan.dropped.is_empty());
 
     assert_eq!(
-        plan.default_actions(ModAction::Disable),
+        plan.default_actions(&ModAction::Disable),
         BTreeMap::from([
             ("app".to_owned(), ModAction::Disable),
             ("fabric-only".to_owned(), ModAction::Disable),
@@ -281,7 +334,7 @@ async fn a_pinned_version_that_says_its_for_something_else_doesnt_fit() {
         }
     );
     assert_eq!(
-        plan.default_actions(ModAction::Disable)["lenient"],
+        plan.default_actions(&ModAction::Disable)["lenient"],
         ModAction::Unpin
     );
 }
@@ -291,7 +344,7 @@ async fn migrating_disables_what_doesnt_fit_and_relocks() {
     let tmp = tempfile::tempdir().unwrap();
     let (pw, profile) = setup(tmp.path()).await;
     let plan = pw.plan_migration(&profile, &to_forge()).await.unwrap();
-    let actions = plan.default_actions(ModAction::Disable);
+    let actions = plan.default_actions(&ModAction::Disable);
 
     let lock = pw.migrate(&profile, &to_forge(), &actions).await.unwrap();
     let loaded = pw.load_profile(&profile).unwrap();
@@ -328,7 +381,7 @@ async fn migrating_can_remove_what_doesnt_fit() {
     let tmp = tempfile::tempdir().unwrap();
     let (pw, profile) = setup(tmp.path()).await;
     let plan = pw.plan_migration(&profile, &to_forge()).await.unwrap();
-    let actions = plan.default_actions(ModAction::Remove);
+    let actions = plan.default_actions(&ModAction::Remove);
     assert_eq!(actions["pinned"], ModAction::Unpin);
 
     pw.migrate(&profile, &to_forge(), &actions).await.unwrap();
@@ -359,6 +412,76 @@ async fn a_migration_that_cant_lock_leaves_the_profile_as_it_was() {
         Some("1.21.1+fabric")
     );
     assert_eq!(locked(&pw, &profile), lock_before);
+}
+
+#[test]
+fn replacements_go_by_name() {
+    let extra: HashSet<String> = ["forge", "port"].map(str::to_owned).into();
+    let m = |name, found| name_match(name, found, &extra);
+    assert_eq!(m("Xaero's Minimap", "Xaeros Minimap"), Some(0));
+    assert_eq!(m("Fabric API", "fabric-api"), Some(0));
+    assert_eq!(m("Fabric API", "Fabric API (Forge port)"), Some(1));
+    assert_eq!(m("Fabric API", "Forge API"), None);
+    assert_eq!(m("Sodium", "Sodium Extra"), None);
+    assert_eq!(m("Sodium", "Forge"), None);
+    assert_eq!(m("!!", "!!"), None);
+}
+
+#[tokio::test]
+async fn a_mod_with_nothing_that_fits_can_be_replaced_by_one_of_the_same_name() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (pw, profile) = setup_with(tmp.path(), true).await;
+    let plan = pw.plan_migration(&profile, &to_forge()).await.unwrap();
+    let found = |name: &str| {
+        plan.mods
+            .iter()
+            .find(|m| m.name == name)
+            .unwrap()
+            .replacement
+            .clone()
+    };
+    let replacement = found("fabric-only").unwrap();
+    assert_eq!(
+        replacement,
+        Replacement {
+            source: "by-env".to_owned(),
+            id: "only-forge".to_owned(),
+            name: "Fabric Only (Forge port)".to_owned(),
+            version: Some("1.21.1+forge".to_owned()),
+            url: Some("https://example.com/only-forge".to_owned()),
+        }
+    );
+    // nothing by its name, and ones that fit aren't looked for
+    assert_eq!(found("app"), None);
+    assert_eq!(found("both"), None);
+
+    let actions = plan.default_actions(&ModAction::Disable);
+    assert_eq!(actions["fabric-only"], replacement.action());
+    assert_eq!(actions["app"], ModAction::Disable);
+
+    let lock = pw.migrate(&profile, &to_forge(), &actions).await.unwrap();
+    let loaded = pw.load_profile(&profile).unwrap();
+    let names: Vec<&str> = loaded.mods.iter().map(|m| m.name.as_str()).collect();
+    // in the same place
+    assert_eq!(names, ["both", "Fabric Only (Forge port)", "app", "pinned"]);
+    let new = loaded.find("Fabric Only (Forge port)").unwrap();
+    assert_eq!((new.id.as_str(), new.enabled), ("only-forge", true));
+    assert!(
+        lock.mods
+            .iter()
+            .any(|m| m.name == "Fabric Only (Forge port)")
+    );
+
+    // and it isn't put in twice
+    let err = pw
+        .migrate(
+            &profile,
+            &BTreeMap::new(),
+            &BTreeMap::from([("both".to_owned(), replacement.action())]),
+        )
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("already"), "{err}");
 }
 
 #[tokio::test]

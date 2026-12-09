@@ -143,7 +143,7 @@ pub async fn plan_profile_env(
         .plan_migration(&profile_ref(&id)?, &picks)
         .await
         .map_err(msg)?;
-    let actions = plan.default_actions(ModAction::Disable);
+    let actions = plan.default_actions(&ModAction::Disable);
     Ok(EnvPlan {
         changes_env: plan.changes_env(),
         plan,

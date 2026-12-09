@@ -2517,6 +2517,9 @@ switch-action-disable = Turn off
 switch-action-off = Leave off
 switch-action-remove = Remove
 switch-action-unpin = Use { $version }
+switch-action-replace = Replace with { $mod }
+switch-replacement = <a data-l10n-name="link">{ $mod }</a> goes by the same name and fits.
+switch-replacement-version = <a data-l10n-name="link">{ $mod }</a> goes by the same name and fits, at { $version }.
 switch-added = Brings in { $mods }.
 switch-dropped = No longer needs { $mods }.
 switch-synced = This profile is synced, so it switches on every computer it's on. Switch a copy to keep this one as it is.

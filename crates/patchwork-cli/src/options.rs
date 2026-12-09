@@ -570,6 +570,10 @@ pub(crate) struct Env {
     /// switches to (or need something that doesn't).
     #[arg(long, value_enum, default_value_t = Unfit::Disable)]
     unfit: Unfit,
+    /// Don't put another mod of the same name that fits in place of one
+    /// that doesn't; do what `--unfit` says with it instead.
+    #[arg(long)]
+    no_replace: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -589,6 +593,7 @@ pub(crate) async fn env(pw: &Patchwork, explicit: &Option<String>, args: Env) ->
         list,
         dry_run,
         unfit,
+        no_replace,
     } = args;
     let (profile, loaded) = selected(pw, explicit)?;
     if let Some(axis) = axis.as_deref().filter(|_| list) {
@@ -603,7 +608,14 @@ pub(crate) async fn env(pw: &Patchwork, explicit: &Option<String>, args: Env) ->
             Unfit::Disable => ModAction::Disable,
             Unfit::Remove => ModAction::Remove,
         };
-        let actions = plan.default_actions(unfit);
+        let mut actions = plan.default_actions(&unfit);
+        if no_replace {
+            for action in actions.values_mut() {
+                if matches!(action, ModAction::Replace { .. }) {
+                    *action = unfit.clone();
+                }
+            }
+        }
         print_migration(pw, &loaded.game, &plan, &actions, dry_run)?;
         if dry_run {
             return Ok(());
@@ -720,6 +732,14 @@ fn print_migration(
     let done = |name: &str| {
         let what = match (actions.get(name), dry_run) {
             (None, _) => return String::new(),
+            (Some(ModAction::Replace { source, id, name }), dry_run) => {
+                let verb = if dry_run {
+                    "would be replaced"
+                } else {
+                    "replaced"
+                };
+                return format!(" ({verb} by {name}, {source}:{id})");
+            }
             (Some(ModAction::Disable), true) => "would be turned off",
             (Some(ModAction::Disable), false) => "turned off",
             (Some(ModAction::Remove), true) => "would be removed",
@@ -765,6 +785,19 @@ fn print_migration(
                 m.name
             ),
         }
+    }
+    let replaceable: Vec<&str> = plan
+        .mods
+        .iter()
+        .filter(|m| m.replacement.is_some())
+        .filter(|m| !matches!(actions.get(&m.name), Some(ModAction::Replace { .. })))
+        .map(|m| m.name.as_str())
+        .collect();
+    if !replaceable.is_empty() {
+        println!(
+            "  {} could be replaced by a mod of the same name that fits (leave out --no-replace)",
+            replaceable.join(", ")
+        );
     }
     if same > 0 {
         println!("  {same} other mods stay as they are");
