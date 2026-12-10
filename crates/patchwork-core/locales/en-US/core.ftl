@@ -475,7 +475,7 @@ cant-import-from = { $game } profiles can't be imported from { $format }
 pack-by-hand = { $name } has to be downloaded from { $page } by hand, then imported from the file
 pack-cant-download = { $name } { $version } can't be downloaded from { $from }
 pack-web-page = { $url } sent a web page instead of { $name }
-import-unknown-format = couldn't tell what format that is; pass --format (see `patchwork profile formats`)
+import-unknown-format = couldn't tell what kind of profile that is
 # $theirs is the game the profile's for, and $game the one it was imported into
 import-other-game = that's a { $theirs } profile, not { $game }
 import-unknown-game = couldn't tell which game this profile is for; pass --game

@@ -570,7 +570,7 @@ fn profiles_can_be_shared_as_links() {
     );
 
     let err = bob.fails(&["profile", "import", "not a thing"]);
-    assert!(err.contains("couldn't tell what format"), "{err}");
+    assert!(err.contains("couldn't tell what kind of profile"), "{err}");
 }
 
 #[test]

@@ -52,6 +52,10 @@ pub enum Error {
     UnknownDeployer(String),
     #[error("{}", tr!("error-unknown-format", id = .0.as_str()))]
     UnknownFormat(String),
+    /// Nothing about an import said which format it's in (see
+    /// [`crate::share::ProfileFormat::detect`]).
+    #[error("{}", tr!("import-unknown-format"))]
+    UnrecognizedImport,
     #[error("{format_id}: {message}")]
     Format { format_id: String, message: String },
     #[error("{}", tr!("error-source", id = source_id.as_str(), error = message.as_str()))]

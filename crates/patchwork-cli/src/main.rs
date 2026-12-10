@@ -418,6 +418,9 @@ async fn main() -> ExitCode {
                     "\nDownload each one from its page, then run `patchwork provide <mod> <file>`,\n\
                      or `patchwork link <link>` with the link a \"Mod Manager Download\" button gives you."
                 ),
+                Some(patchwork_core::Error::UnrecognizedImport) => {
+                    eprintln!("pass --format (see `patchwork profile formats`)")
+                }
                 Some(e) => {
                     let fixes = e.blocker().map(|b| b.fixes).unwrap_or_default();
                     let mut commands: Vec<_> = fixes

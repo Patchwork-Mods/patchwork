@@ -41,13 +41,13 @@ use crate::{read_zip_entry, zip_contains};
 const ID: &str = "mrpack";
 const INDEX: &str = "modrinth.index.json";
 /// The source whose packs these are.
-const MODRINTH: &str = "modrinth";
+pub(crate) const MODRINTH: &str = "modrinth";
 /// The source that takes any download link.
 const FALLBACK: &str = "url";
 /// What the profile picks a mod loader with, and its version (see the
 /// `minecraft` game definition's `[env]`).
-const LOADER: &str = "loader";
-const LOADER_VERSION: &str = "loader-version";
+pub(crate) const LOADER: &str = "loader";
+pub(crate) const LOADER_VERSION: &str = "loader-version";
 /// The loaders a pack can need, by the names packs use, and the
 /// `loader` they are.
 const LOADERS: &[(&str, &str)] = &[
@@ -67,7 +67,7 @@ const EXPORT_OVERRIDES: &str = "overrides/";
 /// instance as it is.
 const INSTANCE_KIND: &str = "instance";
 /// The local source, which the overrides become a mod of.
-const LOCAL: &str = "local";
+pub(crate) const LOCAL: &str = "local";
 
 fn error(message: impl Into<String>) -> patchwork_core::Error {
     crate::error(ID, message)
@@ -256,7 +256,7 @@ impl ProfileFormat for Mrpack {
         }
         let env = pack_env(&index.dependencies)?;
 
-        let overrides = self.overrides(ctx, &mut zip, &index.name)?;
+        let overrides = overrides(ctx, &mut zip, OVERRIDES, |_| false, &index.name)?;
 
         let mut specs = Vec::new();
         let mut server_only = 0;
@@ -277,7 +277,7 @@ impl ProfileFormat for Mrpack {
                     ));
                 }
             }
-            let spec = file_spec(ctx, file)?;
+            let spec = link_spec(ctx, &file.path, &file.downloads)?;
             if !specs.iter().any(|(s, _): &(ModSpec, _)| same_mod(s, &spec)) {
                 specs.push((spec, file_name(&file.path)));
             }
@@ -286,55 +286,11 @@ impl ProfileFormat for Mrpack {
             ctx.warn(tr!("mrpack-server-only", count = server_only));
         }
 
-        // Each mod is named as its source has it, if it can say, and pinned
-        // by version number rather than by the id its link has.
-        let named: Vec<(ModSpec, String)> = stream::iter(specs)
-            .map(|(mut spec, fallback)| async move {
-                let name = match ctx.source(&spec.source) {
-                    Ok(Some((source, source_ctx))) => {
-                        ctx.reporter.report(Event::Resolving {
-                            name: fallback.clone(),
-                        });
-                        if let Some(version) = &spec.version
-                            && let Ok(Some(number)) =
-                                source.version_number(&source_ctx, &spec.id, version).await
-                        {
-                            spec.version = Some(number);
-                        }
-                        source
-                            .summary(&source_ctx, &spec.id)
-                            .await
-                            .ok()
-                            .flatten()
-                            .map(|s| s.name)
-                    }
-                    _ => None,
-                };
-                (spec, name.unwrap_or(fallback))
-            })
-            .buffered(LOOKUPS)
-            .collect()
-            .await;
         let mut bundled = BTreeMap::new();
-        let mut mods: Vec<ProfileMod> = named
+        let mut mods: Vec<ProfileMod> = name_mods(ctx, specs)
+            .await
             .into_iter()
-            .map(|(spec, name)| ProfileMod {
-                kind: None,
-                name,
-                source: spec.source,
-                id: spec.id,
-                version: spec.version,
-                enabled: true,
-                priority: 0,
-                game_versions: None,
-                ext: Default::default(),
-                replaces: Vec::new(),
-                seen: None,
-                channel: None,
-                ignores: Vec::new(),
-                edits: Default::default(),
-                folder: None,
-            })
+            .map(|(spec, name)| new_mod(None, name, spec))
             .collect();
         if let Some((m, hash, files)) = overrides {
             mods.push(m);
@@ -350,74 +306,123 @@ impl ProfileFormat for Mrpack {
     }
 }
 
-impl Mrpack {
-    /// The pack's overrides, unpacked under [`FormatContext::scratch`], as
-    /// a local mod named after `pack` that goes into the instance as it
-    /// is, with its hash and files. `None` if the pack has none, or the
-    /// game has no kind of mod for them (which is warned about).
-    fn overrides<R: Read + Seek>(
-        &self,
-        ctx: &FormatContext<'_>,
-        zip: &mut zip::ZipArchive<R>,
-        pack: &str,
-    ) -> Result<Option<(ProfileMod, patchwork_core::hash::ContentHash, Bundled)>> {
-        let dir = ctx.scratch.join("overrides");
-        let mut count = 0;
-        // each folder in turn, so the later ones' files win
-        for prefix in OVERRIDES {
-            for i in 0..zip.len() {
-                let mut entry = zip.by_index(i).map_err(|e| error(e.to_string()))?;
-                let name = entry.name().map_err(|e| error(e.to_string()))?.into_owned();
-                let Some(rest) = name.strip_prefix(prefix) else {
-                    continue;
-                };
-                if entry.is_dir() || rest.is_empty() {
-                    continue;
+/// Each mod named as its source has it, if it can say (else as it came
+/// with it), and pinned by version number rather than by the id its link
+/// has.
+pub(crate) async fn name_mods(
+    ctx: &FormatContext<'_>,
+    specs: Vec<(ModSpec, String)>,
+) -> Vec<(ModSpec, String)> {
+    stream::iter(specs)
+        .map(|(mut spec, fallback)| async move {
+            let name = match ctx.source(&spec.source) {
+                Ok(Some((source, source_ctx))) => {
+                    ctx.reporter.report(Event::Resolving {
+                        name: fallback.clone(),
+                    });
+                    if let Some(version) = &spec.version
+                        && let Ok(Some(number)) =
+                            source.version_number(&source_ctx, &spec.id, version).await
+                    {
+                        spec.version = Some(number);
+                    }
+                    source
+                        .summary(&source_ctx, &spec.id)
+                        .await
+                        .ok()
+                        .flatten()
+                        .map(|s| s.name)
                 }
-                let rel = RelPath::new(rest).map_err(|e| error(format!("{name}: {e}")))?;
-                unpack(&mut entry, &rel.under(&dir))?;
-                count += 1;
-            }
-        }
-        if count == 0 {
-            return Ok(None);
-        }
-        if !ctx.game()?.kinds.contains_key(INSTANCE_KIND) {
-            ctx.warn(tr!(
-                "mrpack-overrides-skipped",
-                count = count,
-                game = ctx.game()?.name.as_str()
-            ));
-            return Ok(None);
-        }
-        let hash = store::hash_path(&dir, ArtifactFormat::Dir)?;
-        let m = ProfileMod {
-            kind: Some(INSTANCE_KIND.to_owned()),
-            name: format!("{pack} files"),
-            source: LOCAL.to_owned(),
-            id: hash.to_string(),
-            version: None,
-            enabled: true,
-            priority: 0,
-            game_versions: None,
-            ext: Default::default(),
-            replaces: Vec::new(),
-            seen: None,
-            channel: None,
-            ignores: Vec::new(),
-            edits: Default::default(),
-            folder: None,
-        };
-        let files = Bundled {
-            path: dir,
-            name: "overrides".to_owned(),
-        };
-        Ok(Some((m, hash, files)))
+                _ => None,
+            };
+            (spec, name.unwrap_or(fallback))
+        })
+        .buffered(LOOKUPS)
+        .collect()
+        .await
+}
+
+/// A profile's mod of `kind` (or whatever kind its source says), on.
+pub(crate) fn new_mod(kind: Option<&str>, name: String, spec: ModSpec) -> ProfileMod {
+    ProfileMod {
+        kind: kind.map(str::to_owned),
+        name,
+        source: spec.source,
+        id: spec.id,
+        version: spec.version,
+        enabled: true,
+        priority: 0,
+        game_versions: None,
+        ext: Default::default(),
+        replaces: Vec::new(),
+        seen: None,
+        channel: None,
+        ignores: Vec::new(),
+        edits: Default::default(),
+        folder: None,
     }
 }
 
+/// The files under `prefixes` in `zip` (but not those `skip` says, by
+/// their path under the prefix), unpacked under [`FormatContext::scratch`],
+/// as a local mod named after `pack` that goes into the instance as it is,
+/// with its hash and files. The later prefixes' files win. `None` if there
+/// are none, or the game has no kind of mod for them (which is warned
+/// about).
+pub(crate) fn overrides<R: Read + Seek>(
+    ctx: &FormatContext<'_>,
+    zip: &mut zip::ZipArchive<R>,
+    prefixes: &[&str],
+    skip: impl Fn(&str) -> bool,
+    pack: &str,
+) -> Result<Option<(ProfileMod, ContentHash, Bundled)>> {
+    let dir = ctx.scratch.join("overrides");
+    let mut count = 0;
+    for prefix in prefixes {
+        for i in 0..zip.len() {
+            let mut entry = zip.by_index(i).map_err(|e| error(e.to_string()))?;
+            let name = entry.name().map_err(|e| error(e.to_string()))?.into_owned();
+            let Some(rest) = name.strip_prefix(prefix) else {
+                continue;
+            };
+            if entry.is_dir() || rest.is_empty() || skip(rest) {
+                continue;
+            }
+            let rel = RelPath::new(rest).map_err(|e| error(format!("{name}: {e}")))?;
+            unpack(&mut entry, &rel.under(&dir))?;
+            count += 1;
+        }
+    }
+    if count == 0 {
+        return Ok(None);
+    }
+    if !ctx.game()?.kinds.contains_key(INSTANCE_KIND) {
+        ctx.warn(tr!(
+            "mrpack-overrides-skipped",
+            count = count,
+            game = ctx.game()?.name.as_str()
+        ));
+        return Ok(None);
+    }
+    let hash = store::hash_path(&dir, ArtifactFormat::Dir)?;
+    let m = new_mod(
+        Some(INSTANCE_KIND),
+        format!("{pack} files"),
+        ModSpec {
+            source: LOCAL.to_owned(),
+            id: hash.to_string(),
+            version: None,
+        },
+    );
+    let files = Bundled {
+        path: dir,
+        name: "overrides".to_owned(),
+    };
+    Ok(Some((m, hash, files)))
+}
+
 /// Writes `entry` to `target`, making its folder.
-fn unpack(entry: &mut impl Read, target: &Path) -> Result<()> {
+pub(crate) fn unpack(entry: &mut impl Read, target: &Path) -> Result<()> {
     let failed = |e: io::Error| error(format!("{}: {e}", target.display()));
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent).map_err(failed)?;
@@ -503,11 +508,15 @@ fn file_hashes(path: &Path) -> Result<(FileHashes, u64)> {
     Ok((hashes, bytes.len() as u64))
 }
 
-/// The mod `file` is: whichever source recognizes one of its links (for
-/// Modrinth's, the project pinned to the pack's version), or else a mod
-/// from its first link.
-fn file_spec(ctx: &FormatContext<'_>, file: &PackFile) -> Result<ModSpec> {
-    for url in &file.downloads {
+/// The mod the file at `path` in the instance is, given its download
+/// links: whichever source recognizes one of them (for Modrinth's, the
+/// project pinned to that version), or else a mod from the first.
+pub(crate) fn link_spec(
+    ctx: &FormatContext<'_>,
+    path: &str,
+    downloads: &[String],
+) -> Result<ModSpec> {
+    for url in downloads {
         for id in ctx.sources.keys().filter(|id| *id != FALLBACK) {
             let (source, source_ctx) = ctx.source(id)?.expect("listed");
             if let Some(spec) = source.parse_url(&source_ctx, url)? {
@@ -515,13 +524,13 @@ fn file_spec(ctx: &FormatContext<'_>, file: &PackFile) -> Result<ModSpec> {
             }
         }
     }
-    match file.downloads.first() {
+    match downloads.first() {
         Some(url) if ctx.sources.contains_key(FALLBACK) => {
-            if !file.path.starts_with("mods/") {
+            if !path.starts_with("mods/") {
                 ctx.warn(tr!(
                     "mrpack-not-modrinth",
-                    path = file.path.as_str(),
-                    folder = file.path.rsplit_once('/').map_or("", |(dir, _)| dir)
+                    path = path,
+                    folder = path.rsplit_once('/').map_or("", |(dir, _)| dir)
                 ));
             }
             Ok(ModSpec {
@@ -530,16 +539,16 @@ fn file_spec(ctx: &FormatContext<'_>, file: &PackFile) -> Result<ModSpec> {
                 version: None,
             })
         }
-        _ => Err(error(tr!("mrpack-no-link", path = file.path.as_str()))),
+        _ => Err(error(tr!("mrpack-no-link", path = path))),
     }
 }
 
-fn same_mod(a: &ModSpec, b: &ModSpec) -> bool {
+pub(crate) fn same_mod(a: &ModSpec, b: &ModSpec) -> bool {
     a.source == b.source && a.id == b.id
 }
 
 /// `sodium-fabric-0.6.13` from `mods/sodium-fabric-0.6.13.jar`.
-fn file_name(path: &str) -> String {
+pub(crate) fn file_name(path: &str) -> String {
     let name = path.rsplit('/').next().unwrap_or(path);
     name.rsplit_once('.')
         .map_or(name, |(stem, _)| stem)

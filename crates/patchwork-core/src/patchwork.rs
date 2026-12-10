@@ -3637,7 +3637,7 @@ impl Patchwork {
             None => self
                 .formats()
                 .find(|f| f.detect(input))
-                .ok_or_else(|| Error::invalid(tr!("import-unknown-format")))?,
+                .ok_or(Error::UnrecognizedImport)?,
         };
         let registry = self.registry();
         let explicit = match options.game {

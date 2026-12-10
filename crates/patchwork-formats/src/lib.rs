@@ -12,11 +12,13 @@ macro_rules! tr {
 
 mod archive;
 mod mrpack;
+mod prism;
 mod r2modman;
 mod urls;
 
 pub use archive::Archive;
 pub use mrpack::Mrpack;
+pub use prism::Prism;
 pub use r2modman::{R2modman, ThunderstoreCode};
 pub use urls::UrlList;
 

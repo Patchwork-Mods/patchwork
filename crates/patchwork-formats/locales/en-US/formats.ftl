@@ -34,6 +34,16 @@ mrpack-loader-version = couldn't tell which version of { $loader } to put in the
 mrpack-not-modrinth = { $path } isn't from Modrinth, so it goes where its kind of file goes, which may not be { $folder }
 mrpack-no-link = { $path } has no link patchwork can download
 
+## Prism Launcher and MultiMC instances
+
+prism-not-an-instance = not a Prism Launcher or MultiMC instance (no mmc-pack.json)
+prism-no-minecraft = { $file } doesn't say which Minecraft the instance is for
+# $first and $second are mod loaders, like Fabric and Forge
+prism-two-loaders = the instance has both { $first } and { $second }
+# $name is a mod only on CurseForge, which patchwork can't download from
+prism-no-file = { $name } is from somewhere patchwork can't download from, and the export doesn't have its file; skipped
+prism-no-export = profiles can't be exported as Prism instances; export a Modrinth modpack (.mrpack) instead, which Prism imports
+
 ## r2modman profiles and Thunderstore profile codes
 
 r2modman-bad-code = `{ $code }` isn't a profile code
@@ -64,6 +74,7 @@ urls-unknown-link = { $url } isn't a link patchwork recognizes
 
 archive-description = a zip with the profile, its lockfile and any local mods
 mrpack-description = a Modrinth modpack (.mrpack), for Minecraft
+prism-description = a Prism Launcher or MultiMC instance (.zip), for Minecraft
 r2modman-description = an r2modman profile file (.r2z), for Thunderstore games
 thunderstore-code-description = a Thunderstore profile code (uploads the profile to Thunderstore)
 urls-description = a comma-separated list of mod links
