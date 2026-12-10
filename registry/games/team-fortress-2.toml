@@ -1,0 +1,33 @@
+schema = 1
+id = "team-fortress-2"
+name = "Team Fortress 2"
+description = "Takes custom content from GameBanana (skins, sounds, HUDs, maps) into tf/custom, which the game loads by itself: no loader to install."
+
+[sources.gamebanana]
+game = 297
+
+[deployer]
+kind = "rules"
+
+# The game mounts each .vpk directly in tf/custom, and each folder there as
+# if it were tf itself. A .vpk inside one of those folders isn't loaded, so
+# they go in custom on their own.
+[[deployer.rules]]
+files = "**/*.vpk"
+to = "tf/custom/{file}"
+
+# Loose files, in a folder of the mod's own.
+[[deployer.rules]]
+to = "tf/custom/{mod}/{path}"
+
+# Zips often wrap the content in a folder or two (the mod's name, or a
+# whole tf/custom/<name>/), so start from the folder that holds the game's
+# own folders.
+[deployer.root]
+markers = ["materials", "models", "sound", "scripts", "resource", "particles", "maps", "cfg", "*.vpk"]
+
+[detect]
+steam = [440]
+folder = "Team Fortress 2"
+# The 64-bit builds, and the 32-bit launchers they replaced
+exe = ["tf_linux64", "tf_win64.exe", "hl2_linux", "hl2.exe"]
