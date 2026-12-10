@@ -552,6 +552,8 @@ mods-followed-unheard = { $reason ->
 mods-followed = Following { $mod }; you'll get a notification when a new version is out
 mods-open-page = Open its page: { $url }
 mods-author-page = The author's mods: { $url }
+# A mod's first few authors, when it has more; the tooltip lists them all.
+mods-authors-shortened = { $names }, …
 mods-expand-title = More about this mod
 mods-expand-label = More about { $mod }
 mods-switch-title = Disabled mods are left out when deploying

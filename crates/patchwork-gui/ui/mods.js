@@ -227,12 +227,23 @@ function sourceLink(m, item) {
   return a;
 }
 
-/** A mod's author, as a link to their other mods when there's a page for them. */
-function authorLink(item) {
-  const a = link(item.author_url, item.author);
-  if (typeof a === "string") return a;
-  a.classList.add("quiet-link");
-  a.title = t("mods-author-page", { url: item.author_url });
+/** How many authors to name before the rest are left to the tooltip. */
+const AUTHORS_SHOWN = 3;
+
+/**
+ * A mod's author(s), shortened to the first few when there are many (sources
+ * join several with ", "), with the full list in the tooltip. A link to
+ * their other mods when there's a page for them; `quiet` for the mod list.
+ */
+function authorLink(item, quiet = true) {
+  const names = item.author.split(", ");
+  const shortened = names.length > AUTHORS_SHOWN;
+  const text = shortened ? t("mods-authors-shortened", { names: names.slice(0, AUTHORS_SHOWN).join(", ") }) : item.author;
+  const a = link(item.author_url, text);
+  if (typeof a === "string") return shortened ? h("span", { title: item.author }, text) : text;
+  if (quiet) a.classList.add("quiet-link");
+  const page = t("mods-author-page", { url: item.author_url });
+  a.title = shortened ? `${item.author}\n${page}` : page;
   return a;
 }
 
@@ -1005,7 +1016,7 @@ function cardBody(item) {
     "div",
     { class: "result-body" },
     h("h3", {}, link(item.url, item.name), fileMark(item)),
-    item.author && h("div", { class: "author" }, link(item.author_url, item.author)),
+    item.author && h("div", { class: "author" }, authorLink(item, false)),
     summary && h("p", { class: "muted", title: summary }, summary),
     h(
       "div",
