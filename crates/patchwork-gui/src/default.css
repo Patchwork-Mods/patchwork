@@ -3835,6 +3835,45 @@ dialog::backdrop {
   margin: 0;
 }
 
+/* "Choose another mod…": a search under the mod, each result with a Use
+   button. */
+.switch-pick {
+  margin-top: 6px;
+}
+
+.switch-pick input[type=search] {
+  flex: 1;
+  min-width: 0;
+}
+
+.switch-pick-results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 30vh;
+  overflow-y: auto;
+}
+
+.switch-pick-results>li {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+  border-top: 1px solid var(--pw-border);
+}
+
+.switch-pick-results>li:first-child {
+  border-top: none;
+}
+
+.switch-pick-summary {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
 .switch-notes {
   margin: 0;
   padding-left: 1.2em;

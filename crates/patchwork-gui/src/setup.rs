@@ -8,7 +8,9 @@ use std::collections::BTreeMap;
 use patchwork_core::capture::ToolOutput;
 use patchwork_core::keep::KeepUpToDate;
 use patchwork_core::profile::Profile;
-use patchwork_core::{Captured, MigrationPlan, ModAction, Patchwork, ProfileRunner};
+use patchwork_core::{
+    Captured, MigrationPlan, ModAction, Patchwork, ProfileRunner, Replacement, ReplacementCheck,
+};
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
@@ -153,6 +155,23 @@ pub async fn plan_profile_env(
         plan,
         actions,
     })
+}
+
+/// Whether `found`, a mod the user picked in the Switch dialog, could
+/// replace the profile's mod `name` once it's switched to `picks` (as
+/// `plan_profile_env` takes them), with the version it'd get if so.
+#[tauri::command]
+pub async fn check_profile_replacement(
+    app: State<'_, App>,
+    id: String,
+    picks: BTreeMap<String, Option<String>>,
+    name: String,
+    found: Replacement,
+) -> CmdResult<ReplacementCheck> {
+    app.pw
+        .check_replacement(&profile_ref(&id)?, &picks, &name, found)
+        .await
+        .map_err(msg)
 }
 
 /// Copies `folders` (an [`EnvPlan`]'s `backup`) from where the profile's

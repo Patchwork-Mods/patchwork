@@ -2528,6 +2528,16 @@ switch-action-unpin = Use { $version }
 switch-action-replace = Replace with { $mod }
 switch-replacement = <a data-l10n-name="link">{ $mod }</a> goes by the same name and fits.
 switch-replacement-version = <a data-l10n-name="link">{ $mod }</a> goes by the same name and fits, at { $version }.
+switch-chosen = <a data-l10n-name="link">{ $mod }</a> fits.
+switch-chosen-version = <a data-l10n-name="link">{ $mod }</a> fits, at { $version }.
+switch-action-choose = Choose another mod…
+switch-choose-search-label = Search for a mod to use instead of { $mod }
+switch-choose-search = Search
+switch-choose-close = Close
+switch-choose-searching = Searching…
+switch-choose-none = Nothing found.
+switch-choose-use = Use
+switch-choose-checking = Checking…
 switch-added = Brings in { $mods }.
 switch-dropped = No longer needs { $mods }.
 switch-synced = This profile is synced, so it switches on every computer it's on. Switch a copy to keep this one as it is.

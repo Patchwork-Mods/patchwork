@@ -2261,6 +2261,18 @@ impl Patchwork {
         source: &str,
         query: &SearchQuery,
     ) -> Result<SearchPage> {
+        self.search_on(game, source, query, None).await
+    }
+
+    /// [`Patchwork::search`] for mods that run on `env`, for sources that
+    /// can tell (Modrinth narrows it to the game version and mod loader).
+    pub async fn search_on(
+        &self,
+        game: &str,
+        source: &str,
+        query: &SearchQuery,
+        env: Option<&GameEnv>,
+    ) -> Result<SearchPage> {
         let source = self.searchable(source)?;
         let sorts = source.search_sorts();
         let sort = match &query.sort {
@@ -2289,7 +2301,7 @@ impl Patchwork {
             game,
             config: game.sources.get(source.id()),
             settings: settings.source(source.id()),
-            env: None,
+            env,
             links: registry.links(),
         };
         if query.categories.is_empty() && query.excluded_categories.is_empty() {
@@ -4815,7 +4827,7 @@ mod game_setup;
 pub use game_setup::{GameSetupStatus, SetUp};
 pub use migration::{
     GameUpdate, MigrationPlan, ModAction, ModMigration, Outcome as MigrationOutcome, Readiness,
-    Replacement,
+    Replacement, ReplacementCheck,
 };
 mod history;
 mod instances;

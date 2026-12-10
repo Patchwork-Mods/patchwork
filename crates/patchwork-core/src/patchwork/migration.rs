@@ -14,6 +14,8 @@
 //! For a mod with nothing that fits, the plan looks for another of the same
 //! name that does (a port to the other loader, say) by searching the game's
 //! sources for it, and offers that as its [`ModMigration::replacement`].
+//! A mod the user picks themselves is checked the same way, with
+//! [`Patchwork::check_replacement`].
 //!
 //! Games whose version is found out from the install rather than picked
 //! (most Steam games) move when the game updates instead: a plan with no
@@ -36,7 +38,7 @@ use crate::lock::{Lockfile, mod_key, replace_dependencies};
 use crate::migration_note::{MigrationContext, MigrationNote};
 use crate::profile::{Profile, ProfileMod, ProfileRef};
 use crate::relpath::RelPath;
-use crate::search::{HiddenMods, SearchQuery};
+use crate::search::{HiddenMods, SearchPage, SearchQuery};
 use crate::source::{ModSpec, ResolvedMod, SourceContext};
 use crate::{Error, Result, tr};
 
@@ -95,7 +97,7 @@ pub struct ModMigration {
 
 /// A mod that could take the place of one with nothing that fits; see
 /// [`ModMigration::replacement`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Replacement {
     pub source: String,
@@ -105,6 +107,17 @@ pub struct Replacement {
     pub version: Option<String>,
     /// Its page on its source's site.
     pub url: Option<String>,
+}
+
+/// Whether a mod the user picked could replace one; see
+/// [`Patchwork::check_replacement`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum ReplacementCheck {
+    /// It fits, with everything it needs.
+    Fits(Replacement),
+    /// It, or something it needs, has nothing that fits: why.
+    NoFit { problems: Vec<String> },
 }
 
 impl Replacement {
@@ -983,9 +996,13 @@ impl Patchwork {
             text: Some(m.name.clone()),
             ..SearchQuery::default()
         };
+        let env = self.env_of(target).ok().flatten();
         let mut candidates = Vec::new();
         for source in &sources {
-            let Ok(page) = self.search(&target.game, source, &query).await else {
+            let Ok(page) = self
+                .search_on(&target.game, source, &query, env.as_ref())
+                .await
+            else {
                 continue;
             };
             let hidden = HiddenMods::of(&self.registry(), source).unwrap_or_default();
@@ -1000,27 +1017,124 @@ impl Patchwork {
         }
         candidates.sort_by_key(|(rank, order, _)| (*rank, *order));
         for (_, _, item) in candidates.into_iter().take(TRIED) {
-            let mut alone = target.clone();
-            alone.mods = vec![replaced(m, &item.source, &item.id, Some(item.name.clone()))];
-            let Ok(resolved) = self.resolve_for_plan(&alone, None).await else {
-                continue;
-            };
-            if resolved.values().any(|r| matches!(r, Resolved::NoFit(_))) {
-                continue;
-            }
-            let version = match resolved.get(&mod_key(&item.source, &item.id)) {
-                Some(Resolved::Fits { version, .. }) => version.clone(),
-                _ => None,
-            };
-            return Some(Replacement {
+            let found = Replacement {
                 source: item.source,
                 id: item.id,
                 name: item.name,
-                version,
+                version: None,
                 url: item.url,
-            });
+            };
+            if let Ok(ReplacementCheck::Fits(replacement)) =
+                self.try_replacement(target, m, found).await
+            {
+                return Some(replacement);
+            }
         }
         None
+    }
+
+    /// Searches `source` for mods that could take the place of one of
+    /// `profile`'s once it's moved to `picks` (as
+    /// [`Patchwork::plan_migration`] takes them): those that run on what it
+    /// would run on, for sources that can tell.
+    pub async fn search_for_migration(
+        &self,
+        profile: &ProfileRef,
+        picks: &BTreeMap<String, Option<String>>,
+        source: &str,
+        query: &SearchQuery,
+    ) -> Result<SearchPage> {
+        let target = self.moved(&self.load_profile(profile)?, picks)?;
+        let env = self.env_of(&target)?;
+        self.search_on(&target.game, source, query, env.as_ref())
+            .await
+    }
+
+    /// Whether `found` could take the place of `profile`'s mod `name` once
+    /// it's moved to `picks` (as [`Patchwork::plan_migration`] takes
+    /// them): it, and everything it needs, has a version that fits. It's
+    /// how a mod the user picked themselves is checked before it's offered
+    /// as [`ModAction::Replace`]. `found.name` is what it's called (if
+    /// empty, what its source calls it), and its `version` is filled in.
+    pub async fn check_replacement(
+        &self,
+        profile: &ProfileRef,
+        picks: &BTreeMap<String, Option<String>>,
+        name: &str,
+        mut found: Replacement,
+    ) -> Result<ReplacementCheck> {
+        let loaded = self.load_profile(profile)?;
+        let target = self.moved(&loaded, picks)?;
+        let label = target.label();
+        let m = target
+            .find(name)
+            .ok_or_else(|| super::no_such_mod(&label, name))?;
+        if target
+            .mods
+            .iter()
+            .any(|o| o.source == found.source && o.id == found.id)
+        {
+            return Err(Error::invalid(tr!("mod-already-there", profile = label)));
+        }
+        if found.name.trim().is_empty() {
+            let spec = ModSpec {
+                source: found.source.clone(),
+                id: found.id.clone(),
+                version: None,
+            };
+            found.name = match self.resolve(&target, &spec).await {
+                Ok(resolved) => resolved.name,
+                Err(Error::NoFit { .. }) => found.id.clone(),
+                Err(e) => return Err(e),
+            };
+        }
+        self.try_replacement(&target, m, found).await
+    }
+
+    /// [`Patchwork::check_replacement`] for `target`, `m` being the mod
+    /// `found` would replace.
+    async fn try_replacement(
+        &self,
+        target: &Profile,
+        m: &ProfileMod,
+        mut found: Replacement,
+    ) -> Result<ReplacementCheck> {
+        let mut alone = target.clone();
+        alone.mods = vec![replaced(
+            m,
+            &found.source,
+            &found.id,
+            Some(found.name.clone()),
+        )];
+        let resolved = self.resolve_for_plan(&alone, None).await?;
+        let key = mod_key(&found.source, &found.id);
+        let mut problems: Vec<String> = Vec::new();
+        if let Some(Resolved::NoFit(message)) = resolved.get(&key) {
+            problems.push(message.clone());
+        }
+        let mut others: Vec<&String> = resolved
+            .iter()
+            .filter(|(k, _)| **k != key)
+            .filter_map(|(_, r)| match r {
+                Resolved::NoFit(message) => Some(message),
+                _ => None,
+            })
+            .collect();
+        others.sort();
+        problems.extend(others.into_iter().map(|message| {
+            tr!(
+                "no-fit-needed-by",
+                message = message.as_str(),
+                by = found.name.as_str()
+            )
+        }));
+        if !problems.is_empty() {
+            return Ok(ReplacementCheck::NoFit { problems });
+        }
+        if let Some(Resolved::Fits { version, .. }) = resolved.get(&key) {
+            found.version = version.clone();
+        }
+        Ok(ReplacementCheck::Fits(found))
     }
 }
 

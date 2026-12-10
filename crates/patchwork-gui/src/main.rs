@@ -2565,6 +2565,32 @@ struct FoundPage {
 
 #[tauri::command]
 async fn search(app: State<'_, App>, query: Search) -> CmdResult<FoundPage> {
+    search_with(&app, query, None).await
+}
+
+/// [`search`] for mods that could replace one of profile `id`'s once it's
+/// switched to `picks` (as `plan_profile_env` takes them): only those that
+/// run on what it'd run on, for sources that can tell.
+#[tauri::command]
+async fn search_profile_replacement(
+    app: State<'_, App>,
+    id: String,
+    picks: std::collections::BTreeMap<String, Option<String>>,
+    query: Search,
+) -> CmdResult<FoundPage> {
+    search_with(&app, query, Some((profile_ref(&id)?, picks))).await
+}
+
+/// [`search`], or with `switching` (a profile and the env picks it's being
+/// switched to), [`search_profile_replacement`].
+async fn search_with(
+    app: &App,
+    query: Search,
+    switching: Option<(
+        ProfileRef,
+        std::collections::BTreeMap<String, Option<String>>,
+    )>,
+) -> CmdResult<FoundPage> {
     let Search {
         game,
         source,
@@ -2587,7 +2613,15 @@ async fn search(app: State<'_, App>, query: Search) -> CmdResult<FoundPage> {
     let defaults = HiddenMods::of(&app.pw.registry(), &source).unwrap_or_default();
     // and so does what the game does itself, which nobody needs to add
     let provided = app.pw.provided(&game).unwrap_or_default();
-    let page = app.pw.search(&game, &source, &query).await.map_err(msg)?;
+    let page = match &switching {
+        None => app.pw.search(&game, &source, &query).await,
+        Some((profile, picks)) => {
+            app.pw
+                .search_for_migration(profile, picks, &source, &query)
+                .await
+        }
+    }
+    .map_err(msg)?;
     let prefs = themes::GuiPrefs::load(&app.pw.paths().config).unwrap_or_default();
     let chosen = prefs.hidden_mods.get(&game);
     let hidden = page
@@ -3546,6 +3580,8 @@ fn main() {
             setup::profile_env_values,
             setup::profile_env_readiness,
             setup::plan_profile_env,
+            setup::check_profile_replacement,
+            search_profile_replacement,
             setup::set_profile_env,
             setup::follow_game_update,
             setup::back_up_for_profile_env,

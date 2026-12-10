@@ -485,6 +485,57 @@ async fn a_mod_with_nothing_that_fits_can_be_replaced_by_one_of_the_same_name() 
 }
 
 #[tokio::test]
+async fn a_mod_picked_by_hand_is_checked_before_it_replaces_one() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (pw, profile) = setup(tmp.path()).await;
+    let picked = |id: &str, name: &str| Replacement {
+        source: "by-env".to_owned(),
+        id: id.to_owned(),
+        name: name.to_owned(),
+        version: None,
+        url: None,
+    };
+    let check = |id: &'static str, name: &'static str| {
+        let (pw, profile) = (&pw, &profile);
+        async move {
+            pw.check_replacement(profile, &to_forge(), "app", picked(id, name))
+                .await
+        }
+    };
+
+    // one that fits, with its version, and named by its source if not given
+    assert_eq!(
+        check("forge-app", "").await.unwrap(),
+        ReplacementCheck::Fits(Replacement {
+            version: Some("1.21.1+forge".to_owned()),
+            ..picked("forge-app", "forge-app")
+        })
+    );
+    // one that doesn't, itself
+    let ReplacementCheck::NoFit { problems } = check("fabric-app", "Fabric App").await.unwrap()
+    else {
+        panic!("fabric-app fits forge");
+    };
+    assert_eq!(problems, ["fabric-app has no version for forge"]);
+    // one already in the profile can't go in twice
+    let err = check("both", "both").await.unwrap_err();
+    assert!(err.to_string().contains("already"), "{err}");
+
+    let actions = BTreeMap::from([("app".to_owned(), picked("forge-app", "Forge App").action())]);
+    pw.migrate(&profile, &to_forge(), &actions)
+        .await
+        .unwrap_err(); // fabric-only still doesn't fit
+    let actions = BTreeMap::from([
+        ("app".to_owned(), picked("forge-app", "Forge App").action()),
+        ("fabric-only".to_owned(), ModAction::Disable),
+        ("pinned".to_owned(), ModAction::Unpin),
+    ]);
+    pw.migrate(&profile, &to_forge(), &actions).await.unwrap();
+    let loaded = pw.load_profile(&profile).unwrap();
+    assert_eq!(loaded.find("Forge App").unwrap().id, "forge-app");
+}
+
+#[tokio::test]
 async fn readiness_goes_by_what_sources_say() {
     let tmp = tempfile::tempdir().unwrap();
     let (pw, profile) = setup(tmp.path()).await;

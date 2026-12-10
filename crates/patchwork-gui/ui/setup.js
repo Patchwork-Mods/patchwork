@@ -334,7 +334,7 @@ async function switchAxis(p, axis, value) {
   const plan = await invokeResolving("plan_profile_env", { id, picks });
   let choice = { copy: false, actions: plan.actions, backup: plan.backup };
   if (worthAsking(p, plan)) {
-    choice = await askSwitch(p, plan);
+    choice = await askSwitch(p, plan, { picks });
     if (!choice) {
       status(t("status-ready"));
       return null;

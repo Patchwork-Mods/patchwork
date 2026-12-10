@@ -9,7 +9,7 @@ use patchwork_core::profile::ProfileRef;
 use patchwork_core::provision::EnvValue;
 use patchwork_core::{
     ConfigFileInfo, ConfigView, MigrationOutcome, MigrationPlan, ModAction, ModOptionsView,
-    Patchwork, SaveTo,
+    Patchwork, Replacement, ReplacementCheck, SaveTo,
 };
 
 use crate::common::{print_setting, selected};
@@ -574,6 +574,11 @@ pub(crate) struct Env {
     /// that doesn't; do what `--unfit` says with it instead.
     #[arg(long)]
     no_replace: bool,
+    /// Put another mod in place of one that has nothing that fits, as
+    /// `<mod>=<source>:<id>` (`Sodium=modrinth:embeddium`), once it's
+    /// checked that it fits. Can be given more than once.
+    #[arg(long, value_name = "MOD=SOURCE:ID")]
+    replace: Vec<String>,
     /// Don't copy the folders the game's notes on switching offer to back
     /// up (like a Minecraft instance's worlds) before switching.
     #[arg(long)]
@@ -604,9 +609,11 @@ pub(crate) async fn env(pw: &Patchwork, explicit: &Option<String>, args: Env) ->
         dry_run,
         unfit,
         no_replace,
+        replace,
         no_backup,
         game_updated,
     } = args;
+    let replace = parse_replacements(&replace)?;
     let (profile, loaded) = selected(pw, explicit)?;
     let unfit = match unfit {
         Unfit::Disable => ModAction::Disable,
@@ -634,7 +641,8 @@ pub(crate) async fn env(pw: &Patchwork, explicit: &Option<String>, args: Env) ->
         };
         let picks = BTreeMap::new();
         let plan = pw.plan_migration(&profile, &picks).await?;
-        let actions = actions_for(&plan);
+        let mut actions = actions_for(&plan);
+        replace_by_hand(pw, &profile, &picks, &replace, &mut actions).await?;
         print_migration(pw, &loaded.game, &plan, &actions, dry_run, no_backup)?;
         if dry_run {
             return Ok(());
@@ -656,7 +664,8 @@ pub(crate) async fn env(pw: &Patchwork, explicit: &Option<String>, args: Env) ->
     {
         let picks = BTreeMap::from([(axis.clone(), value.clone())]);
         let plan = pw.plan_migration(&profile, &picks).await?;
-        let actions = actions_for(&plan);
+        let mut actions = actions_for(&plan);
+        replace_by_hand(pw, &profile, &picks, &replace, &mut actions).await?;
         print_migration(pw, &loaded.game, &plan, &actions, dry_run, no_backup)?;
         if dry_run {
             return Ok(());
@@ -689,6 +698,60 @@ pub(crate) async fn env(pw: &Patchwork, explicit: &Option<String>, args: Env) ->
         && game.env.get(axis).is_none()
     {
         game.env.check(axis, "")?;
+    }
+    Ok(())
+}
+
+/// `--replace`'s `<mod>=<source>:<id>`s, as the mod and what replaces it.
+fn parse_replacements(given: &[String]) -> Result<Vec<(String, String, String)>> {
+    given
+        .iter()
+        .map(|r| {
+            let parsed = r.rsplit_once('=').and_then(|(name, key)| {
+                let (source, id) = key.split_once(':')?;
+                Some((name.trim(), source.trim(), id.trim()))
+            });
+            match parsed {
+                Some((name, source, id))
+                    if !name.is_empty() && !source.is_empty() && !id.is_empty() =>
+                {
+                    Ok((name.to_owned(), source.to_owned(), id.to_owned()))
+                }
+                _ => bail!("`--replace {r}` isn't `<mod>=<source>:<id>`"),
+            }
+        })
+        .collect()
+}
+
+/// Checks each of `replace` (from [`parse_replacements`]) fits what
+/// `profile` would run on with `picks`, and sets `actions` to replace its
+/// mod with it; one that doesn't fit stops the switch, saying why.
+async fn replace_by_hand(
+    pw: &Patchwork,
+    profile: &ProfileRef,
+    picks: &BTreeMap<String, Option<String>>,
+    replace: &[(String, String, String)],
+    actions: &mut BTreeMap<String, ModAction>,
+) -> Result<()> {
+    for (name, source, id) in replace {
+        let found = Replacement {
+            source: source.clone(),
+            id: id.clone(),
+            name: String::new(),
+            version: None,
+            url: None,
+        };
+        match pw.check_replacement(profile, picks, name, found).await? {
+            ReplacementCheck::Fits(replacement) => {
+                actions.insert(name.clone(), replacement.action());
+            }
+            ReplacementCheck::NoFit { problems } => {
+                bail!(
+                    "{source}:{id} can't replace {name}: {}",
+                    problems.join("; ")
+                )
+            }
+        }
     }
     Ok(())
 }
