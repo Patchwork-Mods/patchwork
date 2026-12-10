@@ -13,6 +13,9 @@
 //   Shift, from the last one clicked, as Shift+click would)
 // - Ctrl+A selects every mod shown, Delete removes the selected mods (after
 //   asking), and Esc or a click on empty space clears it
+// - Space turns the selected mods on, or off if they all are already
+// - ↓ in the Mods tab's search box selects the first mod shown, and ↑ on
+//   the first mod goes back to the box
 //
 // Selected mods get the class `selected`; the box is `.selection-box`.
 
@@ -40,6 +43,8 @@ let bulkMenu = () => [];
 let openRow = () => {};
 /** Removes the selected mods, after asking; see setRemover(). */
 let removeSelected = () => {};
+/** Turns the selected mods on or off; see setToggler(). */
+let toggleSelected = () => {};
 
 const ITEMS = "#mods .mod-row, #mods .mod-card, #hidden-mods-list .mod-row, #hidden-mods-list .mod-card";
 /** What a click on doesn't select its mod, since it does something itself. */
@@ -66,6 +71,11 @@ export function setRowOpener(open) {
 /** Says how to remove the selected mods, for the Delete key. */
 export function setRemover(remove) {
   removeSelected = remove;
+}
+
+/** Says how to turn the selected mods on or off, for Space. */
+export function setToggler(toggle) {
+  toggleSelected = toggle;
 }
 
 /** The selected mods, in the order they're in the profile. */
@@ -212,6 +222,13 @@ document.addEventListener("keydown", (e) => {
     const items = shownItems();
     const at = items.findIndex((li) => li.dataset.name === cursor);
     const step = e.key === "ArrowDown" ? 1 : -1;
+    // up from the first mod goes back to the search box it came from
+    if (at === 0 && step < 0 && !e.shiftKey && searchBox()) {
+      e.preventDefault();
+      clearSelection();
+      searchBox().focus();
+      return;
+    }
     const next = items[at < 0 ? 0 : Math.max(0, Math.min(items.length - 1, at + step))];
     if (!next) return;
     e.preventDefault();
@@ -226,6 +243,38 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     removeSelected();
   }
+});
+
+// Space, before toolbar.js would type it into the search box. Buttons and
+// switches with focus keep it, to press themselves.
+document.addEventListener(
+  "keydown",
+  (e) => {
+    if (e.key !== " " || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || !selected.size) return;
+    if (tab.hidden || !tab.offsetParent || e.target.closest?.(`${CONTROLS}, dialog, [role="menu"]`)) return;
+    if (document.querySelector("dialog[open], .context-menu:not([hidden])")) return;
+    e.preventDefault();
+    toggleSelected();
+  },
+  true,
+);
+
+/** The Mods tab's search box, if it's showing. */
+const searchBox = () => {
+  const box = $("#mod-search");
+  return box.offsetParent ? box : null;
+};
+
+// ↓ from the search box selects the first mod shown, leaving the box so the
+// arrow keys and Space go to the mods.
+$("#mod-search").addEventListener("keydown", (e) => {
+  if (e.key !== "ArrowDown" || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+  const first = shownItems()[0];
+  if (!first) return;
+  e.preventDefault();
+  e.target.blur();
+  selectOnly(first);
+  first.scrollIntoView({ block: "nearest" });
 });
 
 // The selection box, drawn from empty space in the tab.

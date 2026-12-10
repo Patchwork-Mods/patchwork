@@ -5554,3 +5554,9 @@ dialog.settings.page .settings-saved {
 #pack-version-form > .row.end #pack-version-count {
   margin-right: auto;
 }
+
+/* A search result card the arrow keys moved to; see browse.js. */
+:where(:root:not([data-pointer])) .result:focus-visible {
+  outline: 2px solid var(--pw-focus);
+  outline-offset: 1px;
+}

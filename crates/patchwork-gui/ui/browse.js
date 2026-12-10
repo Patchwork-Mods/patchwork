@@ -384,23 +384,27 @@ export function openSearch(found) {
 /** Counts the tab's searches, so an older one finishing late is ignored. */
 let searchSeq = 0;
 
-/** Starts a new search of what's in the box, replacing the results. */
+/**
+ * Starts a new search of what's in the box, replacing the results. Gives
+ * the search, or null if it was overtaken or didn't run.
+ */
 async function search() {
   const list = ticked();
-  if (!state.game || !list.length) return;
+  if (!state.game || !list.length) return null;
   const seq = ++searchSeq;
   const sort = form.elements.sort.value || null;
   status(t("browse-searching", { sources: sourceNames(list) }));
   const started = performance.now();
   const found = await searchAll(list, boxText(), sort);
   const fetched = performance.now();
-  if (!found || seq !== searchSeq) return;
+  if (!found || seq !== searchSeq) return null;
   state.search = found;
   if (state.tab === ADD_TAB) renderResults(found);
   await nextFrame();
   const failed = failures(found);
   if (failed.length === list.length) {
-    return status(t("browse-search-failed", { sources: sourceNames(list), error: failed[0][1] }), true);
+    status(t("browse-search-failed", { sources: sourceNames(list), error: failed[0][1] }), true);
+    return found;
   }
   const total = totalOf(found);
   status(
@@ -410,6 +414,7 @@ async function search() {
       rendered: ms(performance.now() - fetched),
     }),
   );
+  return found;
 }
 
 /** Adds the next page of each source that has more to the bottom. */
@@ -522,7 +527,7 @@ const cardItems = new WeakMap();
 export function resultCard(item, added, { labelled = false } = {}) {
   const card = h(
     "li",
-    { class: item.hidden ? "result hidden-mod" : "result", "data-key": key(item) },
+    { class: item.hidden ? "result hidden-mod" : "result", "data-key": key(item), tabindex: "-1" },
     cardMain(item),
     labelled && h("span", { class: "result-source" }, sourceName(item.source)),
     h(
@@ -1075,9 +1080,74 @@ export function browseChanged() {
   typing = setTimeout(searchNow, 300);
 }
 
+// The keyboard in a list of result cards: ↓ from the search box goes to the
+// first card, the arrow keys move between cards (↑ from the first goes back
+// to the box), and Enter on a card adds it, as its Add button would. Tab
+// still goes through each card's own buttons.
+
+/** The result cards on screen in the list `card` is in. */
+const cardsBeside = (card) =>
+  [...card.parentElement.children].filter((li) => li.matches(".result") && li.offsetParent !== null);
+
+box.addEventListener("keydown", (e) => {
+  if (e.key !== "ArrowDown" || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+  const first = [...$("#results").querySelectorAll(":scope > li.result")].find((li) => li.offsetParent !== null);
+  if (!first) return;
+  e.preventDefault();
+  first.focus();
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+  const card = e.target.matches?.("li.result") ? e.target : null;
+  if (!card) return;
+  if (e.key === "Enter") {
+    const add = card.querySelector("button.add");
+    if (!add || add.disabled || add.hidden) return;
+    e.preventDefault();
+    add.click();
+    return;
+  }
+  const cards = cardsBeside(card);
+  const at = cards.indexOf(card);
+  // in a grid, ↑/↓ go a row at a time and ←/→ a card at a time
+  const across = cards.filter((li) => li.offsetTop === card.offsetTop).length;
+  const rtl = getComputedStyle(card).direction === "rtl";
+  const step = {
+    ArrowDown: across,
+    ArrowUp: -across,
+    ArrowRight: rtl ? -1 : 1,
+    ArrowLeft: rtl ? 1 : -1,
+    Home: -at,
+    End: cards.length - 1 - at,
+  }[e.key];
+  if (step === undefined) return;
+  e.preventDefault();
+  const to = at + step;
+  if (to < 0) {
+    if (e.key === "ArrowUp" && card.closest("#results") && box.offsetParent) box.focus();
+    return;
+  }
+  cards[Math.min(to, cards.length - 1)]?.focus();
+});
+
+// Enter with text in the box searches straight away, and when that finds
+// just one mod that isn't in the profile yet, adds it, so a mod known by
+// name is added from the keyboard alone.
 $("#browse-link").addEventListener("submit", (e) => {
   e.preventDefault();
-  if (!asLink(box.value)) searchNow();
+  if (asLink(box.value)) return;
+  clearTimeout(typing);
+  const text = boxText();
+  const found = current(state.search) && !state.search.loading ? Promise.resolve(state.search) : search();
+  found
+    .then((found) => {
+      if (!text || found !== state.search || !current(found) || state.tab !== ADD_TAB || hasMore(found)) return;
+      const cards = [...$("#results").querySelectorAll(":scope > li.result")];
+      const add = cards.length === 1 && cards[0].querySelector("button.add");
+      if (add && !add.disabled && !add.hidden && !cards[0].querySelector(".result-files")) add.click();
+    })
+    .catch(() => {});
 });
 form.addEventListener("submit", (e) => {
   e.preventDefault();

@@ -39,6 +39,7 @@ import {
   setBulkMenu,
   setRemover,
   setRowOpener,
+  setToggler,
   showSelection,
 } from "./select.js";
 import { showEditMod } from "./editmod.js";
@@ -720,17 +721,37 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+/** Turns the selected mods on or off, all at once. */
+async function enableSelected(enabled) {
+  const names = selectedMods().map((m) => m.name);
+  const count = names.length;
+  const profile = await run("set_mods_enabled", { id: state.profile.id, names, enabled });
+  showProfile(profile);
+  status(enabled ? t("mods-bulk-enabled", { count }) : t("mods-bulk-disabled", { count }));
+}
+
+/**
+ * Space on the selected mods: turns them on, or off if they all are. One
+ * mod goes through its switch, as a click would.
+ */
+async function toggleSelected() {
+  const mods = selectedMods();
+  if (!mods.length) return;
+  if (mods.length === 1) {
+    const li = [...document.querySelectorAll(":is(#mods, #hidden-mods-list) :is(.mod-row, .mod-card)")].find(
+      (el) => el.dataset.name === mods[0].name,
+    );
+    const toggle = li?.querySelector('input[role="switch"]');
+    if (toggle && !toggle.disabled) return toggle.click();
+  }
+  await enableSelected(!mods.every((m) => m.enabled));
+}
+
 /** What can be done with all the selected mods at once; see select.js. */
 function bulkMenu() {
   const mods = selectedMods();
-  const names = mods.map((m) => m.name);
   const count = mods.length;
-  const id = state.profile.id;
-  const enable = async (enabled) => {
-    const profile = await run("set_mods_enabled", { id, names, enabled });
-    showProfile(profile);
-    status(enabled ? t("mods-bulk-enabled", { count }) : t("mods-bulk-disabled", { count }));
-  };
+  const enable = enableSelected;
   const updatable = mods.filter((m) => m.update && !m.version);
   const followable = mods.filter((m) => m.versioned || m.followed);
   const follow = async (on) => {
@@ -778,6 +799,7 @@ async function removeSelected() {
   await refresh();
 }
 setRemover(() => removeSelected().catch(() => {})); // run() showed what went wrong
+setToggler(() => toggleSelected().catch(() => {})); // run() showed what went wrong
 
 /**
  * What right-clicking a mod's row or card (`el`) offers: everything its
