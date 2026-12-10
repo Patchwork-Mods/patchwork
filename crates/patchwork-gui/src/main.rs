@@ -3407,6 +3407,32 @@ fn instance_id(identifier: &str) -> Option<String> {
     Some(format!("{identifier}.home{:016x}", hasher.finish()))
 }
 
+/// Keeps the window on patchwork's own pages: a web page it's asked to go
+/// to (a link clicked some way dom.js doesn't catch) opens in the browser
+/// instead. Showing sites in the app would give them its commands.
+fn stay_in_app<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    tauri::plugin::Builder::new("stay-in-app")
+        .on_navigation(|_, url| {
+            if !is_web_page(url) {
+                return true;
+            }
+            if let Err(e) = tauri_plugin_opener::open_url(url.as_str(), None::<&str>) {
+                eprintln!("couldn't open {url}: {e}");
+            }
+            false
+        })
+        .build()
+}
+
+/// Whether `url` is a site's page rather than one of patchwork's
+/// (`tauri://localhost`, or `http://tauri.localhost` on Windows).
+fn is_web_page(url: &tauri::Url) -> bool {
+    matches!(url.scheme(), "http" | "https")
+        && !url
+            .host_str()
+            .is_some_and(|host| host == "localhost" || host.ends_with(".localhost"))
+}
+
 fn main() {
     // where the build said GIO's modules are (see build.rs), so the webview
     // has TLS even when started outside the shell that built it
@@ -3526,6 +3552,7 @@ fn main() {
         })
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(stay_in_app())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             profile_cards,
@@ -3705,4 +3732,20 @@ fn main() {
         ])
         .run(context)
         .expect("error while running patchwork");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_web_page;
+
+    #[test]
+    fn web_pages_leave_the_app() {
+        let page = |u: &str| is_web_page(&u.parse().unwrap());
+        assert!(page("https://modrinth.com/mod/sodium"));
+        assert!(page("http://example.com/"));
+        assert!(!page("tauri://localhost/index.html"));
+        assert!(!page("http://tauri.localhost/index.html"));
+        assert!(!page("http://pw-theme.localhost/a.png"));
+        assert!(!page("about:blank"));
+    }
 }

@@ -23,7 +23,7 @@
 // than picked), with `{ gameUpdate: true }`: there's no copy to make then,
 // since the game's the same for every profile.
 
-import { $, h, openExternal } from "./dom.js";
+import { $, h } from "./dom.js";
 import { andList, t, translate } from "./i18n.js";
 import { errorText, gameInfo, invoke, sourceName, status } from "./state.js";
 
@@ -132,10 +132,8 @@ function replacementLine(m) {
       href: r.url ?? "#",
       title: r.url ?? "",
       "data-l10n-name": "link",
-      onclick: (e) => {
-        e.preventDefault();
-        if (r.url) openExternal(r.url);
-      },
+      // with a URL, dom.js opens it in the browser
+      onclick: (e) => r.url || e.preventDefault(),
     }),
   );
   translate(line);

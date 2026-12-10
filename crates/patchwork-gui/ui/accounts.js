@@ -33,7 +33,6 @@ export const signInViews = {
       h("a", {
         href: started.url,
         "data-l10n-name": "link",
-        onclick: (e) => (e.preventDefault(), openExternal(started.url)),
       }),
     );
     translate(goTo);

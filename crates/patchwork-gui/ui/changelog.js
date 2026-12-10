@@ -2,23 +2,18 @@
 // list row, and the notes deploy.js shows before an update.
 
 import { run, state } from "./state.js";
-import { $, h, link, openExternal } from "./dom.js";
+import { $, h, link } from "./dom.js";
 import { t } from "./i18n.js";
 
 /**
  * Changelog entries (from changelog.rs) as elements. Their HTML has been
- * made safe there, and links in it open in the browser rather than the app.
+ * made safe there, and links in it open in the browser rather than the app
+ * (dom.js).
  */
 export function renderEntries(entries) {
   return entries.map((e) => {
     const notes = h("div", { class: "changelog-notes" });
     notes.innerHTML = e.html;
-    notes.addEventListener("click", (event) => {
-      const a = event.target.closest("a[href]");
-      if (!a) return;
-      event.preventDefault();
-      openExternal(a.href);
-    });
     return h("section", { class: "changelog-entry" }, e.version && h("h4", {}, e.version), notes);
   });
 }

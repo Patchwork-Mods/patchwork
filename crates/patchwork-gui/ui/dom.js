@@ -61,22 +61,24 @@ export function openExternal(url) {
   window.__TAURI__.opener.openUrl(url).catch((err) => status(String(err), true));
 }
 
+// Web links open in the browser however they're clicked: left, middle, or
+// with Ctrl or Shift held, which the webview would otherwise open inside the
+// app. (main.rs's `stay_in_app` refuses any that get past this.)
+for (const type of ["click", "auxclick"]) {
+  document.addEventListener(type, (e) => {
+    if (e.button > 1) return; // back and forward (nav.js)
+    const a = e.target.closest?.("a[href]");
+    if (!a || !/^https?:/.test(a.href)) return;
+    e.preventDefault();
+    openExternal(a.href);
+  }, { capture: true }); // before anything that stops it propagating
+}
+
 /** A link that opens in the browser rather than the app, or plain text when
  * there's no URL. */
 export function link(url, text) {
   if (!url) return text;
-  return h(
-    "a",
-    {
-      href: url,
-      title: url,
-      onclick: (e) => {
-        e.preventDefault();
-        openExternal(url);
-      },
-    },
-    text,
-  );
+  return h("a", { href: url, title: url }, text);
 }
 
 const relativeTime = new Intl.RelativeTimeFormat(lang, { numeric: "auto" });
