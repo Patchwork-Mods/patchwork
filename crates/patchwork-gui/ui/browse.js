@@ -337,6 +337,8 @@ async function searchPart(source, text, sort, kinds) {
       excludedCategories: filter.hide,
       kinds,
       page: 0,
+      // with a profile open, only mods that run on its version and loader
+      profile: state.profile?.id ?? null,
     };
     const page = await invoke("search", { query });
     const used = sortsOf(source).find((s) => s.id === page.sort);

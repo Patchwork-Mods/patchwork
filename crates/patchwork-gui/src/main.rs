@@ -2553,6 +2553,10 @@ struct Search {
     #[serde(default)]
     kinds: Vec<String>,
     page: u32,
+    /// The profile mods are being found for, if one's open: only those
+    /// that run on what it runs on are shown, for sources that can tell.
+    #[serde(default)]
+    profile: Option<String>,
 }
 
 /// A page of search results, with which of them are hidden.
@@ -2603,7 +2607,9 @@ async fn search_with(
         excluded_categories,
         kinds,
         page,
+        profile,
     } = query;
+    let profile = profile.as_deref().map(profile_ref).transpose()?;
     let query = SearchQuery {
         text: Some(text),
         sort,
@@ -2617,7 +2623,10 @@ async fn search_with(
     // and so does what the game does itself, which nobody needs to add
     let provided = app.pw.provided(&game).unwrap_or_default();
     let page = match &switching {
-        None => app.pw.search(&game, &source, &query).await,
+        None => match &profile {
+            Some(profile) => app.pw.search_for(profile, &source, &query).await,
+            None => app.pw.search(&game, &source, &query).await,
+        },
         Some((profile, picks)) => {
             app.pw
                 .search_for_migration(profile, picks, &source, &query)

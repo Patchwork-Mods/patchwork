@@ -9,7 +9,7 @@ use patchwork_core::edits;
 use patchwork_core::follow::{Follows, set_followed};
 use patchwork_core::lock::mod_key;
 use patchwork_core::order::{self, SortField, SortKey};
-use patchwork_core::profile::{Profile, ProfileMod};
+use patchwork_core::profile::{Profile, ProfileMod, ProfileRef};
 use patchwork_core::search::SearchQuery;
 use patchwork_core::source::{FileChoice, ModSpec};
 use patchwork_core::versions::Channel;
@@ -40,8 +40,12 @@ pub(crate) async fn print_search(
     game: &str,
     source: &str,
     query: &SearchQuery,
+    profile: Option<&ProfileRef>,
 ) -> Result<()> {
-    let page = pw.search(game, source, query).await?;
+    let page = match profile {
+        Some(profile) => pw.search_for(profile, source, query).await?,
+        None => pw.search(game, source, query).await?,
+    };
     if page.items.is_empty() {
         println!("no mods found");
         return Ok(());
@@ -275,7 +279,9 @@ pub(crate) struct Search {
     /// Which source to search. Needed if the game has more than one.
     #[arg(short, long)]
     source: Option<String>,
-    /// Search for this game instead of the profile's.
+    /// Search for this game instead of the profile's, for any version
+    /// and mod loader. Without it, only mods that run on what the profile
+    /// runs on are shown (on sources that can tell).
     #[arg(long)]
     game: Option<String>,
     /// One of the source's sorts (see --list-categories), or what to order
@@ -316,9 +322,13 @@ pub(crate) async fn search(pw: &Patchwork, explicit: &Option<String>, args: Sear
         page,
         list_categories,
     } = args;
-    let game = match game {
-        Some(game) => game,
-        None => selected(pw, explicit)?.1.game,
+    // a profile's search is for mods that run on what it runs on
+    let (game, profile) = match game {
+        Some(game) => (game, None),
+        None => {
+            let (profile, loaded) = selected(pw, explicit)?;
+            (loaded.game, Some(profile))
+        }
     };
     let source = search_source(pw, &game, source)?;
     if list_categories {
@@ -345,7 +355,7 @@ pub(crate) async fn search(pw: &Patchwork, explicit: &Option<String>, args: Sear
         kinds,
         page: page - 1,
     };
-    print_search(pw, &game, &source, &query).await?;
+    print_search(pw, &game, &source, &query, profile.as_ref()).await?;
     Ok(())
 }
 

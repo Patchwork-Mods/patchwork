@@ -2331,10 +2331,31 @@ impl Patchwork {
         let query = SearchQuery {
             categories: resolve(&query.categories)?,
             excluded_categories: resolve(&query.excluded_categories)?,
-            kinds: Vec::new(),
             ..query.clone()
         };
         source.search(&ctx, &query).await
+    }
+
+    /// [`Patchwork::search`] for mods to add to `profile`: only those that
+    /// run on what it runs on (its picks, over what's installed), for
+    /// sources that can tell. A game that can't be found goes by the
+    /// profile's picks alone.
+    pub async fn search_for(
+        &self,
+        profile: &ProfileRef,
+        source: &str,
+        query: &SearchQuery,
+    ) -> Result<SearchPage> {
+        let loaded = self.load_profile(profile)?;
+        let env = match self.env_of(&loaded) {
+            Ok(env) => env,
+            Err(_) => {
+                let registry = self.registry();
+                GameEnv::for_profile(&registry.game(&loaded.game)?.value, None, &loaded)
+            }
+        };
+        self.search_on(&loaded.game, source, query, env.as_ref())
+            .await
     }
 
     fn searchable(&self, id: &str) -> Result<&dyn Source> {

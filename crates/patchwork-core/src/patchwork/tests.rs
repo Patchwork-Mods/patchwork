@@ -6654,6 +6654,7 @@ async fn what_the_game_provides_is_left_out() {
 
 mod keep;
 mod relocate;
+mod search;
 
 #[test]
 fn checkpoints_undo_and_redo_any_change() {
