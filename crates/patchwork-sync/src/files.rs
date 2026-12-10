@@ -7,6 +7,10 @@
 //! list of its files' paths at `file/<hash>`, and each of its files at
 //! `file/<hash>/<path>`.
 //!
+//! iroh-docs won't hold an empty entry, so empty files aren't put there:
+//! a folder's list names them apart (`empty`), and a mod that's one empty
+//! file is known by its hash. The machine that receives them makes them.
+//!
 //! Whatever arrives goes through [`Patchwork::add_synced_file`], which
 //! refuses anything that isn't what was locked.
 
@@ -20,6 +24,7 @@ use iroh_blobs::api::blobs::ImportMode;
 use iroh_docs::api::Doc;
 use iroh_docs::store::Query;
 use patchwork_core::Patchwork;
+use patchwork_core::hash::ContentHash;
 use patchwork_core::lock::LockedMod;
 use patchwork_core::profile::ProfileRef;
 use patchwork_core::relpath::RelPath;
@@ -34,6 +39,10 @@ use crate::{Node, doc_key, entry_key};
 #[derive(Serialize, Deserialize)]
 struct Manifest {
     files: Vec<String>,
+    /// Empty files, which aren't in the document (older builds leave them
+    /// out, and then refuse the folder as not what was locked).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    empty: Vec<String>,
 }
 
 /// What's locked of `profile` for everyone, whose local mods' files go in
@@ -64,23 +73,31 @@ pub(crate) async fn publish(
         let key = file_key(m);
         let there = keys_under(doc, &key).await?;
         if m.format != ArtifactFormat::Dir {
-            if !there.contains(&key) {
+            if !there.contains(&key) && !is_empty_file(m) {
                 put_file(node, doc, &key, &path).await?;
                 sent += 1;
             }
             continue;
         }
-        let files = list_tree(&path)?;
-        for (rel, src) in &files {
+        let mut manifest = Manifest {
+            files: Vec::new(),
+            empty: Vec::new(),
+        };
+        for (rel, src) in list_tree(&path)? {
+            let len = fs::metadata(&src)
+                .with_context(|| src.display().to_string())?
+                .len();
+            if len == 0 {
+                manifest.empty.push(rel.to_string());
+                continue;
+            }
             let file_key = format!("{key}/{rel}");
             if !there.contains(&file_key) {
-                put_file(node, doc, &file_key, src).await?;
+                put_file(node, doc, &file_key, &src).await?;
             }
+            manifest.files.push(rel.to_string());
         }
         if !there.contains(&key) {
-            let manifest = Manifest {
-                files: files.iter().map(|(rel, _)| rel.to_string()).collect(),
-            };
             doc.set_bytes(node.author(), doc_key(&key), serde_json::to_vec(&manifest)?)
                 .await?;
             sent += 1;
@@ -111,6 +128,9 @@ pub(crate) async fn receive(
         remove(&scratch)?;
         let got = if m.format == ArtifactFormat::Dir {
             receive_dir(node, doc, &m, &scratch).await?
+        } else if is_empty_file(&m) {
+            make_empty(&scratch)?;
+            true
         } else {
             take_file(node, doc, &file_key(&m), &scratch).await?
         };
@@ -146,6 +166,10 @@ async fn receive_dir(node: &Node, doc: &Doc, m: &LockedMod, dest: &Path) -> Resu
         if !take_file(node, doc, &format!("{key}/{rel}"), &rel.under(dest)).await? {
             return Ok(false);
         }
+    }
+    for rel in manifest.empty {
+        let rel = RelPath::new(&rel).map_err(anyhow::Error::msg)?;
+        make_empty(&rel.under(dest))?;
     }
     Ok(true)
 }
@@ -200,6 +224,18 @@ async fn keys_under(doc: &Doc, key: &str) -> Result<HashSet<String>> {
 
 fn is_local(m: &LockedMod) -> bool {
     matches!(m.artifact, ArtifactLocation::Local { .. })
+}
+
+/// Whether `m` is a single empty file, which isn't put in the document.
+fn is_empty_file(m: &LockedMod) -> bool {
+    m.format != ArtifactFormat::Dir && m.hash == ContentHash::of(&[])
+}
+
+fn make_empty(path: &Path) -> Result<()> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).with_context(|| dir.display().to_string())?;
+    }
+    fs::write(path, []).with_context(|| path.display().to_string())
 }
 
 fn file_key(m: &LockedMod) -> String {

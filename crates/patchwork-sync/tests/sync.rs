@@ -62,6 +62,9 @@ async fn a_profile_and_its_local_mods_reach_the_other_machine() {
     fs::write(mods.join("Cool.pak"), "cool bytes").unwrap();
     fs::write(mods.join("Folder/a.txt"), "a").unwrap();
     fs::write(mods.join("Folder/sub/b.txt"), "b").unwrap();
+    // iroh-docs won't hold empty entries, so these go another way
+    fs::write(mods.join("Folder/sub/empty.log"), "").unwrap();
+    fs::write(mods.join("Empty.pak"), "").unwrap();
 
     let a = patchwork(&tmp.path().join("a"));
     let profile = a.create_profile("my-game", "default").unwrap();
@@ -69,6 +72,9 @@ async fn a_profile_and_its_local_mods_reach_the_other_machine() {
         .await
         .unwrap();
     a.add_mod(&profile, local(&mods.join("Folder")), None, false)
+        .await
+        .unwrap();
+    a.add_mod(&profile, local(&mods.join("Empty.pak")), None, true)
         .await
         .unwrap();
     a.lock(&profile, false).await.unwrap();
@@ -86,13 +92,12 @@ async fn a_profile_and_its_local_mods_reach_the_other_machine() {
 
     let loaded = b.load_profile(&profile).unwrap();
     let names: Vec<_> = loaded.mods.iter().map(|m| m.name.as_str()).collect();
-    assert_eq!(names, ["Cool", "Folder"]);
+    assert_eq!(names, ["Cool", "Folder", "Empty"]);
     assert!(!loaded.mods[1].enabled);
-    // both local mods' files came along, so b can lock and deploy it
-
+    // the local mods' files came along, so b can lock and deploy it
     assert!(b.missing_local_files(&profile).unwrap().is_empty());
     let lock = b.lock(&profile, false).await.unwrap();
-    assert_eq!(lock.mods.len(), 2);
+    assert_eq!(lock.mods.len(), 3);
 
     // a change on b goes to a
     b.set_enabled(&profile, "Folder", true).unwrap();
@@ -100,7 +105,7 @@ async fn a_profile_and_its_local_mods_reach_the_other_machine() {
     let a_has_it = || {
         a.load_profile(&profile).is_ok_and(|p| {
             let names: Vec<_> = p.mods.iter().map(|m| m.name.as_str()).collect();
-            names == ["Folder", "Cool"] && p.mods[0].enabled
+            names == ["Folder", "Cool", "Empty"] && p.mods[0].enabled
         })
     };
     // one sync can be over before all of it's through, so a syncs until
