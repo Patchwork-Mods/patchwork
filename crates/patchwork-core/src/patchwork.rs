@@ -24,7 +24,7 @@ use crate::environment::GameEnv;
 use crate::error::{ArtifactChanged, IoContext};
 use crate::event::{Event, Reporter, Silent};
 use crate::ext::{Extension, Hook, Registered};
-use crate::fix::Fix;
+use crate::fix::{Fix, LeftOut};
 use crate::fsutil::{self, StateLock};
 use crate::game::{EnvDefs, GAME_SCHEMA, GameDef, LinkMethod, validate_game_id};
 use crate::hash::ContentHash;
@@ -198,6 +198,8 @@ enum Locking {
 struct Brought {
     /// The one that needs it.
     parent: String,
+    /// Its `source:id`.
+    parent_key: String,
     /// The profile's own mod `parent` is, or came from.
     root: String,
 }
@@ -211,6 +213,9 @@ struct NoFit {
     message: String,
     /// The mod that needs it, if it's a dependency.
     needed_by: Option<String>,
+    /// If it's a dependency, its `source:id` and the `source:id` of the mod
+    /// that needs it, as that names it.
+    keys: Option<(String, String)>,
     /// The profile's own mod it's a dependency of.
     root: Option<String>,
 }
@@ -290,6 +295,25 @@ fn no_fit_blocked(unfit: &[NoFit], env: bool) -> Error {
         (false, true) => tr!("no-fit-advice", count = names.len()),
         (false, false) => tr!("no-fit-advice-needing", count = names.len(), name = name),
     };
+    // the dependencies that can't be got, if that's all they are, which
+    // could just be listed by mistake
+    let left_out: Option<Vec<LeftOut>> = unfit
+        .iter()
+        .map(|u| {
+            let (key, dependency_key) = u.keys.clone()?;
+            Some(LeftOut {
+                key,
+                dependency_key,
+            })
+        })
+        .collect();
+    let advice = match &left_out {
+        Some(left_out) => format!(
+            "{advice} {}",
+            tr!("no-fit-advice-go-without", count = left_out.len())
+        ),
+        None => advice,
+    };
     let detail = format!(
         "{}\n\n{advice}",
         lines
@@ -301,6 +325,15 @@ fn no_fit_blocked(unfit: &[NoFit], env: bool) -> Error {
     let mut fixes = Vec::new();
     if env {
         fixes.push(Fix::ProfileSettings);
+    }
+    if let Some(left_out) = left_out {
+        let mut mods: Vec<String> = Vec::new();
+        for by in unfit.iter().filter_map(|u| u.needed_by.as_ref()) {
+            if !mods.contains(by) {
+                mods.push(by.clone());
+            }
+        }
+        fixes.push(Fix::GoWithout { left_out, mods });
     }
     if !names.is_empty() {
         fixes.push(Fix::RemoveMods { names });
@@ -2578,6 +2611,32 @@ impl Patchwork {
         self.save_profile(profile, &loaded)
     }
 
+    /// Sets whether mod `key` goes without its dependency `dependency` (both
+    /// `source:id`), though its source says it needs it. See
+    /// [`Profile::without`].
+    pub fn set_without(
+        &self,
+        profile: &ProfileRef,
+        key: &str,
+        dependency: &str,
+        without: bool,
+    ) -> Result<()> {
+        let mut loaded = self.load_profile(profile)?;
+        if without {
+            loaded
+                .without
+                .entry(key.to_owned())
+                .or_default()
+                .insert(dependency.to_owned());
+        } else if let Some(left_out) = loaded.without.get_mut(key) {
+            left_out.remove(dependency);
+            if left_out.is_empty() {
+                loaded.without.remove(key);
+            }
+        }
+        self.save_profile(profile, &loaded)
+    }
+
     /// Everything worth warning the user about in `profile`, from what's
     /// already known: it doesn't lock or go online.
     pub fn issues(&self, profile: &ProfileRef) -> Result<Vec<Issue>> {
@@ -2846,6 +2905,8 @@ impl Patchwork {
                 .await;
             level = Vec::new();
             for (locking, (asked, name, by)) in locked.into_iter().zip(brought) {
+                // what it goes without is looked up by this key
+                let asked_key = asked.clone();
                 let (parent, dependencies) = match locking {
                     Ok(Locking::Locked(locked, resolved)) => {
                         let key = locked.key();
@@ -2894,6 +2955,7 @@ impl Patchwork {
                             in_profile: name.clone(),
                             message,
                             needed_by: by.as_ref().map(|b| b.parent.clone()),
+                            keys: by.as_ref().map(|b| (b.parent_key.clone(), asked_key)),
                             root: by.map(|b| b.root),
                         });
                         continue;
@@ -2914,6 +2976,7 @@ impl Patchwork {
                         };
                         let by = Brought {
                             parent: parent.clone(),
+                            parent_key: asked_key.clone(),
                             root: root.clone(),
                         };
                         level.push((spec, None, Some(by)));
@@ -2996,7 +3059,12 @@ impl Patchwork {
             .get(&key)
             .filter(|old| old.requested == spec.version);
         let keep = match unchanged {
-            Some(old) if old.fits_replacements(replacements) => Some(old),
+            Some(old)
+                if old.fits_replacements(replacements)
+                    && old.fits_without(loaded.without.get(&key)) =>
+            {
+                Some(old)
+            }
             // There's nothing to resolve it from here, so it stays as it
             // was locked.
             _ if self.local_elsewhere(&spec.source, &spec.id)? => {
@@ -3041,13 +3109,13 @@ impl Patchwork {
 
         let label = name.clone().unwrap_or_else(|| key.clone());
         self.reporter.report(Event::Resolving { name: label });
-        // Only what replaces its dependencies changed, so it stays at the
-        // version it's locked to.
+        // Only what replaces its dependencies, or which it goes without,
+        // changed, so it stays at the version it's locked to.
         let version = match unchanged.and_then(|old| old.version.clone()) {
             Some(version) => Some(version),
             None => self.channel_pick(loaded, &spec, &key).await?,
         };
-        let resolved = match version {
+        let mut resolved = match version {
             Some(version) => {
                 let spec = ModSpec {
                     version: Some(version),
@@ -3057,6 +3125,12 @@ impl Patchwork {
             }
             None => self.resolve(loaded, &spec).await?,
         };
+        let without = loaded.without.get(&key);
+        let (left_out, dependencies): (Vec<_>, Vec<_>) = std::mem::take(&mut resolved.dependencies)
+            .into_iter()
+            .partition(|d| without.is_some_and(|w| w.contains(&mod_key(&d.source, &d.id))));
+        resolved.dependencies = dependencies;
+        let without: Vec<String> = left_out.iter().map(|d| mod_key(&d.source, &d.id)).collect();
         let name = name.unwrap_or_else(|| resolved.name.clone());
         let (dependencies, replaced) = replace_dependencies(
             &mod_key(&spec.source, &resolved.id),
@@ -3132,6 +3206,7 @@ impl Patchwork {
             artifact,
             dependencies,
             replaced,
+            without,
             soft_dependencies: resolved.soft_dependencies,
             incompatible: resolved
                 .incompatible
@@ -3833,6 +3908,7 @@ impl Patchwork {
                     },
                     dependencies: Vec::new(),
                     replaced: Default::default(),
+                    without: Vec::new(),
                     requires: Default::default(),
                     soft_dependencies: Vec::new(),
                     incompatible: Default::default(),

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::str::FromStr;
 
@@ -97,6 +97,15 @@ pub struct Profile {
     /// pointed out again. See [`crate::Patchwork::set_accepted`].
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub accepts: BTreeMap<String, BTreeMap<String, VersionReq>>,
+    /// Dependencies the user has said a mod goes without, though its source
+    /// says it needs them: by the `source:id` of the mod, then the
+    /// dependencies' `source:id`s as the source names them. Sources get
+    /// these wrong now and then, like a NeoForge build listing Fabric API
+    /// because its author copied the Fabric build's list. They aren't
+    /// locked, and the mod lists them with its soft dependencies so they
+    /// can be put back. See [`crate::Patchwork::set_without`].
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub without: BTreeMap<String, BTreeSet<String>>,
     /// The settings changed in config files, by where the file is
     /// deployed; see [`crate::config`]. Only what was changed is kept, so
     /// everything else stays as the file has it.
@@ -123,6 +132,7 @@ impl Profile {
             mods: Vec::new(),
             ext: ExtTables::new(),
             accepts: BTreeMap::new(),
+            without: BTreeMap::new(),
             config: BTreeMap::new(),
             personal_config: PersonalConfig::default(),
         }
@@ -316,6 +326,8 @@ struct ProfileFile {
     #[serde(default)]
     accepts: BTreeMap<String, BTreeMap<String, VersionReq>>,
     #[serde(default)]
+    without: BTreeMap<String, BTreeSet<String>>,
+    #[serde(default)]
     config: BTreeMap<Dest, Edits>,
     /// Schema 2's plugin load order.
     #[serde(default, rename = "plugin")]
@@ -339,6 +351,7 @@ impl From<ProfileFile> for Profile {
             mods: file.mods,
             ext,
             accepts: file.accepts,
+            without: file.without,
             config: file.config,
             personal_config: PersonalConfig::default(),
         };

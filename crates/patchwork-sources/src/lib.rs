@@ -57,6 +57,7 @@ mod tests {
             .chain([
                 thunderstore::UNLISTED,
                 gamebanana::NOT_A_MOD,
+                modrinth::OTHER_LOADER,
                 beatsaver::USES,
                 "modrinth-side-client",
                 "modrinth-side-server",

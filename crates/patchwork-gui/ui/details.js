@@ -48,6 +48,10 @@ function showSummary(key, summary) {
       d.summary = summary;
       summaryViews.get(key)?.();
     }
+    // or one a mod lists but goes without, for its name
+    const soft = (state.profile?.mods ?? []).flatMap((m) => m.softDependencies ?? []).filter((s) => s.key === key);
+    for (const s of soft) s.summary = summary;
+    if (soft.length) renderModsSoon();
     return;
   }
   const wasHidden = isHidden(m);

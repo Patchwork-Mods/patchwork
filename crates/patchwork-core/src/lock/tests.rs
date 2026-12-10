@@ -25,6 +25,7 @@ fn locked(id: &str, version: &str, requested: bool, requires: &[(&str, &str)]) -
         env: Default::default(),
         kind: None,
         replaced: Default::default(),
+        without: Vec::new(),
     }
 }
 

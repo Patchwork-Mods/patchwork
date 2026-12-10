@@ -139,6 +139,9 @@ modrinth-pick-version-detail = Modrinth has files for each { $axis }, so there's
 modrinth-no-version = { $name } has no version { $version }
 # $what is what the profile's set up for, like "Minecraft 1.21.1 with Fabric".
 modrinth-no-fit = { $name } has no version for { $what }
+# A dependency its page says is required, which isn't made for the
+# profile's loader at all, so it was taken as a mistake and not installed
+modrinth-other-loader = Its page says it's required, but it isn't made for { $loader }, so it was left out
 modrinth-no-project = there's no project `{ $id }`
 
 ## Thunderstore

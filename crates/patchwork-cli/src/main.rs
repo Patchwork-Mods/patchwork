@@ -225,6 +225,11 @@ enum Command {
     /// is accepted: if the mod comes to need something else, that's
     /// pointed out again.
     Accept(deps::Accept),
+    /// Lock a mod without one of its dependencies, which its source says
+    /// it needs but it doesn't: a page can list a dependency by mistake,
+    /// like a NeoForge build listing Fabric API. The dependency is left
+    /// out, and shown with the mod's soft dependencies.
+    Without(deps::Without),
     /// Have a mod stand in for a dependency other mods need, like a fork of
     /// it, so mods that need it get this one and it isn't downloaded. The
     /// dependency is given by its name in `patchwork deps` or as
@@ -521,6 +526,7 @@ async fn run(cli: Cli) -> Result<()> {
         Command::SoftDeps { name, missing } => deps::soft_deps(&pw, &cli.profile, name, missing)?,
         Command::Ignore(args) => deps::ignore(&pw, &cli.profile, args)?,
         Command::Accept(args) => deps::accept(&pw, &cli.profile, args)?,
+        Command::Without(args) => deps::without(&pw, &cli.profile, args)?,
         Command::Replace(args) => deps::replace(&pw, &cli.profile, args).await?,
         Command::Priority { name, priority } => mods::priority(&pw, &cli.profile, name, priority)?,
         Command::Edit { name, set, reset } => mods::edit(&pw, &cli.profile, name, set, reset)?,

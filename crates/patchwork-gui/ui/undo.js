@@ -22,7 +22,7 @@ import { $ } from "./dom.js";
 import { errorText, state, status, undoHooks } from "./state.js";
 import { openProfile } from "./profile.js";
 import { refreshList } from "./list.js";
-import { t } from "./i18n.js";
+import { andList, t } from "./i18n.js";
 
 /**
  * The commands that are changes to undo, each with a function of the
@@ -44,6 +44,7 @@ const UNDOABLE = {
   set_version: (a) => t("undo-change-version", { mod: a.name }),
   set_replaces: (a) => t("undo-change-replaces", { mod: a.name }),
   set_ignored: (a) => t("undo-change-ignored", { mod: a.name }),
+  set_without: (a) => t("undo-change-without", { mod: a.name }),
   set_mod_options: (a) => t("undo-change-options", { mod: a.name }),
   set_mod_edits: (a) => t("undo-change-edits", { mod: a.name }),
   set_mod_kind: (a) => t("undo-change-kind", { mod: a.name }),
@@ -73,7 +74,9 @@ const UNDOABLE = {
   apply_fix: ({ fix }) =>
     fix.type === "acceptRequirement"
       ? t("undo-change-accept-requirement", { mod: fix.name, dependency: fix.dependency })
-      : null,
+      : fix.type === "goWithout"
+        ? t("undo-change-go-without", { mods: andList(fix.mods) })
+        : null,
 };
 
 /** How many changes each profile's history keeps. */

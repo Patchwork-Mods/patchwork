@@ -2327,6 +2327,33 @@ fn set_ignored(
     profile_detail(&app.pw, id)
 }
 
+/// Sets whether mod `name` goes without its dependency `dependency` (as
+/// `source:id`), which its source says it needs, and locks the profile, so
+/// one put back is fetched straight away. See
+/// [`patchwork_core::profile::Profile::without`].
+#[tauri::command]
+async fn set_without(
+    handle: AppHandle,
+    app: State<'_, App>,
+    id: String,
+    name: String,
+    dependency: String,
+    without: bool,
+) -> CmdResult<ProfileDetail> {
+    let _work = app.work.start()?;
+    let r = profile_ref(&id)?;
+    let loaded = app.pw.load_profile(&r).map_err(msg)?;
+    let m = loaded
+        .find(&name)
+        .ok_or_else(|| format!("{} has no mod called {name}", loaded.label()))?;
+    let key = mod_key(&m.source, &m.id);
+    app.pw
+        .set_without(&r, &key, &dependency, without)
+        .map_err(msg)?;
+    app.pw.lock(&r, false).await.map_err(lock_msg(&handle))?;
+    profile_detail(&app.pw, id)
+}
+
 /// A mod whose locked version changed when the lock was updated.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -3580,6 +3607,7 @@ fn main() {
             set_profile_channel,
             set_mod_channel,
             set_ignored,
+            set_without,
             dismiss_update,
             changelog::preview_updates,
             changelog::mod_changelog,

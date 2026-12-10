@@ -66,6 +66,7 @@ impl ProfileFormat for Archive {
             mods: shared.mods.clone(),
             ext: shared.ext.clone().unwrap_or_default(),
             accepts: Default::default(),
+            without: Default::default(),
             config: shared.config.clone().unwrap_or_default(),
             personal_config: Default::default(),
         };

@@ -1954,6 +1954,7 @@ async fn profiles_from_before_local_mod_ids_are_migrated() {
         env: Default::default(),
         kind: None,
         replaced: Default::default(),
+        without: Vec::new(),
     };
     let mut loaded = pw.load_profile(&profile).unwrap();
     loaded.mods = vec![local_mod(&file), local_mod(&imported), local_mod(&unlocked)];
@@ -6881,6 +6882,80 @@ async fn locking_names_every_mod_with_no_version_that_fits() {
     pw.remove_mods(&profile, names).unwrap();
     let lock = pw.lock(&profile, false).await.unwrap();
     assert_eq!(lock.mods.len(), 1);
+}
+
+#[tokio::test]
+async fn a_mod_can_go_without_a_dependency_with_nothing_that_fits() {
+    use crate::fix::{Fix, LeftOut};
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("mods");
+    fs::create_dir_all(&dir).unwrap();
+    let pw = Patchwork::builder(Paths::rooted(tmp.path()))
+        .source(Unfitting {
+            inner: Versioned {
+                dir,
+                version: std::sync::Mutex::new("1.0".to_owned()),
+            },
+            strict: true.into(),
+        })
+        .deployer(NoDeployer)
+        .open()
+        .unwrap();
+    pw.add_game(new_game("my-game", "none")).unwrap();
+    let profile = pw.create_profile("my-game", "default").unwrap();
+    pw.add_mod(&profile, deps_spec("app"), None, true)
+        .await
+        .unwrap();
+
+    // app's source says it needs old-lib, which has nothing that fits
+    let err = pw.lock(&profile, false).await.unwrap_err();
+    let blocker = err.blocker().expect("a blocker");
+    assert!(
+        blocker.detail.contains("go without it"),
+        "{}",
+        blocker.detail
+    );
+    let go_without = Fix::GoWithout {
+        left_out: vec![LeftOut {
+            key: "deps:app".to_owned(),
+            dependency_key: "deps:old-lib".to_owned(),
+        }],
+        mods: vec!["app".to_owned()],
+    };
+    assert_eq!(
+        blocker.fixes,
+        [
+            go_without.clone(),
+            Fix::RemoveMods {
+                names: vec!["app".to_owned()]
+            }
+        ]
+    );
+    assert_eq!(
+        go_without.command(None),
+        "patchwork without deps:app deps:old-lib"
+    );
+
+    // going without it, app locks on its own, and lists it to put back
+    pw.set_without(&profile, "deps:app", "deps:old-lib", true)
+        .unwrap();
+    let lock = pw.lock(&profile, false).await.unwrap();
+    assert_eq!(lock.mods.len(), 1);
+    let app = &lock.mods[0];
+    assert!(app.dependencies.is_empty());
+    assert_eq!(app.without, ["deps:old-lib"]);
+    let loaded = pw.load_profile(&profile).unwrap();
+    let soft = lock.soft_dependencies(&loaded, "deps:app", &Default::default());
+    assert_eq!(soft.len(), 1);
+    assert!(soft[0].left_out);
+    assert_eq!(soft[0].dependency.key.as_deref(), Some("deps:old-lib"));
+
+    // putting it back resolves app again, so it's needed again
+    pw.set_without(&profile, "deps:app", "deps:old-lib", false)
+        .unwrap();
+    assert!(pw.load_profile(&profile).unwrap().without.is_empty());
+    let err = pw.lock(&profile, false).await.unwrap_err();
+    assert!(err.blocker().is_some());
 }
 
 /// Like [`Versioned`], but `app` says it doesn't work with `clash` at all,

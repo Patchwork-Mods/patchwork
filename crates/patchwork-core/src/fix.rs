@@ -107,6 +107,16 @@ pub struct ProfileName {
     pub label: String,
 }
 
+/// A dependency the user says a mod goes without; see [`Fix::GoWithout`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LeftOut {
+    /// `source:id` of the mod that lists it.
+    pub key: String,
+    /// `source:id` of the dependency, as the mod names it.
+    pub dependency_key: String,
+}
+
 /// What going back to a deploy (a revert or a rollback) does with the
 /// shared sets that have changed since.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -267,6 +277,15 @@ pub enum Fix {
         req: VersionReq,
         found: String,
     },
+    /// Lock the mods in `left_out` without those dependencies, which their
+    /// sources say they need but which have nothing for the profile, since
+    /// the user says they're listed by mistake; `mods` are the names of
+    /// the mods that list them. See
+    /// [`Patchwork::set_without`](crate::Patchwork::set_without).
+    GoWithout {
+        left_out: Vec<LeftOut>,
+        mods: Vec<String>,
+    },
 }
 
 impl Fix {
@@ -311,6 +330,7 @@ impl Fix {
             Fix::AcceptRequirement { found, .. } => {
                 tr!("fix-accept-requirement", version = found.as_str())
             }
+            Fix::GoWithout { left_out, .. } => tr!("fix-go-without", count = left_out.len()),
         }
     }
 
@@ -355,6 +375,7 @@ impl Fix {
                 name = name.as_str(),
                 dependency = dependency.as_str()
             ),
+            Fix::GoWithout { mods, .. } => tr!("fix-go-without-doing", mods = and_list(mods)),
         }
     }
 
@@ -438,6 +459,11 @@ impl Fix {
                 dependency_key,
                 ..
             } => on(format!("accept {key} {dependency_key}")),
+            Fix::GoWithout { left_out, .. } => left_out
+                .iter()
+                .map(|l| on(format!("without {} {}", l.key, l.dependency_key)))
+                .collect::<Vec<_>>()
+                .join(" && "),
             Fix::KeepInBackground {
                 install,
                 turn_on,

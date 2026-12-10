@@ -187,6 +187,7 @@ fn lock(entries: &[(&str, &[&str])]) -> Lockfile {
             env: Default::default(),
             kind: None,
             replaced: Default::default(),
+            without: Vec::new(),
         })
         .collect();
     Lockfile {

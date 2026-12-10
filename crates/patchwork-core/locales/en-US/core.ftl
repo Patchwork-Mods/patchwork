@@ -85,6 +85,12 @@ fix-keep-in-background = Turn on background updates
 fix-keep-in-background-doing = Turning on background updates…
 fix-accept-requirement = It works with { $version }
 fix-accept-requirement-doing = Accepting { $name }'s version of { $dependency }…
+fix-go-without =
+    { $count ->
+        [one] Go without it
+       *[other] Go without them
+    }
+fix-go-without-doing = Leaving out what { $mods } can't get…
 
 ## Issues: problems with a profile, shown in its warnings (issue.rs and
 ## where they're found). Names of mods and the like are in `backticks`.
@@ -919,6 +925,11 @@ no-fit-advice-needing =
     { $count ->
         [1] Remove { $name }, or wait for versions that fit.
        *[other] Remove the mods that need them, or wait for versions that fit.
+    }
+no-fit-advice-go-without =
+    { $count ->
+        [one] If the mod's page lists it by mistake (as happens when an author copies one loader's list to another), go without it.
+       *[other] If the mods' pages list them by mistake (as happens when an author copies one loader's list to another), go without them.
     }
 
 ## Smaller pieces

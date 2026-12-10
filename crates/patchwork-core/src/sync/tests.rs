@@ -43,6 +43,7 @@ fn locked(id: &str, version: &str, deps: &[&str]) -> LockedMod {
         env: Default::default(),
         kind: None,
         replaced: Default::default(),
+        without: Vec::new(),
     }
 }
 
@@ -275,6 +276,23 @@ fn accepted_requirements_survive_the_trip_and_their_removal() {
     sync(&mut a, &mut b, &mut clock);
     for m in [&a, &b] {
         assert_eq!(m.profile.accepts.keys().collect::<Vec<_>>(), ["test:Two"]);
+    }
+}
+
+#[test]
+fn dependencies_gone_without_survive_the_trip_and_their_removal() {
+    let (mut a, mut b, mut clock) = pair(&["One"]);
+    let without = std::collections::BTreeSet::from(["test:lib".to_owned()]);
+    a.profile
+        .without
+        .insert("test:One".to_owned(), without.clone());
+    sync(&mut a, &mut b, &mut clock);
+    assert_eq!(b.profile.without["test:One"], without);
+
+    b.profile.without.clear();
+    sync(&mut a, &mut b, &mut clock);
+    for m in [&a, &b] {
+        assert!(m.profile.without.is_empty());
     }
 }
 

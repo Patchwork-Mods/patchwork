@@ -6,7 +6,9 @@
 // A mod with unsure ones the profile doesn't have gets a mark saying how
 // many, which opens #requirements-dialog; an expanded list row lists them
 // too. Each can be added, or ignored so it isn't pointed out any more.
-// Optional ones are listed but never counted. They come from `softDependencies`
+// Optional ones are listed but never counted. So are required ones the
+// profile goes without (`leftOut`: its source lists them, the user said it
+// was by mistake), which can be put back. They come from `softDependencies`
 // on each mod in main.rs, which is empty until the mod's been locked.
 
 import { $, h, link } from "./dom.js";
@@ -50,6 +52,7 @@ export function requirementsList(m) {
 }
 
 function requirementRow(m, d) {
+  if (d.leftOut) return leftOutRow(m, d);
   const page = d.summary?.url ?? d.url;
   const need = t(d.need === "optional" ? "requirements-optional" : "requirements-maybe");
   const same = d.installed && d.installed.toLocaleLowerCase(lang) === labelOf(d).toLocaleLowerCase(lang);
@@ -100,6 +103,35 @@ function requirementRow(m, d) {
   );
 }
 
+/** A required one the profile goes without, which can be put back. */
+function leftOutRow(m, d) {
+  const page = d.summary?.url ?? d.url;
+  return h(
+    "li",
+    { class: "ignored", "data-ident": d.ident },
+    h(
+      "div",
+      { class: "requirement-head" },
+      h("span", { class: "requirement-name" }, link(page, labelOf(d))),
+      h("span", { class: "requirement-need left-out" }, t("requirements-left-out")),
+      d.installed && h("span", { class: "requirement-have" }, t("requirements-have-as", { mod: d.installed })),
+      h(
+        "span",
+        { class: "requirement-actions" },
+        h(
+          "button",
+          {
+            type: "button",
+            title: t("requirements-put-back-title", { mod: m.name }),
+            onclick: (e) => putBack(m, d, e.target),
+          },
+          t("requirements-put-back"),
+        ),
+      ),
+    ),
+  );
+}
+
 /** The mod named `name` in the open profile, as it is now. */
 const modNamed = (name) => state.profile?.mods.find((m) => m.name === name);
 
@@ -121,10 +153,12 @@ function fillDialog() {
   $("#requirements-title").textContent = t("requirements-title-mod", { mod: m.name });
   const soft = m.softDependencies ?? [];
   const unsureToo = soft.some((d) => d.need === "unknown");
-  const optionalToo = soft.some((d) => d.need === "optional");
+  const optionalToo = soft.some((d) => d.need === "optional" && !d.leftOut);
+  const leftOutToo = soft.some((d) => d.leftOut);
   const intro = [
     unsureToo && t("requirements-intro-unsure"),
     optionalToo && t("requirements-intro-optional"),
+    leftOutToo && t("requirements-intro-left-out"),
     t("requirements-intro"),
   ].filter(Boolean);
   $("#requirements-body").replaceChildren(h("p", { class: "muted" }, intro.join(" ")), requirementsList(m));
@@ -162,6 +196,24 @@ async function setIgnored(m, d, ignored, button) {
     status(
       t(ignored ? "requirements-now-ignored" : "requirements-now-unignored", { mod: m.name, requirement: labelOf(d) }),
     );
+    changed(profile);
+  } catch {
+    button.disabled = false;
+  }
+}
+
+/** Installs `d`, which `m` went without, with it again. */
+async function putBack(m, d, button) {
+  button.disabled = true;
+  status(t("requirements-putting-back", { mod: m.name, requirement: labelOf(d) }));
+  try {
+    const profile = await run("set_without", {
+      id: state.profile.id,
+      name: m.name,
+      dependency: d.key,
+      without: false,
+    });
+    status(t("requirements-put-back-done", { mod: m.name, requirement: labelOf(d) }));
     changed(profile);
   } catch {
     button.disabled = false;

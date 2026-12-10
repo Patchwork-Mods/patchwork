@@ -62,6 +62,7 @@ fn locked(source: &str, id: &str, version: &str, dependencies: &[&str]) -> Locke
         env: Default::default(),
         kind: None,
         replaced: Default::default(),
+        without: Vec::new(),
     }
 }
 

@@ -295,6 +295,39 @@ fn only_the_games_mod_loaders_count() {
 }
 
 #[test]
+fn dependencies_made_only_for_other_loaders_are_left_out() {
+    let game = minecraft();
+    let with_loaders = |id: &str, loaders: &[&str]| {
+        let mut project: Project = serde_json::from_str(PROJECT).unwrap();
+        project.id = id.to_owned();
+        project.loaders = loaders.iter().map(|l| (*l).to_owned()).collect();
+        project
+    };
+    let deps = [
+        // what a NeoForge build of Dynamic Crosshair lists
+        with_loaders("fabric-api", &["fabric"]),
+        with_loaders("both", &["fabric", "neoforge"]),
+        with_loaders("pack", &["minecraft"]),
+        with_loaders("unsaid", &[]),
+    ];
+    let other = |loader: &str, version_loaders: &[&str]| {
+        let e = env(Some("1.21.1"), loader);
+        let ctx = ctx(&game, Some(&e));
+        let config = config(&ctx).unwrap();
+        let filter = Filter::new(&ctx, &config, Some(&["fabric".to_owned()]));
+        let version_loaders: Vec<String> =
+            version_loaders.iter().map(|l| (*l).to_owned()).collect();
+        for_other_loaders(&game, &filter, &version_loaders, &deps)
+    };
+    assert_eq!(other("neoforge", &["neoforge"]), ["fabric-api"]);
+    // Quilt runs Fabric mods, so it may well need Fabric API
+    assert!(other("quilt", &["quilt"]).is_empty());
+    assert!(other("fabric", &["fabric"]).is_empty());
+    // a version that isn't for the profile's loader is another problem
+    assert!(other("neoforge", &["fabric"]).is_empty());
+}
+
+#[test]
 fn quilt_runs_fabric_mods() {
     let game = minecraft();
     let e = env(Some("1.21.1"), "quilt");
@@ -520,6 +553,40 @@ async fn resolves_sodium_for_fabric() {
         .unwrap()
         .unwrap();
     assert_eq!(summary.categories[0].name, "Client-side");
+}
+
+#[tokio::test]
+#[ignore = "talks to modrinth.com"]
+async fn leaves_out_fabric_api_a_neoforge_build_lists_by_mistake() {
+    let game = minecraft();
+    let e = env(Some("1.21.1"), "neoforge");
+    // Dynamic Crosshair's NeoForge builds list Fabric API as required
+    let resolved = Modrinth
+        .resolve(
+            &ctx(&game, Some(&e)),
+            "ZcR9weSm",
+            Some("9.11+1.21.1-neoforge"),
+        )
+        .await
+        .unwrap();
+    assert!(resolved.dependencies.iter().all(|d| d.id != "P7dR8mSH"));
+    let fabric_api = resolved
+        .soft_dependencies
+        .iter()
+        .find(|d| d.key.as_deref() == Some("modrinth:P7dR8mSH"))
+        .expect("listed with its soft dependencies");
+    assert_eq!(fabric_api.note.as_ref().unwrap().id, OTHER_LOADER);
+    // and Fabric builds keep it
+    let e = env(Some("1.21.1"), "fabric");
+    let resolved = Modrinth
+        .resolve(
+            &ctx(&game, Some(&e)),
+            "ZcR9weSm",
+            Some("9.11+1.21.1-fabric"),
+        )
+        .await
+        .unwrap();
+    assert!(resolved.dependencies.iter().any(|d| d.id == "P7dR8mSH"));
 }
 
 #[test]

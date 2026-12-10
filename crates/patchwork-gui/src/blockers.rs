@@ -189,6 +189,12 @@ pub async fn apply_fix(
         } => app
             .pw
             .set_accepted(&profile()?, &key, &dependency_key, Some(req))?,
+        Fix::GoWithout { left_out, .. } => {
+            let r = profile()?;
+            for l in left_out {
+                app.pw.set_without(&r, &l.key, &l.dependency_key, true)?;
+            }
+        }
         Fix::KeepInBackground {
             install,
             turn_on,

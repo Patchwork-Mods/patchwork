@@ -44,6 +44,7 @@ use patchwork_core::changelog::ChangelogEntry;
 use patchwork_core::compat::{EnvSupport, GameVersions};
 use patchwork_core::environment::GameEnv;
 use patchwork_core::game::{EnvDefs, GameDef};
+use patchwork_core::i18n::{Catalog, Message};
 use patchwork_core::order::SortField;
 use patchwork_core::search::{Category, ModSummary, SearchPage, SearchQuery, SearchSort, SortBy};
 use patchwork_core::source::{
@@ -596,6 +597,80 @@ fn side(project_type: &str, client: Option<&str>, server: Option<&str>) -> Optio
     })
 }
 
+/// The note on a required dependency [`leave_out_other_loaders`] left out.
+pub(crate) const OTHER_LOADER: &str = "modrinth-other-loader";
+
+/// Of `dependencies` (the projects a version lists as required), the ids
+/// of those that can't be needed where `filter` is for: the version runs on
+/// the profile's loader, but they're mods with nothing for it. Authors copy
+/// one loader's list of dependencies to another's build often enough (a
+/// NeoForge build listing Fabric API, say) that such a requirement is
+/// taken as a mistake.
+fn for_other_loaders(
+    game: &GameDef,
+    filter: &Filter,
+    version_loaders: &[String],
+    dependencies: &[Project],
+) -> Vec<String> {
+    let runs_here = |loaders: &[String]| {
+        loaders
+            .iter()
+            .any(|l| filter.accepts.iter().any(|a| a.eq_ignore_ascii_case(l)))
+    };
+    if filter.accepts.is_empty() || !runs_here(version_loaders) {
+        return Vec::new();
+    }
+    dependencies
+        .iter()
+        .filter(|p| !mod_loaders(game, &p.loaders).is_empty() && !runs_here(&p.loaders))
+        .map(|p| p.id.clone())
+        .collect()
+}
+
+/// Moves the required dependencies of `resolved` that
+/// [`for_other_loaders`] says can't be needed to its soft dependencies,
+/// with a note saying why.
+async fn leave_out_other_loaders(
+    game: &GameDef,
+    filter: &Filter,
+    version_loaders: &[String],
+    resolved: &mut ResolvedMod,
+) -> Result<()> {
+    let ids: Vec<&String> = resolved
+        .dependencies
+        .iter()
+        .filter(|d| d.source == ID)
+        .map(|d| &d.id)
+        .collect();
+    let Some(loader) = filter.loader.as_deref() else {
+        return Ok(());
+    };
+    if ids.is_empty() || filter.accepts.is_empty() {
+        return Ok(());
+    }
+    let url = with_params(&format!("{API}/projects"), &[("ids", json_list(ids))])?;
+    let projects: Vec<Project> = get_json(&url).await?;
+    let other = for_other_loaders(game, filter, version_loaders, &projects);
+    if other.is_empty() {
+        return Ok(());
+    }
+    let (left_out, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut resolved.dependencies)
+        .into_iter()
+        .partition(|d| d.source == ID && other.contains(&d.id));
+    resolved.dependencies = kept;
+    for dep in left_out {
+        resolved.soft_dependencies.push(SoftDependency {
+            key: Some(format!("{ID}:{}", dep.id)),
+            name: None,
+            need: Need::Optional,
+            notes: None,
+            note: Some(Message::new(OTHER_LOADER).arg("loader", loader_name(loader))),
+            url: None,
+        });
+    }
+    Ok(())
+}
+
 /// Gives `resolved`'s soft dependencies, which Modrinth only names by
 /// project id, their projects' titles and pages. They're only shown, so
 /// they go without if Modrinth can't be asked.
@@ -826,6 +901,10 @@ impl Source for Modrinth {
         "Modrinth".to_owned()
     }
 
+    fn messages(&self) -> Option<Catalog> {
+        Some(crate::MESSAGES)
+    }
+
     async fn resolve(
         &self,
         ctx: &SourceContext<'_>,
@@ -879,7 +958,9 @@ impl Source for Modrinth {
                 .map(|v| (v.id, (v.project_id, v.version_number)))
                 .collect()
         };
+        let version_loaders = chosen.loaders.clone();
         let mut resolved = to_resolved(ctx.game, &config, &project, chosen, &numbers)?;
+        leave_out_other_loaders(ctx.game, &filter, &version_loaders, &mut resolved).await?;
         name_soft_dependencies(&mut resolved).await;
         Ok(resolved)
     }

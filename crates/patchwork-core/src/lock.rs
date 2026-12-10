@@ -1,5 +1,5 @@
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::compat::{EnvSupport, GameVersions};
 use crate::hash::ContentHash;
 use crate::provided::Provided;
-use crate::source::{ArtifactFormat, ArtifactLocation, SoftDependency, VersionReq};
+use crate::source::{ArtifactFormat, ArtifactLocation, Need, SoftDependency, VersionReq};
 use crate::tr;
 
 /// Schema 2 added [`ArtifactLocation::Source`] artifacts. Schema 3 added
@@ -58,6 +58,11 @@ pub struct LockedMod {
     /// each with the `source:id` of the mod standing in for it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub replaced: BTreeMap<String, String>,
+    /// The dependencies it goes without (see
+    /// [`crate::profile::Profile::without`]), as the source names them:
+    /// they aren't in `dependencies` or `requires`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub without: Vec<String>,
     /// What this mod needs of its dependencies' versions, keyed like the
     /// source names them (so not after replacements). Dependencies it
     /// doesn't care about are left out.
@@ -129,6 +134,20 @@ impl LockedMod {
             .iter()
             .all(|(dep, with)| wanted(dep) == Some(with))
             && self.dependencies.iter().all(|dep| wanted(dep).is_none())
+    }
+
+    /// Whether it goes without just the dependencies in `without` (the
+    /// profile's [`crate::profile::Profile::without`] for it) that its
+    /// source lists. If not, it has to be resolved again to find out what
+    /// it needs.
+    pub fn fits_without(&self, without: Option<&BTreeSet<String>>) -> bool {
+        let skipped = |dep: &String| without.is_some_and(|w| w.contains(dep));
+        self.without.iter().all(skipped)
+            && self
+                .dependencies
+                .iter()
+                .chain(self.replaced.keys())
+                .all(|dep| !skipped(dep))
     }
 }
 
@@ -296,6 +315,9 @@ pub struct SoftDependencyInfo {
     pub installed: Option<String>,
     /// Whether the mod's entry in the profile ignores it.
     pub ignored: bool,
+    /// Whether it's a dependency the source says the mod needs, which the
+    /// profile goes without (see [`crate::profile::Profile::without`]).
+    pub left_out: bool,
 }
 
 impl SoftDependencyInfo {
@@ -319,7 +341,7 @@ impl Lockfile {
         let Some(locked) = self.mods.iter().find(|m| m.has_key(key)) else {
             return Vec::new();
         };
-        if locked.soft_dependencies.is_empty() {
+        if locked.soft_dependencies.is_empty() && locked.without.is_empty() {
             return Vec::new();
         }
         let ignores = profile
@@ -342,11 +364,25 @@ impl Lockfile {
                         .map(|m| m.name.clone())
                 })
         };
+        let left_out: Vec<SoftDependency> = locked
+            .without
+            .iter()
+            .map(|key| SoftDependency {
+                key: Some(key.clone()),
+                name: None,
+                need: Need::Optional,
+                notes: None,
+                note: None,
+                url: None,
+            })
+            .collect();
         locked
             .soft_dependencies
             .iter()
             .filter(|dep| !provided.provides_soft(dep))
-            .map(|dep| {
+            .map(|dep| (dep, false))
+            .chain(left_out.iter().map(|dep| (dep, true)))
+            .map(|(dep, left_out)| {
                 let installed = dep
                     .key
                     .as_deref()
@@ -357,6 +393,7 @@ impl Lockfile {
                 SoftDependencyInfo {
                     ident: dep.ident().to_owned(),
                     ignored: ignores.iter().any(|i| i == dep.ident()),
+                    left_out,
                     installed,
                     dependency: dep.clone(),
                 }

@@ -270,6 +270,36 @@ pub fn refresh(handle: &AppHandle, profile: &ProfileRef) -> CmdResult<()> {
                 summaries.push_back(job);
             }
         }
+        // and the names of the dependencies mods go without, which aren't
+        // locked, for their soft dependencies
+        let locked: HashSet<String> = lock.iter().flat_map(|l| &l.mods).map(|m| m.key()).collect();
+        let left_out: HashSet<&String> = lock
+            .iter()
+            .flat_map(|l| &l.mods)
+            .flat_map(|m| &m.without)
+            .filter(|key| !loaded_keys.contains(*key) && !locked.contains(*key))
+            .collect();
+        for key in left_out {
+            let Some((source, id)) = key.split_once(':') else {
+                continue;
+            };
+            let job = Job {
+                profile: profile.clone(),
+                game: loaded.game.clone(),
+                lookup: lookup.clone(),
+                source: source.to_owned(),
+                id: id.to_owned(),
+                name: key.clone(),
+                key: key.clone(),
+            };
+            let stale = outdated.contains(&job.mod_id())
+                || pw
+                    .known_summary(&job.game, &job.source, &job.id)
+                    .is_none_or(|s| s.is_stale(None));
+            if stale {
+                summaries.push_back(job);
+            }
+        }
     }
     start(handle, generation, Kind::Versions, versions);
     start(handle, generation, Kind::Summary, summaries);

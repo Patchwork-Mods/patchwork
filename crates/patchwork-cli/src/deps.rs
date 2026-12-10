@@ -242,6 +242,7 @@ pub(crate) fn soft_deps(
         println!("{}:", m.name);
         for d in soft {
             let need = match d.dependency.need {
+                _ if d.left_out => "required, left out (`patchwork without --undo` puts it back)",
                 Need::Optional => "optional",
                 Need::Unknown => "maybe needed",
             };
@@ -359,6 +360,50 @@ pub(crate) fn accept(pw: &Patchwork, explicit: &Option<String>, args: Accept) ->
     pw.set_accepted(&profile, &key, &dep_key, Some(req.clone()))?;
     let found = dep.version.as_deref().unwrap_or("the locked version");
     println!("{}: accepting {} {found}", m.name, dep.name);
+    Ok(())
+}
+
+#[derive(clap::Args)]
+pub(crate) struct Without {
+    /// The mod that lists it, by name or `source:id`.
+    name: String,
+    /// The dependency, by `source:id` (or its name, if it's locked).
+    dependency: String,
+    /// Install it with the mod again.
+    #[arg(long)]
+    undo: bool,
+}
+
+/// `patchwork without`.
+pub(crate) fn without(pw: &Patchwork, explicit: &Option<String>, args: Without) -> Result<()> {
+    let Without {
+        name,
+        dependency,
+        undo,
+    } = args;
+    let (profile, loaded) = selected(pw, explicit)?;
+    let lock = pw.load_lock(&profile)?;
+    let locked = lock.iter().flat_map(|l| &l.mods);
+    // a mod that couldn't be locked for want of the dependency is only
+    // in the profile, and the dependency nowhere
+    let key_of = |given: &str| {
+        if let Some(m) = loaded.find(given) {
+            return Some(mod_key(&m.source, &m.id));
+        }
+        if let Some(m) = locked.clone().find(|m| m.name == given) {
+            return Some(m.key());
+        }
+        given.contains(':').then(|| given.to_owned())
+    };
+    let key =
+        key_of(&name).with_context(|| format!("{} has no mod called `{name}`", loaded.label()))?;
+    let dep_key =
+        key_of(&dependency).with_context(|| format!("give `{dependency}` as `source:id`"))?;
+    pw.set_without(&profile, &key, &dep_key, !undo)?;
+    match undo {
+        true => println!("{name}: installing {dependency} with it again; run `patchwork lock`"),
+        false => println!("{name}: going without {dependency}; run `patchwork lock`"),
+    }
     Ok(())
 }
 
