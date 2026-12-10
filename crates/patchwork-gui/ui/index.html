@@ -542,17 +542,19 @@
 
 		<!-- Activity; see activity.js. A page (see page.js). What needs the
 		     user (#activity-needs): problems (#activity-problems, each an
-		     li.activity-problem with its severity, .error, .warning or
-		     .notice, as a class and its kind as data-kind; for every
+		     li.activity-problem with its severity, error, warning or
+		     notice, as data-severity (not a class, which themes' .error
+		     would colour) and its kind as data-kind; for every
 		     profile's, from the game list or with #activity-all-profiles,
 		     grouped in an li.activity-group per profile) and what they have
 		     to download from the browser (#downloads-waiting,
 		     #downloads-list); what's downloading now (#downloads-active), both
 		     from downloads.js; and what's happened lately, newest first
-		     (#activity-recent). Each event in Recent is an li.activity-event
-		     with its kind as data-kind ("download" for downloads that have
-		     run), and .failed, .warned or .unseen (news when the page was
-		     opened). -->
+		     (#activity-recent), by day (an li.activity-day each). Each event in
+		     Recent is an li.activity-event with its kind as data-kind
+		     ("download" for downloads that have run), how it went as .failed,
+		     .warned or .done, and .unseen (news when the page was opened).
+		     #activity-older shows more of it. -->
 		<dialog id="activity-dialog" class="settings page">
 			<form method="dialog" class="stack">
 				<header class="settings-header">
@@ -564,7 +566,10 @@
 				</header>
 				<p id="downloads-status" hidden></p>
 				<section id="activity-needs" class="stack activity-section" hidden>
-					<h3 data-l10n-id="activity-needs">Needs you</h3>
+					<div class="row activity-section-header">
+						<h3 data-l10n-id="activity-needs">Needs you</h3>
+						<span id="activity-needs-count" class="activity-section-count" hidden></span>
+					</div>
 					<ul id="activity-problems" class="activity-problems-list"></ul>
 					<div id="downloads-waiting" class="stack" hidden>
 						<h4 data-l10n-id="activity-browser-downloads">Download from the browser</h4>
@@ -577,11 +582,13 @@
 					</div>
 				</section>
 				<section id="downloads-active" class="stack activity-section" hidden>
-					<h3 data-l10n-id="activity-downloading">Downloading</h3>
+					<div class="row activity-section-header">
+						<h3 data-l10n-id="activity-downloading">Downloading</h3>
+					</div>
 					<ul id="downloads-active-list" class="downloads"></ul>
 				</section>
 				<section id="activity-recent" class="stack activity-section">
-					<div class="row activity-recent-header">
+					<div class="row activity-section-header activity-recent-header">
 						<h3 data-l10n-id="activity-recent">Recent</h3>
 						<div id="activity-filter" data-l10n-id="activity-filter" class="tabs" role="tablist" aria-label="Show">
 							<button type="button" role="tab" data-filter="all" aria-selected="true" data-l10n-id="activity-filter-all">All</button>
@@ -590,6 +597,7 @@
 						<button type="button" id="activity-clear" data-l10n-id="activity-clear" title="Forget everything listed here; downloaded mods stay downloaded">Clear</button>
 					</div>
 					<ul id="activity-events" class="activity-events"></ul>
+					<button type="button" id="activity-older" class="activity-older" hidden></button>
 					<p id="activity-empty" data-l10n-id="activity-empty" class="empty">Nothing's happened yet. Deploys, syncs, downloads, and anything that goes wrong show up here.</p>
 				</section>
 			</form>

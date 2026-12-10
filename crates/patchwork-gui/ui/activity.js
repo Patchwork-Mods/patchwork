@@ -8,8 +8,9 @@
 // report them through `activity.event()` in state.js, so they needn't
 // import this. An event is:
 //
-//   { kind,       "deploy", "undeploy", "sync", "game", "error" or
-//                 "download"
+//   { kind,       "deploy", "undeploy", "sync", "game", "error",
+//                 "warning" or "download". A warning said while a job ran
+//                 goes once the job's outcome lists it among its details.
 //     message,    what happened, in a sentence
 //     details,    lines under it, like a deploy's warnings (optional): each
 //                 a string, or `{ text, failed, title }`
@@ -72,6 +73,9 @@ const KEPT = 100;
 const STORE_KEY = "patchwork.activity";
 /** When the page was last open, for whether other sources' entries are news. */
 const SEEN_KEY = "patchwork.activitySeen";
+/** How long before a deploy's (or sync's) outcome the warnings it repeats
+ * may have been said. */
+const WARNINGS_FOR = 30 * 60 * 1000;
 
 let seenAt = (() => {
   try {
@@ -148,6 +152,12 @@ function record(e) {
     unseen: e.unseen ?? (failed || details.length > 0),
     action: e.action ?? null,
   };
+  // a job's warnings, said as it ran, are among its outcome's details now
+  if (details.length) {
+    const said = new Set(details.map((d) => (typeof d === "string" ? d : d.text)));
+    const since = Date.parse(event.time) - WARNINGS_FOR;
+    events = events.filter((o) => !(o.kind === "warning" && said.has(o.message) && Date.parse(o.time) >= since));
+  }
   const last = events.find((o) => o.kind === event.kind && o.game === event.game && o.profile === event.profile);
   if (last && same(last, event)) {
     events.splice(events.indexOf(last), 1);
@@ -334,7 +344,10 @@ $("#status-activity").addEventListener("click", () => {
  * straight away. */
 export function openActivity({ mod } = {}) {
   const dialog = $("#activity-dialog");
-  if (!dialog.open) shownSince = seenAt;
+  if (!dialog.open) {
+    shownSince = seenAt;
+    showing = PAGE;
+  }
   fetchEveryone();
   renderProblems();
   renderEvents();
@@ -368,16 +381,17 @@ $("#activity-dialog").addEventListener("close", () => {
 });
 
 // The page.
+//
+// Each entry, in Needs you or Recent, starts with a mark saying how it went
+// (.activity-mark: ✕ failed, ! warned or a problem, ✓ done, i a notice), so
+// its colour is in one place and the text stays plain. What it's about (its
+// kind, then its profile as a link to it, and its game when that's not the
+// one open) is a line under it, and Recent's time is at the right.
 
-
-/** Where an event happened: its game and profile, as far as it says. */
-function where(e) {
-  const parts = [];
-  const game = e.game && gameNamed(e.game)?.name;
-  if (e.profileName) parts.push(e.profileName);
-  if (game) parts.push(game);
-  return parts.join(" · ");
-}
+/** The mark at the start of an entry, as `status` says: "failed", "warned",
+ * "done", "error", "warning" or "notice". */
+const MARKS = { failed: "✕", error: "✕", warned: "!", warning: "!", done: "✓", notice: "i" };
+const mark = (status) => h("span", { class: `activity-mark ${status}`, "aria-hidden": "true" }, MARKS[status] ?? "");
 
 /** Opens the profile (or game) event `e` is about. */
 function openAbout(e) {
@@ -393,75 +407,101 @@ function openAbout(e) {
   ).catch(() => {});
 }
 
-/** The buttons for event `e`: its action, and Open for what it's about. */
-function buttons(e) {
-  const out = [];
-  const action = e.action && activity.actions[e.action.type];
-  if (action && !action.hidden?.(e.action, e)) {
-    const busy = !!action.disabled?.(e.action, e);
-    out.push(
-      h(
-        "button",
-        {
-          type: "button",
-          disabled: busy,
-          title: action.title ?? "",
-          onclick: () => action.run(e.action, e)?.catch?.(() => {}),
-        },
-        busy && action.busyLabel ? action.busyLabel : action.label,
-      ),
-    );
-  }
+/** What entry `e` is about, for the line under it: its profile, a link to
+ * it unless it's open already, then its game unless that's the one open. */
+function about(e) {
   const profile = e.profile && profileNamed(e.profile);
-  const showing = profile ? state.profile?.id === profile.id : !e.profile && e.game && state.game === e.game;
-  if ((profile || (!e.profile && e.game && gameNamed(e.game))) && !showing) {
-    out.push(
-      h(
-        "button",
-        {
-          type: "button",
-          class: "link",
-          title: t("activity-go-to", { name: profile ? profile.name : gameNamed(e.game).name }),
-          onclick: () => openAbout(e),
-        },
-        t("activity-open"),
-      ),
+  const game = gameNamed(profile?.game ?? e.game);
+  const parts = [];
+  const name = profile?.name ?? e.profileName;
+  const target = profile ? state.profile?.id !== profile.id : !e.profile && game && state.game !== game.id;
+  const link = (text) =>
+    h(
+      "button",
+      { type: "button", class: "link", title: t("activity-go-to", { name: text }), onclick: () => openAbout(e) },
+      text,
     );
-  }
-  return out;
+  if (name) parts.push(profile && target ? link(name) : h("span", {}, name));
+  if (game && state.game !== game.id) parts.push(!name && target ? link(game.name) : h("span", {}, game.name));
+  return parts;
 }
 
-function eventRow(e) {
-  const classes = ["activity-event"];
-  if (e.failed) classes.push("failed");
-  else if (e.details.length) classes.push("warned");
-  if (e.unseen) classes.push("unseen");
-  const place = where(e);
+/** The line under an entry: `first` (its kind, say), then what it's about. */
+const metaLine = (first, parts) =>
+  h(
+    "div",
+    { class: "activity-meta" },
+    ...[first ? h("span", {}, first) : null, ...parts]
+      .filter(Boolean)
+      .flatMap((p, i) => (i ? [h("span", { class: "sep", "aria-hidden": "true" }, "·"), p] : [p])),
+  );
+
+/** Event `e`'s action as a button, if it has one. */
+function actionButton(e) {
+  const action = e.action && activity.actions[e.action.type];
+  if (!action || action.hidden?.(e.action, e)) return null;
+  const busy = !!action.disabled?.(e.action, e);
+  return h(
+    "button",
+    {
+      type: "button",
+      disabled: busy,
+      title: action.title ?? "",
+      onclick: () => action.run(e.action, e)?.catch?.(() => {}),
+    },
+    busy && action.busyLabel ? action.busyLabel : action.label,
+  );
+}
+
+/** When event `e` happened: how long ago if it was today, else the time of
+ * day (its day is the heading above it). */
+function when(e) {
+  const date = new Date(e.time);
+  const today = dayOf(Date.now()) === dayOf(e.time);
+  return h(
+    "time",
+    { class: "activity-time", datetime: e.time, title: date.toLocaleString(lang) },
+    today ? ago(e.time) : date.toLocaleTimeString(lang, { hour: "numeric", minute: "2-digit" }),
+  );
+}
+
+/** How event `e` went, for its mark: details without a summary of their own
+ * are warnings. */
+const outcome = (e) => (e.failed ? "failed" : e.details.length && !e.summary ? "warned" : "done");
+
+/** Event `e`'s row, with `more` like it folded in under it. */
+function eventRow(e, more = []) {
+  const status = outcome(e);
+  const classes = ["activity-event", status];
+  if (e.unseen || more.some((m) => m.unseen)) classes.push("unseen");
   const count = e.details.length;
   return h(
     "li",
     { class: classes.join(" "), "data-kind": e.kind },
+    mark(status),
     h(
       "div",
-      { class: "row activity-line" },
-      h("span", { class: "activity-kind badge" }, t("activity-kind", { kind: e.kind })),
-      h("span", { class: "activity-message" }, e.message),
-      ...buttons(e),
+      { class: "activity-body" },
+      h("div", { class: "activity-line" }, h("span", { class: "activity-message" }, e.message), actionButton(e)),
+      metaLine(t("activity-kind", { kind: e.kind }), about(e)),
+      count
+        ? h(
+            "details",
+            { class: "activity-details", open: e.unseen },
+            h("summary", {}, e.summary ?? t("activity-warnings", { count })),
+            h("ul", { class: "warnings" }, ...e.details.map(detailRow)),
+          )
+        : null,
+      more.length
+        ? h(
+            "details",
+            { class: "activity-details" },
+            h("summary", {}, t("activity-more-alike", { count: more.length })),
+            h("ul", { class: "warnings" }, ...more.map((m) => h("li", {}, m.message))),
+          )
+        : null,
     ),
-    h(
-      "small",
-      { class: "muted activity-meta" },
-      place ? `${place} · ` : "",
-      h("time", { datetime: e.time, title: new Date(e.time).toLocaleString(lang) }, ago(e.time)),
-    ),
-    count
-      ? h(
-          "details",
-          { class: "activity-details", open: e.unseen },
-          h("summary", {}, e.summary ?? t("activity-warnings", { count })),
-          h("ul", { class: "warnings" }, ...e.details.map(detailRow)),
-        )
-      : null,
+    when(e),
   );
 }
 
@@ -497,34 +537,35 @@ function problemRow(p) {
         "aria-label": t("activity-dismiss"),
         onclick: () => p.dismiss(),
       },
-      "\u00d7",
+      "×",
     );
+  const buttons = [p.buttons?.() ?? []].flat().filter(Boolean);
   const li = h(
     "li",
-    { class: `activity-problem ${p.severity}`, "data-kind": p.kind ?? "", "data-profile": p.profile ?? "" },
+    { class: "activity-problem", "data-severity": p.severity, "data-kind": p.kind ?? "", "data-profile": p.profile ?? "" },
+    mark(p.severity),
     h(
       "div",
-      { class: "row activity-line" },
-      h("span", { class: "activity-message" }, p.message),
-      ...[p.buttons?.() ?? []].flat().filter(Boolean),
-      dismiss,
+      { class: "activity-body" },
+      h("div", { class: "activity-line" }, h("span", { class: "activity-message" }, p.message), dismiss),
+      mods.length
+        ? h(
+            "div",
+            { class: "activity-mods" },
+            ...mods.flatMap((name, i) => [
+              i ? ", " : "",
+              !here
+                ? name
+                : h(
+                    "button",
+                    { type: "button", class: "link", title: t("activity-show-mod", { mod: name }), onclick: () => goToMod(name) },
+                    name,
+                  ),
+            ]),
+          )
+        : null,
+      buttons.length ? h("div", { class: "row activity-actions" }, ...buttons) : null,
     ),
-    mods.length
-      ? h(
-          "small",
-          { class: "activity-mods" },
-          ...mods.flatMap((name, i) => [
-            i ? ", " : "",
-            !here
-              ? name
-              : h(
-                  "button",
-                  { type: "button", class: "link", title: t("activity-show-mod", { mod: name }), onclick: () => goToMod(name) },
-                  name,
-                ),
-          ]),
-        )
-      : null,
   );
   problemMods.set(li, mods);
   return li;
@@ -582,7 +623,7 @@ function groupRow([id, list]) {
       "div",
       { class: "row activity-group-header" },
       h("h4", {}, name),
-      game && state.game !== game.id ? h("small", { class: "muted" }, game.name) : null,
+      game && state.game !== game.id ? h("span", { class: "muted" }, game.name) : null,
       open,
     ),
     h("ul", { class: "activity-problems-list" }, ...list.map(problemRow)),
@@ -593,27 +634,94 @@ function renderProblems() {
   const list = problems();
   $("#activity-problems").replaceChildren(...(scope() ? groups(list).map(groupRow) : list.map(problemRow)));
   $("#activity-needs").hidden = !list.length && $("#downloads-waiting").hidden;
+  const count = $("#activity-needs-count");
+  count.textContent = list.length ? list.length.toLocaleString(lang) : "";
+  count.hidden = !list.length;
+  count.title = t("activity-needs-count-title", { count: list.length });
+  count.classList.toggle("error", list.some((p) => p.severity === "error"));
   const all = $("#activity-all");
   all.hidden = !state.profile;
   $("#activity-all-profiles").checked = showAll;
 }
 
-$("#activity-all-profiles").addEventListener("change", (e) => {
-  showAll = e.target.checked;
-  try {
-    localStorage.setItem(ALL_KEY, showAll ? "1" : "0");
-  } catch {
-    // only means it's off again next time
-  }
-  activity.changed();
-});
-
 // Recent.
+//
+// Grouped by day, newest first. Three or more events in a row that are
+// alike (the same kind, about the same thing, gone the same way, with
+// nothing more to them) fold into the first, the rest listed under it. Only
+// the latest are shown at first, with Show older for the rest.
+
+/** How many rows Recent shows at first, and how many more Show older adds. */
+const PAGE = 25;
+let showing = PAGE;
+
+/** The start of the day `time` is in, here. */
+function dayOf(time) {
+  const d = new Date(time);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+}
+
+/** A heading for the day starting at `day`. */
+function dayTitle(day) {
+  const now = new Date();
+  if (day === dayOf(now)) return t("activity-today");
+  if (day === new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).getTime()) return t("activity-yesterday");
+  const date = new Date(day);
+  return date.toLocaleDateString(lang, {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+  });
+}
+
+/** Whether `a` and `b` could fold into one row. */
+const alike = (a, b) =>
+  a.kind === b.kind &&
+  a.profile === b.profile &&
+  a.game === b.game &&
+  a.failed === b.failed &&
+  !a.details.length &&
+  !b.details.length &&
+  !a.action &&
+  !b.action &&
+  dayOf(a.time) === dayOf(b.time);
+
+/** Events `list` as rows: each `[event, more]`, `more` being those folded
+ * into it. */
+function fold(list) {
+  const runs = [];
+  for (const e of list) {
+    const run = runs.at(-1);
+    if (run && alike(run[0], e)) run.push(e);
+    else runs.push([e]);
+  }
+  return runs.flatMap((run) => (run.length >= 3 ? [[run[0], run.slice(1)]] : run.map((e) => [e, []])));
+}
 
 function renderEvents() {
   const all = recent();
   const shown = filter === "failed" ? all.filter((e) => e.failed) : all;
-  $("#activity-events").replaceChildren(...shown.map(eventRow));
+  const rows = fold(shown);
+  const days = new Map();
+  for (const row of rows.slice(0, showing)) {
+    const day = dayOf(row[0].time);
+    if (!days.has(day)) days.set(day, []);
+    days.get(day).push(row);
+  }
+  $("#activity-events").replaceChildren(
+    ...[...days].map(([day, list]) =>
+      h(
+        "li",
+        { class: "activity-day" },
+        h("h4", { class: "activity-day-title" }, dayTitle(day)),
+        h("ul", { class: "activity-day-events" }, ...list.map(([e, more]) => eventRow(e, more))),
+      ),
+    ),
+  );
+  const older = $("#activity-older");
+  older.hidden = rows.length <= showing;
+  older.textContent = t("activity-show-older", { count: rows.length - showing });
   const empty = $("#activity-empty");
   empty.hidden = shown.length > 0;
   empty.textContent =
@@ -623,6 +731,11 @@ function renderEvents() {
   $("#activity-clear").hidden = !all.length;
   $("#activity-filter").hidden = !all.length;
 }
+
+$("#activity-older").addEventListener("click", () => {
+  showing += PAGE;
+  renderEvents();
+});
 
 for (const tab of $("#activity-filter").querySelectorAll("[data-filter]")) {
   tab.addEventListener("click", () => {

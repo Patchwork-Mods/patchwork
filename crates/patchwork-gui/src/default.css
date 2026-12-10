@@ -3472,49 +3472,226 @@ body.mod-settings-shown .mod-row .mod-settings[hidden] {
   color: var(--pw-danger);
 }
 
-/* The Activity page: downloads waiting and running, then what's happened,
-   newest first. The page scrolls, not each list. */
+/* The Activity page (see activity.js): Needs you, Downloading and Recent,
+   each a section with a clear heading and room around it. Colour is kept to
+   each entry's mark (.activity-mark), so a page of failures isn't a wall of
+   red text. The page scrolls, not each list. */
 #activity-dialog .downloads {
   max-height: none;
 }
 
-.activity-section h3,
+#activity-dialog > form {
+  gap: 36px;
+}
+
+#activity-dialog .settings-title h2 {
+  font-size: 22px;
+}
+
+#activity-dialog .settings-title {
+  align-items: center;
+}
+
+#activity-dialog .settings-title .back {
+  align-self: center;
+}
+
+.activity-section {
+  gap: 14px;
+}
+
+.activity-section-header {
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--pw-border);
+}
+
+.activity-section h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
 .activity-section h4 {
   margin: 0;
 }
 
-/* Needs you: what's wrong now, coloured by how much it matters. */
+.activity-section-count {
+  min-width: 22px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: var(--pw-warning);
+  color: var(--pw-bg);
+}
+
+.activity-section-count.error {
+  background: var(--pw-danger);
+  color: var(--pw-danger-text);
+}
+
+/* An entry: its mark, what it says with what it's about under it, and (in
+   Recent) when, at the right. */
+.activity-event,
+.activity-problem {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  column-gap: 12px;
+  align-items: start;
+  padding: 12px 14px;
+}
+
+.activity-mark {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--pw-muted);
+  border: 1px solid var(--pw-border);
+}
+
+.activity-mark:is(.failed, .error) {
+  color: var(--pw-danger);
+  border-color: currentColor;
+  background: color-mix(in srgb, var(--pw-danger) 14%, transparent);
+}
+
+.activity-mark:is(.warned, .warning) {
+  color: var(--pw-warning);
+  border-color: currentColor;
+  background: color-mix(in srgb, var(--pw-warning) 14%, transparent);
+}
+
+.activity-mark.notice {
+  color: var(--pw-accent);
+  border-color: currentColor;
+}
+
+.activity-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.activity-line {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+/* Paths and errors can be long and unbroken. */
+.activity-message {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.activity-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--pw-muted);
+}
+
+/* The profile it's about, as a link that doesn't shout on every row. */
+.activity-meta .link {
+  font-size: inherit;
+  color: var(--pw-text);
+  text-decoration-color: var(--pw-border);
+  text-underline-offset: 2px;
+}
+
+.activity-meta .link:hover {
+  text-decoration-color: currentColor;
+}
+
+.activity-time {
+  font-size: 12px;
+  color: var(--pw-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  padding-top: 2px;
+}
+
+.activity-details {
+  margin-top: 2px;
+}
+
+.activity-details summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--pw-muted);
+}
+
+.activity-details ul {
+  margin-top: 6px;
+  padding-left: 12px;
+  border-left: 2px solid var(--pw-border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.activity-details li {
+  overflow-wrap: anywhere;
+}
+
+/* What's in the details is said by the mark; only a line that failed among
+   ones that didn't stands out. */
+#activity-dialog .activity-details .warnings li {
+  color: inherit;
+}
+
+#activity-dialog .activity-details .warnings li.failed {
+  color: var(--pw-danger);
+}
+
+/* Needs you: a panel of its own, as it's what matters most here. */
 .activity-problems-list {
   list-style: none;
   margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
+  border: 1px solid var(--pw-border);
+  border-radius: var(--pw-radius);
+  background: var(--pw-surface);
 }
 
 .activity-problems-list:empty {
   display: none;
 }
 
+.activity-problem + .activity-problem {
+  border-top: 1px solid var(--pw-border);
+}
+
 .activity-problem {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px 10px;
-  border-left: 3px solid var(--pw-warning);
-  border-bottom: 1px solid var(--pw-border);
+  grid-template-columns: 22px minmax(0, 1fr);
 }
 
-.activity-problem.error {
-  border-left-color: var(--pw-danger);
+.activity-problem .activity-message {
+  font-weight: 500;
 }
 
-.activity-problem.error .activity-message {
-  color: var(--pw-danger);
-}
-
-.activity-problem.notice {
-  border-left-color: var(--pw-accent);
+.activity-actions {
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
 }
 
 /* Brought into view from a mod's ⚠. */
@@ -3547,14 +3724,16 @@ body.mod-settings-shown .mod-row .mod-settings[hidden] {
   color: var(--pw-muted);
 }
 
+#activity-problems:has(> .activity-group) {
+  border: none;
+  background: none;
+  gap: 20px;
+}
+
 .activity-group {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-}
-
-.activity-group + .activity-group {
-  margin-top: 12px;
+  gap: 8px;
 }
 
 .activity-group-header {
@@ -3562,16 +3741,17 @@ body.mod-settings-shown .mod-row .mod-settings[hidden] {
   gap: 8px;
 }
 
+.activity-group-header h4 {
+  font-size: 15px;
+}
+
 .activity-recent-header h3 {
   margin-right: auto;
 }
 
-.activity-details .failed {
-  color: var(--pw-danger);
-  overflow-wrap: anywhere;
-}
-
-.activity-events {
+/* Recent: a list per day, under its day. */
+.activity-events,
+.activity-day-events {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -3579,53 +3759,32 @@ body.mod-settings-shown .mod-row .mod-settings[hidden] {
   flex-direction: column;
 }
 
+.activity-events {
+  gap: 22px;
+}
+
+.activity-day-title {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--pw-muted);
+}
+
 .activity-event {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px 10px;
-  border-left: 3px solid transparent;
-  border-bottom: 1px solid var(--pw-border);
+  border-radius: var(--pw-radius);
 }
 
-.activity-event.warned {
-  border-left-color: var(--pw-warning);
-}
-
-.activity-event.failed {
-  border-left-color: var(--pw-danger);
+.activity-event + .activity-event {
+  margin-top: 2px;
 }
 
 /* News when the page was opened. */
 .activity-event.unseen {
-  background: color-mix(in srgb, var(--pw-accent) 8%, transparent);
+  background: color-mix(in srgb, var(--pw-accent) 9%, transparent);
 }
 
-.activity-line {
-  align-items: baseline;
-  gap: 8px;
-}
-
-.activity-message {
-  flex: 1;
-}
-
-.activity-event.failed .activity-message {
-  color: var(--pw-danger);
-}
-
-.activity-kind {
-  flex: none;
-}
-
-.activity-meta {
-  font-size: 11px;
-}
-
-.activity-details summary {
-  cursor: pointer;
-  font-size: 12px;
-  color: var(--pw-muted);
+.activity-older {
+  align-self: center;
 }
 
 #game-log-dialog {

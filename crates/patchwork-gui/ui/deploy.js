@@ -1,6 +1,7 @@
 // Deploying the profile, updating its mods, and progress from main.rs.
 
 import {
+  activity,
   fixPreviews,
   gameInfo,
   invoke,
@@ -361,6 +362,9 @@ listen("patchwork://event", ({ payload: e }) => {
     case "applying":
       return status(t(e.op === "remove" ? "event-removing" : "event-deploying", { path: e.dst }));
     case "warning":
-      return status(e.message, true);
+      // kept as a warning, not an error: a deploy's are in its outcome too,
+      // which takes their place in Activity (see activity.js)
+      status(e.message, true, { record: false });
+      return activity.event({ kind: "warning", message: e.message });
   }
 });

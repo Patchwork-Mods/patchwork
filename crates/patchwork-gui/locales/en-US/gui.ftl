@@ -1354,6 +1354,12 @@ activity-all =
     .title = Show every profile's problems, not just this one's
 activity-all-label = Show all profiles
 activity-needs = Needs you
+# How many problems there are, by Needs you.
+activity-needs-count-title =
+    { $count ->
+        [one] 1 problem
+       *[other] { $count } problems
+    }
 activity-browser-downloads = Download from the browser
 activity-browser-downloads-hint = Their site only lets you start these downloads yourself.
 activity-browser-step-open = <b>Open page</b> → click <b>Mod Manager Download</b>
@@ -1409,6 +1415,19 @@ activity-filter-all = All
 activity-filter-failed = Failed
 activity-clear = Clear
     .title = Forget everything listed here; downloaded mods stay downloaded
+activity-today = Today
+activity-yesterday = Yesterday
+# Under an entry in Recent, for others just like it that are folded into it.
+activity-more-alike =
+    { $count ->
+        [one] 1 more like this
+       *[other] { $count } more like this
+    }
+activity-show-older =
+    { $count ->
+        [one] Show 1 older
+       *[other] Show { $count } older
+    }
 activity-empty = Nothing's happened yet. Deploys, syncs, downloads, and anything that goes wrong show up here.
 activity-empty-failed = Nothing's gone wrong.
 activity-check-failed = Couldn't check for problems: { $error }
@@ -1427,6 +1446,7 @@ activity-kind =
         [game] Game
         [error] Error
         [download] Download
+        [warning] Warning
        *[other] { $kind }
     }
 activity-open = Open
