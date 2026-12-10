@@ -76,7 +76,7 @@ pub(crate) async fn launch(pw: &Patchwork, explicit: &Option<String>, args: Laun
             finish(pw, &plan, false)?;
         }
     }
-    if pw.needs_provisioning(&profile)? {
+    if pw.provision_due(&profile).await? {
         if dry_run {
             println!(
                 "would set the game up in {}'s instance first",
@@ -152,5 +152,11 @@ async fn set_up(pw: &Patchwork, profile: &ProfileRef, loaded: &Profile) -> Resul
         ),
     };
     println!("set up {} with {}: {fetched}", loaded.label(), done.setup);
+    for moved in &done.moved {
+        println!(
+            "  {} (auto) went from {} to {}",
+            moved.name, moved.from, moved.to
+        );
+    }
     Ok(())
 }

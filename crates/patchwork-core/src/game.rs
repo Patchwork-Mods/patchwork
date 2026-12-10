@@ -421,6 +421,13 @@ impl TryFrom<BTreeMap<String, EnvAxis>> for EnvDefs {
                     "env `{id}` depends on `{other}`, which isn't another of the game's axes"
                 ));
             }
+            if let Some(with) = &axis.with
+                && (!axes.contains_key(with) || with == id)
+            {
+                return Err(format!(
+                    "env `{id}` is shown with `{with}`, which isn't another of the game's axes"
+                ));
+            }
             if let Some(default) = &axis.default
                 && !axis.choices.is_empty()
                 && axis.choice(default).is_none()
@@ -453,6 +460,11 @@ pub struct EnvAxis {
     /// mod loader's own version.
     #[serde(default = "yes", skip_serializing_if = "is_yes")]
     pub summary: bool,
+    /// Another axis whose value this one's is shown after in that line,
+    /// rather than by itself, like a mod loader's own version after the
+    /// loader ("fabric 0.16.9").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub with: Option<String>,
     /// Other axes whose pick this one only makes sense with, like a mod
     /// loader's own version, which is a version of the loader that's
     /// picked for the game version that's picked. Picking something else

@@ -68,6 +68,20 @@ pub trait Provisioner: Send + Sync {
         let _ = (ctx, axis);
         Ok(None)
     }
+
+    /// What a new profile starts with for the `[env]` axis `axis`, if it
+    /// has to be picked for the game to be set up (one
+    /// [`Provisioner::default_value`] says nothing for), given what
+    /// `ctx.env` picks for the others: Minecraft's latest release, say.
+    /// `None` leaves it for the user to pick.
+    async fn initial_value(
+        &self,
+        ctx: &ProvisionContext<'_>,
+        axis: &str,
+    ) -> Result<Option<String>> {
+        let _ = (ctx, axis);
+        Ok(None)
+    }
 }
 
 /// A value an `[env]` axis can be given, from [`Provisioner::env_values`].

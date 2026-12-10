@@ -28,57 +28,120 @@ const saving = autosave(page);
 /** A runner setting under a name of its own, apart from the env axes. */
 const runnerSetting = (setting) => ({ ...setting, key: `runner-${setting.key}` });
 
+/** core's EnvDefs::VERSION: the axis that's the game's own version. */
+const VERSION = "version";
+
 /**
- * A short line on what profile `p` runs with, for under its name, like
- * "fabric · 1.21.1". Values the game picks by default, and axes the game
- * keeps out of it (`summary = false`), are left out.
+ * A short line on what profile `p` runs on, for under its name, like
+ * "1.21.1 · fabric 0.16.9": what each axis is now, whether picked or left
+ * to Auto, the game's version first. Axes the game keeps out of it
+ * (`summary = false`) are left out, and ones shown `with` another come
+ * after it. A version it has to pick and hasn't says so.
  */
 export function setupSummary(p) {
-  return p.setup.env
-    .filter((a) => a.picked && a.summary)
-    .map((a) => a.picked)
+  const env = p.setup.env;
+  const shown = env.filter((a) => a.summary && !a.with && (a.current || !a.auto));
+  shown.sort((a, b) => (b.id === VERSION) - (a.id === VERSION));
+  return shown
+    .map((a) =>
+      a.current
+        ? [a.current, ...env.filter((w) => w.with === a.id && w.current).map((w) => w.current)].join(" ")
+        : t("profile-meta-env-unpicked", { axis: a.name }),
+    )
     .join(" · ");
 }
 
-/** The id of the datalist suggesting values for env axis `axis`. */
-const valuesId = (axis) => `profile-env-${axis.id}-values`;
+/** The value Option… in an axis's list stands for: typing one that isn't listed. */
+const OTHER = "\u0000other";
 
 /**
- * The select or text field for one env axis, named after its id. A text
- * field can be typed in or picked from what patchwork can set up (Minecraft
- * versions, say), once loadValues() fills its list in.
+ * What the Auto option of `axis` says: what it's on now, and what it'd
+ * move to the next time it's set up (`next`, from `profile_env_auto`) if
+ * that's something else. Where it's picked, what it's on is the pick, so
+ * only what Auto would be is said.
  */
-function axisField(axis) {
-  const id = `profile-env-${axis.id}`;
-  if (axis.choices.length) {
-    const select = h(
-      "select",
-      { id, name: axis.id },
-      h("option", { value: "" }, axis.default ? t("setting-default-value", { value: axis.default }) : t("setting-default")),
-      ...axis.choices.map((c) => h("option", { value: c, selected: c === axis.picked }, c)),
-    );
-    return h("div", { class: "field" }, h("label", { for: id }, axis.name), select);
+function autoLabel(axis, next) {
+  const now = axis.picked ? null : axis.current;
+  if (now && next && next !== now) return t("profile-settings-env-auto-next", { value: now, next });
+  const value = now ?? next ?? axis.default;
+  return value ? t("profile-settings-env-auto-is", { value }) : t("profile-settings-env-auto");
+}
+
+/** What a value of an axis is called in its list, with its note ("latest") and how many mods are ready for it. */
+function valueLabel(value, note, counts) {
+  if (counts) {
+    return note
+      ? t("profile-settings-value-note-ready", { value, note, ...counts })
+      : t("profile-settings-choice-ready", { value, ...counts });
   }
-  const input = h("input", {
-    id,
-    name: axis.id,
-    list: valuesId(axis),
-    autocomplete: "off",
-    spellcheck: "false",
-    // core's EnvDefs::VERSION, which stands in for the version found
-    placeholder: axis.default ?? t(axis.id === "version" ? "profile-settings-env-installed" : "profile-settings-env-none"),
-  });
-  // what's saved goes in as defaultValue (see autosave.js)
-  input.defaultValue = axis.picked ?? "";
-  return h("div", { class: "field" }, h("label", { for: id }, axis.name), input, h("datalist", { id: valuesId(axis) }));
+  return note ? t("profile-settings-value-note", { value, note }) : value;
 }
 
 /**
- * What's been looked up for each text axis since the tab was filled in for
- * another profile, by
- * profile, axis and the picks it was looked up with, as promises.
+ * The options of `axis`'s list: Auto (or, where it can't be left to Auto,
+ * a prompt to pick one while nothing is), then `list` (its values, as
+ * `{ value, note }`), with the pick kept in if it isn't among them, then
+ * Other… for one that isn't listed, for axes without choices of their own.
+ */
+function axisOptions(axis, list, next) {
+  const options = [];
+  if (axis.auto) options.push(h("option", { value: "" }, autoLabel(axis, next)));
+  else if (!axis.picked) options.push(h("option", { value: "", disabled: true }, t("profile-settings-env-pick")));
+  const values = list ?? [];
+  for (const v of values) {
+    options.push(h("option", { value: v.value, "data-note": v.note ?? null }, valueLabel(v.value, v.note)));
+  }
+  if (axis.picked && !values.some((v) => v.value === axis.picked)) {
+    options.push(h("option", { value: axis.picked }, axis.picked));
+  }
+  if (!axis.choices.length) options.push(h("option", { value: OTHER }, t("profile-settings-env-other")));
+  return options;
+}
+
+/**
+ * The list for one env axis, named after its id: Auto (what it is now),
+ * then what it can be. Axes without choices of their own (versions) are
+ * filled in with what patchwork can set up once loadValues() has looked
+ * them up, and Other… gives a box to type one in.
+ */
+function axisField(axis) {
+  const id = `profile-env-${axis.id}`;
+  const list = axis.choices.length ? axis.choices.map((value) => ({ value })) : null;
+  const select = h("select", { id, name: axis.id }, ...axisOptions(axis, list, null));
+  select.value = axis.picked ?? "";
+  return h("div", { class: "field" }, h("label", { for: id }, axis.name), select);
+}
+
+/** A box to type a value of `axis` in, in place of its list (see OTHER). */
+function otherField(axis, select) {
+  const input = h("input", {
+    id: select.id,
+    name: axis.id,
+    autocomplete: "off",
+    spellcheck: "false",
+    placeholder: t("profile-settings-env-other-placeholder"),
+  });
+  // what's saved goes in as defaultValue (see autosave.js)
+  input.defaultValue = axis.picked ?? "";
+  input.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation();
+    input.replaceWith(select);
+    select.value = axis.picked ?? "";
+    select.focus();
+  });
+  return input;
+}
+
+/**
+ * What's been looked up for each axis without choices since the tab was
+ * filled in for another profile, by profile, axis and the picks it was
+ * looked up with, as promises; and what Auto would move to, by profile
+ * and picks.
  */
 const values = new Map();
+const autos = new Map();
 
 /**
  * How ready profiles' mods are for each value of their axes (from
@@ -87,34 +150,53 @@ const values = new Map();
  */
 const readiness = new Map();
 
+/** `invoke(command, args)`, once per `key` in `cache`; null if it fails (offline, say), to try again next time. */
+function lookUp(cache, key, command, args) {
+  if (!cache.has(key)) {
+    cache.set(
+      key,
+      invoke(command, args).catch(() => {
+        cache.delete(key);
+        return null;
+      }),
+    );
+  }
+  return cache.get(key);
+}
+
+/** The select for `axis` of the open profile, if it's showing one. */
+const selectOf = (axis) => {
+  const field = form.elements[axis.id];
+  return field?.matches?.("select") ? field : null;
+};
+
 /**
- * Fills in the lists of values to pick for profile `p`'s text axes, then
- * says next to each value of every axis how many of its mods are ready for
- * it.
+ * Fills in the lists of values to pick for profile `p`'s axes without
+ * choices, and what Auto would move to, then says next to each value of
+ * every axis how many of its mods are ready for it.
  */
 function loadValues(p) {
   const picks = JSON.stringify(p.setup.env.map((a) => [a.id, a.picked]));
+  const auto = p.setup.env.some((a) => a.auto && !a.picked)
+    ? lookUp(autos, `${p.id}\n${picks}`, "profile_env_auto", { id: p.id })
+    : Promise.resolve(null);
   const lists = p.setup.env.map((axis) => {
     if (axis.choices.length) return Promise.resolve(axis.choices.map((value) => ({ value })));
     const key = `${p.id}\n${axis.id}\n${picks}`;
-    if (!values.has(key)) {
-      values.set(
-        key,
-        invoke("profile_env_values", { id: p.id, axis: axis.id }).catch(() => {
-          values.delete(key); // offline, say; try again next time
-          return null;
-        }),
-      );
-    }
-    return values.get(key).then((list) => {
-      const datalist = document.getElementById(valuesId(axis));
-      if (list && datalist && state.profile?.id === p.id) {
-        datalist.replaceChildren(...list.map((v) => h("option", { value: v.value, label: v.note ?? null })));
-      }
-      return list;
-    });
+    return lookUp(values, key, "profile_env_values", { id: p.id, axis: axis.id });
   });
-  Promise.all(lists).then((found) => loadReadiness(p, picks, found));
+  const fillIn = async (axis, i) => {
+    const [list, next] = await Promise.all([lists[i], auto]);
+    const select = selectOf(axis);
+    if (!select || state.profile?.id !== p.id || (!list && !next?.[axis.id])) return;
+    // what's showing may be a choice that's still being saved
+    const showing = select.value;
+    select.replaceChildren(...axisOptions(axis, list, next?.[axis.id]));
+    select.value = showing;
+  };
+  Promise.all(p.setup.env.map(fillIn)).then(async () =>
+    loadReadiness(p, picks, await Promise.all(lists)),
+  );
 }
 
 /**
@@ -130,45 +212,20 @@ async function loadReadiness(p, picks, lists) {
   if (!Object.keys(candidates).length || !p.mods.some((m) => m.enabled)) return;
   const on = p.mods.filter((m) => m.enabled).map((m) => m.name);
   const key = JSON.stringify([p.id, picks, on, candidates]);
-  if (!readiness.has(key)) {
-    readiness.set(
-      key,
-      invoke("profile_env_readiness", { id: p.id, candidates }).catch(() => {
-        readiness.delete(key);
-        return null;
-      }),
-    );
-  }
-  const found = await readiness.get(key);
+  const found = await lookUp(readiness, key, "profile_env_readiness", { id: p.id, candidates });
   if (!found || state.profile?.id !== p.id) return;
-  p.setup.env.forEach((axis, i) => {
+  for (const axis of p.setup.env) {
     const byValue = found[axis.id];
-    if (!byValue) return;
+    if (!byValue) continue;
     const known = (r) => r.ready + r.unfit.length;
     // where every value has everything ready, it says nothing
-    if (!Object.values(byValue).some((r) => r.ready < known(r))) return;
-    const ready = (value) => {
-      const r = byValue[value];
-      return r && known(r) ? { ready: r.ready, total: known(r) } : null;
-    };
-    if (axis.choices.length) {
-      const select = form.elements[axis.id];
-      for (const option of select?.options ?? []) {
-        const counts = option.value && ready(option.value);
-        if (counts) option.textContent = t("profile-settings-choice-ready", { value: option.value, ...counts });
-      }
-      return;
+    if (!Object.values(byValue).some((r) => r.ready < known(r))) continue;
+    for (const option of selectOf(axis)?.options ?? []) {
+      const r = byValue[option.value];
+      if (!r || !known(r)) continue;
+      option.textContent = valueLabel(option.value, option.dataset.note, { ready: r.ready, total: known(r) });
     }
-    const datalist = document.getElementById(valuesId(axis));
-    lists[i].forEach((v, n) => {
-      const counts = ready(v.value);
-      const option = datalist?.children[n];
-      if (!counts || option?.value !== v.value) return;
-      option.label = v.note
-        ? t("profile-settings-value-note-ready", { note: v.note, ...counts })
-        : t("profile-settings-value-ready", counts);
-    });
-  });
+  }
 }
 
 /** The instance select's value for how profile `p` is set: "" for the game's default. */
@@ -383,15 +440,6 @@ async function switchCopy(p, picks, actions, backup) {
   status(t("switch-copied", { name, profile: p.name }));
 }
 
-// Picking one of a text axis's values saves it at once, as a select would;
-// typing saves on Enter or leaving the field.
-form.addEventListener("input", (e) => {
-  const field = e.target;
-  if (!field.list || !state.profile?.setup.env.some((a) => a.id === field.name)) return;
-  const picked = !e.inputType || e.inputType === "insertReplacementText";
-  if (picked) field.dispatchEvent(new Event("change", { bubbles: true }));
-});
-
 // Deploy location saves as it changes, which can be refused (while it's
 // deployed); so do the picks, which can take a while, as relocking for
 // them can mean downloading.
@@ -440,10 +488,22 @@ saving.watch(form, (field) => {
   }
   const axis = p.setup.env.find((a) => a.id === field.name);
   if (!axis) return false;
+  // Other… gives a box to type a version in, which saves on Enter or
+  // leaving it
+  if (field.value === OTHER) {
+    const input = otherField(axis, field);
+    field.replaceWith(input);
+    input.focus();
+    return false;
+  }
   return saving.change(saving.labelOf(field), async () => {
     const before = state.profile.setup.env.find((a) => a.id === axis.id)?.picked ?? null;
     const value = field.value.trim() || null;
-    if (value === before) return null;
+    // one that can't be left to Auto stays as it is
+    if (value === before || (!value && !axis.auto)) {
+      resetField(field, before);
+      return null;
+    }
     try {
       const saved = await switchAxis(state.profile, axis.id, value);
       if (!saved && state.profile?.id === id) resetField(field, before);

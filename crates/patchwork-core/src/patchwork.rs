@@ -4865,7 +4865,7 @@ pub use instances::{InstanceContents, ProfileRunner};
 pub use keep::{AvailableUpdate, FoundUpdates, UpdateFailure};
 pub use lists::ListInfo;
 pub use options::{ModOptionsInfo, ModOptionsView};
-pub use provision::Provisioned;
+pub use provision::{EnvMove, Provisioned};
 pub use relocate::{DataMove, Movable, MoveProgress};
 pub use sync::{Applied as SyncApplied, ProfileChange};
 

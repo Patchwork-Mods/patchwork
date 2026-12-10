@@ -359,6 +359,10 @@ play-option-default = default
 play-launch-settings = Launch settings…
 play-last-log = Last game log…
 play-starting = Starting the game…
+# In Activity, when starting a profile set its game up again because
+# something it leaves to Auto moved on: $axis is its name, like "Mod
+# loader version".
+play-env-moved = { $profile } now runs { $axis } { $to } (Auto, was { $from })
 # The game stopped on its own, with an error: how long it ran, and its exit status.
 play-exited-seconds =
     { $seconds ->
@@ -388,6 +392,9 @@ game-path-found =
 profile-default-name = Default
 no-profile-title = No profiles for { $game } yet
 # Under the profile's name; more about it may follow, after a ·.
+# In the line under a profile's name, for one that has to pick $axis (like
+# "Minecraft version") and hasn't.
+profile-meta-env-unpicked = { $axis } not picked
 profile-meta-enabled =
     { $count ->
         [one] { $enabled } of 1 mod enabled
@@ -1198,15 +1205,25 @@ profile-settings-instance-note = Only on this computer. Undeploy first to change
 # Replaced by what runs the game, like Proton.
 profile-settings-runner = Starting it
 profile-settings-runner-note = Only on this computer, and only for this profile. Left empty, it's what the game's settings say.
-# Left empty, an env axis (like the game's version) is the installed game's.
-profile-settings-env-installed = The installed game's
-profile-settings-env-none = Not picked
+# The first entry in the list of an env axis (the game's version, the mod
+# loader, its version), for leaving it to patchwork, as a mod's version
+# list has Auto: what it's on now ($value), and where it'd move the next
+# time the game's set up ($next), if that's newer.
+profile-settings-env-auto = Auto
+profile-settings-env-auto-is = Auto ({ $value })
+profile-settings-env-auto-next = Auto ({ $value }, { $next } next time it's started)
+# In place of Auto, for one that has to be picked (the game's version,
+# where patchwork sets the game up), while it isn't.
+profile-settings-env-pick = Pick one
+# The last entry, for typing a version that isn't listed.
+profile-settings-env-other = Other…
+profile-settings-env-other-placeholder = Type a version, then press Enter
+# A value in the list with a word on it ($note), like "latest".
+profile-settings-value-note = { $value } ({ $note })
 # How many of a profile's mods (those turned on, whose source can tell)
 # have a version for a game version or mod loader it could switch to,
-# shown next to it in the list to pick from. $note is a word on the value,
-# like "latest".
-profile-settings-value-ready = { $ready }/{ $total } mods ready
-profile-settings-value-note-ready = { $note }, { $ready }/{ $total } mods ready
+# shown next to it in the list to pick from.
+profile-settings-value-note-ready = { $value } ({ $note }, { $ready }/{ $total } mods ready)
 profile-settings-choice-ready = { $value } ({ $ready }/{ $total } mods ready)
 profile-settings-instance-default =
     { $own ->
@@ -2524,7 +2541,7 @@ undo-too-old = That change is too old to undo now
 switch-title = Switch { $profile }?
 # One line per thing that changes, like "Minecraft version: 1.20.1 → 1.21.4".
 switch-axis = { $axis }: { $from } → { $to }
-switch-not-picked = not picked
+switch-not-picked = Auto
 switch-checking = Checking which mods fit…
 switch-same = { $count ->
     [one] One mod stays as it is.

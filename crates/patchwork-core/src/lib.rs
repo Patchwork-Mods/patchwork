@@ -77,7 +77,7 @@ use std::time::Duration;
 pub use error::{Error, Result};
 pub use patchwork::{
     AvailableUpdate, Builder, Captured, Change, Checkpoint, ConfigFileInfo, ConfigSet, ConfigView,
-    Copied, DataMove, DeployStatus, Detected, Edit, FoundPack, FoundUpdates, GameInstall,
+    Copied, DataMove, DeployStatus, Detected, Edit, EnvMove, FoundPack, FoundUpdates, GameInstall,
     GameSetupStatus, GameUpdate, HISTORY_LIMIT, HistoryEntry, ImportOptions, Imported,
     InstanceContents, KnownSummary, KnownVersions, ListInfo, Lookup, MigrationOutcome,
     MigrationPlan, ModAction, ModMigration, ModOptionsInfo, ModOptionsView, Movable, MoveProgress,

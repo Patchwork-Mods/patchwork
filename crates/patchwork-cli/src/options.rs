@@ -680,14 +680,24 @@ pub(crate) async fn env(pw: &Patchwork, explicit: &Option<String>, args: Env) ->
     if game.env.is_empty() {
         println!("{} has nothing to pick", game.name);
     }
+    let current = pw.env_current(&loaded)?;
+    // what Auto would move to is only worth a lookup if something's on it
+    let auto = match game.env.iter().any(|(id, _)| !loaded.env.contains_key(id)) {
+        true => pw.env_auto(&profile).await.unwrap_or_default(),
+        false => BTreeMap::new(),
+    };
     for (id, def) in game.env.iter() {
         if axis.as_deref().is_some_and(|a| a != id) {
             continue;
         }
-        let picked = match (loaded.env.get(id), &def.default) {
-            (Some(v), _) => v.clone(),
-            (None, Some(d)) => format!("{d} (default)"),
-            (None, None) => "not picked".to_owned(),
+        let picked = match (loaded.env.get(id), current.get(id), auto.get(id)) {
+            (Some(v), _, _) => v.clone(),
+            (None, Some(now), Some(next)) if now != next => {
+                format!("auto ({now}; {next} next time it's started)")
+            }
+            (None, Some(now), _) => format!("auto ({now})"),
+            (None, None, Some(next)) => format!("auto ({next})"),
+            (None, None, None) => "not picked".to_owned(),
         };
         println!("{} ({id}): {picked}", def.name);
         if !def.choices.is_empty() {

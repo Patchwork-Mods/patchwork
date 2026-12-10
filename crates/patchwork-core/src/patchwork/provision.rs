@@ -19,7 +19,7 @@ use crate::event::Event;
 use crate::ext::{Hook, hook_id};
 use crate::fix::Fix;
 use crate::fsutil;
-use crate::game::GameDef;
+use crate::game::{EnvDefs, GameDef};
 use crate::launch::{self, Launch as LaunchCommand};
 use crate::profile::{Profile, ProfileRef};
 use crate::provision::{EnvValue, ProvisionContext, Provisioner, RuntimeFile, Setup, Unpack};
@@ -41,6 +41,21 @@ pub struct Provisioned {
     /// How many of them weren't there yet and were downloaded.
     pub downloaded: usize,
     pub bytes: u64,
+    /// The axes the profile leaves to Auto whose value has moved on since
+    /// it was last set up: a newer stable mod loader, say.
+    pub moved: Vec<EnvMove>,
+}
+
+/// An axis left to Auto that [`Patchwork::provision`] set up with another
+/// value than last time.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvMove {
+    pub axis: String,
+    /// The axis's name, as the game's definition words it.
+    pub name: String,
+    pub from: String,
+    pub to: String,
 }
 
 /// Which setup a profile was last set up with on this machine.
@@ -52,6 +67,11 @@ struct ProvisionState {
     /// What the profile picked for the game's `[env]` then, so picking
     /// something else means setting it up again.
     env: BTreeMap<String, String>,
+    /// What it was set up with for every axis that had a value: `env`,
+    /// with what the provisioner used for the axes left to Auto. Missing
+    /// from setups made before it was kept.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    values: BTreeMap<String, String>,
 }
 
 impl Patchwork {
@@ -206,7 +226,14 @@ impl Patchwork {
             )));
         }
         let picks = game.env.picks(&loaded.env);
-        let env = GameEnv::from_picks(&picks);
+        // what's left to Auto is worked out first, so what's set up is
+        // what's recorded
+        let mut values = picks.clone();
+        values.extend(self.env_defaults(game, &loaded).await?);
+        if game.env.get(EnvDefs::VERSION).is_some() && !values.contains_key(EnvDefs::VERSION) {
+            return Err(pick_version(game, &loaded));
+        }
+        let env = GameEnv::from_picks(&values);
         let empty = toml::Table::new();
         let ctx = ProvisionContext {
             game,
@@ -216,7 +243,7 @@ impl Patchwork {
             arch: std::env::consts::ARCH,
         };
         let setup = hook.hook.plan(&ctx).await.map_err(|e| match e {
-            Error::Extension { .. } => e,
+            Error::Extension { .. } | Error::Blocked(_) => e,
             e => Error::Extension {
                 id: hook.ext.to_owned(),
                 message: tr!(
@@ -237,17 +264,27 @@ impl Patchwork {
         )
         .await?;
         fsutil::write_json(&setup_file, &setup)?;
+        let state_file = self.provision_state_file(profile);
+        let before = fsutil::read_toml::<ProvisionState>(&state_file)
+            .ok()
+            .flatten()
+            .filter(|before| before.provisioner == id);
+        let moved = before
+            .map(|before| moved_on(game, &before, &picks, &values))
+            .unwrap_or_default();
         let state = ProvisionState {
             provisioner: id.to_owned(),
             setup: setup.id.clone(),
             env: picks,
+            values,
         };
-        fsutil::write_toml(&self.provision_state_file(profile), &state)?;
+        fsutil::write_toml(&state_file, &state)?;
         Ok(Provisioned {
             setup: setup.id,
             files: setup.files.len(),
             downloaded,
             bytes,
+            moved,
         })
     }
 
@@ -282,6 +319,116 @@ impl Patchwork {
         Ok(self.can_provision(game)
             && self.uses_instance(&loaded)?
             && self.provisioned(profile)?.is_none())
+    }
+
+    /// [`Patchwork::needs_provisioning`], or whether an axis it leaves to
+    /// Auto has moved on since it was last set up (a newer stable mod
+    /// loader is out, say), so starting it sets it up again first. If
+    /// that can't be looked up (offline, say), what's set up will do.
+    pub async fn provision_due(&self, profile: &ProfileRef) -> Result<bool> {
+        if self.needs_provisioning(profile)? {
+            return Ok(true);
+        }
+        let loaded = self.load_profile(profile)?;
+        let registry = self.registry();
+        let game = &registry.game(&loaded.game)?.value;
+        if !self.can_provision(game) || !self.uses_instance(&loaded)? {
+            return Ok(false);
+        }
+        let Some(state) = fsutil::read_toml::<ProvisionState>(&self.provision_state_file(profile))?
+        else {
+            return Ok(false);
+        };
+        let Ok(auto) = self.env_defaults(game, &loaded).await else {
+            return Ok(false);
+        };
+        Ok(auto
+            .iter()
+            .any(|(axis, value)| state.values.get(axis) != Some(value)))
+    }
+
+    /// What `loaded` runs on now, for each `[env]` axis that has a value:
+    /// what it picks, or for an axis it leaves to Auto, what's there. In
+    /// its own instance, that's what it was last set up with; otherwise
+    /// it's the installed game's version, and the version of something a
+    /// game setup installed into its folder (Everest, say). An axis with no
+    /// default that nothing's set up yet is left out.
+    pub fn env_current(&self, loaded: &Profile) -> Result<BTreeMap<String, String>> {
+        let registry = self.registry();
+        let game = &registry.game(&loaded.game)?.value;
+        let picks = game.env.picks(&loaded.env);
+        let mut current = BTreeMap::new();
+        if self.can_provision(game) && self.uses_instance(loaded)? {
+            let state = fsutil::read_toml::<ProvisionState>(
+                &self.provision_state_file(&loaded.reference()),
+            )?;
+            if let Some(state) = state.filter(|s| s.env == picks) {
+                current = state.values;
+            }
+        } else {
+            current = self.installed_setup_versions(game)?;
+            if let Some(version) = self.env_of(loaded)?.and_then(|e| e.version) {
+                current.insert(EnvDefs::VERSION.to_owned(), version);
+            }
+        }
+        current.extend(picks);
+        current.retain(|axis, _| game.env.get(axis).is_some());
+        Ok(current)
+    }
+
+    /// What setting `profile` up would use for each axis it leaves to
+    /// Auto, where that's looked up rather than what's there: the newest
+    /// stable mod loader, say. Empty unless patchwork sets its game up in
+    /// the profile's own instance. It may ask the internet.
+    pub async fn env_auto(&self, profile: &ProfileRef) -> Result<BTreeMap<String, String>> {
+        let loaded = self.load_profile(profile)?;
+        let registry = self.registry();
+        let game = &registry.game(&loaded.game)?.value;
+        if !self.can_provision(game) || !self.uses_instance(&loaded)? {
+            return Ok(BTreeMap::new());
+        }
+        self.env_defaults(game, &loaded).await
+    }
+
+    /// Picks what a new profile starts with for the `[env]` axes it has to
+    /// have picked to be set up in its own instance, like Minecraft's
+    /// version (its latest release), as the provisioner suggests. Leaves
+    /// them unpicked if it can't say (offline, say): the profile's settings
+    /// ask for them then.
+    pub async fn start_env(&self, profile: &ProfileRef) -> Result<()> {
+        let mut loaded = self.load_profile(profile)?;
+        let registry = self.registry();
+        let game = &registry.game(&loaded.game)?.value;
+        let Some((_, hook)) = self.provisioner_on(game) else {
+            return Ok(());
+        };
+        if !self.uses_instance(&loaded)? {
+            return Ok(());
+        }
+        let picks = game.env.picks(&loaded.env);
+        let env = GameEnv::from_picks(&picks);
+        let empty = toml::Table::new();
+        let ctx = ProvisionContext {
+            game,
+            config: game.hook_config(hook.ext, hook.name).unwrap_or(&empty),
+            env: &env,
+            os: crate::deploy::Os::current(),
+            arch: std::env::consts::ARCH,
+        };
+        let mut changed = false;
+        for (axis, def) in game.env.iter() {
+            if picks.contains_key(axis) || !def.choices.is_empty() {
+                continue;
+            }
+            if let Ok(Some(value)) = hook.hook.initial_value(&ctx, axis).await {
+                loaded.env.insert(axis.to_owned(), value);
+                changed = true;
+            }
+        }
+        if changed {
+            self.save_profile(profile, &loaded)?;
+        }
+        Ok(())
     }
 
     /// How to start `profile`'s game in its instance, as it was last set
@@ -548,6 +695,58 @@ fn unpack_zips(runtime: &Path, to: &Path, zips: &[(&RuntimeFile, &Unpack)]) -> R
     }
     let tmp = tmp.keep();
     fs::rename(&tmp, to).at(to)
+}
+
+/// The axes `picks` leaves to Auto, as it did `before`, that are set up
+/// with something else in `values` than they were then.
+fn moved_on(
+    game: &GameDef,
+    before: &ProvisionState,
+    picks: &BTreeMap<String, String>,
+    values: &BTreeMap<String, String>,
+) -> Vec<EnvMove> {
+    values
+        .iter()
+        .filter(|(axis, _)| !picks.contains_key(*axis) && !before.env.contains_key(*axis))
+        .filter_map(|(axis, to)| {
+            let from = before.values.get(axis).filter(|from| *from != to)?;
+            // where Auto follows something picked, it moves with it
+            let def = game.env.get(axis)?;
+            if def
+                .depends
+                .iter()
+                .any(|d| before.env.get(d) != picks.get(d))
+            {
+                return None;
+            }
+            Some(EnvMove {
+                axis: axis.clone(),
+                name: game.env_name(axis).unwrap_or_else(|| def.name.clone()),
+                from: from.clone(),
+                to: to.clone(),
+            })
+        })
+        .collect()
+}
+
+/// Why `loaded` can't be set up yet: it picks no version of `game`.
+fn pick_version(game: &GameDef, loaded: &Profile) -> Error {
+    let game_name = game.name.as_str();
+    let profile = loaded.label();
+    Error::blocked(
+        tr!(
+            "provision-pick-version",
+            game = game_name,
+            profile = profile.as_str()
+        ),
+        tr!("provision-pick-version-title", game = game_name),
+        tr!(
+            "provision-pick-version-detail",
+            game = game_name,
+            profile = loaded.name.as_str()
+        ),
+        Fix::ProfileSettings,
+    )
 }
 
 mod steps;

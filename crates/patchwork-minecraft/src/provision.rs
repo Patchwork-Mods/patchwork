@@ -169,6 +169,20 @@ impl Provisioner for Provision {
         }))
     }
 
+    async fn initial_value(
+        &self,
+        ctx: &ProvisionContext<'_>,
+        axis: &str,
+    ) -> Result<Option<String>> {
+        if axis != EnvDefs::VERSION {
+            return Ok(None);
+        }
+        let config = config(ctx)?;
+        let manifest_url = config.manifest.as_deref().unwrap_or(MANIFEST);
+        let manifest: Manifest = get_json(manifest_url).await?;
+        Ok(manifest.latest.map(|l| l.release))
+    }
+
     async fn plan(&self, ctx: &ProvisionContext<'_>) -> Result<Setup> {
         let config = config(ctx)?;
         let Some(version) = &ctx.env.version else {

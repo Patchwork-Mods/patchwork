@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 
 use patchwork_core::capture::ToolOutput;
+use patchwork_core::game::EnvDefs;
 use patchwork_core::keep::KeepUpToDate;
 use patchwork_core::profile::Profile;
 use patchwork_core::{
@@ -26,8 +27,29 @@ pub struct UiEnvAxis {
     choices: Vec<String>,
     default: Option<String>,
     picked: Option<String>,
-    /// Whether its pick goes in the line under the profile's name.
+    /// What it runs on now: `picked`, or for Auto, what its instance was
+    /// last set up with, or what's installed (see `Patchwork::env_current`).
+    /// `None` if that isn't known, or there's nothing to pick yet.
+    current: Option<String>,
+    /// Whether it can be left to Auto. The game's version can't, where
+    /// patchwork sets the game up in the profile's own instance.
+    auto: bool,
+    /// Whether it goes in the line under the profile's name.
     summary: bool,
+    /// The axis it's shown after there, if not by itself.
+    with: Option<String>,
+}
+
+/// What setting the profile up in its own instance would use for each axis
+/// it leaves to Auto, where that's looked up: the newest stable mod
+/// loader, say (see `Patchwork::env_auto`). Empty if it isn't set up by
+/// patchwork. It may ask the internet.
+#[tauri::command]
+pub async fn profile_env_auto(
+    app: State<'_, App>,
+    id: String,
+) -> CmdResult<BTreeMap<String, String>> {
+    app.pw.env_auto(&profile_ref(&id)?).await.map_err(msg)
 }
 
 /// What the profile's game can be set up with for its `[env]` axis
@@ -91,6 +113,9 @@ pub struct ProfileSetup {
 pub fn profile_setup(pw: &Patchwork, profile: &Profile) -> CmdResult<ProfileSetup> {
     let registry = pw.registry();
     let game = &registry.game(&profile.game).map_err(msg)?.value;
+    // what it's on is only shown, so not worth failing over
+    let mut current = pw.env_current(profile).unwrap_or_default();
+    let set_up_here = pw.can_provision(game) && pw.uses_instance(profile).map_err(msg)?;
     let env = game
         .env
         .iter()
@@ -100,7 +125,10 @@ pub fn profile_setup(pw: &Patchwork, profile: &Profile) -> CmdResult<ProfileSetu
             choices: axis.choices.clone(),
             default: axis.default.clone(),
             picked: profile.env.get(id).cloned(),
+            current: current.remove(id),
+            auto: !(set_up_here && id == EnvDefs::VERSION),
             summary: axis.summary,
+            with: axis.with.clone(),
         })
         .collect();
     let uses_instance = pw.uses_instance(profile).map_err(msg)?;

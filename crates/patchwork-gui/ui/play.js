@@ -204,7 +204,12 @@ async function play(option) {
   renderPlay(state.profile);
   try {
     status(t("play-starting"));
-    status(await invokeResolving("launch_game", { id: p.id, option }));
+    const launched = await invokeResolving("launch_game", { id: p.id, option });
+    status(launched.said);
+    for (const m of launched.moved) {
+      const message = t("play-env-moved", { profile: p.name, axis: m.name, from: m.from, to: m.to });
+      activity.event({ kind: "game", game: p.game, profile: p.id, message, unseen: true });
+    }
   } catch (e) {
     // as run() would, but kept with the way to its log
     const message = errorText(e);

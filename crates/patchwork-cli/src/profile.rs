@@ -85,9 +85,15 @@ pub(crate) async fn run(
                 bail!("`{profile}` isn't a valid profile; expected `<game>/<name>`");
             };
             let created = pw.create_profile(game, name)?;
+            pw.start_env(&created).await?;
             pw.use_profile(&created)?;
-            let label = pw.load_profile(&created)?.label();
-            println!("created {label} and switched to it");
+            let loaded = pw.load_profile(&created)?;
+            println!("created {} and switched to it", loaded.label());
+            if let Some(version) = loaded.env.get("version") {
+                println!(
+                    "  for version {version}; `patchwork env version <version>` picks another"
+                );
+            }
         }
         ProfileCommand::List => {
             let current = pw.current_profile()?;

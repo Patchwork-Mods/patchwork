@@ -121,6 +121,35 @@ impl Patchwork {
         statuses
     }
 
+    /// The version each of `def`'s setups that picks its version with an
+    /// `[env]` axis has installed in the game's folder, by that axis. Ones
+    /// that aren't installed, or can't tell, are left out.
+    pub(super) fn installed_setup_versions(
+        &self,
+        def: &GameDef,
+    ) -> Result<BTreeMap<String, String>> {
+        let mut found = BTreeMap::new();
+        let Some(install) = self.game_install(&def.id)? else {
+            return Ok(found);
+        };
+        let empty = toml::Table::new();
+        for (_, hook) in self.game_setups_on(def) {
+            let Some(axis) = hook
+                .hook
+                .version_axis()
+                .filter(|a| def.env.get(a).is_some())
+            else {
+                continue;
+            };
+            let config = def.hook_config(hook.ext, hook.name).unwrap_or(&empty);
+            let ctx = setup_context(def, config, &install.path);
+            if let Ok(Installed::Present { version: Some(v) }) = hook.hook.status(&ctx) {
+                found.insert(axis.to_owned(), v);
+            }
+        }
+        Ok(found)
+    }
+
     /// Whether each of `game`'s setups is installed in its folder. Empty
     /// if it has none, or if it isn't set up here.
     pub fn game_setups(&self, game: &str) -> Result<Vec<GameSetupStatus>> {

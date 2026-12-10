@@ -390,3 +390,151 @@ async fn only_profiles_in_instances_are_set_up() {
         .unwrap_err();
     assert!(err.to_string().contains("can't start"), "{err}");
 }
+
+/// Sets the game up as the version picked, with the `build` it picks or
+/// else the newest, which the test moves on; a new profile starts on
+/// version 2.0.
+struct Builds(std::sync::Arc<Mutex<String>>);
+
+#[async_trait]
+impl Provisioner for Builds {
+    async fn plan(&self, ctx: &ProvisionContext<'_>) -> Result<Setup> {
+        let version = ctx.env.version.clone().unwrap();
+        // what's left to Auto comes in worked out, so it's what's recorded
+        let build = ctx.env.axes["build"].clone();
+        Ok(Setup {
+            id: format!("v{version}-{build}"),
+            files: Vec::new(),
+            steps: Vec::new(),
+            launch: crate::provision::Launch::Java(JavaLaunch {
+                java: Some(21),
+                java_exe: None,
+                main_class: "game.Main".to_owned(),
+                classpath: Vec::new(),
+                jvm_args: Vec::new(),
+                game_args: Vec::new(),
+                vars: BTreeMap::new(),
+                dirs: BTreeMap::new(),
+            }),
+        })
+    }
+
+    async fn default_value(
+        &self,
+        ctx: &ProvisionContext<'_>,
+        axis: &str,
+    ) -> Result<Option<String>> {
+        Ok((axis == "build" && ctx.env.version.is_some()).then(|| self.0.lock().unwrap().clone()))
+    }
+
+    async fn initial_value(&self, _: &ProvisionContext<'_>, axis: &str) -> Result<Option<String>> {
+        Ok((axis == EnvDefs::VERSION).then(|| "2.0".to_owned()))
+    }
+}
+
+struct BuildsExt(std::sync::Arc<Mutex<String>>);
+
+impl Extension for BuildsExt {
+    fn id(&self) -> &'static str {
+        "builds"
+    }
+
+    fn register(&self, ext: &mut Registrar<'_>) {
+        ext.provisioner("setup", Builds(self.0.clone()));
+    }
+}
+
+fn builds_game() -> GameDef {
+    let mut def = new_game("builds", "none");
+    def.instances = Some(crate::game::InstancesDef { default: true });
+    def.env = toml::from_str(
+        "[version]\nname = \"Version\"\n[build]\nname = \"Build\"\nwith = \"version\"\ndepends = [\"version\"]",
+    )
+    .unwrap();
+    def.ext.insert("builds".to_owned(), toml::Table::new());
+    def
+}
+
+#[tokio::test]
+async fn what_auto_is_set_up_with_is_shown_and_follows_the_newest() {
+    let newest = std::sync::Arc::new(Mutex::new("b1".to_owned()));
+    let tmp = tempfile::tempdir().unwrap();
+    let pw = Patchwork::builder(Paths::rooted(tmp.path()))
+        .deployer(NoDeployer)
+        .extension(BuildsExt(newest.clone()))
+        .open()
+        .unwrap();
+    pw.add_game(builds_game()).unwrap();
+    let profile = pw.create_profile("builds", "a").unwrap();
+
+    // the version can't be left to Auto: setting up asks for one
+    let err = pw.provision(&profile).await.unwrap_err();
+    assert_eq!(err.fix(), Some(Fix::ProfileSettings), "{err}");
+    // and a new profile starts with the one the provisioner suggests
+    pw.start_env(&profile).await.unwrap();
+    let loaded = pw.load_profile(&profile).unwrap();
+    assert_eq!(loaded.env.get("version").map(String::as_str), Some("2.0"));
+    assert!(!loaded.env.contains_key("build"), "build stays on Auto");
+
+    // nothing's set up yet: only the pick is known, and Auto's looked up
+    let current = pw.env_current(&loaded).unwrap();
+    assert_eq!(
+        current,
+        BTreeMap::from([("version".to_owned(), "2.0".to_owned())])
+    );
+    let auto = pw.env_auto(&profile).await.unwrap();
+    assert_eq!(
+        auto,
+        BTreeMap::from([("build".to_owned(), "b1".to_owned())])
+    );
+
+    let done = pw.provision(&profile).await.unwrap();
+    assert_eq!(done.setup, "v2.0-b1");
+    assert!(done.moved.is_empty());
+    let current = pw.env_current(&loaded).unwrap();
+    assert_eq!(current.get("build").map(String::as_str), Some("b1"));
+    assert!(!pw.provision_due(&profile).await.unwrap());
+
+    // a newer build is out: starting it sets it up again, and says so
+    *newest.lock().unwrap() = "b2".to_owned();
+    assert!(pw.provision_due(&profile).await.unwrap());
+    assert_eq!(
+        pw.env_current(&loaded)
+            .unwrap()
+            .get("build")
+            .map(String::as_str),
+        Some("b1"),
+        "what's set up is what it's on until then"
+    );
+    let done = pw.provision(&profile).await.unwrap();
+    assert_eq!(done.setup, "v2.0-b2");
+    assert_eq!(
+        done.moved,
+        vec![EnvMove {
+            axis: "build".to_owned(),
+            name: "Build".to_owned(),
+            from: "b1".to_owned(),
+            to: "b2".to_owned(),
+        }]
+    );
+    assert!(!pw.provision_due(&profile).await.unwrap());
+
+    // picking another version isn't Auto moving on
+    pw.set_env(&profile, "version", Some("3.0")).unwrap();
+    *newest.lock().unwrap() = "b3".to_owned();
+    assert!(pw.provision(&profile).await.unwrap().moved.is_empty());
+
+    // a picked build stays put however new the newest is
+    pw.set_env(&profile, "build", Some("b2")).unwrap();
+    pw.provision(&profile).await.unwrap();
+    *newest.lock().unwrap() = "b4".to_owned();
+    assert!(!pw.provision_due(&profile).await.unwrap());
+    let loaded = pw.load_profile(&profile).unwrap();
+    assert_eq!(
+        pw.env_current(&loaded)
+            .unwrap()
+            .get("build")
+            .map(String::as_str),
+        Some("b2")
+    );
+}

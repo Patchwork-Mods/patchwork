@@ -1265,9 +1265,12 @@ fn create_game(app: State<'_, App>, game: NewGame) -> CmdResult<()> {
     Ok(())
 }
 
+/// Makes an empty profile, picking what it has to have picked to be set
+/// up (Minecraft's latest release, say; see `Patchwork::start_env`).
 #[tauri::command]
-fn create_profile(app: State<'_, App>, game: String, name: String) -> CmdResult<String> {
+async fn create_profile(app: State<'_, App>, game: String, name: String) -> CmdResult<String> {
     let created = app.pw.create_profile(&game, &name).map_err(msg)?;
+    app.pw.start_env(&created).await.map_err(msg)?;
     app.pw.use_profile(&created).map_err(msg)?;
     Ok(created.to_string())
 }
@@ -2850,14 +2853,16 @@ async fn launch_game(
     app: State<'_, App>,
     id: String,
     option: Option<String>,
-) -> CmdResult<String> {
+) -> CmdResult<Launched> {
     let _work = app.work.start()?;
     let r = profile_ref(&id)?;
     let loaded = app.pw.load_profile(&r).map_err(msg)?;
     let game = loaded.game.clone();
-    // a profile's own instance has the game set up in it first
-    if app.pw.needs_provisioning(&r).map_err(msg)? {
-        app.pw.provision(&r).await.map_err(msg)?;
+    // a profile's own instance has the game set up in it first, or again
+    // if something it leaves to Auto has moved on
+    let mut moved = Vec::new();
+    if app.pw.provision_due(&r).await.map_err(msg)? {
+        moved = app.pw.provision(&r).await.map_err(msg)?.moved;
     }
     let launch = app
         .pw
@@ -2928,7 +2933,17 @@ async fn launch_game(
     if launch.needs_steam() && launch::steam_running() == Some(false) {
         said = tr!("launch-no-steam", started = said);
     }
-    Ok(said)
+    Ok(Launched { said, moved })
+}
+
+/// What `launch_game` did: how it started the game, and what that set up
+/// in the profile's instance with a newer value than before, for axes
+/// left to Auto.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Launched {
+    said: String,
+    moved: Vec<patchwork_core::EnvMove>,
 }
 
 /// A game `launch_game` started has stopped, sent to the window as
@@ -3606,6 +3621,7 @@ fn main() {
             set_game_settings,
             setup::profile_env_values,
             setup::profile_env_readiness,
+            setup::profile_env_auto,
             setup::plan_profile_env,
             setup::check_profile_replacement,
             search_profile_replacement,
