@@ -463,6 +463,22 @@ async fn a_blocked_download_is_an_issue() {
     ));
 }
 
+/// A locked mod whose file isn't here (a profile synced from another PC,
+/// for a game that isn't set up here) offers to download it, rather than
+/// failing on the missing file in the store.
+#[tokio::test]
+async fn a_mod_not_downloaded_here_offers_to_download_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let url = serve_once("200 OK", b"mod bytes");
+    let (pw, profile, _) = own_files_profile(tmp.path(), Some(url), &["a"]).await;
+    pw.lock(&profile, false).await.unwrap();
+    fs::remove_dir_all(tmp.path().join("data/store")).unwrap();
+
+    let err = pw.mod_options(&profile, "a", None, None).unwrap_err();
+    assert_eq!(err.fix(), Some(crate::fix::Fix::Lock));
+    assert_eq!(err.to_string(), "`a` hasn't been downloaded yet");
+}
+
 #[tokio::test]
 async fn names_another_file_of_a_mod_after_the_file() {
     let tmp = tempfile::tempdir().unwrap();

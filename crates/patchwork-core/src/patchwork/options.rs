@@ -10,7 +10,6 @@ use serde::Serialize;
 use super::{Patchwork, deploy_order};
 use crate::deploy::{GameFiles, InstalledMod, ModFile};
 use crate::ext::{self, Hook};
-use crate::fix::Fix;
 use crate::game::GameDef;
 use crate::i18n::or_list;
 use crate::lock::LockedMod;
@@ -367,16 +366,7 @@ impl Patchwork {
             return Err(no_such_mod(&label, name));
         }
         let Some(locked) = lock.iter().flat_map(|l| &l.mods).find(|l| l.name == name) else {
-            return Err(Error::blocked(
-                tr!("not-downloaded", name = name),
-                tr!("not-downloaded-title", name = name),
-                tr!(
-                    "not-downloaded-detail",
-                    name = name,
-                    profile = label.as_str()
-                ),
-                Fix::Lock,
-            ));
+            return Err(super::not_downloaded(name, &label));
         };
         self.packed(loaded, locked)
     }

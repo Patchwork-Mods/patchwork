@@ -4294,7 +4294,18 @@ impl Patchwork {
 
     /// `locked`'s files as they're packed, from the store, with the kind
     /// `loaded` says it is if it says (see [`ProfileMod::kind`]).
+    /// A mod that isn't in the store (say, a profile synced from another
+    /// PC that hasn't been downloaded here) is a blocker that downloads it,
+    /// or gets a local mod's file from the other PC.
     fn packed(&self, loaded: &Profile, locked: &LockedMod) -> Result<InstalledMod> {
+        let here = self.store.contains(&locked.hash, locked.format)
+            || self.store.unpacked(&locked.hash, locked.format).is_some();
+        if !here {
+            if self.local_elsewhere(&locked.source, &locked.id)? {
+                return Err(local::not_here(&locked.name));
+            }
+            return Err(not_downloaded(&locked.name, &loaded.label()));
+        }
         let files = self
             .store
             .files(&locked.hash, locked.format, &locked.artifact.file_name())?;
@@ -4870,6 +4881,16 @@ fn file_named(resolved: &ResolvedMod) -> Option<String> {
         false => file.as_str(),
     };
     (!stem.is_empty() && stem != resolved.name).then(|| format!("{} ({stem})", resolved.name))
+}
+
+/// `name` (in `profile`) isn't in the store yet: downloading gets it.
+fn not_downloaded(name: &str, profile: &str) -> Error {
+    Error::blocked(
+        tr!("not-downloaded", name = name),
+        tr!("not-downloaded-title", name = name),
+        tr!("not-downloaded-detail", name = name, profile = profile),
+        Fix::Lock,
+    )
 }
 
 #[cfg(test)]
