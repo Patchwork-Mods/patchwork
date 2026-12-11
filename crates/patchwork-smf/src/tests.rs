@@ -1307,6 +1307,43 @@ fn entities_keep_enum_values_without_names() {
     assert_eq!(entity["entities"], json["entities"]);
 }
 
+/// An enum name the game doesn't have (Freelancer Variations' misspelt
+/// `eAVV_SOLDERBOSS01`) is written as 0, as ResourceLib does for SMF, and
+/// noted so the deployer can warn about it.
+#[test]
+fn entities_write_unknown_enum_names_as_zero() {
+    let mut json = entity_json();
+    json["entities"][CHILD]["properties"] = serde_json::json!({
+        "m_one": { "type": "EActorVoiceVariation", "value": "eAVV_SOLDERBOSS01" },
+        "m_many": {
+            "type": "TArray<EActorVoiceVariation>",
+            "value": ["eAVV_SOLDERBOSS01", "eAVV_SOLDIERBOSS02"],
+        },
+    });
+    let built =
+        entity::generate(&entity::parse_entity(json.to_string().as_bytes()).unwrap()).unwrap();
+    assert_eq!(
+        built.unknown,
+        [entity::UnknownName {
+            enum_type: "EActorVoiceVariation".to_owned(),
+            name: "eAVV_SOLDERBOSS01".to_owned(),
+            zero: Some("eAVV_Undefined".to_owned()),
+        }]
+    );
+    let entity = entity::decode(
+        (built.factory.0, &built.factory.1),
+        (built.blueprint.0, &built.blueprint.1),
+    )
+    .unwrap();
+    let entity = serde_json::to_value(entity).unwrap();
+    let properties = &entity["entities"][CHILD]["properties"];
+    assert_eq!(properties["m_one"]["value"], "eAVV_Undefined");
+    assert_eq!(
+        properties["m_many"]["value"],
+        serde_json::json!(["eAVV_Undefined", "eAVV_SOLDIERBOSS02"])
+    );
+}
+
 #[test]
 fn entity_patches_apply_in_order_to_the_current_entity() {
     let env = Env::new();

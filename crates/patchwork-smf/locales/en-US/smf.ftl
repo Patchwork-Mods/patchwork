@@ -12,6 +12,9 @@ smf-unsupported-files = { $name } has .{ $extension } files, which patchwork can
 smf-needs = { $name } needs `{ $id }`, which isn't being deployed
 smf-incompatible = { $name } doesn't work with `{ $id }`, which is being deployed
 smf-already-patched = { $file } has already been changed by another mod manager; if the game misbehaves, verify its files and deploy again
+# $value is a name the mod gives that the game's $type has no value for;
+# $zero is what's used instead. SMF does the same without saying so.
+smf-unknown-enum = { $name }: { $file } uses `{ $value }`, which isn't a { $type } the game has, so it's `{ $zero }` instead (as in SMF)
 smf-no-game-file = the game has no { $file }; is its folder set to the right place?
 
 ## Mods' options

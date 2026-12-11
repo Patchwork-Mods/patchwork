@@ -499,7 +499,7 @@ impl<'a> Build<'a> {
                 "repository.json" => Some(self.stage_repository(file)),
                 "contract.json" => Some(self.stage_contract(file)),
                 "json.patch.json" => Some(self.stage_json_patch(file, &partition)),
-                "entity.json" => Some(self.stage_entity(file, &partition)),
+                "entity.json" => Some(self.stage_entity(label, file, &partition)),
                 "entity.patch.json" => Some(self.queue_entity_patch(file, &partition)),
                 "texture.tga" => Some(self.stage_texture(files, &rel, file, stem, &partition)),
                 "dlge.json" => Some(self.stage_dialogue(file, &partition, "DLGE")),
@@ -725,18 +725,45 @@ impl<'a> Build<'a> {
         Ok(())
     }
 
-    fn stage_entity(&mut self, file: &ModFile, partition: &str) -> Result<(), String> {
+    fn stage_entity(&mut self, label: &str, file: &ModFile, partition: &str) -> Result<(), String> {
         let data = fs::read(&file.src).map_err(|e| e.to_string())?;
         let mut key = cache::Key::new("entity");
         key.field(&data);
         let built = self.cached(&key, &format!("entity {}", file.rel), || {
             let entity = entity::parse_entity(&data)?;
-            Ok(entity::generate(&entity)?.into_vec())
+            Ok(entity::generate(&entity)?.into_built())
         })?;
-        for (hash, loaded) in built {
+        self.stage_all_built(label, &file.rel, partition, built);
+        Ok(())
+    }
+
+    /// Stages what a conversion made, warning about any enum names in it
+    /// the game doesn't have.
+    fn stage_all_built(
+        &mut self,
+        label: &str,
+        file: &RelPath,
+        partition: &str,
+        built: cache::Built,
+    ) {
+        for entity::UnknownName {
+            enum_type,
+            name,
+            zero,
+        } in built.unknown
+        {
+            self.warnings.push(tr!(
+                "smf-unknown-enum",
+                name = label.to_string(),
+                file = file.to_string(),
+                value = name,
+                type = enum_type,
+                zero = zero.unwrap_or_else(|| "0".to_owned())
+            ));
+        }
+        for (hash, loaded) in built.resources {
             self.stage_built(partition, hash, loaded);
         }
-        Ok(())
     }
 
     /// What `make` makes, or what it made last time from the same `key`
@@ -745,8 +772,8 @@ impl<'a> Build<'a> {
         &self,
         key: &cache::Key,
         step: &str,
-        make: impl FnOnce() -> Result<Vec<(u64, Loaded)>, String>,
-    ) -> Result<Vec<(u64, Loaded)>, String> {
+        make: impl FnOnce() -> Result<cache::Built, String>,
+    ) -> Result<cache::Built, String> {
         if let Some(built) = cache::get(self.ctx.cache, key) {
             return Ok(built);
         }
@@ -754,8 +781,7 @@ impl<'a> Build<'a> {
             step: step.to_owned(),
         });
         let built = make()?;
-        let kept: Vec<_> = built.iter().map(|(h, l)| (*h, l)).collect();
-        cache::put(self.ctx.cache, key, &kept);
+        cache::put(self.ctx.cache, key, &built);
         Ok(built)
     }
 
@@ -821,15 +847,12 @@ impl<'a> Build<'a> {
                 key.field(&patch.source);
             }
             let step = format!("entity {factory_hash:016X} ({}/{total})", i + 1);
+            let first_file = group[0].file.clone();
             let built = self.cached(&key, &step, || {
-                patch_entity(group, factory, blueprint).map(entity::Resources::into_vec)
+                patch_entity(group, factory, blueprint).map(entity::Resources::into_built)
             });
             match built {
-                Ok(built) => {
-                    for (hash, loaded) in built {
-                        self.stage_built(&partition, hash, loaded);
-                    }
-                }
+                Ok(built) => self.stage_all_built(label, &first_file, &partition, built),
                 Err(e) => self.errors.push(format!("{label}: {e}")),
             }
         }
@@ -1107,9 +1130,12 @@ impl<'a> Build<'a> {
             .field(&tga);
         let built = self.cached(&key, &format!("texture {text:016X}"), || {
             let texture::Resources { text, texd } = texture::build(&tga, &meta, text, texd)?;
-            Ok([Some(text), texd].into_iter().flatten().collect())
+            Ok(cache::Built {
+                resources: [Some(text), texd].into_iter().flatten().collect(),
+                ..Default::default()
+            })
         })?;
-        for (hash, loaded) in built {
+        for (hash, loaded) in built.resources {
             self.stage_built(partition, hash, loaded);
         }
         Ok(())

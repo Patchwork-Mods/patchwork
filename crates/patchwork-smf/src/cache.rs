@@ -13,11 +13,12 @@ use std::path::{Path, PathBuf};
 use patchwork_core::hash::ContentHash;
 use rpkg_rs::resource::runtime_resource_id::RuntimeResourceID;
 
+use super::entity::UnknownName;
 use super::resource::{Header, Loaded};
 
 /// Bumped whenever what's kept, or how it's made, changes, so earlier
 /// conversions aren't used.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 const MAGIC: &[u8; 4] = b"PWRC";
 
 /// What a conversion is made from, hashed a field at a time so large
@@ -57,8 +58,16 @@ impl Key {
     }
 }
 
-/// The resources kept in `dir` for `key`, if they're there and whole.
-pub fn get(dir: &Path, key: &Key) -> Option<Vec<(u64, Loaded)>> {
+/// What a conversion made: its resources, and what to warn about each time
+/// they're used.
+#[derive(Default)]
+pub struct Built {
+    pub resources: Vec<(u64, Loaded)>,
+    pub unknown: Vec<UnknownName>,
+}
+
+/// What's kept in `dir` for `key`, if it's there and whole.
+pub fn get(dir: &Path, key: &Key) -> Option<Built> {
     let bytes = fs::read(key.path(dir)).ok()?;
     let mut r = Reader(bytes.strip_prefix(MAGIC)?);
     if r.u32()? != VERSION {
@@ -68,7 +77,7 @@ pub fn get(dir: &Path, key: &Key) -> Option<Vec<(u64, Loaded)>> {
     let mut resources = Vec::new();
     for _ in 0..count {
         let hash = r.u64()?;
-        let resource_type = String::from_utf8(r.bytes()?.to_vec()).ok()?;
+        let resource_type = r.string()?;
         let data = r.bytes()?.to_vec();
         let references = (0..r.u32()?)
             .map(|_| Some((RuntimeResourceID::from(r.u64()?), r.u8()?)))
@@ -89,12 +98,27 @@ pub fn get(dir: &Path, key: &Key) -> Option<Vec<(u64, Loaded)>> {
             },
         ));
     }
-    r.0.is_empty().then_some(resources)
+    let mut unknown = Vec::new();
+    for _ in 0..r.u32()? {
+        let enum_type = r.string()?;
+        let name = r.string()?;
+        let zero = match r.u8()? {
+            0 => None,
+            _ => Some(r.string()?),
+        };
+        unknown.push(UnknownName {
+            enum_type,
+            name,
+            zero,
+        });
+    }
+    r.0.is_empty().then_some(Built { resources, unknown })
 }
 
-/// Keeps `resources` in `dir` for `key`, written whole or not at all. Best
+/// Keeps `built` in `dir` for `key`, written whole or not at all. Best
 /// effort: if it can't be, it's only converted again next time.
-pub fn put(dir: &Path, key: &Key, resources: &[(u64, &Loaded)]) {
+pub fn put(dir: &Path, key: &Key, built: &Built) {
+    let Built { resources, unknown } = built;
     let path = key.path(dir);
     let Some(parent) = path.parent() else {
         return;
@@ -107,6 +131,23 @@ pub fn put(dir: &Path, key: &Key, resources: &[(u64, &Loaded)]) {
         put_bytes(&mut out, loaded.resource_type.as_bytes());
         put_bytes(&mut out, &loaded.data);
         out.extend_from_slice(&header(&loaded.header));
+    }
+    out.extend_from_slice(&(unknown.len() as u32).to_le_bytes());
+    for UnknownName {
+        enum_type,
+        name,
+        zero,
+    } in unknown
+    {
+        put_bytes(&mut out, enum_type.as_bytes());
+        put_bytes(&mut out, name.as_bytes());
+        match zero {
+            None => out.push(0),
+            Some(zero) => {
+                out.push(1);
+                put_bytes(&mut out, zero.as_bytes());
+            }
+        }
     }
     let tmp = path.with_extension(format!("tmp{}", std::process::id()));
     let written = fs::create_dir_all(parent)
@@ -163,6 +204,10 @@ impl<'a> Reader<'a> {
 
     fn u64(&mut self) -> Option<u64> {
         self.take().map(u64::from_le_bytes)
+    }
+
+    fn string(&mut self) -> Option<String> {
+        String::from_utf8(self.bytes()?.to_vec()).ok()
     }
 
     fn bytes(&mut self) -> Option<&'a [u8]> {
