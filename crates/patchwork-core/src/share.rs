@@ -21,7 +21,7 @@ use crate::links::Links;
 use crate::lock::Lockfile;
 use crate::profile::{Folder, ProfileMod};
 use crate::settings::Settings;
-use crate::source::{Source, SourceContext};
+use crate::source::{ArtifactFormat, Source, SourceContext};
 use crate::versions::Channel;
 use crate::{Error, Result, tr};
 
@@ -62,6 +62,10 @@ pub struct SharedProfile {
     /// Artifacts that can't be fetched again elsewhere (local mods), keyed by
     /// the hash they're locked at.
     pub bundled: BTreeMap<ContentHash, Bundled>,
+    /// The profile's starting files (see [`crate::starting`]), as a
+    /// folder, if it has any and the format can carry them. On import,
+    /// `None` leaves the existing profile's alone.
+    pub starting_files: Option<Bundled>,
     /// Every file deploying the profile places, in order (a later one at
     /// the same place wins). Only present on export when the format asks
     /// for it with [`ProfileFormat::needs_instance`].
@@ -92,7 +96,14 @@ pub struct Bundled {
     pub path: PathBuf,
     /// The artifact's original file name, which the store doesn't keep.
     pub name: String,
+    /// How it's kept in the store, if not as its path says (where a zip is
+    /// unpacked): a shader pack's zip is kept whole, say, so it's deployed
+    /// under the name the pack's settings know it by.
+    pub format: Option<ArtifactFormat>,
 }
+
+/// [`Bundled::name`] for a profile's starting files.
+pub const STARTING_FILES: &str = "starting files";
 
 pub struct FormatContext<'a> {
     /// The profile's game on export. On import, the game the user asked for,

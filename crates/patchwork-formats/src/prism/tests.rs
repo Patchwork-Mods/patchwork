@@ -25,8 +25,6 @@ fn minecraft() -> GameDef {
         [sources.modrinth]
         [kinds.mod]
         name = "Mod"
-        [kinds.instance]
-        name = "Instance files"
         [deployer]
         kind = "rules"
         "#,
@@ -234,7 +232,6 @@ async fn imports_an_instance_in_a_folder() {
             ("Name of AANobbMI", "modrinth", None, true),
             ("Mine", "local", Some("mod"), false),
             ("CF Only", "local", Some("mod"), true),
-            ("Sky Pack 2.0 files", "local", Some("instance"), true),
         ]
     );
     assert_eq!(shared.mods[1].version.as_deref(), Some("u1OEbNKx"));
@@ -246,7 +243,7 @@ async fn imports_an_instance_in_a_folder() {
     };
     assert_eq!(local("Mine").name, "Mine.jar");
     assert_eq!(fs::read_to_string(&local("Mine").path).unwrap(), "mine");
-    let files = &local("Sky Pack 2.0 files").path;
+    let files = &shared.starting_files.as_ref().unwrap().path;
     let mut found: Vec<String> = walkdir::WalkDir::new(files)
         .into_iter()
         .filter_map(|e| e.ok())
@@ -293,7 +290,12 @@ async fn an_instance_at_the_top_with_no_loader() {
     let env = shared.env.unwrap();
     assert_eq!(env["version"], "1.20.1");
     assert_eq!(env["loader"], "vanilla");
-    assert_eq!(shared.mods.len(), 1);
+    assert!(shared.mods.is_empty());
+    let files = shared.starting_files.unwrap().path;
+    assert_eq!(
+        fs::read_to_string(files.join("options.txt")).unwrap(),
+        "options"
+    );
 }
 
 #[test]

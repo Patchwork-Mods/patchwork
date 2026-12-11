@@ -48,7 +48,7 @@ use crate::provided::Provided;
 use crate::registry::Registry;
 use crate::search::{Category, ModSummary, SearchPage, SearchQuery, SearchSort};
 use crate::settings::{Origin, SettingSpec, SettingState, Settings};
-use crate::share::{Bundled, FormatContext, Placed, ProfileFormat, SharedProfile};
+use crate::share::{Bundled, FormatContext, Placed, ProfileFormat, STARTING_FILES, SharedProfile};
 use crate::source::{
     ArtifactFormat, ArtifactLocation, Download, FileChoice, LinkedFile, ModSpec, Need, Pack,
     PendingDownload, ResolvedMod, SoftDependency, Source, SourceContext, SourceFile, VersionReq,
@@ -3598,6 +3598,14 @@ impl Patchwork {
             env: Some(loaded.env),
             channel: Some(loaded.channel),
             folders: Some(folders),
+            starting_files: loaded
+                .starting_files
+                .filter(|h| self.store.contains(h, ArtifactFormat::Dir))
+                .map(|h| Bundled {
+                    path: self.store.path(&h, ArtifactFormat::Dir),
+                    name: STARTING_FILES.to_owned(),
+                    format: Some(ArtifactFormat::Dir),
+                }),
             ..Default::default()
         };
         if format.needs_lock() || format.needs_instance() {
@@ -3641,6 +3649,7 @@ impl Patchwork {
                     let bundled = Bundled {
                         path: self.store.path(&m.hash, m.format),
                         name: m.artifact.file_name(),
+                        format: Some(m.format),
                     };
                     shared.bundled.insert(m.hash, bundled);
                 }
@@ -3967,7 +3976,9 @@ impl Patchwork {
                 Some((m, hash, shared.bundled.get(&hash)?))
             })
             .map(|(m, hash, bundled)| {
-                let format = ArtifactFormat::of_path(&bundled.path);
+                let format = bundled
+                    .format
+                    .unwrap_or_else(|| ArtifactFormat::of_path(&bundled.path));
                 if self.store.ingest_path(&bundled.path, format)? != hash {
                     return Err(Error::invalid(tr!(
                         "import-files-not-added",
@@ -4009,6 +4020,10 @@ impl Patchwork {
             lock.mods.extend(unlocked);
         }
 
+        if let Some(files) = &shared.starting_files {
+            profile.starting_files =
+                Some(self.store.ingest_path(&files.path, ArtifactFormat::Dir)?);
+        }
         profile.mods = dedupe_names(shared.mods);
         if let Some(tags) = shared.hidden_tags {
             profile.hidden_tags = tags;
@@ -4464,6 +4479,19 @@ impl Patchwork {
         }
         let backups = self.paths.backups().join(target.key());
         let result = deploy::apply(plan, &mut state, &backups, self.reporter.as_ref(), cancel);
+        // A new instance starts off with the profile's starting files,
+        // before what's in it is recorded, so they're not taken for what a
+        // tool wrote.
+        if result.is_ok()
+            && plan.profile.is_some()
+            && let DeployTarget::Instance { profile, .. } = target
+            && let Err(e) = self.seed_instance(profile, plan.roots.game_path())
+        {
+            self.reporter.report(Event::Warning(tr!(
+                "starting-files-not-copied",
+                error = e.to_string()
+            )));
+        }
         // What's in it now, so what tools write there later can be told
         // apart from it. What's deployed is left out, so that has to have
         // finished.
@@ -4923,6 +4951,7 @@ mod provision;
 mod relocate;
 mod running;
 mod sets;
+mod starting;
 mod sync;
 mod synced_sets;
 
@@ -4939,6 +4968,7 @@ pub use options::{ModOptionsInfo, ModOptionsView};
 pub use provision::{EnvMove, Provisioned};
 pub use relocate::{DataMove, Movable, MoveProgress};
 pub use running::{GameStatus, GameStopped, LaunchedAt};
+pub use starting::StartingFiles;
 pub use sync::{Applied as SyncApplied, ProfileChange};
 
 /// What to call `resolved` when its own name is taken: its name with its

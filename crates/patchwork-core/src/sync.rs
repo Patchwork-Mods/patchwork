@@ -40,6 +40,10 @@
 //!   next locked.
 //! - `lock-env`: the `env` the lockfile was locked for (see
 //!   [`LockedGame::env`]), there once anything's been locked
+//! - `starting-files`: the hash of the profile's starting files (see
+//!   [`Profile::starting_files`]), or `null`. Its own entry, so older
+//!   builds, which ignore it, don't drop it when they change the profile;
+//!   the files go like a local mod's (`file/<hash>`).
 //!
 //! Keys starting with `file/` or `peer/`, and `moved`, belong to the sync
 //! layer, which hands local mods' files to machines that don't have them
@@ -102,6 +106,7 @@ pub const CONFIG: &str = "config/";
 pub const FOLDER: &str = "folder/";
 pub const ACCEPT: &str = "accept/";
 pub const WITHOUT: &str = "without/";
+pub const STARTING_FILES: &str = "starting-files";
 /// Keys the sync layer keeps for itself.
 pub const FILE: &str = "file/";
 pub const PEER: &str = "peer/";
@@ -192,6 +197,9 @@ pub fn to_entries(profile: &Profile, lock: Option<&Lockfile>) -> Entries {
         };
         entries.insert(format!("{FOLDER}{}", f.id), json(&entry));
     }
+    if let Some(hash) = &profile.starting_files {
+        entries.insert(STARTING_FILES.to_owned(), json(hash));
+    }
     if let Some(lock) = lock {
         entries.insert(LOCK_ENV.to_owned(), json(&lock.game.env));
     }
@@ -274,6 +282,7 @@ pub fn from_entries(entries: &Entries) -> Result<Synced> {
         hidden_tags: meta.hidden_tags,
         env: meta.env,
         channel: meta.channel,
+        starting_files: decode(entries, STARTING_FILES)?,
         folders: dedupe_folder_names(folders),
         // synced profiles can't include sets yet
         includes: Vec::new(),
@@ -319,7 +328,8 @@ pub fn changes(base: &Entries, now: &Entries) -> Vec<(String, Vec<u8>)> {
                     || k.starts_with(FOLDER)
                     || k.starts_with(ACCEPT)
                     || k.starts_with(WITHOUT)
-                    || *k == PLUGINS)
+                    || *k == PLUGINS
+                    || *k == STARTING_FILES)
                     && v.as_slice() != REMOVED
                     && !now.contains_key(*k)
             })

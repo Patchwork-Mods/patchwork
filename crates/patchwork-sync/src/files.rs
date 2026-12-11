@@ -11,8 +11,12 @@
 //! a folder's list names them apart (`empty`), and a mod that's one empty
 //! file is known by its hash. The machine that receives them makes them.
 //!
-//! Whatever arrives goes through [`Patchwork::add_synced_file`], which
-//! refuses anything that isn't what was locked.
+//! A profile's starting files (see [`patchwork_core::starting`]) go the
+//! same way as a folder mod, at `file/<hash>` for their hash.
+//!
+//! Whatever arrives goes through [`Patchwork::add_synced_file`] (or
+//! [`Patchwork::add_synced_starting_files`]), which refuses anything that
+//! isn't what was locked.
 
 use std::collections::HashSet;
 use std::fs;
@@ -45,34 +49,80 @@ struct Manifest {
     empty: Vec<String>,
 }
 
-/// What's locked of `profile` for everyone, whose local mods' files go in
-/// its document; its personal layer's go in the devices document instead
-/// (see [`crate::personal`]).
-pub(crate) fn shared(pw: &Patchwork, profile: &ProfileRef) -> Result<Vec<LockedMod>> {
-    Ok(pw
-        .load_shared_lock(profile)?
-        .map(|l| l.mods)
-        .unwrap_or_default())
+/// Files to hand to machines that don't have them: a local mod's, or a
+/// profile's starting files.
+pub(crate) enum Item {
+    Mod(Box<LockedMod>),
+    StartingFiles(ContentHash),
 }
 
-/// Puts the files of the local mods in `mods` (what's locked of a profile,
-/// or of its personal layer for the devices document) that this machine
-/// has, and the document doesn't yet, in the document. Returns how many it
-/// put there.
+impl Item {
+    fn hash(&self) -> &ContentHash {
+        match self {
+            Item::Mod(m) => &m.hash,
+            Item::StartingFiles(hash) => hash,
+        }
+    }
+
+    fn format(&self) -> ArtifactFormat {
+        match self {
+            Item::Mod(m) => m.format,
+            Item::StartingFiles(_) => ArtifactFormat::Dir,
+        }
+    }
+
+    fn name(&self) -> String {
+        match self {
+            Item::Mod(m) => m.name.clone(),
+            Item::StartingFiles(_) => tr!("sync-starting-files"),
+        }
+    }
+}
+
+/// The local mods of `mods` (what's locked of a profile, or of its
+/// personal layer for the devices document), as files to hand on.
+pub(crate) fn local(mods: &[LockedMod]) -> Vec<Item> {
+    mods.iter()
+        .filter(|m| is_local(m))
+        .map(|m| Item::Mod(Box::new(m.clone())))
+        .collect()
+}
+
+/// What's locked of `profile` for everyone, whose local mods' files go in
+/// its document, and its starting files; its personal layer's go in the
+/// devices document instead (see [`crate::personal`]).
+pub(crate) fn shared(pw: &Patchwork, profile: &ProfileRef) -> Result<Vec<Item>> {
+    let mods = pw
+        .load_shared_lock(profile)?
+        .map(|l| l.mods)
+        .unwrap_or_default();
+    let mut items = local(&mods);
+    if let Some(hash) = pw.load_profile(profile)?.starting_files {
+        items.push(Item::StartingFiles(hash));
+    }
+    Ok(items)
+}
+
+/// Puts the files of `items` that this machine has, and the document
+/// doesn't yet, in the document. Returns how many it put there.
 pub(crate) async fn publish(
     node: &Node,
     pw: &Patchwork,
     doc: &Doc,
-    mods: &[LockedMod],
+    items: &[Item],
 ) -> Result<usize> {
     let mut sent = 0;
-    for m in mods.iter().filter(|m| is_local(m)) {
-        let Some(path) = pw.stored_file(m) else {
+    for m in items {
+        let path = match m {
+            Item::Mod(m) => pw.stored_file(m),
+            Item::StartingFiles(hash) => pw.stored_starting_files(hash),
+        };
+        let Some(path) = path else {
             continue;
         };
-        let key = file_key(m);
+        let key = file_key(m.hash());
         let there = keys_under(doc, &key).await?;
-        if m.format != ArtifactFormat::Dir {
+        if m.format() != ArtifactFormat::Dir {
             if !there.contains(&key) && !is_empty_file(m) {
                 put_file(node, doc, &key, &path).await?;
                 sent += 1;
@@ -106,36 +156,42 @@ pub(crate) async fn publish(
     Ok(sent)
 }
 
-/// Puts the files of `profile`'s local mods that this machine is missing,
-/// of those in `mods`, into its store, from the document, as far as
-/// they've arrived. Returns how many it got; ones that weren't what was
-/// locked are warned about.
+/// Puts the files of `items` that this machine is missing (`profile`'s
+/// local mods that were added elsewhere, or its starting files) into its
+/// store, from the document, as far as they've arrived. Returns how many
+/// it got; ones that weren't what was locked are warned about.
 pub(crate) async fn receive(
     node: &Node,
     pw: &Patchwork,
     doc: &Doc,
     profile: &ProfileRef,
-    mods: &[LockedMod],
+    items: &[Item],
     warnings: &mut Vec<String>,
 ) -> Result<usize> {
     let mut received = 0;
     let missing = pw.missing_local_files(profile)?;
-    for m in missing
-        .into_iter()
-        .filter(|m| mods.iter().any(|o| o.hash == m.hash))
-    {
-        let scratch = std::path::absolute(node.scratch().join(m.hash.to_string()))?;
+    let starting = pw.missing_starting_files(profile)?;
+    let wanted = items.iter().filter(|i| match i {
+        Item::Mod(m) => missing.iter().any(|o| o.hash == m.hash),
+        Item::StartingFiles(hash) => starting == Some(*hash),
+    });
+    for m in wanted {
+        let scratch = std::path::absolute(node.scratch().join(m.hash().to_string()))?;
         remove(&scratch)?;
-        let got = if m.format == ArtifactFormat::Dir {
-            receive_dir(node, doc, &m, &scratch).await?
-        } else if is_empty_file(&m) {
+        let got = if m.format() == ArtifactFormat::Dir {
+            receive_dir(node, doc, m, &scratch).await?
+        } else if is_empty_file(m) {
             make_empty(&scratch)?;
             true
         } else {
-            take_file(node, doc, &file_key(&m), &scratch).await?
+            take_file(node, doc, &file_key(m.hash()), &scratch).await?
         };
         if got {
-            match pw.add_synced_file(&m, &scratch) {
+            let added = match m {
+                Item::Mod(m) => pw.add_synced_file(m, &scratch),
+                Item::StartingFiles(hash) => pw.add_synced_starting_files(hash, &scratch),
+            };
+            match added {
                 Ok(()) => received += 1,
                 Err(e) => warnings.push(e.to_string()),
             }
@@ -146,8 +202,8 @@ pub(crate) async fn receive(
 }
 
 /// Writes a folder mod's files under `dest`, if they've all arrived.
-async fn receive_dir(node: &Node, doc: &Doc, m: &LockedMod, dest: &Path) -> Result<bool> {
-    let key = file_key(m);
+async fn receive_dir(node: &Node, doc: &Doc, m: &Item, dest: &Path) -> Result<bool> {
+    let key = file_key(m.hash());
     let Some(entry) = doc.get_one(Query::key_exact(doc_key(&key))).await? else {
         return Ok(false);
     };
@@ -159,7 +215,7 @@ async fn receive_dir(node: &Node, doc: &Doc, m: &LockedMod, dest: &Path) -> Resu
         return Ok(false);
     };
     let manifest: Manifest = serde_json::from_slice(&manifest)
-        .with_context(|| tr!("sync-file-list-unreadable", name = m.name.as_str()))?;
+        .with_context(|| tr!("sync-file-list-unreadable", name = m.name()))?;
     for rel in manifest.files {
         // it came from another machine, so it mustn't point outside `dest`
         let rel = RelPath::new(&rel).map_err(anyhow::Error::msg)?;
@@ -227,8 +283,8 @@ fn is_local(m: &LockedMod) -> bool {
 }
 
 /// Whether `m` is a single empty file, which isn't put in the document.
-fn is_empty_file(m: &LockedMod) -> bool {
-    m.format != ArtifactFormat::Dir && m.hash == ContentHash::of(&[])
+fn is_empty_file(m: &Item) -> bool {
+    m.format() != ArtifactFormat::Dir && *m.hash() == ContentHash::of(&[])
 }
 
 fn make_empty(path: &Path) -> Result<()> {
@@ -238,8 +294,8 @@ fn make_empty(path: &Path) -> Result<()> {
     fs::write(path, []).with_context(|| path.display().to_string())
 }
 
-fn file_key(m: &LockedMod) -> String {
-    format!("{FILE}{}", m.hash)
+fn file_key(hash: &ContentHash) -> String {
+    format!("{FILE}{hash}")
 }
 
 fn remove(path: &PathBuf) -> Result<()> {

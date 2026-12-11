@@ -2,8 +2,9 @@
 //! taken out of every profile, and old versions of ones that were updated.
 //!
 //! Kept are the store entries that any profile's lockfile (personal layer
-//! included) has, any game has deployed, or any profile, personal layer or
-//! shared set lists as a local mod. Entries only the deploy history has
+//! included) has, any game has deployed, any profile has as its starting
+//! files, or any profile, personal layer or shared set lists as a local
+//! mod. Entries only the deploy history has
 //! are removed, apart from local mods: going back to one of those deploys
 //! downloads what it needs again, but a local mod can't be.
 //!
@@ -120,7 +121,9 @@ impl Patchwork {
             if let Some(lock) = self.load_lock(&profile)? {
                 locked(&lock, &mut used);
             }
-            local(&self.load_profile(&profile)?.mods, &mut used);
+            let loaded = self.load_profile(&profile)?;
+            local(&loaded.mods, &mut used);
+            used.extend(loaded.starting_files);
             if let Some(personal) = self.load_personal(&profile)? {
                 local(&personal.mods, &mut used);
             }

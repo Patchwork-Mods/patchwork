@@ -28,6 +28,7 @@ use crate::lock::{LOCK_SCHEMA, LockedGame, LockedMod, Lockfile, mod_key};
 use crate::personal;
 use crate::profile::{Include, Profile, ProfileMod, ProfileRef};
 use crate::set::{self, Set};
+use crate::source::ArtifactFormat;
 use crate::sync::{self, Entries};
 use crate::{Error, Result, tr};
 
@@ -363,12 +364,50 @@ impl Patchwork {
     /// Puts `m`'s file (or folder), got from another machine, into the
     /// store. Fails if it isn't what was locked.
     pub fn add_synced_file(&self, m: &LockedMod, path: &std::path::Path) -> Result<()> {
-        let hash = self.store.ingest_path(path, m.format)?;
-        if hash != m.hash {
+        self.add_synced(&m.name, &m.hash, m.format, path)
+    }
+
+    /// `profile`'s starting files (see [`crate::starting`]), if it has
+    /// some that aren't in the store here, so have to be got from a
+    /// machine that has them.
+    pub fn missing_starting_files(&self, profile: &ProfileRef) -> Result<Option<ContentHash>> {
+        Ok(self
+            .load_profile(profile)?
+            .starting_files
+            .filter(|h| !self.store.contains(h, ArtifactFormat::Dir)))
+    }
+
+    /// Where the store has the starting files `hash`, to hand to another
+    /// machine, if it does.
+    pub fn stored_starting_files(&self, hash: &ContentHash) -> Option<PathBuf> {
+        self.store
+            .contains(hash, ArtifactFormat::Dir)
+            .then(|| self.store.path(hash, ArtifactFormat::Dir))
+    }
+
+    /// Puts starting files got from another machine into the store. Fails
+    /// if they aren't `hash`.
+    pub fn add_synced_starting_files(
+        &self,
+        hash: &ContentHash,
+        path: &std::path::Path,
+    ) -> Result<()> {
+        self.add_synced(&tr!("starting-files-name"), hash, ArtifactFormat::Dir, path)
+    }
+
+    fn add_synced(
+        &self,
+        name: &str,
+        expected: &ContentHash,
+        format: ArtifactFormat,
+        path: &std::path::Path,
+    ) -> Result<()> {
+        let hash = self.store.ingest_path(path, format)?;
+        if hash != *expected {
             return Err(Error::invalid(tr!(
                 "sync-wrong-file",
-                name = m.name.as_str(),
-                expected = m.hash.short(),
+                name = name,
+                expected = expected.short(),
                 got = hash.short()
             )));
         }

@@ -7,9 +7,10 @@
 //! Mods, resource packs and shader packs Prism downloaded have a
 //! packwiz-style `.index/<name>.pw.toml` beside them saying where they're
 //! from; those become mods from their sources, pinned to the version the
-//! instance has. Other files in `mods/` become local mods, and the rest of
-//! the game's folder (its settings and such) comes along as one local mod
-//! of the game's `instance` kind, as a modpack's overrides do. Only
+//! instance has. Other files in `mods/`, `resourcepacks/` and
+//! `shaderpacks/` become local mods, and the rest of the game's folder (its
+//! settings and such, but not what the game writes as it runs, like logs)
+//! become the profile's starting files, as a modpack's overrides do. Only
 //! imports: Prism reads Modrinth modpacks, which profiles export as.
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
@@ -56,16 +57,6 @@ const LOADERS: &[(&str, &str)] = &[
     ("net.neoforged", "neoforge"),
 ];
 const MINECRAFT: &str = "net.minecraft";
-/// What the game and the launcher leave in the game's folder as it runs,
-/// which isn't worth taking along.
-const LEFT_BEHIND: &[&str] = &[
-    ".mixin.out/",
-    "logs/",
-    "crash-reports/",
-    "usercache.json",
-    "usernamecache.json",
-    "command_history.txt",
-];
 
 fn error(message: impl Into<String>) -> patchwork_core::Error {
     crate::error(ID, message)
@@ -283,6 +274,7 @@ impl ProfileFormat for Prism {
                 Bundled {
                     path: target,
                     name: file.to_owned(),
+                    format: None,
                 },
             );
             let spec = ModSpec {
@@ -304,16 +296,15 @@ impl ProfileFormat for Prism {
         let skip = |rest: &str| {
             handled.contains(rest)
                 || local.iter().any(|l| l == rest)
-                || LEFT_BEHIND
-                    .iter()
-                    .any(|l| rest == *l || (l.ends_with('/') && rest.starts_with(l)))
                 || FOLDERS
                     .iter()
                     .any(|(folder, _)| rest.starts_with(&format!("{folder}/{INDEX}")))
         };
-        if let Some((m, hash, files)) =
-            mrpack::overrides(ctx, &mut zip, &[game_dir.as_str()], skip, &name)?
-        {
+        let overrides = mrpack::overrides(ctx, &mut zip, &[game_dir.as_str()], skip)?;
+        for (m, hash, files) in overrides.mods {
+            if bundled.contains_key(&hash) {
+                continue;
+            }
             mods.push(m);
             bundled.insert(hash, files);
         }
@@ -322,6 +313,7 @@ impl ProfileFormat for Prism {
             mods,
             env: Some(env),
             bundled,
+            starting_files: overrides.starting_files,
             ..Default::default()
         })
     }

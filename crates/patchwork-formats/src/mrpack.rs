@@ -5,14 +5,16 @@
 //! `client-overrides/`), files copied into the instance as they are.
 //!
 //! On import, files on Modrinth's CDN become Modrinth mods pinned to the
-//! version the pack has; others become mods from their links. The
-//! overrides come along as one local mod of the game's `instance` kind,
-//! which goes into the instance as it is.
+//! version the pack has; others become mods from their links. In the
+//! overrides, shader packs, resource packs and mods in their folders become
+//! local mods of their kinds, and the rest become the profile's starting
+//! files (see [`patchwork_core::starting`]).
 //!
 //! On export, the pack holds what deploying the profile would put in the
 //! instance. A mod whose one file goes in as it was downloaded is listed
 //! with its link; everything else (local mods, archives that are
-//! unpacked, instance files) is copied into `overrides/`. The mod loader's
+//! unpacked) is copied into `overrides/`, as are the profile's starting
+//! files that nothing's placed over. The mod loader's
 //! version is the one patchwork sets the instance up with, if the profile
 //! doesn't pick one.
 use std::collections::BTreeMap;
@@ -28,8 +30,11 @@ use patchwork_core::game::{EnvDefs, GameDef};
 use patchwork_core::hash::ContentHash;
 use patchwork_core::profile::ProfileMod;
 use patchwork_core::relpath::RelPath;
-use patchwork_core::share::{Bundled, FormatContext, Placed, ProfileFormat, SharedProfile};
+use patchwork_core::share::{
+    Bundled, FormatContext, Placed, ProfileFormat, STARTING_FILES, SharedProfile,
+};
 use patchwork_core::source::{ArtifactFormat, ArtifactLocation, ModSpec};
+use patchwork_core::starting;
 use patchwork_core::store;
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
@@ -65,7 +70,6 @@ const OVERRIDES: &[&str] = &["overrides/", "client-overrides/"];
 const EXPORT_OVERRIDES: &str = "overrides/";
 /// The game's kind of mod (see `GameDef::kinds`) that goes into the
 /// instance as it is.
-const INSTANCE_KIND: &str = "instance";
 /// The local source, which the overrides become a mod of.
 pub(crate) const LOCAL: &str = "local";
 
@@ -227,11 +231,31 @@ impl ProfileFormat for Mrpack {
         let text = serde_json::to_string_pretty(&index).map_err(|e| error(e.to_string()))?;
         zip.start_file(INDEX, options).map_err(zip_error)?;
         zip.write_all(text.as_bytes()).map_err(write_error)?;
-        for (path, p) in overrides {
+        // and the starting files where nothing's placed, as they'd be
+        // copied into an instance
+        let mut starting = Vec::new();
+        if let Some(files) = &shared.starting_files {
+            for (rel, src) in store::list_tree(&files.path)? {
+                if !winners.contains_key(&rel) {
+                    starting.push((rel, src));
+                }
+            }
+        }
+        let mut copied: Vec<(String, &Path)> = overrides
+            .iter()
+            .map(|(path, p)| (path.to_string(), p.src.as_path()))
+            .chain(
+                starting
+                    .iter()
+                    .map(|(rel, src)| (rel.to_string(), src.as_path())),
+            )
+            .collect();
+        copied.sort();
+        for (path, src) in copied {
             zip.start_file(format!("{EXPORT_OVERRIDES}{path}"), options)
                 .map_err(zip_error)?;
             let mut file =
-                fs::File::open(&p.src).map_err(|e| error(format!("{}: {e}", p.src.display())))?;
+                fs::File::open(src).map_err(|e| error(format!("{}: {e}", src.display())))?;
             io::copy(&mut file, &mut zip).map_err(write_error)?;
         }
         Ok(zip.finish().map_err(zip_error)?.into_inner())
@@ -256,7 +280,7 @@ impl ProfileFormat for Mrpack {
         }
         let env = pack_env(&index.dependencies)?;
 
-        let overrides = overrides(ctx, &mut zip, OVERRIDES, |_| false, &index.name)?;
+        let overrides = overrides(ctx, &mut zip, OVERRIDES, |_| false)?;
 
         let mut specs = Vec::new();
         let mut server_only = 0;
@@ -292,7 +316,7 @@ impl ProfileFormat for Mrpack {
             .into_iter()
             .map(|(spec, name)| new_mod(None, name, spec))
             .collect();
-        if let Some((m, hash, files)) = overrides {
+        for (m, hash, files) in overrides.mods {
             mods.push(m);
             bundled.insert(hash, files);
         }
@@ -301,6 +325,7 @@ impl ProfileFormat for Mrpack {
             mods,
             env: Some(env),
             bundled,
+            starting_files: overrides.starting_files,
             ..Default::default()
         })
     }
@@ -363,21 +388,48 @@ pub(crate) fn new_mod(kind: Option<&str>, name: String, spec: ModSpec) -> Profil
     }
 }
 
+/// What of an instance is left behind when its files are imported: what
+/// the game writes as it runs (logs, caches) rather than what it's set up
+/// with. A path ending with `/` is a folder.
+pub(crate) const LEFT_BEHIND: &[&str] = &[
+    ".mixin.out/",
+    "logs/",
+    "crash-reports/",
+    "downloads/",
+    "usercache.json",
+    "usernamecache.json",
+    "command_history.txt",
+];
+
+/// Whether `rest`, a path in an instance, is [`LEFT_BEHIND`].
+pub(crate) fn left_behind(rest: &str) -> bool {
+    LEFT_BEHIND
+        .iter()
+        .any(|l| rest == *l || (l.ends_with('/') && rest.starts_with(l)))
+}
+
+/// What [`overrides`] found.
+pub(crate) struct Overrides {
+    /// The mods split out of them, with their hashes and files.
+    pub mods: Vec<(ProfileMod, ContentHash, Bundled)>,
+    /// The rest, if there's anything left.
+    pub starting_files: Option<Bundled>,
+}
+
 /// The files under `prefixes` in `zip` (but not those `skip` says, by
-/// their path under the prefix), unpacked under [`FormatContext::scratch`],
-/// as a local mod named after `pack` that goes into the instance as it is,
-/// with its hash and files. The later prefixes' files win. `None` if there
-/// are none, or the game has no kind of mod for them (which is warned
-/// about).
+/// their path under the prefix, or what's [`left_behind`]), unpacked under
+/// [`FormatContext::scratch`]: each shader pack, resource pack and mod in
+/// its folder as a local mod of its kind, named after its file (see
+/// [`starting::split`]), and the rest as the profile's starting files. The
+/// later prefixes' files win.
 pub(crate) fn overrides<R: Read + Seek>(
     ctx: &FormatContext<'_>,
     zip: &mut zip::ZipArchive<R>,
     prefixes: &[&str],
     skip: impl Fn(&str) -> bool,
-    pack: &str,
-) -> Result<Option<(ProfileMod, ContentHash, Bundled)>> {
+) -> Result<Overrides> {
+    let game = ctx.game()?;
     let dir = ctx.scratch.join("overrides");
-    let mut count = 0;
     for prefix in prefixes {
         for i in 0..zip.len() {
             let mut entry = zip.by_index(i).map_err(|e| error(e.to_string()))?;
@@ -385,40 +437,47 @@ pub(crate) fn overrides<R: Read + Seek>(
             let Some(rest) = name.strip_prefix(prefix) else {
                 continue;
             };
-            if entry.is_dir() || rest.is_empty() || skip(rest) {
+            if entry.is_dir() || rest.is_empty() || skip(rest) || left_behind(rest) {
                 continue;
             }
             let rel = RelPath::new(rest).map_err(|e| error(format!("{name}: {e}")))?;
             unpack(&mut entry, &rel.under(&dir))?;
-            count += 1;
         }
     }
-    if count == 0 {
-        return Ok(None);
-    }
-    if !ctx.game()?.kinds.contains_key(INSTANCE_KIND) {
-        ctx.warn(tr!(
-            "mrpack-overrides-skipped",
-            count = count,
-            game = ctx.game()?.name.as_str()
-        ));
-        return Ok(None);
-    }
-    let hash = store::hash_path(&dir, ArtifactFormat::Dir)?;
-    let m = new_mod(
-        Some(INSTANCE_KIND),
-        format!("{pack} files"),
-        ModSpec {
-            source: LOCAL.to_owned(),
-            id: hash.to_string(),
-            version: None,
-        },
-    );
-    let files = Bundled {
-        path: dir,
-        name: "overrides".to_owned(),
-    };
-    Ok(Some((m, hash, files)))
+
+    let content = starting::split(game, &dir, &ctx.scratch.join("content"))?;
+    let mods = content
+        .into_iter()
+        .map(|c| {
+            let m = ProfileMod {
+                enabled: c.enabled,
+                ..new_mod(
+                    Some(&c.kind),
+                    c.name,
+                    ModSpec {
+                        source: LOCAL.to_owned(),
+                        id: c.hash.to_string(),
+                        version: None,
+                    },
+                )
+            };
+            let files = Bundled {
+                path: c.path,
+                name: c.file_name,
+                format: Some(c.format),
+            };
+            (m, c.hash, files)
+        })
+        .collect();
+    let any = dir.is_dir() && !store::list_tree(&dir)?.is_empty();
+    Ok(Overrides {
+        mods,
+        starting_files: any.then(|| Bundled {
+            path: dir,
+            name: STARTING_FILES.to_owned(),
+            format: Some(ArtifactFormat::Dir),
+        }),
+    })
 }
 
 /// Writes `entry` to `target`, making its folder.

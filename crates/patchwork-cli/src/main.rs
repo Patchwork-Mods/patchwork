@@ -114,6 +114,14 @@ enum Command {
         #[arg(long, conflicts_with = "value")]
         reset: bool,
     },
+    /// Show the profile's starting files (what a modpack brings besides its
+    /// mods, like its settings), which are copied into a new instance where
+    /// it hasn't a file already, or `copy` them in again where they're
+    /// missing, or `forget` them (what's in the instance stays).
+    StartingFiles {
+        #[arg(value_enum)]
+        action: Option<options::StartingFilesAction>,
+    },
     /// Show the profile's own settings for what starts it in its instance
     /// (Java's memory, say), or change one, e.g. `runner memory 6G`. Only
     /// for this machine; what isn't set here is the game's (see `game
@@ -519,6 +527,7 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Channel(args) => mods::channel(&pw, &cli.profile, args)?,
         Command::Env(args) => options::env(&pw, &cli.profile, args).await?,
         Command::Instance { value, reset } => options::instance(&pw, &cli.profile, value, reset)?,
+        Command::StartingFiles { action } => options::starting_files(&pw, &cli.profile, action)?,
         Command::Runner { key, value, reset } => {
             options::runner(&pw, &cli.profile, key, value, reset)?
         }

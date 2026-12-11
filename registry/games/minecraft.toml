@@ -9,7 +9,9 @@ image = "https://minecraft.wiki/images/thumb/Minecraft_Vertical.jpg/800px-Minecr
 accent = "#3c8527"
 
 # Mods, resource packs and shader packs are each listed on a tab of their
-# own (see [kinds] below); instance files go with the mods.
+# own (see [kinds] below). A modpack's other files (its settings and such)
+# aren't a mod: they're the profile's starting files, copied into a new
+# instance where it hasn't a file of its own.
 tabs = ["mod", "resourcepack", "shader"]
 
 # Each profile picks which Minecraft and mod loader it's for, and mods are
@@ -75,17 +77,8 @@ name = "Resource pack"
 name = "Shader pack"
 description = "Needs a mod like Iris to load it"
 
-[kinds.instance]
-name = "Instance files"
-description = "Copied into the instance folder as they are, like a modpack's settings"
-
 [deployer]
 kind = "rules"
-
-# Files in the instance's own layout (config/, mods/, ...), as they are.
-[[deployer.rules]]
-kinds = "instance"
-to = "{path}"
 
 # Resource packs and shader packs go by their kind. Modrinth's are zips,
 # kept whole; a zip added from a file is unpacked, and Minecraft and Iris

@@ -297,6 +297,28 @@ fn dependencies_gone_without_survive_the_trip_and_their_removal() {
 }
 
 #[test]
+fn starting_files_survive_the_trip_and_their_removal() {
+    let (mut a, mut b, mut clock) = pair(&["One"]);
+    let files = ContentHash::of(b"files");
+    a.profile.starting_files = Some(files);
+    sync(&mut a, &mut b, &mut clock);
+    assert_eq!(b.profile.starting_files, Some(files));
+    // their own entry, which a build that doesn't know them leaves be
+    assert!(a.base.contains_key(STARTING_FILES));
+
+    // a change to the profile's name leaves them
+    b.profile.name = "renamed".to_owned();
+    sync(&mut a, &mut b, &mut clock);
+    assert_eq!(a.profile.starting_files, Some(files));
+
+    b.profile.starting_files = None;
+    sync(&mut a, &mut b, &mut clock);
+    for m in [&a, &b] {
+        assert_eq!(m.profile.starting_files, None);
+    }
+}
+
+#[test]
 fn format_1s_plugins_become_the_bethesda_extensions_state() {
     let (mut a, _, mut clock) = pair(&["One"]);
     a.replica.insert(

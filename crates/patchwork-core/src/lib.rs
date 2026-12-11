@@ -62,6 +62,7 @@ pub mod set;
 pub mod settings;
 pub mod share;
 pub mod source;
+pub mod starting;
 pub mod store;
 pub mod sync;
 pub mod update;
@@ -83,8 +84,8 @@ pub use patchwork::{
     ImportOptions, Imported, InstanceContents, KnownSummary, KnownVersions, LaunchedAt, ListInfo,
     Lookup, MigrationOutcome, MigrationPlan, ModAction, ModMigration, ModOptionsInfo,
     ModOptionsView, Movable, MoveProgress, Patchwork, ProfileChange, ProfileRunner, Provisioned,
-    Readiness, Replacement, ReplacementCheck, SaveTo, SetUp, SharedSetting, StoreCleanup,
-    SyncApplied, ToolRan, UpdateFailure,
+    Readiness, Replacement, ReplacementCheck, SaveTo, SetUp, SharedSetting, StartingFiles,
+    StoreCleanup, SyncApplied, ToolRan, UpdateFailure,
 };
 
 /// The HTTP client every request shares, so connections to a host are kept

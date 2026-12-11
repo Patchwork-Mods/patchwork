@@ -988,6 +988,61 @@ pub(crate) fn instance(
     Ok(())
 }
 
+/// What `patchwork starting-files` does besides showing them.
+#[derive(Clone, Copy, clap::ValueEnum)]
+pub(crate) enum StartingFilesAction {
+    /// Copy them into the profile's instance where they're missing.
+    Copy,
+    /// Forget them; what's in the instance stays.
+    Forget,
+}
+
+/// `patchwork starting-files`.
+pub(crate) fn starting_files(
+    pw: &Patchwork,
+    explicit: &Option<String>,
+    action: Option<StartingFilesAction>,
+) -> Result<()> {
+    let (profile, loaded) = selected(pw, explicit)?;
+    match action {
+        Some(StartingFilesAction::Copy) => {
+            let copied = pw.copy_starting_files(&profile)?;
+            println!(
+                "copied {copied} starting file(s) into {}",
+                pw.instance_dir(&profile).display()
+            );
+            return Ok(());
+        }
+        Some(StartingFilesAction::Forget) => {
+            pw.set_starting_files(&profile, None)?;
+            println!(
+                "{} has no starting files now; what's in its instance stays",
+                loaded.label()
+            );
+            return Ok(());
+        }
+        None => {}
+    }
+    match pw.starting_files(&profile)? {
+        None => println!("{} has no starting files", loaded.label()),
+        Some(files) => {
+            match files.files {
+                Some(count) => println!("{} has {count} starting file(s)", loaded.label()),
+                None => println!(
+                    "{}'s starting files are still on their way from another computer",
+                    loaded.label()
+                ),
+            }
+            if !files.instance {
+                println!(
+                    "they're only copied into an instance of its own, which it doesn't use here"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
 /// `patchwork runner`.
 pub(crate) fn runner(
     pw: &Patchwork,

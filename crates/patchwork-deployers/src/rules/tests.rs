@@ -1060,9 +1060,4 @@ fn minecraft_kinds() {
     );
     // old mods were zips
     assert_eq!(to(Some("mod"), &["Old.zip"]), [dst("mods/Old.zip")]);
-    // a modpack's own files, where they are
-    assert_eq!(
-        to(Some("instance"), &["config/sodium.json", "options.txt"]),
-        [dst("config/sodium.json"), dst("options.txt")]
-    );
 }

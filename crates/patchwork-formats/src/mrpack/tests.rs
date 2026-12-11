@@ -229,11 +229,8 @@ async fn imports_a_modpack() {
             ),
         ]
     );
+    assert_eq!(walkdir(&shared.starting_files.unwrap().path).len(), 2);
     let warnings = warnings.0.into_inner().unwrap();
-    assert!(
-        warnings.iter().any(|w| w.contains("skipped the 2 files")),
-        "{warnings:?}"
-    );
     assert!(
         warnings.iter().any(|w| w.contains("1 file only servers")),
         "{warnings:?}"
@@ -294,16 +291,8 @@ fn only_format_1_minecraft_packs() {
 }
 
 #[tokio::test]
-async fn overrides_come_along_as_a_mod_for_the_instance() {
-    let mut game = minecraft();
-    game.kinds.insert(
-        INSTANCE_KIND.to_owned(),
-        patchwork_core::game::KindDef {
-            name: "Instance files".to_owned(),
-            description: None,
-            plural: None,
-        },
-    );
+async fn overrides_become_the_starting_files() {
+    let game = minecraft();
     let mut sources: BTreeMap<String, Arc<dyn Source>> = BTreeMap::new();
     sources.insert(MODRINTH.to_owned(), Arc::new(FakeModrinth));
     sources.insert(FALLBACK.to_owned(), Arc::new(Urls));
@@ -318,10 +307,12 @@ async fn overrides_come_along_as_a_mod_for_the_instance() {
         scratch: scratch.path(),
     };
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
-    let files: [(&str, &[u8]); 4] = [
+    let files: [(&str, &[u8]); 6] = [
         (INDEX, INDEX_JSON.as_bytes()),
         ("overrides/config/sodium.json", b"shared"),
         ("overrides/options.txt", b"both"),
+        ("overrides/logs/latest.log", b"left behind"),
+        ("overrides/downloads/log.json", b"left behind"),
         ("client-overrides/options.txt", b"client"),
     ];
     for (name, bytes) in files {
@@ -331,29 +322,137 @@ async fn overrides_come_along_as_a_mod_for_the_instance() {
     let input = zip.finish().unwrap().into_inner();
 
     let shared = Mrpack.import(&ctx, &input).await.unwrap();
-    let m = shared.mods.last().unwrap();
-    assert_eq!(m.name, "Cozy Pack files");
-    assert_eq!(m.source, LOCAL);
-    assert_eq!(m.kind.as_deref(), Some(INSTANCE_KIND));
-    let hash: patchwork_core::hash::ContentHash = m.id.parse().unwrap();
-    let bundled = &shared.bundled[&hash];
-    assert_eq!(
-        store::hash_path(&bundled.path, ArtifactFormat::Dir).unwrap(),
-        hash
-    );
-    let read = |rel: &str| fs::read_to_string(bundled.path.join(rel)).unwrap();
+    assert!(!shared.mods.iter().any(|m| m.source == LOCAL));
+    let starting = shared.starting_files.unwrap();
+    assert_eq!(starting.format, Some(ArtifactFormat::Dir));
+    let read = |rel: &str| fs::read_to_string(starting.path.join(rel)).unwrap();
     assert_eq!(read("config/sodium.json"), "shared");
     // the client's own win
     assert_eq!(read("options.txt"), "client");
-    let warnings = warnings.0.into_inner().unwrap();
-    assert!(
-        !warnings.iter().any(|w| w.contains("skipped")),
-        "{warnings:?}"
+    assert_eq!(walkdir(&starting.path).len(), 2);
+}
+
+#[tokio::test]
+async fn shader_packs_resource_packs_and_mods_in_the_overrides_are_mods_of_their_own() {
+    let mut game = minecraft();
+    for kind in ["mod", "resourcepack", "shader"] {
+        game.kinds.insert(
+            kind.to_owned(),
+            patchwork_core::game::KindDef {
+                name: kind.to_owned(),
+                description: None,
+                plural: None,
+            },
+        );
+    }
+    let mut sources: BTreeMap<String, Arc<dyn Source>> = BTreeMap::new();
+    sources.insert(MODRINTH.to_owned(), Arc::new(FakeModrinth));
+    sources.insert(FALLBACK.to_owned(), Arc::new(Urls));
+    let scratch = tempfile::tempdir().unwrap();
+    let warnings = Warnings::default();
+    let ctx = FormatContext {
+        game: Some(&game),
+        sources: &sources,
+        settings: Default::default(),
+        links: Default::default(),
+        reporter: &warnings,
+        scratch: scratch.path(),
+    };
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let files: [(&str, &[u8]); 11] = [
+        (INDEX, INDEX_JSON.as_bytes()),
+        ("overrides/shaderpacks/photon_v1.4.zip", b"photon"),
+        ("overrides/shaderpacks/photon_v1.4.zip.txt", b"shadows=true"),
+        ("overrides/shaderpacks/Loose/shaders/final.fsh", b"loose"),
+        ("overrides/shaderpacks/notes/readme.txt", b"not a pack"),
+        ("overrides/resourcepacks/Faithful/pack.mcmeta", b"{}"),
+        ("overrides/resourcepacks/old.zip.disabled", b"old"),
+        ("overrides/mods/extra.jar", b"extra"),
+        ("overrides/mods/extra/settings.txt", b"not a mod"),
+        ("overrides/options.txt", b"maxFps:120"),
+        // the client's own win
+        (
+            "client-overrides/shaderpacks/photon_v1.4.zip",
+            b"photon client",
+        ),
+    ];
+    for (name, bytes) in files {
+        zip.start_file(name, SimpleFileOptions::default()).unwrap();
+        zip.write_all(bytes).unwrap();
+    }
+    let input = zip.finish().unwrap().into_inner();
+
+    let shared = Mrpack.import(&ctx, &input).await.unwrap();
+    let local: Vec<(&str, Option<&str>, bool)> = shared
+        .mods
+        .iter()
+        .filter(|m| m.source == LOCAL)
+        .map(|m| (m.name.as_str(), m.kind.as_deref(), m.enabled))
+        .collect();
+    assert_eq!(
+        local,
+        [
+            ("extra", Some("mod"), true),
+            ("Faithful", Some("resourcepack"), true),
+            ("old", Some("resourcepack"), false),
+            ("Loose", Some("shader"), true),
+            ("photon_v1.4", Some("shader"), true),
+        ]
+    );
+    let bundled = |name: &str| {
+        let m = shared.mods.iter().find(|m| m.name == name).unwrap();
+        let hash: ContentHash = m.id.parse().unwrap();
+        let b = &shared.bundled[&hash];
+        let format = b.format.unwrap_or_else(|| ArtifactFormat::of_path(&b.path));
+        assert_eq!(store::hash_path(&b.path, format).unwrap(), hash, "{name}");
+        (b.path.clone(), b.name.clone(), b.format)
+    };
+    // a zip is kept whole, under the name the pack's settings know it by
+    let (path, file, format) = bundled("photon_v1.4");
+    assert_eq!(file, "photon_v1.4.zip");
+    assert_eq!(format, Some(ArtifactFormat::File));
+    assert_eq!(fs::read(path).unwrap(), b"photon client");
+    let (_, file, _) = bundled("old");
+    assert_eq!(file, "old.zip");
+    let (path, file, format) = bundled("Loose");
+    assert_eq!(file, "Loose");
+    assert_eq!(format, Some(ArtifactFormat::Dir));
+    assert_eq!(fs::read(path.join("shaders/final.fsh")).unwrap(), b"loose");
+
+    // and the rest are the starting files
+    let mut left = walkdir(&shared.starting_files.unwrap().path);
+    left.sort();
+    assert_eq!(
+        left,
+        [
+            "mods/extra/settings.txt",
+            "options.txt",
+            "shaderpacks/notes/readme.txt",
+            "shaderpacks/photon_v1.4.zip.txt",
+        ]
     );
 }
 
+/// The files under `dir`, by their paths in it.
+fn walkdir(dir: &Path) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut todo = vec![dir.to_owned()];
+    while let Some(d) = todo.pop() {
+        for entry in fs::read_dir(&d).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                todo.push(path);
+            } else {
+                let rel = path.strip_prefix(dir).unwrap();
+                found.push(rel.to_string_lossy().replace('\\', "/"));
+            }
+        }
+    }
+    found
+}
+
 /// A profile with a Modrinth mod, a local one, a zip unpacked into its
-/// files and instance files, as an export gets it.
+/// files and starting files, as an export gets it.
 fn exported_profile(dir: &Path) -> SharedProfile {
     let write = |name: &str, bytes: &[u8]| {
         let path = dir.join(name);
@@ -364,7 +463,6 @@ fn exported_profile(dir: &Path) -> SharedProfile {
     let sodium = ContentHash::of(b"sodium");
     let mine = ContentHash::of(b"mine");
     let pack = ContentHash::of(b"pack");
-    let files = ContentHash::of(b"files");
     let lock: patchwork_core::lock::Lockfile = toml::from_str(&format!(
         r#"
         schema = 1
@@ -395,14 +493,6 @@ fn exported_profile(dir: &Path) -> SharedProfile {
         hash = "{pack}"
         format = "zip"
         artifact = {{ type = "url", url = "https://example.com/pack.zip" }}
-
-        [[mod]]
-        name = "Cozy Pack files"
-        source = "local"
-        id = "{files}"
-        hash = "{files}"
-        format = "dir"
-        artifact = {{ type = "local", name = "overrides" }}
         "#
     ))
     .unwrap();
@@ -426,9 +516,18 @@ fn exported_profile(dir: &Path) -> SharedProfile {
                 "resourcepacks/pack/pack.mcmeta",
                 write("p/pack.mcmeta", b"{}"),
             ),
-            placed(files, "options.txt", write("f/options.txt", b"fov:90")),
         ],
         lock: Some(lock),
+        starting_files: Some(Bundled {
+            path: {
+                write("f/options.txt", b"fov:90");
+                // what's placed there wins
+                write("f/mods/mine.jar", b"older");
+                dir.join("f")
+            },
+            name: STARTING_FILES.to_owned(),
+            format: Some(ArtifactFormat::Dir),
+        }),
         ..Default::default()
     }
 }
@@ -437,9 +536,9 @@ fn exported_profile(dir: &Path) -> SharedProfile {
 async fn exports_links_for_downloads_and_the_rest_as_overrides() {
     let mut game = minecraft();
     game.kinds.insert(
-        INSTANCE_KIND.to_owned(),
+        "mod".to_owned(),
         patchwork_core::game::KindDef {
-            name: "Instance files".to_owned(),
+            name: "Mod".to_owned(),
             description: None,
             plural: None,
         },
@@ -501,16 +600,15 @@ async fn exports_links_for_downloads_and_the_rest_as_overrides() {
         .iter()
         .map(|m| (m.source.as_str(), m.name.as_str()))
         .collect();
-    assert_eq!(
-        mods,
-        [
-            ("modrinth", "Name of AANobbMI"),
-            ("local", "Cozy Pack files")
-        ]
-    );
+    assert_eq!(mods, [("modrinth", "Name of AANobbMI"), ("local", "mine")]);
     let hash: ContentHash = shared.mods[1].id.parse().unwrap();
-    let back = &shared.bundled[&hash].path;
-    assert_eq!(fs::read(back.join("mods/mine.jar")).unwrap(), b"mine");
+    assert_eq!(fs::read(&shared.bundled[&hash].path).unwrap(), b"mine");
+    let starting = shared.starting_files.unwrap().path;
+    let mut back = walkdir(&starting);
+    back.sort();
+    // the test's game has no kind for resource packs
+    assert_eq!(back, ["options.txt", "resourcepacks/pack/pack.mcmeta"]);
+    assert_eq!(fs::read(starting.join("options.txt")).unwrap(), b"fov:90");
 }
 
 #[tokio::test]

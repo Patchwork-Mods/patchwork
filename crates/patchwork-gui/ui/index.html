@@ -495,6 +495,17 @@
 							<small class="muted" data-l10n-id="profile-settings-instance-note">Only on this computer. Undeploy first to change this while it's deployed.</small>
 						</label>
 					</fieldset>
+					<fieldset id="profile-settings-starting" class="stack" hidden>
+						<legend data-l10n-id="profile-settings-starting">Starting files</legend>
+						<span class="row">
+							<span id="profile-settings-starting-summary" class="grow"></span>
+							<button type="button" id="profile-settings-starting-copy" data-l10n-id="profile-settings-starting-copy" title="Copy the ones that aren't in its own folder back in">Copy in again</button>
+							<button type="button" id="profile-settings-starting-forget" class="danger-text" data-l10n-id="profile-settings-starting-forget" title="Stop copying them into new instances. What's in its own folder stays.">Forget</button>
+						</span>
+						<small class="muted" data-l10n-id="profile-settings-starting-note">What the modpack it came from brings besides its mods, like its settings. They're
+							copied into its own folder when that's new (on another computer too), only where there isn't a file already.
+							After that they're the game's and yours: deploying never puts them back or takes them out.</small>
+					</fieldset>
 					<fieldset id="profile-settings-runner" class="stack" hidden>
 						<legend id="profile-settings-runner-name" data-l10n-id="profile-settings-runner">Starting it</legend>
 						<div id="profile-settings-runner-fields" class="stack"></div>

@@ -1,4 +1,4 @@
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::{self, Cursor, Write};
 use std::path::Path;
 
@@ -8,16 +8,19 @@ use patchwork_core::hash::ContentHash;
 use patchwork_core::lock::Lockfile;
 use patchwork_core::profile::{PROFILE_SCHEMA, Profile};
 use patchwork_core::relpath::RelPath;
-use patchwork_core::share::{Bundled, FormatContext, ProfileFormat, SharedProfile};
+use patchwork_core::share::{Bundled, FormatContext, ProfileFormat, STARTING_FILES, SharedProfile};
+use patchwork_core::source::ArtifactFormat;
 use uuid::Uuid;
 use zip::write::SimpleFileOptions;
 
+use crate::mrpack::unpack;
 use crate::{read_zip_entry, zip_contains};
 
 const ID: &str = "patchwork";
 const PROFILE: &str = "profile.toml";
 const LOCK: &str = "profile.lock";
 const FILES: &str = "files/";
+const STARTING: &str = "starting/";
 
 fn error(message: impl Into<String>) -> patchwork_core::Error {
     crate::error(ID, message)
@@ -28,6 +31,8 @@ fn error(message: impl Into<String>) -> patchwork_core::Error {
 ///
 /// - `profile.toml`, `profile.lock`: as they are on disk
 /// - `files/<hash>/<name>`: each local mod, keyed by its locked hash
+/// - `starting/`: the profile's starting files, if it has any (older
+///   builds leave them out)
 pub struct Archive;
 
 #[async_trait]
@@ -61,6 +66,8 @@ impl ProfileFormat for Archive {
             hidden_tags: shared.hidden_tags.clone().unwrap_or_default(),
             env: Default::default(),
             channel: shared.channel.unwrap_or_default(),
+            // they're in the zip as files, which is all an import needs
+            starting_files: None,
             folders: shared.folders.clone().unwrap_or_default(),
             includes: Vec::new(),
             mods: shared.mods.clone(),
@@ -88,8 +95,15 @@ impl ProfileFormat for Archive {
                 .map_err(|e| error(e.to_string()))?;
         }
 
-        for (hash, bundled) in &shared.bundled {
-            let prefix = format!("{FILES}{hash}/{}", bundled.name);
+        let starting = shared
+            .starting_files
+            .iter()
+            .map(|b| (STARTING.trim_end_matches('/').to_owned(), b));
+        let files = shared
+            .bundled
+            .iter()
+            .map(|(hash, b)| (format!("{FILES}{hash}/{}", b.name), b));
+        for (prefix, bundled) in files.chain(starting) {
             if bundled.path.is_dir() {
                 for entry in walkdir::WalkDir::new(&bundled.path).sort_by_file_name() {
                     let entry = entry.map_err(|e| error(e.to_string()))?;
@@ -151,12 +165,24 @@ impl ProfileFormat for Archive {
         for i in 0..zip.len() {
             let mut entry = zip.by_index(i).map_err(|e| error(e.to_string()))?;
             let entry_name = entry.name().map_err(|e| error(e.to_string()))?.into_owned();
-            let Some(rest) = entry_name.strip_prefix(FILES) else {
-                continue;
-            };
             if entry.is_dir() {
                 continue;
             }
+            if let Some(rest) = entry_name.strip_prefix(STARTING) {
+                let rel = RelPath::new(rest)
+                    .map_err(|e| error(tr!("archive-bad-entry", entry = e.to_string())))?;
+                let dir = ctx.scratch.join("starting");
+                unpack(&mut entry, &rel.under(&dir))?;
+                shared.starting_files.get_or_insert_with(|| Bundled {
+                    path: dir,
+                    name: STARTING_FILES.to_owned(),
+                    format: Some(ArtifactFormat::Dir),
+                });
+                continue;
+            }
+            let Some(rest) = entry_name.strip_prefix(FILES) else {
+                continue;
+            };
             let rel = RelPath::new(rest)
                 .map_err(|e| error(tr!("archive-bad-entry", entry = e.to_string())))?;
             let mut parts = rel.as_str().splitn(3, '/');
@@ -169,16 +195,10 @@ impl ProfileFormat for Archive {
             shared.bundled.entry(hash).or_insert_with(|| Bundled {
                 path: ctx.scratch.join(hash.to_string()).join(name),
                 name: name.to_owned(),
+                format: None,
             });
 
-            let target = rel.under(ctx.scratch);
-            if let Some(dir) = target.parent() {
-                fs::create_dir_all(dir).map_err(|e| error(format!("{}: {e}", dir.display())))?;
-            }
-            let mut out =
-                File::create(&target).map_err(|e| error(format!("{}: {e}", target.display())))?;
-            io::copy(&mut entry, &mut out)
-                .map_err(|e| error(format!("{}: {e}", target.display())))?;
+            unpack(&mut entry, &rel.under(ctx.scratch))?;
         }
         Ok(shared)
     }

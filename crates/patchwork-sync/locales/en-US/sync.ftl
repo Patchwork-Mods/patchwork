@@ -26,6 +26,8 @@ sync-unreachable = couldn't get through
 sync-personal-unreadable = personal mods from another computer can't be read
 sync-set-unreadable = a shared folder from another computer can't be read
 sync-file-list-unreadable = the file list for `{ $name }` can't be read
+# in place of a mod's name, in the message above
+sync-starting-files = the profile's starting files
 
 ## Removing people from a profile
 

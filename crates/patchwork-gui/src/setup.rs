@@ -11,6 +11,7 @@ use patchwork_core::keep::KeepUpToDate;
 use patchwork_core::profile::Profile;
 use patchwork_core::{
     Captured, MigrationPlan, ModAction, Patchwork, ProfileRunner, Replacement, ReplacementCheck,
+    StartingFiles,
 };
 use serde::Serialize;
 use tauri::{AppHandle, State};
@@ -108,6 +109,8 @@ pub struct ProfileSetup {
     capture: bool,
     /// How it's kept up to date on this computer (see `keep.rs`).
     keep: KeepUpToDate,
+    /// Its starting files, if it has any (a modpack's settings).
+    starting_files: Option<StartingFiles>,
 }
 
 pub fn profile_setup(pw: &Patchwork, profile: &Profile) -> CmdResult<ProfileSetup> {
@@ -144,7 +147,35 @@ pub fn profile_setup(pw: &Patchwork, profile: &Profile) -> CmdResult<ProfileSetu
         runner,
         capture: game.capture.is_some(),
         keep: pw.keep_up_to_date(&profile.reference()).map_err(msg)?,
+        // only shown, so not worth failing over
+        starting_files: pw.starting_files(&profile.reference()).unwrap_or(None),
     })
+}
+
+/// Sets the profile's starting files to the tree `hash`, or with `None`
+/// forgets them (what's in its instance stays). Like the CLI's
+/// `starting-files forget`.
+#[tauri::command]
+pub fn set_profile_starting_files(
+    app: State<'_, App>,
+    id: String,
+    hash: Option<String>,
+) -> CmdResult<ProfileDetail> {
+    let hash = hash
+        .map(|h| h.parse())
+        .transpose()
+        .map_err(|_| "not a hash".to_owned())?;
+    app.pw
+        .set_starting_files(&profile_ref(&id)?, hash)
+        .map_err(msg)?;
+    profile_detail(&app.pw, id)
+}
+
+/// Copies the profile's starting files into its instance where they're
+/// missing, returning how many it copied.
+#[tauri::command]
+pub fn copy_profile_starting_files(app: State<'_, App>, id: String) -> CmdResult<usize> {
+    app.pw.copy_starting_files(&profile_ref(&id)?).map_err(msg)
 }
 
 /// What switching the profile to `picks` (for each axis, a value, or

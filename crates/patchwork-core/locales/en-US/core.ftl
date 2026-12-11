@@ -496,6 +496,15 @@ import-file-not-locked = the file that came with `{ $name }` isn't the one it wa
 import-files-not-added = the files that came with `{ $name }` aren't the ones it was added with
 not-a-folder = { $path } isn't a directory
 
+## Starting files (starting.rs)
+
+# what they're called where a mod's name would go
+starting-files-name = starting files
+
+starting-files-not-here = the profile's starting files aren't on this computer yet; they come from another computer it's synced with
+starting-files-no-instance = starting files are only copied into a profile's own instance, and this profile doesn't use one here
+starting-files-not-copied = couldn't copy the profile's starting files into its instance: { $error }
+
 ## Shared sets and folders (sets.rs, config.rs)
 
 set-not-found = { $game } has no set named `{ $name }`

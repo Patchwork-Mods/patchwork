@@ -1243,6 +1243,28 @@ profile-settings-instance-default =
         [yes] Default (a folder of its own)
        *[no] Default (the game's folder)
     }
+# A modpack's files besides its mods (its settings and such), which a
+# profile imported from it starts its own folder off with.
+profile-settings-starting = Starting files
+profile-settings-starting-copy = Copy in again
+    .title = Copy the ones that aren't in its own folder back in
+profile-settings-starting-forget = Forget
+    .title = Stop copying them into new instances. What's in its own folder stays.
+profile-settings-starting-note = What the modpack it came from brings besides its mods, like its settings. They're copied into its own folder when that's new (on another computer too), only where there isn't a file already. After that they're the game's and yours: deploying never puts them back or takes them out.
+# $size is formatted already, like "1.5 MB"
+profile-settings-starting-summary =
+    { $count ->
+        [one] 1 file, { $size }
+       *[other] { $count } files, { $size }
+    }
+profile-settings-starting-on-the-way = On their way from another computer
+profile-settings-starting-no-instance = Only copied into a folder of its own, and it's deployed to the game's folder here
+profile-settings-starting-copied =
+    { $count ->
+        [0] Nothing was missing from its own folder
+        [one] Copied 1 starting file back in
+       *[other] Copied { $count } starting files back in
+    }
 profile-settings-dir = Its own folder is { $path }
 profile-settings-no-dir = The profile's own folder isn't there yet; deploying it to its own folder makes it
 profile-rename = Rename…
@@ -2474,6 +2496,7 @@ autosave-setting = setting
 # Fields whose labels don't read well in those sentences.
 autosave-label-channel = channel
 autosave-label-keep = keeping it up to date
+autosave-label-starting-files = starting files
 autosave-label-instance = folder it deploys to
 autosave-label-link = way files are put in the game folder
 autosave-label-launch = way Play starts the game

@@ -315,6 +315,11 @@ impl Patchwork {
                 self.migrate_history_local_mods(&profile)?;
             }
             self.migrate_local_mods(&profile)?;
+            // not worth failing to start over
+            if let Err(e) = self.migrate_instance_files(&profile) {
+                self.reporter
+                    .report(crate::event::Event::Warning(e.to_string()));
+            }
         }
         Ok(())
     }

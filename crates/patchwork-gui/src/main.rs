@@ -3721,6 +3721,8 @@ fn main() {
             search_profile_replacement,
             setup::set_profile_env,
             setup::follow_game_update,
+            setup::set_profile_starting_files,
+            setup::copy_profile_starting_files,
             setup::back_up_for_profile_env,
             setup::set_profile_instance,
             keep::set_keep_up_to_date,

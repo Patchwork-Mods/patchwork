@@ -20,10 +20,6 @@ mrpack-server-only = { $count ->
     [one] left out 1 file only servers need
    *[other] left out { $count } files only servers need
 }
-mrpack-overrides-skipped = { $count ->
-    [one] skipped the file the pack copies in as it is (its settings and such): { $game } has no kind of mod for it
-   *[other] skipped the { $count } files the pack copies in as they are (its settings and such): { $game } has no kind of mod for them
-}
 mrpack-no-minecraft = { $file } doesn't say which Minecraft it's for
 # $first and $second are mod loaders, like Fabric and Forge
 mrpack-two-loaders = the pack needs both { $first } and { $second }

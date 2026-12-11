@@ -1,12 +1,22 @@
 // The open profile's Settings tab: renaming it and the like, then how its
 // game is set up to run: what it picks for the game's [env] axes (its mod
 // loader, say), its channel (whether betas count as updates), how it's
-// kept up to date, whether it's deployed to an instance of its own, and its
-// own settings for what starts it there (Java's memory, say). Like the
-// CLI's `env`, `profile keep`, `instance` and `runner`. Each change is saved as it's made,
+// kept up to date, whether it's deployed to an instance of its own, its
+// starting files (a modpack's settings), and its own settings for what
+// starts it there (Java's memory, say). Like the CLI's `env`, `profile
+// keep`, `instance`, `starting-files` and `runner`. Each change is saved as it's made,
 // and can be undone (see autosave.js).
 
-import { invoke, invokeResolving, offerKeepInBackground, run, state, status, windowFixes } from "./state.js";
+import {
+  errorText,
+  invoke,
+  invokeResolving,
+  offerKeepInBackground,
+  run,
+  state,
+  status,
+  windowFixes,
+} from "./state.js";
 import { $, h } from "./dom.js";
 import { openProfile, runProfileAction, showProfile, switchProfile } from "./profile.js";
 import { askSwitch, backUp, worthAsking } from "./envswitch.js";
@@ -17,6 +27,7 @@ import { deployProfile } from "./deploy.js";
 import { autosave } from "./autosave.js";
 import { readSetting, settingField } from "./settings.js";
 import { t } from "./i18n.js";
+import { size } from "./locations.js";
 
 /** The tab's key, for selectTab() in browse.js. */
 export const SETTINGS_TAB = "settings";
@@ -252,6 +263,8 @@ function fill(p) {
     $("#profile-settings-dir").textContent = t("profile-settings-dir", { path: inst.dir });
   }
 
+  fillStarting(p);
+
   const runner = p.setup.runner;
   $("#profile-settings-runner").hidden = !runner?.settings.length;
   $("#profile-settings-runner-name").textContent = runner ? runner.name : t("profile-settings-runner");
@@ -259,6 +272,43 @@ function fill(p) {
     ...(runner?.settings ?? []).map((s) => settingField(runnerSetting(s), { idPrefix: "profile-runner" })),
   );
 }
+
+/** The Starting files line, for profile `p`'s starting files, if it has any. */
+function fillStarting(p) {
+  const files = p.setup.startingFiles;
+  $("#profile-settings-starting").hidden = !files;
+  if (!files) return;
+  $("#profile-settings-starting-summary").textContent =
+    files.files == null
+      ? t("profile-settings-starting-on-the-way")
+      : !files.instance
+        ? t("profile-settings-starting-no-instance")
+        : t("profile-settings-starting-summary", { count: files.files, size: size(files.bytes ?? 0) });
+  $("#profile-settings-starting-copy").disabled = files.files == null || !files.instance;
+}
+
+/** Sets profile `id`'s starting files to the tree `hash`, or forgets them with null. */
+const setStarting = (id, hash) => update(id, () => invoke("set_profile_starting_files", { id, hash }));
+
+$("#profile-settings-starting-copy").addEventListener("click", async () => {
+  const id = state.profile.id;
+  try {
+    const count = await invoke("copy_profile_starting_files", { id });
+    status(t("profile-settings-starting-copied", { count }));
+  } catch (err) {
+    status(errorText(err), true);
+  }
+});
+
+$("#profile-settings-starting-forget").addEventListener("click", () => {
+  const id = state.profile.id;
+  saving.change(t("autosave-label-starting-files"), async () => {
+    const before = state.profile.setup.startingFiles?.hash ?? null;
+    if (!before) return null;
+    await setStarting(id, null);
+    return { undo: () => setStarting(id, before), redo: () => setStarting(id, null) };
+  });
+});
 
 $("#profile-settings-open").addEventListener("click", () =>
   invoke("open_profile_folder", { profile: state.profile.id }).catch(() =>

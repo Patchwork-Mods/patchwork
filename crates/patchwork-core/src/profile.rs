@@ -10,6 +10,7 @@ use crate::config::Edits;
 use crate::deploy::Dest;
 use crate::edits::ModEdits;
 use crate::ext::ExtTables;
+use crate::hash::ContentHash;
 use crate::list::ListEntry;
 use crate::source::VersionReq;
 use crate::versions::Channel;
@@ -24,7 +25,14 @@ use crate::{Error, tr};
 /// Schema 5 added optional folders ([`Folder::optional`]), whose mods are
 /// stored off and turned on by each person's opt-ins, which older builds
 /// would publish for everyone; a profile with none is saved as before.
-pub const PROFILE_SCHEMA: u32 = 5;
+/// Schema 6 added starting files ([`Profile::starting_files`]), which older
+/// builds would drop when they saved it; a profile without is saved as
+/// before.
+pub const PROFILE_SCHEMA: u32 = 6;
+
+/// The schema a profile with optional folders, but no starting files, is
+/// saved as.
+pub const SCHEMA_WITHOUT_STARTING_FILES: u32 = 5;
 
 /// The schema a profile that includes sets, but has no optional folders,
 /// is saved as.
@@ -68,6 +76,10 @@ pub struct Profile {
     /// [`crate::versions`].
     #[serde(default, skip_serializing_if = "Channel::is_release")]
     pub channel: Channel,
+    /// The files it starts an instance off with, as a tree in the store
+    /// (a modpack's settings, say); see [`crate::starting`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starting_files: Option<ContentHash>,
     /// Groups of mods, for showing them together and turning them on or
     /// off at once; a mod's [`ProfileMod::folder`] says which it's in. Each
     /// folder's mods are kept next to each other in `mods` (see
@@ -127,6 +139,7 @@ impl Profile {
             hidden_tags: Vec::new(),
             env: BTreeMap::new(),
             channel: Channel::Release,
+            starting_files: None,
             folders: Vec::new(),
             includes: Vec::new(),
             mods: Vec::new(),
@@ -176,11 +189,14 @@ impl Profile {
     }
 
     /// The schema the profile is saved as: [`PROFILE_SCHEMA`] if it has
-    /// an optional folder, otherwise the one from before there were any if
-    /// it includes a set, otherwise the one from before there were sets.
+    /// starting files, otherwise the one from before them if it has an
+    /// optional folder, otherwise the one from before those if it includes
+    /// a set, otherwise the one from before there were sets.
     pub fn saved_schema(&self) -> u32 {
-        if self.folders.iter().any(|f| f.optional) {
+        if self.starting_files.is_some() {
             PROFILE_SCHEMA
+        } else if self.folders.iter().any(|f| f.optional) {
+            SCHEMA_WITHOUT_STARTING_FILES
         } else if self.includes.is_empty() {
             SCHEMA_WITHOUT_INCLUDES
         } else {
@@ -315,6 +331,8 @@ struct ProfileFile {
     env: BTreeMap<String, String>,
     #[serde(default)]
     channel: Channel,
+    #[serde(default)]
+    starting_files: Option<ContentHash>,
     #[serde(default, rename = "folder")]
     folders: Vec<Folder>,
     #[serde(default, rename = "include")]
@@ -346,6 +364,7 @@ impl From<ProfileFile> for Profile {
             hidden_tags: file.hidden_tags,
             env: file.env,
             channel: file.channel,
+            starting_files: file.starting_files,
             folders: file.folders,
             includes: file.includes,
             mods: file.mods,

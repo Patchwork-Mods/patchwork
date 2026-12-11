@@ -174,10 +174,10 @@ impl Node {
             });
         }
         if let Some(layer) = layer(&value)? {
-            outcome.sent_files = files::publish(self, pw, doc, &layer.locked).await?;
+            let items = files::local(&layer.locked);
+            outcome.sent_files = files::publish(self, pw, doc, &items).await?;
             outcome.received_files =
-                files::receive(self, pw, doc, profile, &layer.locked, &mut outcome.warnings)
-                    .await?;
+                files::receive(self, pw, doc, profile, &items, &mut outcome.warnings).await?;
         }
         if changed || outcome.received_files > 0 {
             match pw.download_locked(profile).await {
