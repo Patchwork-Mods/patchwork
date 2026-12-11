@@ -148,6 +148,9 @@ pub async fn apply_fix(
                 return Err(tr!("undeploy-stopped-partway").into());
             }
         }
+        Fix::StopGame { game, instance } => {
+            crate::stop_target(handle, undeploy_target(game, instance)?).await?;
+        }
         Fix::SetGamePath { game, path } => {
             app.pw.set_game_path(&game, Path::new(&path))?;
         }

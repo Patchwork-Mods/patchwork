@@ -7,6 +7,8 @@
 #            game's folder), ${prefix} and ${steam_app}; a runner that uses one
 #            that isn't known for a game can't run it.
 #   env      set on top of patchwork's environment; the game's own win
+#   stop     how to stop the game before its processes are ended, with `env`
+#            set; left out if it uses a setting with no value
 #   applies  what it's for: `exe`, a glob matched against the exe's file name
 #            ignoring case, and `os`, any of windows, linux, macos
 #   settings what the user can change, as `${key}` in `command` and `env`. Each
@@ -17,6 +19,7 @@
 name = "umu"
 command = ["umu-run", "${exe}", "${args...}"]
 env = { WINEPREFIX = "${prefix}", GAMEID = "${game_id}", PROTONPATH = "${proton}" }
+stop = ["${proton}/files/bin/wineserver", "-k"]
 
 [applies]
 exe = "*.exe"

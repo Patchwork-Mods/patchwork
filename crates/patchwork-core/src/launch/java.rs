@@ -240,6 +240,7 @@ impl Runner for Java {
             env: ctx.env.clone(),
             cwd: instance.clone(),
             prefix_overrides: None,
+            stop: None,
         })
     }
 }

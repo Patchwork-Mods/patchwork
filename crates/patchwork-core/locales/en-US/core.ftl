@@ -39,6 +39,8 @@ fix-remove-mods-doing = Removing { $names }…
 fix-undeploy = Undeploy and continue
 fix-redeploy = Undeploy and deploy again
 fix-undeploy-doing = Undeploying…
+fix-stop-game = Stop the game
+fix-stop-game-doing = Stopping the game…
 fix-deploy = Deploy
 fix-deploy-doing = Deploying…
 fix-migrate = Update mods for it
@@ -985,3 +987,10 @@ env-steam-branch = { $branch } branch
 env-steam-build-branch = Steam build { $build }, { $branch } branch
 env-version-steam = { $version } ({ $steam })
 env-unknown-version = unknown version
+
+## Whether a game is running (see running.rs)
+
+game-running = { $game } is running.
+game-running-title = { $game } is running
+game-running-detail = Patchwork can't change { $game }'s files while it's running. Close it and try again, or stop it from here: anything it hasn't saved will be lost.
+game-status-unknown = Patchwork can't tell which programs are running on this computer.

@@ -2933,7 +2933,11 @@ async fn launch_game(
     .await
     .map_err(msg)?;
     let started = started.map_err(msg)?;
-    // only for the profile overview, so not worth failing over
+    // only for telling it's running, and the profile overview, so not worth
+    // failing over
+    if let Ok(target) = app.pw.deploy_target(&loaded) {
+        let _ = app.pw.record_launch(&target, &launch, &started);
+    }
     let _ = app.pw.mark_played(&r);
     let (via, runner) = match &launch.via {
         Via::Steam { .. } => ("steam", ""),
@@ -2962,6 +2966,57 @@ async fn launch_game(
         said = tr!("launch-no-steam", started = said);
     }
     Ok(Launched { said, moved })
+}
+
+/// Whether profile `id`'s game is running where it's deployed to (its
+/// instance, or the game's folder), and its processes.
+#[tauri::command]
+async fn game_status(
+    handle: AppHandle,
+    app: State<'_, App>,
+    id: String,
+) -> CmdResult<patchwork_core::GameStatus> {
+    let r = profile_ref(&id)?;
+    let target = app
+        .pw
+        .deploy_target(&app.pw.load_profile(&r).map_err(msg)?)
+        .map_err(msg)?;
+    tauri::async_runtime::spawn_blocking(move || handle.state::<App>().pw.game_status(&target))
+        .await
+        .map_err(msg)?
+        .map_err(msg)
+}
+
+/// Stops profile `id`'s game (see `Patchwork::stop_game`), once the window
+/// has said that what it hasn't saved will be lost. Fails if some of it
+/// couldn't be ended.
+#[tauri::command]
+async fn stop_game(handle: AppHandle, app: State<'_, App>, id: String) -> CmdResult<()> {
+    let r = profile_ref(&id)?;
+    let target = app
+        .pw
+        .deploy_target(&app.pw.load_profile(&r).map_err(msg)?)
+        .map_err(msg)?;
+    stop_target(handle, target).await
+}
+
+/// Stops the game running in `target`.
+pub(crate) async fn stop_target(handle: AppHandle, target: DeployTarget) -> CmdResult<()> {
+    let stopped =
+        tauri::async_runtime::spawn_blocking(move || handle.state::<App>().pw.stop_game(&target))
+            .await
+            .map_err(msg)?
+            .map_err(msg)?;
+    if stopped.left.is_empty() {
+        return Ok(());
+    }
+    let names: Vec<String> = stopped.left.iter().map(|p| p.name.clone()).collect();
+    Err(tr!(
+        "stop-game-left",
+        count = names.len(),
+        names = patchwork_core::i18n::and_list(&names)
+    )
+    .into())
 }
 
 /// What `launch_game` did: how it started the game, and what that set up
@@ -3732,6 +3787,8 @@ fn main() {
             apply_plan,
             launch_game,
             launch_log,
+            game_status,
+            stop_game,
             open_launch_log,
             open_crash_report,
             set_launch_option,

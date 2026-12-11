@@ -359,6 +359,19 @@ play-option-default = default
 play-launch-settings = Launch settings…
 play-last-log = Last game log…
 play-starting = Starting the game…
+play-stop = Stop
+play-stopping-short = Stopping…
+play-stop-title = The game is running. Stop it, losing anything it hasn't saved
+play-stopping = Stopping { $game }…
+play-stopped = Stopped { $game }
+stop-game-title = Stop { $game }?
+stop-game-detail = { $game } will be closed straight away, without saving. Anything you haven't saved in it will be lost.
+stop-game-confirm = Stop the game
+# $names lists the programs, like "game.exe and wineserver"
+stop-game-left = { $count ->
+    [one] Patchwork couldn't stop { $names }.
+   *[other] Patchwork couldn't stop { $count } of the game's programs: { $names }.
+}
 # In Activity, when starting a profile set its game up again because
 # something it leaves to Auto moved on: $axis is its name, like "Mod
 # loader version".

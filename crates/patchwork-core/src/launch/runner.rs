@@ -25,6 +25,7 @@ use crate::game::GameDef;
 use crate::i18n::and_list;
 use crate::locate;
 use crate::registry::Registry;
+use crate::running::StopCommand;
 use crate::settings::{SettingKind, SettingSpec, SettingState, Suggestion};
 use crate::{Error, Result, tr};
 
@@ -397,6 +398,13 @@ impl Runner for Steam {
             env: BTreeMap::new(),
             cwd: ctx.setup.install.clone(),
             prefix_overrides: found.prefix_overrides,
+            // Steam may have run it with Proton
+            stop: match (&ctx.setup.prefix, &ctx.setup.proton) {
+                (Some(prefix), Some(proton)) if ctx.setup.os != Os::Windows => {
+                    proton_stop(ctx.setup, proton, prefix)
+                }
+                _ => None,
+            },
         })
     }
 }
@@ -440,6 +448,7 @@ impl Runner for Native {
             env: ctx.env.clone(),
             cwd: ctx.cwd(exe),
             prefix_overrides: None,
+            stop: None,
         })
     }
 }
@@ -593,6 +602,7 @@ impl Runner for Proton {
             env,
             cwd: ctx.cwd(found.exe),
             prefix_overrides: None,
+            stop: proton_stop(ctx.setup, found.proton, found.prefix),
         })
     }
 }
@@ -649,19 +659,64 @@ impl Runner for Wine {
             "WINEPREFIX".to_owned(),
             prefix.to_string_lossy().into_owned(),
         );
+        let program = PathBuf::from(ctx.setup.setting(WINE, WINE_PROGRAM).unwrap_or("wine"));
+        let stop = StopCommand {
+            program: wineserver(&program),
+            args: vec!["-k".to_owned()],
+            env: BTreeMap::from([(
+                "WINEPREFIX".to_owned(),
+                prefix.to_string_lossy().into_owned(),
+            )]),
+        };
         Ok(Launch {
             option: ctx.option.to_owned(),
             via: Via::Wine {
                 prefix: prefix.to_owned(),
             },
-            program: PathBuf::from(ctx.setup.setting(WINE, WINE_PROGRAM).unwrap_or("wine")),
+            program,
             args: std::iter::once(exe.to_string_lossy().into_owned())
                 .chain(ctx.args.iter().cloned())
                 .collect(),
             env,
             cwd: ctx.cwd(exe),
             prefix_overrides: None,
+            stop: Some(stop),
         })
+    }
+}
+
+/// `wineserver -k` for the prefix `prefix`, with the Proton at `proton`:
+/// it ends everything running in the prefix. Run the way Proton is, where
+/// programs from outside the system need help (NixOS).
+fn proton_stop(setup: &Setup, proton: &Path, prefix: &Path) -> Option<StopCommand> {
+    let server = ["files/bin/wineserver", "dist/bin/wineserver"]
+        .iter()
+        .map(|p| proton.join(p))
+        .find(|p| p.is_file())?;
+    let mut args = vec!["-k".to_owned()];
+    let program = match &setup.fhs {
+        Some(fhs) => {
+            args.insert(0, server.to_string_lossy().into_owned());
+            fhs.clone()
+        }
+        None => server,
+    };
+    Some(StopCommand {
+        program,
+        args,
+        env: BTreeMap::from([(
+            "WINEPREFIX".to_owned(),
+            prefix.to_string_lossy().into_owned(),
+        )]),
+    })
+}
+
+/// The `wineserver` that goes with the Wine `wine`: beside it, if it's a
+/// path, or the one on `PATH`.
+fn wineserver(wine: &Path) -> PathBuf {
+    match wine.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+        Some(dir) => dir.join("wineserver"),
+        None => PathBuf::from("wineserver"),
     }
 }
 
@@ -676,6 +731,9 @@ impl Runner for Wine {
 /// # for a game can't run it.
 /// command = ["umu-run", "${exe}", "${args...}"]
 /// env = { WINEPREFIX = "${prefix}", PROTONPATH = "${proton}" }
+/// # How to stop the game, before its processes are ended, with `env` set.
+/// # Left out if it uses a setting with no value. Optional.
+/// stop = ["${proton}/files/bin/wineserver", "-k"]
 /// # Settings the user can change, used as `${proton}` above. A command
 /// # argument or variable that uses one with no value is left out.
 /// [settings.proton]
@@ -702,6 +760,8 @@ struct TemplateDef {
     command: Vec<String>,
     #[serde(default)]
     env: BTreeMap<String, String>,
+    #[serde(default)]
+    stop: Vec<String>,
     #[serde(default)]
     applies: Applies,
     #[serde(default)]
@@ -862,6 +922,32 @@ impl Template {
     }
 }
 
+impl Template {
+    /// Its `stop`, filled in, with `env`. None if it has none, or one of
+    /// its placeholders has no value.
+    fn stop_command(
+        &self,
+        vars: &BTreeMap<String, String>,
+        env: &BTreeMap<String, String>,
+    ) -> Option<StopCommand> {
+        let filled = self
+            .def
+            .stop
+            .iter()
+            .map(|arg| {
+                let all_known = placeholders(arg).all(|name| vars.contains_key(name));
+                all_known.then(|| fill(arg, vars))
+            })
+            .collect::<Option<Vec<String>>>()?;
+        let (program, args) = filled.split_first()?;
+        Some(StopCommand {
+            program: PathBuf::from(program),
+            args: args.to_vec(),
+            env: env.clone(),
+        })
+    }
+}
+
 /// What `$PROTONPATH` names, if it's set: what umu runs with when it isn't
 /// told which Proton to use. It can be a folder or a name umu knows, like
 /// `GE-Proton` for the latest.
@@ -984,6 +1070,7 @@ impl Runner for Template {
             .map(|(key, value)| (key.clone(), fill(value, &vars)))
             .collect();
         env.extend(ctx.wine_env());
+        let stop = self.stop_command(&vars, &env);
         Ok(Launch {
             option: ctx.option.to_owned(),
             via: Via::Runner {
@@ -997,6 +1084,7 @@ impl Runner for Template {
                 .as_deref()
                 .map_or_else(|| ctx.setup.install.clone(), |exe| ctx.cwd(exe)),
             prefix_overrides: None,
+            stop,
         })
     }
 }

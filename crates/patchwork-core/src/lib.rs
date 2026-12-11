@@ -56,6 +56,7 @@ pub mod provided;
 pub mod provision;
 pub mod registry;
 pub mod relpath;
+pub mod running;
 pub mod search;
 pub mod set;
 pub mod settings;
@@ -78,11 +79,12 @@ pub use error::{Error, Result};
 pub use patchwork::{
     AvailableUpdate, Builder, Captured, Change, Checkpoint, ConfigFileInfo, ConfigSet, ConfigView,
     Copied, DataMove, DeployStatus, Detected, Edit, EnvMove, FoundPack, FoundUpdates, GameInstall,
-    GameSetupStatus, GameUpdate, HISTORY_LIMIT, HistoryEntry, ImportOptions, Imported,
-    InstanceContents, KnownSummary, KnownVersions, ListInfo, Lookup, MigrationOutcome,
-    MigrationPlan, ModAction, ModMigration, ModOptionsInfo, ModOptionsView, Movable, MoveProgress,
-    Patchwork, ProfileChange, ProfileRunner, Provisioned, Readiness, Replacement, ReplacementCheck,
-    SaveTo, SetUp, SharedSetting, StoreCleanup, SyncApplied, ToolRan, UpdateFailure,
+    GameSetupStatus, GameStatus, GameStopped, GameUpdate, HISTORY_LIMIT, HistoryEntry,
+    ImportOptions, Imported, InstanceContents, KnownSummary, KnownVersions, LaunchedAt, ListInfo,
+    Lookup, MigrationOutcome, MigrationPlan, ModAction, ModMigration, ModOptionsInfo,
+    ModOptionsView, Movable, MoveProgress, Patchwork, ProfileChange, ProfileRunner, Provisioned,
+    Readiness, Replacement, ReplacementCheck, SaveTo, SetUp, SharedSetting, StoreCleanup,
+    SyncApplied, ToolRan, UpdateFailure,
 };
 
 /// The HTTP client every request shares, so connections to a host are kept

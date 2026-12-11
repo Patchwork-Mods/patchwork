@@ -341,6 +341,13 @@ enum Command {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Stop the game, if it's running where the profile's deployed to (its
+    /// instance, or the game's folder), or in a game's folder. It's closed
+    /// straight away: anything it hasn't saved is lost.
+    Stop {
+        /// Defaults to wherever the profile is deployed to.
+        game: Option<String>,
+    },
     /// Use a file you downloaded yourself for a mod that has to be
     /// downloaded from its page, then lock again.
     Provide {
@@ -351,7 +358,8 @@ enum Command {
     /// Download the file a link from your browser is for, like the `nxm://`
     /// links Nexus's "Mod Manager Download" button hands out.
     Link { link: String },
-    /// Show the current profile and what's deployed.
+    /// Show the current profile, what's deployed, and whether the game's
+    /// running.
     Status,
     /// Keep profiles in step with your other computers, share them with
     /// friends, or let others follow them. On its own, syncs every synced
@@ -553,6 +561,7 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Launch(args) => launch::launch(&pw, &cli.profile, args).await?,
         Command::Provision => launch::provision(&pw, &cli.profile).await?,
         Command::Undeploy { game, dry_run } => deploy::undeploy(&pw, &cli.profile, game, dry_run)?,
+        Command::Stop { game } => deploy::stop(&pw, &cli.profile, game)?,
         Command::Provide { name, file } => mods::provide(&pw, &cli.profile, name, file).await?,
         Command::Link { link } => mods::link(&pw, link).await?,
         Command::Status => deploy::status(&pw, &cli.profile)?,

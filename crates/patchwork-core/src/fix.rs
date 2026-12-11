@@ -174,6 +174,13 @@ pub enum Fix {
         game: String,
         instance: Option<ProfileName>,
     },
+    /// Stop the game running in `game`'s folder, or in `instance`'s (see
+    /// [`Patchwork::stop_game`](crate::Patchwork::stop_game)). Anything it
+    /// hasn't saved is lost.
+    StopGame {
+        game: String,
+        instance: Option<ProfileName>,
+    },
     /// Undeploy like [`Fix::Undeploy`], then, once what it was for is done
     /// (a change to the game's folders, or to how its mods are linked),
     /// deploy `profile`, which was deployed there, again: the mods move
@@ -301,6 +308,7 @@ impl Fix {
                 _ => tr!("fix-remove-mods", count = names.len()),
             },
             Fix::Undeploy { .. } => tr!("fix-undeploy"),
+            Fix::StopGame { .. } => tr!("fix-stop-game"),
             Fix::Redeploy { .. } => tr!("fix-redeploy"),
             Fix::Deploy => tr!("fix-deploy"),
             Fix::Migrate => tr!("fix-migrate"),
@@ -343,6 +351,7 @@ impl Fix {
             Fix::UpdateMods { names, .. } => tr!("fix-update-mods-doing", names = and_list(names)),
             Fix::RemoveMods { names } => tr!("fix-remove-mods-doing", names = and_list(names)),
             Fix::Undeploy { .. } | Fix::Redeploy { .. } => tr!("fix-undeploy-doing"),
+            Fix::StopGame { .. } => tr!("fix-stop-game-doing"),
             Fix::Deploy => tr!("fix-deploy-doing"),
             Fix::Migrate => tr!("fix-migrate-doing"),
             Fix::SetGamePath { .. } | Fix::ChooseGamePath { .. } => {
@@ -413,6 +422,10 @@ impl Fix {
             Fix::Undeploy { game, .. } | Fix::Redeploy { game, .. } => {
                 format!("patchwork undeploy {game}")
             }
+            Fix::StopGame {
+                instance: Some(p), ..
+            } => format!("patchwork --profile {} stop", p.label),
+            Fix::StopGame { game, .. } => format!("patchwork stop {game}"),
             Fix::Deploy => on("deploy".to_owned()),
             Fix::Migrate => format!(
                 "{} && {}",

@@ -384,6 +384,7 @@ fn games_that_fail_straight_away_say_why() {
         env: BTreeMap::new(),
         cwd: tmp.path().to_owned(),
         prefix_overrides: None,
+        stop: None,
     };
     let err = launch("echo _r_debug not found; exit 1")
         .spawn(&log)
@@ -393,7 +394,10 @@ fn games_that_fail_straight_away_say_why() {
     assert!(err.contains("logs/game.log"), "{err}");
 
     // ones that hand off to something else and exit are fine
-    assert_eq!(launch("exit 0").spawn(&log).unwrap(), Started::default());
+    let started = launch("exit 0").spawn(&log).unwrap();
+    assert!(started.added_overrides.is_empty());
+    assert!(started.launched.follow);
+    assert_eq!(started.launched.option, "game");
 }
 
 #[cfg(unix)]
@@ -409,6 +413,7 @@ fn games_that_fail_while_loading_are_reported() {
         env: BTreeMap::new(),
         cwd: tmp.path().to_owned(),
         prefix_overrides: None,
+        stop: None,
     };
     let (tx, rx) = std::sync::mpsc::channel();
     launch
@@ -569,6 +574,7 @@ fn commands_print_as_a_shell_would_take_them() {
         env: BTreeMap::from([("WINEDLLOVERRIDES".to_owned(), "winhttp=n,b".to_owned())]),
         cwd: PathBuf::from("/games/My Game"),
         prefix_overrides: None,
+        stop: None,
     };
     assert_eq!(
         launch.to_string(),

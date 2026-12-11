@@ -71,6 +71,7 @@ pub(crate) fn status(pw: &Patchwork, explicit: &Option<String>) -> Result<()> {
     if let DeployTarget::Instance { profile, .. } = &target {
         println!("instance: {}", pw.instance_dir(profile).display());
     }
+    println!("running: {}", describe_running(&pw.game_status(&target)?));
     let state = pw.deploy_state(&target)?;
     match &state.profile {
         Some(deployed) if !state.files.is_empty() => {
@@ -621,6 +622,49 @@ pub(crate) fn rollback(
             loaded.label()
         );
     }
+    Ok(())
+}
+
+/// What `patchwork status` says about whether the game's running.
+fn describe_running(status: &patchwork_core::GameStatus) -> String {
+    match status.running {
+        None => "can't tell".to_owned(),
+        Some(false) => "no".to_owned(),
+        Some(true) => {
+            let names: Vec<String> = status
+                .processes
+                .iter()
+                .map(|p| format!("{} ({})", p.name, p.pid))
+                .collect();
+            let since = match &status.launched {
+                Some(l) => format!(", started by patchwork at {}", l.at),
+                None => String::new(),
+            };
+            format!("yes: {}{since}", names.join(", "))
+        }
+    }
+}
+
+/// `patchwork stop`.
+pub(crate) fn stop(pw: &Patchwork, explicit: &Option<String>, game: Option<String>) -> Result<()> {
+    let target = match game {
+        Some(game) => DeployTarget::Game(game),
+        None => pw.deploy_target(&selected(pw, explicit)?.1)?,
+    };
+    let stopped = pw.stop_game(&target)?;
+    if stopped.were == 0 {
+        println!("the game isn't running");
+        return Ok(());
+    }
+    if !stopped.left.is_empty() {
+        let names: Vec<String> = stopped
+            .left
+            .iter()
+            .map(|p| format!("{} ({})", p.name, p.pid))
+            .collect();
+        anyhow::bail!("couldn't stop {}", names.join(", "));
+    }
+    println!("stopped the game");
     Ok(())
 }
 

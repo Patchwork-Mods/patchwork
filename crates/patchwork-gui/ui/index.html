@@ -1489,6 +1489,19 @@
 			</form>
 		</dialog>
 
+		<!-- Asks before stopping the running game, which loses what it hasn't
+		     saved. See play.js. -->
+		<dialog id="stop-game-dialog">
+			<form method="dialog" class="stack">
+				<h2 id="stop-game-title"></h2>
+				<p id="stop-game-detail"></p>
+				<div class="row end">
+					<button value="cancel" data-l10n-id="cancel">Cancel</button>
+					<button value="stop" class="danger" data-l10n-id="stop-game-confirm">Stop the game</button>
+				</div>
+			</form>
+		</dialog>
+
 		<dialog id="changelog-dialog">
 			<form method="dialog" class="stack">
 				<h2 id="changelog-title" data-l10n-id="changelog-title">Changelog</h2>

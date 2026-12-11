@@ -4154,6 +4154,7 @@ impl Patchwork {
     ) -> Result<DeployPlan> {
         let lock = cancel.guard(self.lock(profile, false)).await?;
         cancel.check()?;
+        self.not_while_running(&self.deploy_target(&self.load_profile(profile)?)?)?;
         // Whatever's deployed now is about to be replaced, so the settings
         // the game changed in its config files are kept first.
         self.read_back_config(&self.deploy_target(&self.load_profile(profile)?)?)?;
@@ -4416,8 +4417,10 @@ impl Patchwork {
         Ok(conflicts::find(&mods, &desired.placements))
     }
 
-    /// Works out how to remove everything patchwork deployed to `target`.
+    /// Works out how to remove everything patchwork deployed to `target`,
+    /// unless the game's running there.
     pub fn plan_undeploy(&self, target: &DeployTarget) -> Result<DeployPlan> {
+        self.not_while_running(target)?;
         self.read_back_config(target)?;
         let registry = self.registry();
         let (_, link, _) = self.deploy_config(&registry.game(target.game())?.value)?;
@@ -4918,6 +4921,7 @@ mod personal;
 mod profiles;
 mod provision;
 mod relocate;
+mod running;
 mod sets;
 mod sync;
 mod synced_sets;
@@ -4934,6 +4938,7 @@ pub use lists::ListInfo;
 pub use options::{ModOptionsInfo, ModOptionsView};
 pub use provision::{EnvMove, Provisioned};
 pub use relocate::{DataMove, Movable, MoveProgress};
+pub use running::{GameStatus, GameStopped, LaunchedAt};
 pub use sync::{Applied as SyncApplied, ProfileChange};
 
 /// What to call `resolved` when its own name is taken: its name with its

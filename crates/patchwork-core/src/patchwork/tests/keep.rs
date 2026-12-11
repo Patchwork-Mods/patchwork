@@ -484,3 +484,49 @@ async fn a_failed_update_doesnt_stop_other_changes_deploying() {
     let record = k.pw.keep_record(&k.profile).unwrap().unwrap();
     assert_eq!(record.skipped.len(), 1);
 }
+
+/// Deploying or undeploying while the game's running is in the way of its
+/// being stopped, which clears it; something only open in its folder (a
+/// terminal) isn't.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn deploying_waits_for_the_game_to_be_stopped() {
+    use std::os::unix::fs::PermissionsExt;
+    let k = kept().await;
+    let target = DeployTarget::Game("my-game".into());
+    let mut shell = std::process::Command::new("sleep")
+        .arg("30")
+        .current_dir(&k.game)
+        .spawn()
+        .unwrap();
+    assert_eq!(k.pw.game_status(&target).unwrap().running, Some(false));
+    k.pw.plan_deploy(&k.profile).await.unwrap();
+
+    let exe = k.game.join("game.sh");
+    fs::write(&exe, "#!/bin/sh\nsleep 30\n").unwrap();
+    fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+    let mut game = std::process::Command::new(&exe).spawn().unwrap();
+    assert_eq!(k.pw.game_status(&target).unwrap().running, Some(true));
+    for err in [
+        k.pw.plan_deploy(&k.profile).await.unwrap_err(),
+        k.pw.plan_undeploy(&target).unwrap_err(),
+    ] {
+        assert!(
+            matches!(err.fix(), Some(Fix::StopGame { game, instance: None }) if game == "my-game"),
+            "{err:?}"
+        );
+    }
+
+    let reaper = std::thread::spawn(move || game.wait().unwrap());
+    let stopped = k.pw.stop_game(&target).unwrap();
+    assert!(stopped.were >= 1 && stopped.left.is_empty(), "{stopped:?}");
+    reaper.join().unwrap();
+    assert_eq!(k.pw.game_status(&target).unwrap().running, Some(false));
+    k.pw.plan_deploy(&k.profile).await.unwrap();
+    assert!(
+        matches!(shell.try_wait(), Ok(None)),
+        "the shell's left alone"
+    );
+    shell.kill().unwrap();
+    shell.wait().unwrap();
+}

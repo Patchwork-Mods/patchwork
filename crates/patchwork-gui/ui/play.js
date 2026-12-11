@@ -8,6 +8,11 @@
 // menu lists the accounts: picking one makes it the default for every game
 // that uses them, as Settings → Accounts' "Make default" does.
 //
+// While the profile's game is running (core's `game_status`: checked when
+// the profile's shown, now and then while the window's visible, and when
+// a game patchwork started exits), Play is Stop, which asks first
+// (#stop-game-dialog), since the game loses what it hasn't saved.
+//
 // A game that fails to start, or stops with an error later
 // (`patchwork://game-exited`), is kept in Activity with a Game log button,
 // which opens #game-log-dialog: the lines of its log that look like they say why
@@ -15,7 +20,7 @@
 // crash report it saved, if it says. Play's menu opens that for the last
 // start too.
 
-import { activity, Cancelled, errorText, invoke, invokeResolving, listen, run, state, status } from "./state.js";
+import { activity, Cancelled, errorText, gameInfo, invoke, invokeResolving, listen, run, state, status } from "./state.js";
 import { $, h } from "./dom.js";
 import { cancelJob, deployFirst } from "./deploy.js";
 import { signIn } from "./accounts.js";
@@ -23,6 +28,42 @@ import { t } from "./i18n.js";
 
 /** Whether the game's being started, which takes a few seconds. */
 let starting = false;
+
+/** Whether the game's being stopped, which can take a few seconds. */
+let stopping = false;
+
+/** The profile (by id) whose game was last found running, if it was. */
+let runningFor = null;
+
+/** The profile (by id) Play was last shown for. */
+let checkedFor = null;
+
+/** Whether profile `p`'s game is running, as last checked. */
+const isRunning = (p) => !!p && runningFor === p.id;
+
+/** Checks whether the profile shown's game is running, and shows Play or Stop to match. */
+export async function checkRunning() {
+  const p = state.profile;
+  if (!p?.launchOptions?.length) return;
+  let running;
+  try {
+    running = (await invoke("game_status", { id: p.id })).running === true;
+  } catch {
+    return;
+  }
+  if (state.profile !== p) return;
+  const was = isRunning(p);
+  runningFor = running ? p.id : runningFor === p.id ? null : runningFor;
+  if (was !== running) renderPlay(p);
+}
+
+// a game started or closed outside patchwork shows up before long
+setInterval(() => {
+  if (!document.hidden && !starting && !stopping) checkRunning();
+}, 5000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) checkRunning();
+});
 
 /** The option Play uses for profile `p`: the game's default, if it can be used. */
 function picked(p) {
@@ -122,15 +163,33 @@ export function renderPlay(p) {
   $("#play-split").hidden = !options.length;
   renderPlayAs(p, options.length > 0);
   if (!options.length) return;
+  // a profile just shown: is its game running?
+  if (p.id !== checkedFor) {
+    checkedFor = p.id;
+    queueMicrotask(checkRunning);
+  }
   const pick = picked(p);
   const play = $("#play");
   // Play deploying first shows Cancel for it, like Deploy does
   const busy = state.job?.button === "#play";
-  play.textContent = t(busy ? (state.job.cancelled ? "job-cancelling" : "play-cancel") : "profile-play");
-  play.disabled = busy ? state.job.cancelled : !pick || !!state.job || starting;
+  const running = !busy && isRunning(p);
+  play.classList.toggle("stop", running);
+  const label = busy
+    ? state.job.cancelled
+      ? "job-cancelling"
+      : "play-cancel"
+    : running
+      ? stopping
+        ? "play-stopping-short"
+        : "play-stop"
+      : "profile-play";
+  play.textContent = t(label);
+  play.disabled = busy ? state.job.cancelled : running ? stopping : !pick || !!state.job || starting;
   play.title = busy
     ? t("play-cancel-title")
-    : pick
+    : running
+      ? t("play-stop-title")
+      : pick
       ? t("play-title", {
           option: pick.name,
           account: playingAs(p)?.name ?? "none",
@@ -206,6 +265,7 @@ async function play(option) {
     status(t("play-starting"));
     const launched = await invokeResolving("launch_game", { id: p.id, option });
     status(launched.said);
+    runningFor = p.id;
     for (const m of launched.moved) {
       const message = t("play-env-moved", { profile: p.name, axis: m.name, from: m.from, to: m.to });
       activity.event({ kind: "game", game: p.game, profile: p.id, message, unseen: true });
@@ -222,6 +282,31 @@ async function play(option) {
   } finally {
     starting = false;
     renderPlay(state.profile);
+    // Steam's command hands the game over and exits, so it shows up later
+    setTimeout(checkRunning, 4000);
+  }
+}
+
+/** Asks whether to stop profile `p`'s game, and stops it if so. */
+async function askToStop(p) {
+  const game = gameInfo(p.game)?.name ?? p.game;
+  $("#stop-game-title").textContent = t("stop-game-title", { game });
+  $("#stop-game-detail").textContent = t("stop-game-detail", { game });
+  const dialog = $("#stop-game-dialog");
+  dialog.returnValue = "";
+  dialog.showModal();
+  await new Promise((done) => dialog.addEventListener("close", done, { once: true }));
+  if (dialog.returnValue !== "stop" || state.profile !== p) return;
+  stopping = true;
+  renderPlay(p);
+  try {
+    status(t("play-stopping", { game }));
+    await run("stop_game", { id: p.id });
+    status(t("play-stopped", { game }));
+  } finally {
+    stopping = false;
+    await checkRunning();
+    renderPlay(state.profile);
   }
 }
 
@@ -234,6 +319,7 @@ $("#play-as").addEventListener("click", () => {
 
 $("#play").addEventListener("click", () => {
   if (state.job) return cancelJob();
+  if (isRunning(state.profile)) return askToStop(state.profile).catch(() => {});
   const pick = picked(state.profile);
   if (pick) play(pick.id).catch(() => {});
 });
@@ -242,6 +328,7 @@ $("#play").addEventListener("click", () => {
 
 
 listen("patchwork://game-exited", ({ payload: e }) => {
+  checkRunning();
   // quitting the game the usual way isn't news
   if (e.ok) return;
   const message =

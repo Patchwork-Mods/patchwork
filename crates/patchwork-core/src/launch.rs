@@ -32,6 +32,7 @@ use crate::i18n::or_list;
 use crate::locate::{self, SteamInstall};
 use crate::patchwork::GameInstall;
 use crate::relpath::RelPath;
+use crate::running::{Launched, StopCommand};
 use crate::settings::{Origin, SettingState};
 use crate::{Error, Result, tr};
 
@@ -301,6 +302,10 @@ pub struct Launch {
     /// for a launch that can't set `WINEDLLOVERRIDES`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prefix_overrides: Option<PrefixOverrides>,
+    /// The runner's way of stopping the game, besides ending its
+    /// processes, if it has one (see [`crate::running`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stop: Option<StopCommand>,
 }
 
 /// Wine DLL overrides for a prefix's registry.
@@ -822,12 +827,14 @@ pub fn log_excerpt(log: &str) -> Vec<String> {
 }
 
 /// What [`Launch::spawn`] did besides starting the game.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Started {
     /// The DLLs it told the prefix's Wine to load the game's own copies of,
     /// which it hadn't been already.
     pub added_overrides: Vec<String>,
+    /// What it started, to find the game by later.
+    pub launched: Launched,
 }
 
 /// What's in the way of running `game` (by name, or `None` for "the
@@ -961,12 +968,24 @@ impl Launch {
         let mut command = self.command(log)?;
         let mut child = command.spawn().at(&self.program)?;
         let since = Instant::now();
+        let pid = child.id();
+        let started = Started {
+            added_overrides,
+            launched: Launched {
+                pid,
+                start: crate::running::start_of(pid),
+                follow: !matches!(self.via, Via::Steam { .. }),
+                at: jiff::Timestamp::now(),
+                option: self.option.clone(),
+                stop: self.stop.clone(),
+            },
+        };
         while since.elapsed() < SETTLE {
             // Steam's command hands the game to Steam and exits, fine; one
             // that fails this soon is the game, or Proton, not starting
             if let Some(status) = child.try_wait().at(&self.program)? {
                 if status.success() {
-                    return Ok(Started { added_overrides });
+                    return Ok(started);
                 }
                 let output = std::fs::read_to_string(log).unwrap_or_default();
                 let excerpt = log_excerpt(&output);
@@ -992,7 +1011,7 @@ impl Launch {
                 exited(status, since.elapsed());
             }
         });
-        Ok(Started { added_overrides })
+        Ok(started)
     }
 
     /// Runs it, with what it prints going to `log`, and waits for it to

@@ -209,7 +209,8 @@ button.primary {
   border-color: transparent;
 }
 
-button.danger {
+button.danger,
+#play.stop {
   background: var(--pw-danger);
   color: var(--pw-danger-text);
   border-color: transparent;
