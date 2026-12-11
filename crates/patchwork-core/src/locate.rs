@@ -433,5 +433,89 @@ fn installed_apps(library: &Path) -> Vec<SteamApp> {
     apps
 }
 
+/// A Proton build found on this computer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoundProton {
+    /// Its folder, the one with the `proton` script in it.
+    pub path: PathBuf,
+    /// What it's called, like `GE-Proton10-34` or `Proton 10.0`.
+    pub name: String,
+}
+
+/// The Proton builds on this computer: Steam's own (in its libraries),
+/// the ones in Steam's `compatibilitytools.d` folders (where umu and
+/// ProtonUp-Qt put theirs), Lutris's, and the one `$PROTONPATH` names.
+/// Each folder is only listed once, however it's reached.
+pub fn protons() -> Vec<FoundProton> {
+    let mut places: Vec<PathBuf> = Vec::new();
+    let tools_in = |dir: &Path| -> Vec<PathBuf> {
+        std::fs::read_dir(dir)
+            .map(|entries| entries.flatten().map(|e| e.path()).collect())
+            .unwrap_or_default()
+    };
+    for root in steam_search_roots() {
+        places.extend(tools_in(&root.join("compatibilitytools.d")));
+        for library in std::iter::once(root.clone()).chain(library_folders(&root)) {
+            places.extend(tools_in(&library.join("steamapps/common")));
+        }
+    }
+    if let Some(list) = std::env::var_os("STEAM_EXTRA_COMPAT_TOOLS_PATHS") {
+        for dir in std::env::split_paths(&list) {
+            places.extend(tools_in(&dir));
+        }
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        for dir in [
+            "/usr/share/steam/compatibilitytools.d",
+            "/usr/local/share/steam/compatibilitytools.d",
+        ] {
+            places.extend(tools_in(Path::new(dir)));
+        }
+        if let Some(dirs) = directories::BaseDirs::new() {
+            let lutris = dirs.data_dir().join("lutris/runners");
+            places.extend(tools_in(&lutris.join("wine")));
+            places.extend(tools_in(&lutris.join("proton")));
+        }
+    }
+    if let Some(path) = std::env::var_os("PROTONPATH") {
+        places.push(PathBuf::from(path));
+    }
+    protons_among(places)
+}
+
+/// The folders in `places` that are Proton builds, each once, by name.
+pub(crate) fn protons_among(places: impl IntoIterator<Item = PathBuf>) -> Vec<FoundProton> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut found: Vec<FoundProton> = places
+        .into_iter()
+        .filter(|path| path.join("proton").is_file())
+        .filter(|path| seen.insert(std::fs::canonicalize(path).unwrap_or_else(|_| path.clone())))
+        .map(|path| {
+            let name = proton_name(&path);
+            FoundProton { path, name }
+        })
+        .collect();
+    found.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.path.cmp(&b.path)));
+    found
+}
+
+/// What the Proton build in `path` is called: its folder's name, unless
+/// that's a Nix store path's hash and name, when it's the name in its
+/// `version` file (`<timestamp> <name>`).
+fn proton_name(path: &Path) -> String {
+    let folder = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.display().to_string());
+    if !path.starts_with("/nix/store") {
+        return folder;
+    }
+    std::fs::read_to_string(path.join("version"))
+        .ok()
+        .and_then(|text| text.split_whitespace().nth(1).map(str::to_owned))
+        .unwrap_or(folder)
+}
+
 #[cfg(test)]
 mod tests;

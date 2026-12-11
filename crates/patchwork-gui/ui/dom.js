@@ -184,6 +184,28 @@ export async function pickFolder(input) {
   }
 }
 
+/**
+ * Asks for a file with the system's own picker, starting at `start` (a
+ * path) if `input` is empty, and puts it in `input` as a change to it,
+ * like pickFolder.
+ */
+export async function pickFile(input, { title, start } = {}) {
+  try {
+    const path = await window.__TAURI__.dialog.open({
+      directory: false,
+      multiple: false,
+      title,
+      defaultPath: input.value || start || undefined,
+    });
+    if (path) {
+      input.value = path;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  } catch (err) {
+    status(String(err), true);
+  }
+}
+
 /** Two chain links, for what a mod needs and what needs it. */
 export function linkIcon() {
   const ns = "http://www.w3.org/2000/svg";

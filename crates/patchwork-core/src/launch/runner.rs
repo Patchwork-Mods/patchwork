@@ -23,8 +23,9 @@ use crate::deploy::Os;
 use crate::fix::Blocker;
 use crate::game::GameDef;
 use crate::i18n::and_list;
+use crate::locate;
 use crate::registry::Registry;
-use crate::settings::{SettingKind, SettingSpec, SettingState};
+use crate::settings::{SettingKind, SettingSpec, SettingState, Suggestion};
 use crate::{Error, Result, tr};
 
 /// The registry kind that [`Template`]s are kept under.
@@ -46,6 +47,18 @@ fn proton_folder() -> SettingSpec {
 fn wine_program() -> SettingSpec {
     SettingSpec::new(WINE_PROGRAM, tr!("wine-program"), SettingKind::Text)
         .help(tr!("wine-program-help"))
+}
+
+/// The Proton builds on this computer, to offer for a setting that takes
+/// a Proton folder.
+fn proton_suggestions() -> Vec<Suggestion> {
+    locate::protons()
+        .into_iter()
+        .map(|proton| Suggestion {
+            value: proton.path.to_string_lossy().into_owned(),
+            label: proton.name,
+        })
+        .collect()
 }
 
 /// A setting with nothing set yet, for [`Runner::settings`].
@@ -524,7 +537,10 @@ impl Runner for Proton {
     }
 
     fn settings(&self) -> Vec<SettingState> {
-        vec![unset(proton_folder(), None)]
+        vec![SettingState {
+            suggestions: proton_suggestions(),
+            ..unset(proton_folder(), None)
+        }]
     }
 
     fn check(&self, ctx: &RunContext<'_>) -> Fit {
@@ -667,6 +683,7 @@ impl Runner for Wine {
 /// label = "Proton"
 /// kind = "path"     # or "text", which is the default
 /// help = "The Proton folder to use."
+/// suggest = "proton" # offer the Proton builds found on this computer
 /// # default = "..."
 /// # What it's for. Leave either out if it doesn't matter.
 /// [applies]
@@ -700,6 +717,16 @@ struct TemplateSetting {
     kind: TemplateSettingKind,
     help: Option<String>,
     default: Option<String>,
+    /// What to offer for it that's found on this computer.
+    suggest: Option<TemplateSuggest>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum TemplateSuggest {
+    /// The Proton builds found (see [`locate::protons`]). Left unset, it
+    /// says it'll be the one `$PROTONPATH` names, if that's set.
+    Proton,
 }
 
 #[derive(Debug, Default, Clone, Copy, Deserialize)]
@@ -836,6 +863,18 @@ impl Template {
     }
 }
 
+/// What `$PROTONPATH` names, if it's set: what umu runs with when it isn't
+/// told which Proton to use. It can be a folder or a name umu knows, like
+/// `GE-Proton` for the latest.
+fn proton_from_env() -> Option<String> {
+    let value = std::env::var_os("PROTONPATH").filter(|v| !v.is_empty())?;
+    let path = PathBuf::from(&value);
+    let name = locate::protons_among([path])
+        .pop()
+        .map_or_else(|| value.to_string_lossy().into_owned(), |p| p.name);
+    Some(tr!("proton-from-env", name = name))
+}
+
 /// The names of `text`'s `${name}` placeholders.
 fn placeholders(text: &str) -> impl Iterator<Item = &str> {
     text.split("${")
@@ -876,7 +915,14 @@ impl Runner for Template {
                 };
                 let mut spec = SettingSpec::new(interned(key), setting.label.clone(), kind);
                 spec.help = setting.help.clone().map(Into::into);
-                unset(spec, setting.default.as_deref())
+                let mut state = unset(spec, setting.default.as_deref());
+                if let Some(TemplateSuggest::Proton) = setting.suggest {
+                    state.suggestions = proton_suggestions();
+                    if setting.default.is_none() {
+                        state.automatic = proton_from_env();
+                    }
+                }
+                state
             })
             .collect()
     }

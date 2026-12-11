@@ -2333,6 +2333,44 @@ impl Deployer for Greeter {
     }
 }
 
+#[test]
+fn a_picked_exe_is_kept_relative_to_the_game() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pw = Patchwork::builder(Paths::rooted(tmp.path()))
+        .deployer(Greeter)
+        .open()
+        .unwrap();
+    pw.add_game(new_game("my-game", "greeter")).unwrap();
+    let game = tmp.path().join("game");
+    fs::create_dir_all(game.join("bin")).unwrap();
+    fs::write(game.join("bin/Game.exe"), "").unwrap();
+    fs::write(tmp.path().join("Other.exe"), "").unwrap();
+    pw.set_game_path("my-game", &game).unwrap();
+
+    let mut install = pw.game_install("my-game").unwrap().unwrap();
+    install.exe = Some(game.join("bin/Game.exe"));
+    let saved = pw.set_game_install("my-game", install.clone()).unwrap();
+    assert_eq!(saved.exe, Some(PathBuf::from("bin/Game.exe")));
+    assert_eq!(
+        saved.exe_path(),
+        Some(game.canonicalize().unwrap().join("bin/Game.exe"))
+    );
+
+    // one outside the game's folder stays where it is
+    install.exe = Some(tmp.path().join("Other.exe"));
+    let saved = pw.set_game_install("my-game", install.clone()).unwrap();
+    assert_eq!(
+        saved.exe,
+        Some(tmp.path().canonicalize().unwrap().join("Other.exe"))
+    );
+
+    install.exe = Some(PathBuf::from("bin"));
+    let err = pw.set_game_install("my-game", install.clone()).unwrap_err();
+    assert!(err.to_string().contains("isn't a file"), "{err}");
+    install.exe = Some(PathBuf::from("Missing.exe"));
+    assert!(pw.set_game_install("my-game", install).is_err());
+}
+
 #[tokio::test]
 async fn game_settings_override_the_definition() {
     let tmp = tempfile::tempdir().unwrap();

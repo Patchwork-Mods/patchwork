@@ -706,6 +706,14 @@
 						<select name="launch" data-label="autosave-label-launch"></select>
 						<small class="muted" data-l10n-id="game-settings-launch-note">What Play starts. Its menu can start the others.</small>
 					</label>
+					<div id="game-settings-exe" class="field">
+						<label for="game-settings-exe-input" data-l10n-id="game-settings-exe">Executable</label>
+						<div class="row">
+							<input id="game-settings-exe-input" name="exe" autocomplete="off" data-label="autosave-label-exe">
+							<button type="button" data-browse-file="exe" data-l10n-id="browse">Browse…</button>
+						</div>
+						<small id="game-settings-exe-note" class="muted"></small>
+					</div>
 					<label class="field">
 						<span data-l10n-id="game-settings-runner">Run with</span>
 						<select name="runner" data-label="autosave-label-runner"></select>

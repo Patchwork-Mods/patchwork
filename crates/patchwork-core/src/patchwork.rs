@@ -85,6 +85,11 @@ pub struct GameInstall {
     /// definition's default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub launch: Option<String>,
+    /// The program the game's usual way of starting runs, instead of the
+    /// one its definition names: relative to `path` if it's in the game's
+    /// folder, absolute otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exe: Option<PathBuf>,
     /// The runner to start it with, instead of the first of its launch's
     /// `runners` that can.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -103,9 +108,15 @@ impl GameInstall {
             roots: BTreeMap::new(),
             prefix: None,
             launch: None,
+            exe: None,
             runner: None,
             runners: BTreeMap::new(),
         }
+    }
+
+    /// Where [`GameInstall::exe`] is, if it's set.
+    pub fn exe_path(&self) -> Option<PathBuf> {
+        self.exe.as_ref().map(|exe| self.path.join(exe))
     }
 }
 
@@ -752,10 +763,29 @@ impl Patchwork {
             roots,
             prefix,
             launch,
+            exe,
             runner,
             runners,
         } = install;
         let path = existing_dir(&path)?;
+        // kept relative to the game's folder when it's in it, so it
+        // follows the game if that moves
+        let exe = exe
+            .map(|exe| {
+                let file = path.join(&exe);
+                let file = file.canonicalize().at(&file)?;
+                if !file.is_file() {
+                    return Err(Error::invalid(tr!(
+                        "not-a-file",
+                        path = file.display().to_string()
+                    )));
+                }
+                Ok(match file.strip_prefix(&path) {
+                    Ok(rel) => rel.to_owned(),
+                    Err(_) => file,
+                })
+            })
+            .transpose()?;
         let roots = roots
             .into_iter()
             .map(|(id, dir)| {
@@ -797,7 +827,7 @@ impl Patchwork {
         if let Some(id) = &launch
             && saved.as_ref().and_then(|s| s.launch.as_ref()) != Some(id)
         {
-            let options = launch::options(def, &path, None);
+            let options = launch::options(def, &path, None, None);
             if !options.iter().any(|o| o.id == *id) {
                 let ids: Vec<_> = options.iter().map(|o| o.id.as_str()).collect();
                 return Err(Error::invalid(tr!(
@@ -822,6 +852,7 @@ impl Patchwork {
             roots,
             prefix,
             launch,
+            exe,
             runner,
             runners,
         };
@@ -980,6 +1011,7 @@ impl Patchwork {
             &registry.game(game)?.value,
             &install.path,
             install.launch.as_deref(),
+            install.exe_path().as_deref(),
         )))
     }
 

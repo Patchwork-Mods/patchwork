@@ -1514,6 +1514,12 @@ game-settings-launching = Launching
 game-settings-launch = Start
 game-settings-launch-note = What Play starts. Its menu can start the others.
 game-settings-runner = Run with
+# The program the game's usual way of starting runs, like HITMAN3.exe.
+game-settings-exe = Executable
+game-settings-exe-note = The game's program, which Play runs. Left empty, it's the one Patchwork found.
+# When there are other ways to start the game, which have programs of their own.
+game-settings-exe-note-others = The game's program, which Play runs when Start is { $game }. Left empty, it's the one Patchwork found.
+game-settings-exe-pick-title = Choose the game's executable
 game-settings-roots = Other folders
     .title = Folders outside the game's own that Patchwork puts a few files in
 game-settings-prefix = Wine prefix
@@ -2457,6 +2463,7 @@ autosave-label-instance = folder it deploys to
 autosave-label-link = way files are put in the game folder
 autosave-label-launch = way Play starts the game
 autosave-label-runner = runner
+autosave-label-exe = executable
 
 
 ## Text the app itself (not the window's scripts) puts together

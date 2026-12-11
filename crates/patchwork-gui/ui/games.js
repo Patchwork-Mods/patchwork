@@ -13,7 +13,7 @@ import {
   state,
   status,
 } from "./state.js";
-import { $, copyString, h, initials, pickFolder } from "./dom.js";
+import { $, copyString, h, initials, pickFile, pickFolder } from "./dom.js";
 import { onContext } from "./menu.js";
 import { refresh, renderProfile, renderSidebar, switchProfile } from "./profile.js";
 import { selectTab } from "./browse.js";
@@ -946,6 +946,8 @@ let deployerSettings = [];
 /** The game's other roots as last shown. */
 let rootSettings = [];
 
+/** The program the game's definition starts it with, as last shown. */
+let usualExe = null;
 /** What can run the game as last shown, if anything can be picked. */
 let runnerChoices = null;
 /** The game's settings as last shown, for what the form doesn't show. */
@@ -1003,6 +1005,19 @@ function renderLaunching(settings, install) {
   );
   launch.value = install.launch ?? "";
 
+  // what Play runs, which the user can swap for another program
+  const exe = settingsForm.elements.exe;
+  exe.defaultValue = settings.exe ?? "";
+  exe.value = exe.defaultValue;
+  exe.placeholder = settings.usualExe
+    ? t("game-settings-found", { path: settings.usualExe })
+    : t("game-settings-not-found");
+  usualExe = settings.usualExe;
+  $("#game-settings-exe-note").textContent =
+    options.length < 2
+      ? t("game-settings-exe-note")
+      : t("game-settings-exe-note-others", { game: options[0].name });
+
   const name = (id) => runnerChoices.runners.find((r) => r.id === id)?.name ?? id;
   const automatic = runnerChoices.automatic;
   const runner = settingsForm.elements.runner;
@@ -1036,6 +1051,16 @@ function renderLaunching(settings, install) {
 }
 
 settingsForm.elements.runner.addEventListener("change", showRunner);
+
+// "Browse…" next to Executable starts where the game's program is.
+settingsForm.addEventListener("click", (e) => {
+  const button = e.target.closest("button[data-browse-file]");
+  if (!button) return;
+  pickFile(settingsForm.elements[button.dataset.browseFile], {
+    title: t("game-settings-exe-pick-title"),
+    start: usualExe ?? settingsForm.elements.path.value,
+  });
+});
 
 
 function rootField(root, set) {
@@ -1181,6 +1206,7 @@ function readGeneral() {
     roots,
     prefix: settingsForm.elements.prefix.value.trim() || null,
     launch: runnerChoices ? settingsForm.elements.launch.value || null : (shownInstall.launch ?? null),
+    exe: runnerChoices ? settingsForm.elements.exe.value.trim() || null : (shownInstall.exe ?? null),
     runner: runnerChoices ? settingsForm.elements.runner.value || null : (shownInstall.runner ?? null),
     runners,
   };

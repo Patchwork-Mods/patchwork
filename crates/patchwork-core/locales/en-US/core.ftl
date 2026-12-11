@@ -619,6 +619,8 @@ edit-no-field = mods have no field `{ $id }` to change
 no-runner = no runner named `{ $id }`
 nothing-can-run = nothing can run { $game }
 cant-launch = can't launch { $name }: { $why }
+# The program the user picked for the game to run ($path) has gone.
+launch-exe-missing = the program picked for it, { $path }, isn't there any more
 not-a-file = { $path } isn't a file
 steam-not-found = can't find where Steam is installed
 game-didnt-start = the game didn't start ({ $status }); everything it printed is in { $log }
@@ -866,8 +868,10 @@ setting-keychain = couldn't read { $owner }'s { $label }: { $error }
 runner-native = Run directly
 proton-folder = Proton
 proton-folder-help = The Proton folder to use, instead of the one Steam last ran the game with.
-wine-program = Wine program
-wine-program-help = The Wine to run, by name or path, such as a build of your own.
+# What umu runs with when no Proton is picked: the one the PROTONPATH environment variable names.
+proton-from-env = { $name }, from PROTONPATH
+wine-program = Wine version
+wine-program-help = Which Wine runs the game: left empty, the system's own `wine`; or a command name or path, for another build. This isn't the game's program, which is Executable, above.
 java-program = Java
 java-program-help = The Java to run the game with, or its folder. Automatic is the one patchwork downloaded for the game, or else an installed Java of the version the game needs.
 java-memory = Memory

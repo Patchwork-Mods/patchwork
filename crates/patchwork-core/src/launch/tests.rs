@@ -53,6 +53,7 @@ fn steam_setup(tmp: &Path, files: &[&str]) -> Setup {
         fhs: None,
         deployed: Vec::new(),
         launch: None,
+        exe: None,
         runner: None,
         runner_settings: BTreeMap::new(),
     }
@@ -66,7 +67,7 @@ fn ids(options: &[LaunchOption]) -> Vec<(&str, bool)> {
 fn the_usual_way_is_always_there_and_first() {
     let tmp = tempfile::tempdir().unwrap();
     let game = game("[launch.b]\nname = \"B\"\n[launch.a]\nargs = [\"-x\"]");
-    let options = options(&game, tmp.path(), None);
+    let options = options(&game, tmp.path(), None, None);
     assert_eq!(ids(&options), [("game", true), ("a", false), ("b", false)]);
     assert_eq!(options[0].name, "G");
     assert_eq!(options[1].name, "a");
@@ -77,7 +78,7 @@ fn the_usual_way_is_always_there_and_first() {
 fn the_default_is_only_used_once_its_exe_is_there() {
     let tmp = tempfile::tempdir().unwrap();
     let game = game("[launch.skse]\nexe = \"skse64_loader.exe\"\ndefault = true");
-    let options = options(&game, tmp.path(), None);
+    let options = options(&game, tmp.path(), None, None);
     assert_eq!(ids(&options), [("game", true), ("skse", false)]);
     assert_eq!(
         options[1].unavailable.as_deref(),
@@ -85,7 +86,7 @@ fn the_default_is_only_used_once_its_exe_is_there() {
     );
 
     std::fs::write(tmp.path().join("skse64_loader.exe"), "").unwrap();
-    let options = super::options(&game, tmp.path(), None);
+    let options = super::options(&game, tmp.path(), None, None);
     assert_eq!(ids(&options), [("game", false), ("skse", true)]);
     assert_eq!(options[1].unavailable, None);
 }
@@ -174,6 +175,59 @@ fn another_exe_runs_through_proton() {
     // the usual way is still there
     let launch = plan(&game, Some("game"), &setup).unwrap();
     assert_eq!(launch.via, Via::Steam { app: 10 });
+}
+
+#[test]
+fn a_picked_exe_replaces_the_usual_one() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut setup = steam_setup(
+        tmp.path(),
+        &["Game.exe", "retail/Game2.exe", "skse64_loader.exe"],
+    );
+    setup.deployed = vec![rel("winhttp.dll"), rel("retail/dinput8.dll")];
+    setup.exe = Some(setup.install.join("retail/Game2.exe"));
+    let game = game("[launch.game]\nargs = [\"-a\"]\n[launch.skse]\nexe = \"skse64_loader.exe\"");
+    let launch = plan(&game, None, &setup).unwrap();
+    // Steam can't be asked to start another exe
+    assert!(matches!(launch.via, Via::Proton { .. }));
+    let exe = setup.install.join("retail/Game2.exe");
+    assert_eq!(launch.args, ["run", &*exe.to_string_lossy(), "-a"]);
+    assert_eq!(launch.cwd, setup.install.join("retail"));
+    assert_eq!(launch.env["WINEDLLOVERRIDES"], "dinput8=n,b");
+
+    // other ways of starting it keep their own
+    let launch = plan(&game, Some("skse"), &setup).unwrap();
+    let exe = setup.install.join("skse64_loader.exe");
+    assert_eq!(launch.args, ["run", &*exe.to_string_lossy()]);
+
+    // one outside the game's folder runs too, with nothing deployed next to it
+    let elsewhere = tmp.path().join("Launcher.exe");
+    std::fs::write(&elsewhere, "").unwrap();
+    setup.exe = Some(elsewhere.clone());
+    let launch = plan(&game, None, &setup).unwrap();
+    assert_eq!(launch.args[1], elsewhere.to_string_lossy());
+    assert_eq!(launch.cwd, tmp.path());
+    assert!(!launch.env.contains_key("WINEDLLOVERRIDES"));
+
+    assert_eq!(
+        usual_program(&game, &setup.install),
+        Some(setup.install.join("Game.exe"))
+    );
+}
+
+#[test]
+fn a_picked_exe_that_has_gone_says_so() {
+    let tmp = tempfile::tempdir().unwrap();
+    let game = game("");
+    let gone = tmp.path().join("Gone.exe");
+    let options = options(&game, tmp.path(), None, Some(&gone));
+    assert_eq!(
+        options[0].unavailable,
+        Some(format!(
+            "the program picked for it, {}, isn't there any more",
+            gone.display()
+        ))
+    );
 }
 
 #[test]
@@ -742,12 +796,12 @@ fn a_picked_launch_option_becomes_the_default_while_it_can_be_used() {
         "[launch.a]\nexe = \"a.exe\"\n[launch.b]\nexe = \"b.exe\"\n[launch.game]\nname = \"G\"",
     );
     assert_eq!(
-        ids(&options(&game, tmp.path(), Some("a"))),
+        ids(&options(&game, tmp.path(), Some("a"), None)),
         [("game", false), ("a", true), ("b", false)]
     );
     for gone in ["b", "nope"] {
         assert_eq!(
-            ids(&options(&game, tmp.path(), Some(gone))),
+            ids(&options(&game, tmp.path(), Some(gone), None)),
             [("game", true), ("a", false), ("b", false)]
         );
     }

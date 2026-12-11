@@ -62,7 +62,9 @@ pub(crate) enum GameCommand {
     /// Change one of a game's settings (see `game settings`). `prefix` is
     /// the Wine prefix a Windows game runs in, `root.<id>` moves one of its
     /// other folders, `launch` is the way to start it by default (see
-    /// `launch --list`), `runner` is what to run it with, and
+    /// `launch --list`), `exe` is the program its usual way of starting
+    /// runs (a path from here, or in the game's folder), `runner` is what
+    /// to run it with, and
     /// `runner.<runner>.<setting>` changes a runner's setting (see `game
     /// runners`).
     Set {
@@ -245,6 +247,16 @@ pub(crate) async fn run(pw: &Patchwork, command: GameCommand) -> Result<()> {
             if let Some(launch) = install.as_ref().and_then(|i| i.launch.as_ref()) {
                 println!("launch = {}", toml::Value::from(launch.as_str()));
             }
+            if let Some(install) = &install {
+                let (exe, how) = match install.exe_path() {
+                    Some(exe) => (Some(exe), ""),
+                    None => (launch::usual_program(def, &install.path), " (default)"),
+                };
+                if let Some(exe) = exe {
+                    let exe = toml::Value::from(exe.display().to_string());
+                    println!("exe = {exe}{how}");
+                }
+            }
             if let Some(choices) = pw.runner_choices(&id)? {
                 print_picked_runner(&choices);
                 for runner in &choices.runners {
@@ -306,6 +318,13 @@ pub(crate) async fn run(pw: &Patchwork, command: GameCommand) -> Result<()> {
                 install.prefix = Some(PathBuf::from(value));
             } else if key == "launch" {
                 install.launch = Some(value);
+            } else if key == "exe" {
+                // from here if it's here, else in the game's folder
+                let exe = PathBuf::from(value);
+                install.exe = Some(match exe.exists() {
+                    true => std::path::absolute(&exe)?,
+                    false => exe,
+                });
             } else if key == "runner" {
                 install.runner = Some(value);
             } else if let Some(rest) = key.strip_prefix("runner.") {
@@ -342,6 +361,7 @@ pub(crate) async fn run(pw: &Patchwork, command: GameCommand) -> Result<()> {
                         "prefix",
                         "root.<id>",
                         "launch",
+                        "exe",
                         "runner",
                         "runner.<runner>.<setting>",
                     ]
@@ -369,6 +389,10 @@ pub(crate) async fn run(pw: &Patchwork, command: GameCommand) -> Result<()> {
             } else if key == "launch" {
                 if install.launch.take().is_none() {
                     bail!("launch isn't set for {id}");
+                }
+            } else if key == "exe" {
+                if install.exe.take().is_none() {
+                    bail!("exe isn't set for {id}");
                 }
             } else if key == "runner" {
                 if install.runner.take().is_none() {

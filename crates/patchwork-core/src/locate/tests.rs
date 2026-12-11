@@ -405,3 +405,41 @@ fn heroic_prefixes_come_from_its_game_settings() {
     );
     assert_eq!(stores::heroic_prefix_in(roots(), tmp.path()), None);
 }
+
+#[test]
+fn proton_builds_are_found_once_each_by_name() {
+    let tmp = tempfile::tempdir().unwrap();
+    let tool = |dir: &str| {
+        let path = tmp.path().join(dir);
+        std::fs::create_dir_all(&path).unwrap();
+        std::fs::write(path.join("proton"), "").unwrap();
+        path
+    };
+    let ge = tool("tools/GE-Proton10-34");
+    let valve = tool("common/Proton 10.0");
+    let not_proton = tmp.path().join("common/Some Game");
+    std::fs::create_dir_all(&not_proton).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&ge, tmp.path().join("linked")).unwrap();
+
+    let found = protons_among([
+        ge.clone(),
+        not_proton,
+        valve.clone(),
+        tmp.path().join("linked"),
+        tmp.path().join("missing"),
+    ]);
+    assert_eq!(
+        found,
+        [
+            FoundProton {
+                path: ge,
+                name: "GE-Proton10-34".to_owned()
+            },
+            FoundProton {
+                path: valve,
+                name: "Proton 10.0".to_owned()
+            },
+        ]
+    );
+}

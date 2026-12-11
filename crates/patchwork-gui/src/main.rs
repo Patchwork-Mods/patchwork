@@ -1474,6 +1474,11 @@ struct GameSettings {
     install: Option<GameInstall>,
     /// What the game's definition says, for when `install` doesn't.
     default_link: LinkMethod,
+    /// The program the game's definition starts it with, for when
+    /// `install` doesn't pick one.
+    usual_exe: Option<String>,
+    /// The program `install` picks, as a full path.
+    exe: Option<String>,
     /// The settings the game's deployer takes.
     deployer: Vec<SettingState>,
     /// The game's other folders, for moving them.
@@ -1528,14 +1533,24 @@ fn game_settings(app: State<'_, App>, game: String) -> CmdResult<GameSettings> {
     let install = app.pw.game_install(&game).map_err(msg)?;
     // the options without the user's pick, whose default is the game's own
     let default_launch = install.as_ref().and_then(|i| {
-        launch::options(def, &i.path, None)
+        launch::options(def, &i.path, None, None)
             .into_iter()
             .find(|o| o.default)
             .map(|o| o.id)
     });
+    let usual_exe = install
+        .as_ref()
+        .and_then(|i| launch::usual_program(def, &i.path))
+        .map(|p| p.display().to_string());
+    let exe = install
+        .as_ref()
+        .and_then(GameInstall::exe_path)
+        .map(|p| p.display().to_string());
     Ok(GameSettings {
         install,
         default_launch,
+        usual_exe,
+        exe,
         default_link: def.link,
         deployer: app.pw.deployer_settings(&game).map_err(msg)?,
         roots,

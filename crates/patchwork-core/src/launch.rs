@@ -84,8 +84,14 @@ pub struct LaunchOption {
 
 /// The ways `game`, installed in `install`, can be started: the usual way
 /// first, then the definition's others by id. The default is `preferred` (the
-/// user's pick) if it can be used, otherwise what the definition says.
-pub fn options(game: &GameDef, install: &Path, preferred: Option<&str>) -> Vec<LaunchOption> {
+/// user's pick) if it can be used, otherwise what the definition says. `exe`
+/// is the program the user picked for the usual way, if they did.
+pub fn options(
+    game: &GameDef,
+    install: &Path,
+    preferred: Option<&str>,
+    exe: Option<&Path>,
+) -> Vec<LaunchOption> {
     let usual = game.launch.get(LaunchDefs::GAME);
     let mut options = vec![LaunchOption {
         id: LaunchDefs::GAME.to_owned(),
@@ -94,7 +100,11 @@ pub fn options(game: &GameDef, install: &Path, preferred: Option<&str>) -> Vec<L
             false => game.name.clone(),
         },
         default: false,
-        unavailable: usual.and_then(|d| missing_exe(d, install)),
+        unavailable: match exe {
+            Some(exe) => (!exe.is_file())
+                .then(|| tr!("launch-exe-missing", path = exe.display().to_string())),
+            None => usual.and_then(|d| missing_exe(d, install)),
+        },
     }];
     options.extend(
         game.launch
@@ -157,6 +167,9 @@ pub struct Setup {
     pub deployed: Vec<RelPath>,
     /// The launch option the user picked, used when none is asked for.
     pub launch: Option<String>,
+    /// The program the user picked for the game's usual way of starting,
+    /// instead of the one its definition names.
+    pub exe: Option<PathBuf>,
     /// The runner the user picked, used instead of the launch's own list.
     pub runner: Option<String>,
     /// The user's settings for runners, by runner id.
@@ -213,6 +226,7 @@ impl Setup {
             fhs: fhs_wrapper(os),
             deployed,
             launch: install.launch.clone(),
+            exe: install.exe_path(),
             runner: install.runner.clone(),
             runner_settings: install.runners.clone(),
         }
@@ -234,6 +248,7 @@ impl Setup {
             fhs: fhs_wrapper(os),
             deployed: Vec::new(),
             launch: None,
+            exe: None,
             runner: None,
             runner_settings: install.map(|i| i.runners.clone()).unwrap_or_default(),
         }
@@ -369,13 +384,20 @@ struct Prepared {
     option: String,
     def: LaunchDef,
     exe: Option<PathBuf>,
+    /// Whether `exe` is the user's pick rather than the definition's.
+    picked: bool,
     env: BTreeMap<String, String>,
     overrides: Vec<String>,
 }
 
 impl Prepared {
     fn new(game: &GameDef, option: Option<&str>, setup: &Setup) -> Result<Self> {
-        let options = options(game, &setup.install, setup.launch.as_deref());
+        let options = options(
+            game,
+            &setup.install,
+            setup.launch.as_deref(),
+            setup.exe.as_deref(),
+        );
         let chosen = match option {
             Some(id) => options.iter().find(|o| o.id == id).ok_or_else(|| {
                 let ids: Vec<&str> = options.iter().map(|o| o.id.as_str()).collect();
@@ -400,16 +422,29 @@ impl Prepared {
         }
         let def = game.launch.get(&chosen.id).cloned().unwrap_or_default();
 
-        let exe = match &def.exe {
-            Some(exe) => Some(exe.clone()),
-            None => usual_exe(game, &setup.install),
+        // the user's pick for the usual way, or what the definition says
+        let picked = setup.exe.clone().filter(|_| chosen.id == LaunchDefs::GAME);
+        let exe = match &picked {
+            Some(picked) => Some(picked.clone()),
+            None => definition_exe(game, &def, &setup.install),
         };
         let under_wine = setup.os != Os::Windows
-            && exe
-                .as_ref()
-                .is_some_and(|e| e.file_name().to_ascii_lowercase().ends_with(".exe"));
+            && exe.as_ref().is_some_and(|e| {
+                e.extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+            });
         let overrides = if under_wine {
-            dll_overrides(&def, exe.as_ref(), &setup.deployed)
+            // proxy DLLs only count next to an exe in the game's folder,
+            // so there are none by one from outside it
+            let rel = exe
+                .as_ref()
+                .and_then(|e| e.strip_prefix(&setup.install).ok())
+                .and_then(|e| RelPath::new(&e.to_string_lossy()).ok());
+            let deployed = match (&rel, &exe) {
+                (None, Some(_)) => &[][..],
+                _ => &setup.deployed[..],
+            };
+            dll_overrides(&def, rel.as_ref(), deployed)
         } else {
             Vec::new()
         };
@@ -422,7 +457,8 @@ impl Prepared {
         }
         Ok(Self {
             option: chosen.id.clone(),
-            exe: exe.map(|e| e.under(&setup.install)),
+            exe,
+            picked: picked.is_some(),
             env,
             overrides,
             def,
@@ -438,7 +474,7 @@ impl Prepared {
             args: &self.def.args,
             env: &self.env,
             overrides: &self.overrides,
-            custom: self.def.exe.is_some() || !self.def.env.is_empty(),
+            custom: self.picked || self.def.exe.is_some() || !self.def.env.is_empty(),
             provisioned: None,
         }
     }
@@ -581,6 +617,27 @@ pub fn plan_tool(
         provisioned: None,
     };
     runners.pick(&ids, &ctx)?.plan(&ctx)
+}
+
+/// The program `game`'s usual way of starting runs as its definition says,
+/// in `install`, if there's one: for the user to see what they'd be
+/// replacing with [`Setup::exe`].
+pub fn usual_program(game: &GameDef, install: &Path) -> Option<PathBuf> {
+    let def = game
+        .launch
+        .get(LaunchDefs::GAME)
+        .cloned()
+        .unwrap_or_default();
+    definition_exe(game, &def, install)
+}
+
+/// The exe `def` runs, in `install`: its own, or else the game's usual one.
+fn definition_exe(game: &GameDef, def: &LaunchDef, install: &Path) -> Option<PathBuf> {
+    match &def.exe {
+        Some(exe) => Some(exe.clone()),
+        None => usual_exe(game, install),
+    }
+    .map(|e| e.under(install))
 }
 
 /// The exe the game usually starts with: the first of its definition's

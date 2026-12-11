@@ -11,8 +11,9 @@
 #            ignoring case, and `os`, any of windows, linux, macos
 #   settings what the user can change, as `${key}` in `command` and `env`. Each
 #            has a `label`, and can have a `kind` ("text" or "path"), `help`
-#            and `default`. An argument or variable that uses one with no value
-#            is left out.
+#            and `default`. `suggest = "proton"` offers the Proton builds
+#            found on this computer. An argument or variable that uses one
+#            with no value is left out.
 name = "umu"
 command = ["umu-run", "${exe}", "${args...}"]
 env = { WINEPREFIX = "${prefix}", GAMEID = "${game_id}", PROTONPATH = "${proton}" }
@@ -24,7 +25,8 @@ os = ["linux"]
 [settings.proton]
 label = "Proton"
 kind = "path"
-help = "The Proton folder to use. Leave it empty for umu to download its own."
+help = "The Proton folder to use. Left empty, umu uses the one $PROTONPATH names, or downloads its own."
+suggest = "proton"
 
 [settings.game_id]
 label = "Game ID"
