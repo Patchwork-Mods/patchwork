@@ -58,6 +58,12 @@ pub(crate) async fn launch(pw: &Patchwork, explicit: &Option<String>, args: Laun
         print_launch_options(&options);
         return Ok(());
     }
+    // not set up again under it, nor started twice
+    let target = pw.deploy_target(&loaded)?;
+    match pw.not_already_running(&target) {
+        Err(e) if dry_run => eprintln!("warning: {e}; it wouldn't be started again"),
+        r => r?,
+    }
     if let Some(why) = options
         .iter()
         .find(|o| o.default)
@@ -122,7 +128,7 @@ pub(crate) async fn launch(pw: &Patchwork, explicit: &Option<String>, args: Laun
     }
     let started = launch.spawn(&pw.paths().launch_log(&loaded.game))?;
     // so `patchwork status` and `stop` can follow it
-    if let Err(e) = pw.record_launch(&pw.deploy_target(&loaded)?, &launch, &started) {
+    if let Err(e) = pw.record_launch(&target, &launch, &started) {
         eprintln!("warning: couldn't note that the game was started: {e}");
     }
     // only for the GUI's profile overview, so not worth failing over

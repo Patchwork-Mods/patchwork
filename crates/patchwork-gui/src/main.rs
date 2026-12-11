@@ -2886,6 +2886,17 @@ async fn launch_game(
     let r = profile_ref(&id)?;
     let loaded = app.pw.load_profile(&r).map_err(msg)?;
     let game = loaded.game.clone();
+    // not set up again under it, nor started twice
+    {
+        let target = app.pw.deploy_target(&loaded).map_err(msg)?;
+        let check = handle.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            check.state::<App>().pw.not_already_running(&target)
+        })
+        .await
+        .map_err(msg)?
+        .map_err(msg)?;
+    }
     // a profile's own instance has the game set up in it first, or again
     // if something it leaves to Auto has moved on
     let mut moved = Vec::new();

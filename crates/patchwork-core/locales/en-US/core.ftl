@@ -993,4 +993,6 @@ env-unknown-version = unknown version
 game-running = { $game } is running.
 game-running-title = { $game } is running
 game-running-detail = Patchwork can't change { $game }'s files while it's running. Close it and try again, or stop it from here: anything it hasn't saved will be lost.
+game-already-running = { $game } is already running.
+game-already-running-detail = { $game } is already running, so patchwork won't start it again. Switch to it, or stop it from here to start it afresh: anything it hasn't saved will be lost.
 game-status-unknown = Patchwork can't tell which programs are running on this computer.

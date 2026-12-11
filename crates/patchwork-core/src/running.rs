@@ -46,7 +46,14 @@ pub struct Look {
 pub struct Launched {
     pub pid: u32,
     /// When it started, as the system counts it, where that can be told.
+    /// Without it, the process isn't followed: its id may be another's by
+    /// now.
     pub start: Option<u64>,
+    /// Which time the computer was started that it ran in, where the start
+    /// above counts from then (Linux's boot id), so a process with the same
+    /// id and start after a restart isn't taken for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boot: Option<String>,
     /// Whether what it starts is the game. Not for Steam's command, which
     /// can become the Steam client itself.
     pub follow: bool,
@@ -104,6 +111,11 @@ pub fn find(look: &Look) -> Option<Found> {
     let procs = imp::processes()?;
     let look = Look {
         roots: with_canonical(&look.roots),
+        // started before the computer was last started, so it's over
+        launched: look
+            .launched
+            .clone()
+            .filter(|l| l.boot.is_none() || l.boot == boot_id()),
         ..look.clone()
     };
     Some(sort(&procs, &look, std::process::id()))
@@ -200,6 +212,12 @@ pub fn start_of(pid: u32) -> Option<u64> {
     imp::start_of(pid)
 }
 
+/// Which time the computer was started this is, as [`Launched::boot`]
+/// keeps it, where process start times count from that.
+pub fn boot_id() -> Option<String> {
+    imp::boot_id()
+}
+
 /// One of the user's processes, as the system lists it.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Proc {
@@ -243,7 +261,7 @@ fn sort(procs: &[Proc], look: &Look, own: u32) -> Found {
         .and_then(|l| {
             by_pid
                 .get(&l.pid)
-                .filter(|p| l.start.is_none() || p.start == l.start)
+                .filter(|p| l.start.is_some() && p.start == l.start)
         })
         .map(|p| p.pid);
     let mut game = BTreeSet::new();
@@ -497,6 +515,12 @@ mod imp {
         stat(&Path::new("/proc").join(pid.to_string())).map(|s| s.start)
     }
 
+    /// Start times are counted from when the computer started.
+    pub(super) fn boot_id() -> Option<String> {
+        let id = fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
+        Some(id.trim().to_owned()).filter(|id| !id.is_empty())
+    }
+
     pub(super) fn end(pid: u32, now: bool) {
         super::unix_end(pid, now);
     }
@@ -548,7 +572,7 @@ mod imp {
                 pid,
                 parent,
                 group: Some(group),
-                start: None,
+                start: start_of(pid),
                 name: program.rsplit('/').next().unwrap_or(program).to_owned(),
                 exe: program.starts_with('/').then(|| PathBuf::from(program)),
                 cwd: None,
@@ -559,7 +583,35 @@ mod imp {
         Some(procs)
     }
 
+    /// In microseconds since 1970, so it's never another process's after a
+    /// restart.
+    #[cfg(target_os = "macos")]
+    pub(super) fn start_of(pid: u32) -> Option<u64> {
+        let pid = i32::try_from(pid).ok()?;
+        // SAFETY: proc_bsdinfo is plain data, and its size is passed along
+        // with it, so proc_pidinfo writes no more than that.
+        let info = unsafe {
+            let mut info: libc::proc_bsdinfo = std::mem::zeroed();
+            let size = size_of::<libc::proc_bsdinfo>() as libc::c_int;
+            let written =
+                libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, (&raw mut info).cast(), size);
+            if written != size {
+                return None;
+            }
+            info
+        };
+        Some(info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec)
+    }
+
+    /// Not known on the BSDs, so a launch isn't followed there.
+    #[cfg(not(target_os = "macos"))]
     pub(super) fn start_of(_pid: u32) -> Option<u64> {
+        None
+    }
+
+    /// Start times are since 1970 (on macOS), not since the computer
+    /// started.
+    pub(super) fn boot_id() -> Option<String> {
         None
     }
 
@@ -663,6 +715,11 @@ mod imp {
             CloseHandle(process);
             ok.then(|| (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime))
         }
+    }
+
+    /// Start times are since 1601, not since the computer started.
+    pub(super) fn boot_id() -> Option<String> {
+        None
     }
 
     /// Windows has no asking a process to end that a game would heed, so

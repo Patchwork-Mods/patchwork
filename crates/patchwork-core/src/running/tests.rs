@@ -120,6 +120,7 @@ fn a_launch_is_followed_by_its_group() {
     let launched = |start, follow| Launched {
         pid: 10,
         start: Some(start),
+        boot: None,
         follow,
         at: Timestamp::UNIX_EPOCH,
         option: "game".into(),
@@ -135,6 +136,12 @@ fn a_launch_is_followed_by_its_group() {
     assert!(sort(&procs, &look, 98).game.is_empty());
     // Steam's command, which may have become the Steam client
     look.launched = Some(launched(500, false));
+    assert!(sort(&procs, &look, 98).game.is_empty());
+    // where when it started can't be told, the id may be another's by now
+    look.launched = Some(Launched {
+        start: None,
+        ..launched(500, true)
+    });
     assert!(sort(&procs, &look, 98).game.is_empty());
 }
 
@@ -244,5 +251,40 @@ mod live {
         assert!(matches!(shell.try_wait(), Ok(None)));
         shell.kill().unwrap();
         shell.wait().unwrap();
+    }
+
+    /// A launch is only followed in the run of the computer it was made
+    /// in: after a restart, the same id and start can be another's.
+    #[test]
+    fn a_launch_from_before_a_restart_isnt_followed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut child = Command::new("sleep").arg("30").spawn().unwrap();
+        let launched = Launched {
+            pid: child.id(),
+            start: start_of(child.id()),
+            boot: boot_id(),
+            follow: true,
+            at: Timestamp::now(),
+            option: "game".into(),
+            stop: None,
+        };
+        assert!(launched.boot.is_some());
+        let mut look = Look {
+            roots: vec![tmp.path().to_owned()],
+            launched: Some(launched.clone()),
+            ..Look::default()
+        };
+        let found = find(&look).unwrap();
+        assert!(found.launched);
+        assert_eq!(pids(&found), [child.id()]);
+        look.launched = Some(Launched {
+            boot: Some("another".into()),
+            ..launched
+        });
+        let found = find(&look).unwrap();
+        assert!(!found.launched);
+        assert!(found.game.is_empty());
+        child.kill().unwrap();
+        child.wait().unwrap();
     }
 }

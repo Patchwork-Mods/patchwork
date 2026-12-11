@@ -173,6 +173,23 @@ impl Patchwork {
         ))
     }
 
+    /// An error with [`Fix::StopGame`] if the game's already running in
+    /// `target`, before starting it again (which would set its instance up
+    /// under it, or run two at once). Stopping it and trying again starts
+    /// it afresh. Not when that can't be told.
+    pub fn not_already_running(&self, target: &DeployTarget) -> Result<()> {
+        if self.game_status(target)?.running != Some(true) {
+            return Ok(());
+        }
+        let name = self.registry().game(target.game())?.value.name.clone();
+        Err(Error::blocked(
+            tr!("game-already-running", game = name.as_str()),
+            tr!("game-running-title", game = name.as_str()),
+            tr!("game-already-running-detail", game = name.as_str()),
+            self.stop_game_fix(target)?,
+        ))
+    }
+
     /// The fix that stops the game running in `target`.
     pub fn stop_game_fix(&self, target: &DeployTarget) -> Result<Fix> {
         Ok(Fix::StopGame {

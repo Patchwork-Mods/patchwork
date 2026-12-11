@@ -485,9 +485,9 @@ async fn a_failed_update_doesnt_stop_other_changes_deploying() {
     assert_eq!(record.skipped.len(), 1);
 }
 
-/// Deploying or undeploying while the game's running is in the way of its
-/// being stopped, which clears it; something only open in its folder (a
-/// terminal) isn't.
+/// Deploying, undeploying or starting the game again while it's running is
+/// in the way of its being stopped, which clears it; something only open in
+/// its folder (a terminal) isn't.
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn deploying_waits_for_the_game_to_be_stopped() {
@@ -501,6 +501,7 @@ async fn deploying_waits_for_the_game_to_be_stopped() {
         .unwrap();
     assert_eq!(k.pw.game_status(&target).unwrap().running, Some(false));
     k.pw.plan_deploy(&k.profile).await.unwrap();
+    k.pw.not_already_running(&target).unwrap();
 
     let exe = k.game.join("game.sh");
     fs::write(&exe, "#!/bin/sh\nsleep 30\n").unwrap();
@@ -510,6 +511,7 @@ async fn deploying_waits_for_the_game_to_be_stopped() {
     for err in [
         k.pw.plan_deploy(&k.profile).await.unwrap_err(),
         k.pw.plan_undeploy(&target).unwrap_err(),
+        k.pw.not_already_running(&target).unwrap_err(),
     ] {
         assert!(
             matches!(err.fix(), Some(Fix::StopGame { game, instance: None }) if game == "my-game"),
@@ -523,6 +525,7 @@ async fn deploying_waits_for_the_game_to_be_stopped() {
     reaper.join().unwrap();
     assert_eq!(k.pw.game_status(&target).unwrap().running, Some(false));
     k.pw.plan_deploy(&k.profile).await.unwrap();
+    k.pw.not_already_running(&target).unwrap();
     assert!(
         matches!(shell.try_wait(), Ok(None)),
         "the shell's left alone"

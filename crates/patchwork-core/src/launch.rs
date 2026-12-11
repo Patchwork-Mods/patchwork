@@ -974,6 +974,7 @@ impl Launch {
             launched: Launched {
                 pid,
                 start: crate::running::start_of(pid),
+                boot: crate::running::boot_id(),
                 follow: !matches!(self.via, Via::Steam { .. }),
                 at: jiff::Timestamp::now(),
                 option: self.option.clone(),
