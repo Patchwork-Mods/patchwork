@@ -2371,6 +2371,37 @@ fn a_picked_exe_is_kept_relative_to_the_game() {
     assert!(pw.set_game_install("my-game", install).is_err());
 }
 
+#[test]
+fn dll_overrides_are_saved_as_wine_writes_them() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pw = Patchwork::builder(Paths::rooted(tmp.path()))
+        .deployer(Greeter)
+        .open()
+        .unwrap();
+    pw.add_game(new_game("my-game", "greeter")).unwrap();
+    let game = tmp.path().join("game");
+    fs::create_dir_all(&game).unwrap();
+    pw.set_game_path("my-game", &game).unwrap();
+
+    let mut install = pw.game_install("my-game").unwrap().unwrap();
+    install.dll_overrides = Some(" DXGI.dll=N,B; mscoree = ".to_owned());
+    let saved = pw.set_game_install("my-game", install.clone()).unwrap();
+    assert_eq!(saved.dll_overrides.as_deref(), Some("dxgi=n,b;mscoree="));
+    let read = pw.game_install("my-game").unwrap().unwrap();
+    assert_eq!(read.dll_overrides, saved.dll_overrides);
+
+    install.dll_overrides = Some(" ; ".to_owned());
+    let saved = pw.set_game_install("my-game", install.clone()).unwrap();
+    assert_eq!(saved.dll_overrides, None);
+
+    install.dll_overrides = Some("dxgi".to_owned());
+    let err = pw.set_game_install("my-game", install).unwrap_err();
+    assert!(
+        err.to_string().contains("doesn't say how to load it"),
+        "{err}"
+    );
+}
+
 #[tokio::test]
 async fn game_settings_override_the_definition() {
     let tmp = tempfile::tempdir().unwrap();

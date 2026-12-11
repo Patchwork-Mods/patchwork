@@ -56,7 +56,19 @@ fn steam_setup(tmp: &Path, files: &[&str]) -> Setup {
         exe: None,
         runner: None,
         runner_settings: BTreeMap::new(),
+        dll_overrides: None,
     }
+}
+
+/// The DLLs `launch` overrides in the prefix's registry, by name.
+fn prefix_dlls(launch: Launch) -> Vec<String> {
+    launch
+        .prefix_overrides
+        .unwrap()
+        .dlls
+        .into_iter()
+        .map(|o| o.dll)
+        .collect()
 }
 
 fn ids(options: &[LaunchOption]) -> Vec<(&str, bool)> {
@@ -259,7 +271,7 @@ fn proxy_dlls_only_count_next_to_the_exe() {
     let mut game = game("");
     game.detect.exe = vec!["bin/x64/Game.exe".to_owned()];
     let launch = plan(&game, None, &setup).unwrap();
-    assert_eq!(launch.prefix_overrides.unwrap().dlls, ["dinput8"]);
+    assert_eq!(prefix_dlls(launch), ["dinput8"]);
 
     let game_env = |mut g: GameDef| {
         g.launch = self::game("[launch.game]\nenv = { A = \"1\" }").launch;
@@ -282,7 +294,7 @@ fn overrides_go_in_the_prefix_for_steam_to_start_it() {
         launch.prefix_overrides,
         Some(PrefixOverrides {
             prefix: tmp.path().join("steamapps/compatdata/10/pfx"),
-            dlls: vec!["winhttp".to_owned()],
+            dlls: vec![DllOverride::native_first("winhttp")],
         })
     );
 
@@ -336,7 +348,7 @@ fn proton_runs_inside_its_runtime() {
 #[test]
 fn overrides_are_added_to_the_registry() {
     let reg = "WINE REGISTRY Version 2\n\n[Software\\\\Wine\\\\DllOverrides] 1767971658\n#time=1dc\n\"d3d11\"=\"builtin\"\n\"dxgi\"=\"n,b\"\n\n[Software\\\\Wine\\\\X] 1\n\"winhttp\"=\"builtin\"\n";
-    let dlls = ["winhttp", "d3d11", "dxgi"].map(str::to_owned);
+    let dlls = ["winhttp", "d3d11", "dxgi"].map(DllOverride::native_first);
     let (text, added) = with_overrides(reg, &dlls);
     assert_eq!(added, ["winhttp", "d3d11"]);
     assert_eq!(
@@ -912,7 +924,8 @@ fn assert_try_again(err: &crate::Error) {
 #[test]
 fn an_unset_prefix_is_cleared_by_starting_from_steam() {
     let tmp = tempfile::tempdir().unwrap();
-    let err = add_prefix_overrides(tmp.path(), &["winhttp".to_owned()]).unwrap_err();
+    let err =
+        add_prefix_overrides(tmp.path(), &[DllOverride::native_first("winhttp")]).unwrap_err();
     assert_try_again(&err);
 }
 
@@ -924,7 +937,7 @@ fn script_extender_dwrite_is_a_proxy_dll() {
     let mut game = game("");
     game.detect.exe = vec!["bin/bg3.exe".to_owned()];
     let launch = plan(&game, None, &setup).unwrap();
-    assert_eq!(launch.prefix_overrides.unwrap().dlls, ["dwrite"]);
+    assert_eq!(prefix_dlls(launch), ["dwrite"]);
 }
 
 fn java_launch(java_exe: Option<&str>) -> crate::provision::Launch {
@@ -1103,4 +1116,84 @@ Suspected Mods:
     );
     assert_eq!(crash_report_path("Crash report saved to: crash.txt"), None);
     assert_eq!(crash_report_path("nothing to see"), None);
+}
+
+#[test]
+fn the_users_overrides_are_read_as_wine_takes_them() {
+    let parsed = dll::parse_overrides(" DXGI.dll , d3d11 = N,B ;mscoree=;\nwinemenubuilder.exe=d; xinput1_3=builtin, native;dxgi=n").unwrap();
+    assert_eq!(
+        dll::format_overrides(&parsed),
+        "dxgi=n;d3d11=n,b;mscoree=;winemenubuilder.exe=;xinput1_3=b,n"
+    );
+    assert!(parsed.iter().all(|o| o.user));
+    assert_eq!(dll::parse_overrides("").unwrap(), []);
+
+    let err = |text: &str| dll::parse_overrides(text).unwrap_err().to_string();
+    assert!(
+        err("dxgi").contains("doesn't say how to load it"),
+        "{}",
+        err("dxgi")
+    );
+    assert!(
+        err("dxgi=n,n").contains("isn't a load order"),
+        "{}",
+        err("dxgi=n,n")
+    );
+    assert!(
+        err("dxgi=x").contains("isn't a load order"),
+        "{}",
+        err("dxgi=x")
+    );
+    assert!(
+        err("a/b=n").contains("isn't a DLL name"),
+        "{}",
+        err("a/b=n")
+    );
+    assert!(
+        err(",dxgi=n").contains("isn't a DLL name"),
+        "{}",
+        err(",dxgi=n")
+    );
+}
+
+#[test]
+fn the_users_overrides_win_over_patchworks() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut setup = steam_setup(tmp.path(), &["Game.exe"]);
+    setup.deployed = vec![rel("winhttp.dll"), rel("dxgi.dll")];
+    setup.dll_overrides = Some("dxgi=b;mscoree=".to_owned());
+    let game = game("[launch.game]\nenv = { A = \"1\", WINEDLLOVERRIDES = \"d3d9=n\" }");
+    let launch = plan(&game, None, &setup).unwrap();
+    assert_eq!(
+        launch.env["WINEDLLOVERRIDES"],
+        "winhttp=n,b;dxgi=b;mscoree=;d3d9=n"
+    );
+
+    // and go in the prefix for Steam, as they are
+    let launch = plan(&self::game(""), None, &setup).unwrap();
+    let dlls = launch.prefix_overrides.unwrap().dlls;
+    let shown: Vec<String> = dlls.iter().map(ToString::to_string).collect();
+    assert_eq!(shown, ["winhttp=n,b", "dxgi=b", "mscoree="]);
+    assert_eq!(
+        dlls.iter().map(|o| o.user).collect::<Vec<_>>(),
+        [false, true, true]
+    );
+
+    // ones that can't be read stop it
+    setup.dll_overrides = Some("dxgi".to_owned());
+    let err = plan(&self::game(""), None, &setup).unwrap_err().to_string();
+    assert!(err.contains("doesn't say how to load it"), "{err}");
+}
+
+#[test]
+fn the_users_overrides_are_set_in_the_registry_exactly() {
+    let reg = "WINE REGISTRY Version 2\n\n[Software\\\\Wine\\\\DllOverrides] 1\n\"dxgi\"=\"native\"\n\"mscoree\"=\"builtin\"\n";
+    let dlls = dll::parse_overrides("dxgi=n,b;mscoree=;d3d9=b").unwrap();
+    let (text, added) = with_overrides(reg, &dlls);
+    assert_eq!(added, ["dxgi", "mscoree", "d3d9"]);
+    assert_eq!(
+        text,
+        "WINE REGISTRY Version 2\n\n[Software\\\\Wine\\\\DllOverrides] 1\n\"d3d9\"=\"builtin\"\n\"dxgi\"=\"native,builtin\"\n\"mscoree\"=\"\"\n"
+    );
+    assert_eq!(with_overrides(&text, &dlls), (text.clone(), Vec::new()));
 }

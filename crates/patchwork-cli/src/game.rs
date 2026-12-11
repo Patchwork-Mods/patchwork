@@ -64,7 +64,8 @@ pub(crate) enum GameCommand {
     /// other folders, `launch` is the way to start it by default (see
     /// `launch --list`), `exe` is the program its usual way of starting
     /// runs (a path from here, or in the game's folder), `runner` is what
-    /// to run it with, and
+    /// to run it with, `dll_overrides` are Wine DLL overrides of your own,
+    /// written as `WINEDLLOVERRIDES` takes them (`dxgi=n,b;mscoree=`), and
     /// `runner.<runner>.<setting>` changes a runner's setting (see `game
     /// runners`).
     Set {
@@ -257,6 +258,9 @@ pub(crate) async fn run(pw: &Patchwork, command: GameCommand) -> Result<()> {
                     println!("exe = {exe}{how}");
                 }
             }
+            if let Some(o) = install.as_ref().and_then(|i| i.dll_overrides.as_ref()) {
+                println!("dll_overrides = {}", toml::Value::from(o.as_str()));
+            }
             if let Some(choices) = pw.runner_choices(&id)? {
                 print_picked_runner(&choices);
                 for runner in &choices.runners {
@@ -327,6 +331,8 @@ pub(crate) async fn run(pw: &Patchwork, command: GameCommand) -> Result<()> {
                 });
             } else if key == "runner" {
                 install.runner = Some(value);
+            } else if key == "dll_overrides" {
+                install.dll_overrides = Some(value);
             } else if let Some(rest) = key.strip_prefix("runner.") {
                 let (runner, setting) = runner_setting_key(rest)?;
                 let choices = pw
@@ -364,6 +370,7 @@ pub(crate) async fn run(pw: &Patchwork, command: GameCommand) -> Result<()> {
                         "exe",
                         "runner",
                         "runner.<runner>.<setting>",
+                        "dll_overrides",
                     ]
                     .into_iter()
                     .chain(settings.iter().map(|s| s.spec.key))
@@ -397,6 +404,10 @@ pub(crate) async fn run(pw: &Patchwork, command: GameCommand) -> Result<()> {
             } else if key == "runner" {
                 if install.runner.take().is_none() {
                     bail!("runner isn't set for {id}");
+                }
+            } else if key == "dll_overrides" {
+                if install.dll_overrides.take().is_none() {
+                    bail!("dll_overrides isn't set for {id}");
                 }
             } else if let Some(rest) = key.strip_prefix("runner.") {
                 let (runner, setting) = runner_setting_key(rest)?;

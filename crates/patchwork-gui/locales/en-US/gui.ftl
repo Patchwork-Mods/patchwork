@@ -1540,6 +1540,8 @@ game-settings-runner-automatic-is = Automatic ({ $runner })
 game-settings-runner-unavailable = { $runner } (unavailable)
 game-settings-runner-automatic-note = Patchwork uses the first runner that can start the game.
 game-settings-runner-none = Nothing can start the game right now.
+game-settings-dll-overrides = Wine DLL overrides
+game-settings-dll-overrides-note = Which copy of each DLL Wine loads, as WINEDLLOVERRIDES takes them: n is the game's own, b is Wine's, n,b tries the game's first, and nothing turns the DLL off. They win over the ones Patchwork adds for mods. Started through Steam, they're written into the game's Wine prefix and stay there if you take them out here.
 # A folder outside the game's, like its saves: what goes in it.
 game-settings-root-for = for { $kinds }
 game-settings-found = Found automatically: { $path }
@@ -2464,6 +2466,7 @@ autosave-label-link = way files are put in the game folder
 autosave-label-launch = way Play starts the game
 autosave-label-runner = runner
 autosave-label-exe = executable
+autosave-label-dll-overrides = Wine DLL overrides
 
 
 ## Text the app itself (not the window's scripts) puts together
@@ -2478,14 +2481,14 @@ launch-started = { $via ->
     [java] Started { $name } with Java
    *[direct] Started { $name }
 }
-# $dlls are the game's files Wine's been told to load instead of its own
+# $dlls are the DLLs whose overrides were just set in the game's Wine prefix
 launch-started-overrides = { $via ->
-    [steam] Started { $name } through Steam, after telling Wine to load its own { $dlls }
-    [proton] Started { $name } with Proton, after telling Wine to load its own { $dlls }
-    [wine] Started { $name } with Wine, after telling Wine to load its own { $dlls }
-    [runner] Started { $name } with { $runner }, after telling Wine to load its own { $dlls }
-    [java] Started { $name } with Java, after telling Wine to load its own { $dlls }
-   *[direct] Started { $name }, after telling Wine to load its own { $dlls }
+    [steam] Started { $name } through Steam, after setting Wine's overrides for { $dlls }
+    [proton] Started { $name } with Proton, after setting Wine's overrides for { $dlls }
+    [wine] Started { $name } with Wine, after setting Wine's overrides for { $dlls }
+    [runner] Started { $name } with { $runner }, after setting Wine's overrides for { $dlls }
+    [java] Started { $name } with Java, after setting Wine's overrides for { $dlls }
+   *[direct] Started { $name }, after setting Wine's overrides for { $dlls }
 }
 # $started is one of the two messages above
 launch-no-steam = { $started }; Steam doesn't look to be running, and the game may need it

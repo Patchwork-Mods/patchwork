@@ -35,9 +35,11 @@ use crate::relpath::RelPath;
 use crate::settings::{Origin, SettingState};
 use crate::{Error, Result, tr};
 
+pub mod dll;
 pub mod java;
 pub mod runner;
 
+pub use dll::{DllMode, DllOverride};
 pub use runner::{Fit, RunContext, Runner, Runners};
 
 /// DLLs that mods put next to a game's exe to be loaded in place of the
@@ -174,6 +176,8 @@ pub struct Setup {
     pub runner: Option<String>,
     /// The user's settings for runners, by runner id.
     pub runner_settings: BTreeMap<String, toml::Table>,
+    /// The user's own Wine DLL overrides, as `WINEDLLOVERRIDES` takes them.
+    pub dll_overrides: Option<String>,
 }
 
 impl Setup {
@@ -229,6 +233,7 @@ impl Setup {
             exe: install.exe_path(),
             runner: install.runner.clone(),
             runner_settings: install.runners.clone(),
+            dll_overrides: install.dll_overrides.clone(),
         }
     }
 
@@ -251,6 +256,7 @@ impl Setup {
             exe: None,
             runner: None,
             runner_settings: install.map(|i| i.runners.clone()).unwrap_or_default(),
+            dll_overrides: None,
         }
     }
 
@@ -297,14 +303,13 @@ pub struct Launch {
     pub prefix_overrides: Option<PrefixOverrides>,
 }
 
-/// Wine DLL overrides for a prefix's registry: the DLLs to load the game's
-/// own copies of before Wine's.
+/// Wine DLL overrides for a prefix's registry.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PrefixOverrides {
     /// The folder with `drive_c` and `user.reg` in it.
     pub prefix: PathBuf,
-    pub dlls: Vec<String>,
+    pub dlls: Vec<DllOverride>,
 }
 
 /// What a [`Launch`] runs the game through.
@@ -387,7 +392,7 @@ struct Prepared {
     /// Whether `exe` is the user's pick rather than the definition's.
     picked: bool,
     env: BTreeMap<String, String>,
-    overrides: Vec<String>,
+    overrides: Vec<DllOverride>,
 }
 
 impl Prepared {
@@ -444,7 +449,8 @@ impl Prepared {
                 (None, Some(_)) => &[][..],
                 _ => &setup.deployed[..],
             };
-            dll_overrides(&def, rel.as_ref(), deployed)
+            let own = dll::parse_overrides(setup.dll_overrides.as_deref().unwrap_or_default())?;
+            dll::merge(dll_overrides(&def, rel.as_ref(), deployed), &own)
         } else {
             Vec::new()
         };
@@ -652,9 +658,13 @@ fn usual_exe(game: &GameDef, install: &Path) -> Option<RelPath> {
 
 /// The DLLs Wine should load the game's own copies of: the ones `def`
 /// asks for, and [`PROXY_DLLS`] that patchwork deployed next to `exe`.
-fn dll_overrides(def: &LaunchDef, exe: Option<&RelPath>, deployed: &[RelPath]) -> Vec<String> {
+fn dll_overrides(def: &LaunchDef, exe: Option<&RelPath>, deployed: &[RelPath]) -> Vec<DllOverride> {
     let dir = exe.and_then(RelPath::parent);
-    let mut dlls: Vec<String> = def.dll_overrides.iter().map(|d| d.to_lowercase()).collect();
+    let mut dlls: Vec<DllOverride> = def
+        .dll_overrides
+        .iter()
+        .map(|d| DllOverride::native_first(d))
+        .collect();
     for file in deployed {
         let same_dir = match (file.parent(), &dir) {
             (None, None) => true,
@@ -665,9 +675,9 @@ fn dll_overrides(def: &LaunchDef, exe: Option<&RelPath>, deployed: &[RelPath]) -
         if let Some(stem) = name.strip_suffix(".dll")
             && same_dir
             && PROXY_DLLS.contains(&stem)
-            && !dlls.iter().any(|d| d == stem)
+            && !dlls.iter().any(|d| d.dll == stem)
         {
-            dlls.push(stem.to_owned());
+            dlls.push(DllOverride::native_first(stem));
         }
     }
     dlls
@@ -836,12 +846,11 @@ fn start_from_steam(game: Option<&str>, what: &str) -> Blocker {
 /// The `user.reg` key that DLL overrides for every program go in.
 const DLL_OVERRIDES_KEY: &str = r"[Software\\Wine\\DllOverrides]";
 
-/// Makes sure Wine in `prefix` loads the game's own copies of `dlls`
-/// before its own, by its `user.reg`, and returns the ones that weren't
-/// already. Wine keeps the registry in memory while anything runs in the
+/// Makes sure Wine in `prefix` loads `dlls` as they say, by its
+/// `user.reg`, and returns the names of the ones that didn't already. Wine keeps the registry in memory while anything runs in the
 /// prefix and writes it back afterwards, so this only sticks while nothing
 /// does.
-pub fn add_prefix_overrides(prefix: &Path, dlls: &[String]) -> Result<Vec<String>> {
+pub fn add_prefix_overrides(prefix: &Path, dlls: &[DllOverride]) -> Result<Vec<String>> {
     let reg = prefix.join("user.reg");
     let text = match std::fs::read_to_string(&reg) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -864,10 +873,10 @@ pub fn add_prefix_overrides(prefix: &Path, dlls: &[String]) -> Result<Vec<String
     Ok(added)
 }
 
-/// `user_reg` with `dlls` overridden to native-then-builtin, and the ones
-/// that weren't already. Ones already set to load the native copy first are
-/// left as they are.
-fn with_overrides(user_reg: &str, dlls: &[String]) -> (String, Vec<String>) {
+/// `user_reg` with `dlls` overridden, and the names of the ones that weren't
+/// already. Patchwork's own (not [`DllOverride::user`]) are left as they
+/// are if they already load the native copy first.
+fn with_overrides(user_reg: &str, dlls: &[DllOverride]) -> (String, Vec<String>) {
     let mut lines: Vec<String> = user_reg.lines().map(str::to_owned).collect();
     let header = lines.iter().position(|l| {
         l.get(..DLL_OVERRIDES_KEY.len())
@@ -882,9 +891,9 @@ fn with_overrides(user_reg: &str, dlls: &[String]) -> (String, Vec<String>) {
             lines.push(String::new());
         }
         lines.push(format!("{DLL_OVERRIDES_KEY} {now}"));
-        for dll in dlls {
-            lines.push(format!("\"{dll}\"=\"native,builtin\""));
-            added.push(dll.clone());
+        for o in dlls {
+            lines.push(format!("\"{}\"=\"{}\"", o.dll, o.mode.registry()));
+            added.push(o.dll.clone());
         }
         return (lines.join("\n") + "\n", added);
     };
@@ -893,7 +902,8 @@ fn with_overrides(user_reg: &str, dlls: &[String]) -> (String, Vec<String>) {
     while lines.get(insert_at).is_some_and(|l| l.starts_with('#')) {
         insert_at += 1;
     }
-    for dll in dlls {
+    for o in dlls {
+        let dll = &o.dll;
         let end = lines[header + 1..]
             .iter()
             .position(|l| l.starts_with('['))
@@ -903,13 +913,17 @@ fn with_overrides(user_reg: &str, dlls: &[String]) -> (String, Vec<String>) {
             .iter()
             .position(|l| l.to_ascii_lowercase().starts_with(&name))
             .map(|i| header + 1 + i);
-        let value = format!("{name}\"native,builtin\"");
+        let value = format!("{name}\"{}\"", o.mode.registry());
         match existing {
             Some(i) => {
                 let current = lines[i][name.len()..]
                     .trim_matches('"')
                     .to_ascii_lowercase();
-                if !current.starts_with('n') {
+                let keep = match o.user {
+                    true => current == o.mode.registry(),
+                    false => current.starts_with('n'),
+                };
+                if !keep {
                     lines[i] = value;
                     added.push(dll.clone());
                 }

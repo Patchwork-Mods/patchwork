@@ -97,6 +97,11 @@ pub struct GameInstall {
     /// The user's settings for runners, by runner id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub runners: BTreeMap<String, toml::Table>,
+    /// Wine DLL overrides of the user's own, as `WINEDLLOVERRIDES` takes
+    /// them (`dxgi=n,b;mscoree=`), on top of patchwork's (see
+    /// [`launch::dll`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dll_overrides: Option<String>,
 }
 
 impl GameInstall {
@@ -111,6 +116,7 @@ impl GameInstall {
             exe: None,
             runner: None,
             runners: BTreeMap::new(),
+            dll_overrides: None,
         }
     }
 
@@ -766,6 +772,7 @@ impl Patchwork {
             exe,
             runner,
             runners,
+            dll_overrides,
         } = install;
         let path = existing_dir(&path)?;
         // kept relative to the game's folder when it's in it, so it
@@ -845,6 +852,12 @@ impl Patchwork {
                 SettingSpec::find(&specs, &format!("the runner `{id}`"), key)?.check(value)?;
             }
         }
+        // saved the way Wine writes them, so `DXGI.dll = N,B` reads the same
+        let dll_overrides = dll_overrides
+            .map(|text| launch::dll::parse_overrides(&text))
+            .transpose()?
+            .map(|o| launch::dll::format_overrides(&o))
+            .filter(|text| !text.is_empty());
         let install = GameInstall {
             path,
             link,
@@ -855,6 +868,7 @@ impl Patchwork {
             exe,
             runner,
             runners,
+            dll_overrides,
         };
         // Instances use the install's link method and other roots too.
         let was = saved.as_ref().and_then(|i| i.link);

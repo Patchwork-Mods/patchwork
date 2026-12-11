@@ -720,6 +720,11 @@
 						<small id="game-settings-runner-note" class="muted"></small>
 					</label>
 					<div id="game-settings-runner-fields" class="stack"></div>
+					<div id="game-settings-dll-overrides" class="field" hidden>
+						<label for="game-settings-dll-overrides-input" data-l10n-id="game-settings-dll-overrides">Wine DLL overrides</label>
+						<input id="game-settings-dll-overrides-input" name="dllOverrides" autocomplete="off" spellcheck="false" placeholder="dxgi=n,b;mscoree=" data-label="autosave-label-dll-overrides">
+						<small class="muted" data-l10n-id="game-settings-dll-overrides-note">Which copy of each DLL Wine loads, as WINEDLLOVERRIDES takes them: n is the game's own, b is Wine's, n,b tries the game's first, and nothing turns the DLL off. They win over the ones Patchwork adds for mods. Started through Steam, they're written into the game's Wine prefix and stay there if you take them out here.</small>
+					</div>
 				</fieldset>
 				<!-- Filled in from the game's other roots; see games.js. -->
 				<fieldset id="game-settings-roots" class="stack" data-panel="general" hidden>

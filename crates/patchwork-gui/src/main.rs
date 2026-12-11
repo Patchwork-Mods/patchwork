@@ -1486,6 +1486,9 @@ struct GameSettings {
     /// Whether it makes sense to set a Wine prefix: on systems other than
     /// Windows, for a game with any folders in one.
     uses_prefix: bool,
+    /// Whether Windows games run through Wine here, so Wine DLL overrides
+    /// can be set: on systems other than Windows.
+    uses_wine: bool,
     /// The prefix the folders were looked for in.
     prefix: Option<String>,
     /// The ways the game can be started. Empty until it's been set up.
@@ -1555,6 +1558,7 @@ fn game_settings(app: State<'_, App>, game: String) -> CmdResult<GameSettings> {
         deployer: app.pw.deployer_settings(&game).map_err(msg)?,
         roots,
         uses_prefix: !cfg!(windows) && !def.roots.is_empty(),
+        uses_wine: !cfg!(windows),
         prefix: resolved
             .as_ref()
             .and_then(|r| r.prefix())

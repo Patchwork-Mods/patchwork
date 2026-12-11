@@ -1036,6 +1036,10 @@ function renderLaunching(settings, install) {
     ),
   );
   runner.value = install.runner ?? "";
+  $("#game-settings-dll-overrides").hidden = !settings.usesWine;
+  const dlls = settingsForm.elements.dllOverrides;
+  dlls.defaultValue = install.dll_overrides ?? "";
+  dlls.value = dlls.defaultValue;
   $("#game-settings-runner-fields").replaceChildren(
     ...runnerChoices.runners
       .filter((r) => r.settings.length)
@@ -1209,6 +1213,9 @@ function readGeneral() {
     exe: runnerChoices ? settingsForm.elements.exe.value.trim() || null : (shownInstall.exe ?? null),
     runner: runnerChoices ? settingsForm.elements.runner.value || null : (shownInstall.runner ?? null),
     runners,
+    dll_overrides: runnerChoices
+      ? settingsForm.elements.dllOverrides.value.trim() || null
+      : (shownInstall.dll_overrides ?? null),
   };
 }
 

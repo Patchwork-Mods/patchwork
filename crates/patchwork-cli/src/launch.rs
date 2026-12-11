@@ -110,9 +110,9 @@ pub(crate) async fn launch(pw: &Patchwork, explicit: &Option<String>, args: Laun
         println!("{launch}");
         if let Some(o) = &launch.prefix_overrides {
             println!(
-                "after making sure Wine in {} loads the game's own {}",
+                "after setting these DLL overrides for Wine in {}: {}",
                 o.prefix.display(),
-                o.dlls.join(", ")
+                patchwork_core::launch::dll::format_overrides(&o.dlls)
             );
         }
         return Ok(());
@@ -127,7 +127,7 @@ pub(crate) async fn launch(pw: &Patchwork, explicit: &Option<String>, args: Laun
     }
     if !started.added_overrides.is_empty() {
         println!(
-            "told Wine in the game's prefix to load the game's own {}",
+            "set DLL overrides for {} in the game's Wine prefix",
             started.added_overrides.join(", ")
         );
     }

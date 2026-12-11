@@ -125,7 +125,7 @@ pub struct RunContext<'a> {
     pub args: &'a [String],
     pub env: &'a BTreeMap<String, String>,
     /// Wine DLL overrides it needs, if it's run through Wine.
-    pub overrides: &'a [String],
+    pub overrides: &'a [super::DllOverride],
     /// Whether this is something other than the game started the usual way,
     /// which Steam can't be asked for.
     pub custom: bool,
@@ -189,12 +189,7 @@ impl RunContext<'_> {
     fn wine_env(&self) -> BTreeMap<String, String> {
         let mut env = self.env.clone();
         if !self.overrides.is_empty() {
-            let mut value = self
-                .overrides
-                .iter()
-                .map(|dll| format!("{dll}=n,b"))
-                .collect::<Vec<_>>()
-                .join(";");
+            let mut value = super::dll::format_overrides(self.overrides);
             if let Some(own) = env.get("WINEDLLOVERRIDES") {
                 value = format!("{value};{own}");
             }
@@ -345,7 +340,11 @@ impl Steam {
         } else {
             let prefix = ctx.setup.prefix.clone().ok_or_else(|| {
                 let game = &ctx.game.name;
-                let dlls: Vec<String> = ctx.overrides.iter().map(|d| format!("{d}.dll")).collect();
+                let dlls: Vec<String> = ctx
+                    .overrides
+                    .iter()
+                    .map(|d| format!("{}.dll", d.dll))
+                    .collect();
                 Fit::start_from_steam(
                     tr!(
                         "run-no-proton-prefix",

@@ -1075,7 +1075,7 @@ fn games_launch_through_steam_or_proton() {
         "BepInEx-BepInExPack",
     ]);
     let out = env.run(&["launch"]);
-    assert!(out.contains("load the game's own winhttp"), "{out}");
+    assert!(out.contains("set DLL overrides for winhttp"), "{out}");
     assert_eq!(read(ran.clone()), "-applaunch 1966720\n");
     assert_eq!(read(game.join("winhttp.dll")), "loader");
     let reg = read(compat.join("pfx/user.reg"));
@@ -1083,7 +1083,10 @@ fn games_launch_through_steam_or_proton() {
 
     let dry = env.run(&["launch", "--dry-run"]);
     assert!(!dry.contains("would deploy"), "{dry}");
-    assert!(dry.contains("loads the game's own winhttp"), "{dry}");
+    assert!(
+        dry.contains("DLL overrides for Wine in") && dry.contains(": winhttp=n,b"),
+        "{dry}"
+    );
 
     // the second time it's already there
     let out = env.run(&["launch"]);

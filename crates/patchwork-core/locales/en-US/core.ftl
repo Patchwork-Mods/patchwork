@@ -801,7 +801,11 @@ run-needs-prefix = patchwork needs to know which Wine prefix { $game } runs in: 
 run-not-steam = { $game } wasn't installed by Steam
 run-steam-custom = Steam can only start a game's usual exe, without changing its environment
 # $dlls is a list of files
-run-no-proton-prefix = can't find { $game }'s Proton prefix, where Wine has to be told to load its mods' { $dlls }; start it from Steam once so Proton sets it up, then try again
+run-no-proton-prefix = can't find { $game }'s Proton prefix, where Wine has to be told how to load { $dlls }; start it from Steam once so Proton sets it up, then try again
+# The user's Wine DLL overrides, written like dxgi=n,b;mscoree=
+dll-overrides-no-mode = “{ $entry }” doesn't say how to load it: write it like { $entry }=n,b, or { $entry }= to turn it off
+dll-overrides-bad-mode = “{ $mode }” isn't a load order Wine knows: use n, b, n,b or b,n, or nothing to turn the DLL off
+dll-overrides-bad-name = “{ $name }” isn't a DLL name
 run-windows-exe = { $path } is a Windows program, so it can't run by itself here
 run-proton-not-steam = patchwork only knows which Proton runs games from Steam, which { $game } isn't
 run-not-proton-prefix = { $game } uses a Wine prefix Proton didn't make
