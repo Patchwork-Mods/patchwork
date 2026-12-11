@@ -60,7 +60,7 @@ id = "atlyss"
 name = "ATLYSS"
 image = "https://..."            # a URL, or a path relative to this file;
                                  # if left out, Steam's library art for detect.steam
-banner = "https://..."           # optional: a wide picture (Steam's library hero
+banner = "https://..."           # optional: a wide picture (Steam's wide cover
                                  # if left out), shown as the collapsed sidebar opens
 accent = "#e8a33d"               # optional: the app's accent while it's open
 

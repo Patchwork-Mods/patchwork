@@ -751,9 +751,11 @@ body[data-sidebar="collapsed"] #sidebar {
     transition: --banner 0.15s ease;
   }
 
+  /* centred in the wide picture's height, when that's taller */
   #game-art {
     display: grid;
     grid-area: 1 / 1;
+    align-self: center;
     width: var(--rail);
     margin: 0;
     border-radius: var(--pw-radius);
@@ -761,8 +763,12 @@ body[data-sidebar="collapsed"] #sidebar {
     opacity: calc(1 - var(--banner));
   }
 
-  /* A wide picture across the top as it opens, the cover's height; it's as
-     wide as it is open throughout, so it's uncovered rather than rescaled. */
+  /* A wide picture across the top as it opens; it's as wide as it is open
+     throughout, so it's uncovered rather than rescaled. It's as tall as its
+     own shape makes it (so Steam's wide cover isn't cut off), at least the
+     cover's height and at most twice it, cropping what's outside that. The
+     row has that height closed too, with the cover centred in it, so
+     nothing moves as it opens. */
   #game-art-link.has-banner {
     grid-column: 1 / -1;
   }
@@ -771,8 +777,9 @@ body[data-sidebar="collapsed"] #sidebar {
     display: block;
     grid-area: 1 / 1;
     width: calc(var(--open) - 2 * var(--pw-gap));
-    /* the cover's */
-    height: calc(var(--rail) * 4 / 3);
+    height: auto;
+    min-height: calc(var(--rail) * 4 / 3);
+    max-height: calc(var(--rail) * 8 / 3);
     object-fit: cover;
     opacity: var(--banner);
     pointer-events: none;

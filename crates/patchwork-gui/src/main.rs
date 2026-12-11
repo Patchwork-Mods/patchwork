@@ -252,7 +252,7 @@ struct GameInfo {
     /// image file inlined as a data URL, since the webview can't read paths.
     image: Option<String>,
     /// A wide picture, as `image` is: the definition's `banner`, or Steam's
-    /// library hero. The window uses it only if it loads.
+    /// wide cover. The window uses it only if it loads.
     banner: Option<String>,
     /// The sources mods for it can be searched on, for the Add mods tab,
     /// which works without a profile.
@@ -543,7 +543,7 @@ async fn overview(app: State<'_, App>) -> CmdResult<Overview> {
                 },
                 banner: match &game.banner {
                     Some(banner) => image_src(banner),
-                    None => game.detect.steam.first().map(|&app| steam_hero(app)),
+                    None => game.detect.steam.first().map(|&app| steam_wide_cover(app)),
                 },
                 search_sources,
                 search_sorts,
@@ -618,12 +618,10 @@ fn steam_capsule(app: u32) -> String {
     )
 }
 
-/// Steam's wide library art for an app (no logo on it), used for games with
-/// no `banner`. If Steam has none, the window goes without.
-fn steam_hero(app: u32) -> String {
-    format!(
-        "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{app}/library_hero.jpg"
-    )
+/// Steam's wide cover for an app (its header art, logo and all), used for
+/// games with no `banner`. If Steam has none, the window goes without.
+fn steam_wide_cover(app: u32) -> String {
+    format!("https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{app}/header.jpg")
 }
 
 /// Turns a game's `image` or `banner` into something the webview can show, or `None` if
