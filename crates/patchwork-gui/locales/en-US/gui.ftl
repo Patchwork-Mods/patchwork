@@ -678,14 +678,18 @@ mods-menu-enable = Enable
 mods-menu-disable = Disable
 mods-menu-update-to = Update to { $version }
 mods-menu-pin-to = Pin to { $version }
+mods-menu-tell-updates = Point out new versions
 mods-menu-version = Version
 mods-menu-latest = Latest
 mods-menu-latest-is = Latest ({ $version })
 mods-menu-edit = Edit…
+mods-menu-show-files = Show files
+mods-show-files = Show files
+mods-show-files-title = Show files: open the folder its files are in, in the game
 mods-menu-settings = Settings
 # One of a mod's settings pages, like its config, which opens a dialog.
 mods-menu-opens = { $label }…
-mods-menu-folder = Folder
+mods-menu-folder = Move to folder
 mods-menu-priority = Priority
 mods-menu-priority-reset = Reset to 0
 mods-menu-priority-set = Set…
@@ -711,11 +715,27 @@ mods-unpinning = Unpinning { $mod }…
 mods-pinned = Pinned { $mod } to { $version }
 mods-unpinned = { $mod } follows the latest version
 # A newer version of a mod.
-mods-update-title = Click to update to { $version }
-mods-update-available = { $version } available
-mods-update-pinned-title = Pinned to { $current }; click to pin to { $version } instead
-mods-update-dismiss-label = Dismiss { $version }
+mods-update-mark-title = { $version } is out. Click to update.
+mods-update-pinned-mark-title = { $version } is out. Click for what to do about it.
+mods-update-mark-label = { $mod }: { $version } is out
+mods-update-popover-label = New version of { $mod }
+mods-update-installed = Installed
+mods-update-pinned-to = Pinned to
+mods-update-newest = Newest
+mods-update-now = Update
+mods-update-title = Update to { $version }
+mods-update-pin = Update
+mods-update-pin-title = Pin it to { $version } instead of { $current }
+mods-update-dismiss = Ignore
 mods-update-dismiss-title = Stop pointing out { $version }; only a newer version will be
+mods-update-ignore = Always ignore
+mods-update-ignore-title = Never point out its new versions. You can still pick one from its version list, and turn this back off from its menu (right-click it).
+# $followed is yes or no: whether it was followed, and so isn't any more.
+mods-update-ignored = { $followed ->
+    [yes] You won't be told about new versions of { $mod }, and it's no longer followed. Right-click it to change that.
+   *[no] You won't be told about new versions of { $mod }. Right-click it to change that.
+}
+mods-update-told = New versions of { $mod } will be pointed out again
 # A mod's priority, which decides which wins when two change the same file.
 priority-title = Priority: higher wins conflicts. Click or use the arrow keys.
 priority-of = Priority of { $mod }
@@ -874,8 +894,8 @@ folder-turned =
         }
     }
 # A mod's button for putting it in a folder.
-folder-button = Folder
-folder-button-title = Folder: put it in a folder, or take it out of one
+folder-button = Move to folder
+folder-button-title = Move to folder: group it with other mods in this profile, or take it out of its folder
 folder-share-everyone = Share with everyone
 folder-keep-personal =
     { $devices ->
@@ -1042,9 +1062,10 @@ config-forget = Forget
 # A mod's settings, in its settings menu: what its options are called, like Installer.
 config-pick-options = Pick the options in its { LOWER($title) }
 config-changed-here = { $path }, changed in this profile
-# Two of a mod's config files with the same title, told apart by their names.
-config-same-title = { $title } ({ $file })
+# Two of a mod's config files with the same title, told apart by the folder each is in.
+config-same-title = { $title } ({ $folder })
 config-button-one = { $mod }'s settings: { $setting } ({ $about })
+config-chip-label = { $mod }'s settings: { $setting }
 config-button-many = { $mod }'s settings: { $settings }
 
 ## Add mods
@@ -2567,6 +2588,8 @@ links-xdg-mime-failed = xdg-mime couldn't set { $mime } to { $file }: { $error }
 links-elsewhere = Registered, but the system still sends { $scheme }:// links elsewhere. Your desktop may keep its own default; set { $mime } to { $file } in its settings.
 folder-no-install = { $game } has no install folder set
 folder-no-prefix = patchwork hasn't found the game's Wine prefix
+# Showing a mod's files on disk, before it's been put in the game.
+mod-files-not-deployed = { $name } isn't in the game yet. Its files are put there when you play or deploy the profile.
 move-wait-for-deploy = wait for the deploy to finish first
 # $names are what's in both the folder being moved and where it's going
 move-conflicts = { $to } already has { $names }, which the folder being moved has too

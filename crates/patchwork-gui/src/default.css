@@ -1910,7 +1910,25 @@ dialog button.danger-text {
   flex: 0 1 auto;
 }
 
+/* Under the name: who made it, then its settings. */
+/* Settings that don't fit beside the author go on a line of their own. */
+.row-title>.row-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  min-width: 0;
+}
+
+.row-sub:not(:has(> *:not(:empty))) {
+  display: none;
+}
+
 .mod-row .author {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 12px;
   color: var(--pw-link);
 }
@@ -1996,9 +2014,31 @@ dialog button.danger-text {
 
 .row-actions {
   display: flex;
+  align-items: center;
   gap: 2px;
   margin-top: 2px;
   margin-left: -6px;
+}
+
+/* Opens the mod's page at its source, named for it ("View on Modrinth"). */
+.page-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  margin-right: 6px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.page-button svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .row-actions .danger {
@@ -2633,8 +2673,8 @@ a.quiet-link:hover,
 }
 
 /* A mod's priority, as a chip (see priorityInput() in mods.js): a faint
-   pair of arrows while it's 0, only showing on hovering its row or card,
-   and a pill saying "+2" or "−1" once it's set. */
+   pair of arrows while it's 0 (on a card, only on hovering it), and a pill
+   saying "+2" or "−1" once it's set. */
 .mod-priority {
   flex: none;
   box-sizing: border-box;
@@ -2664,9 +2704,11 @@ a.quiet-link:hover,
   stroke-linejoin: round;
 }
 
-/* Drawn clear rather than hidden with opacity; see .follow-toggle. */
+/* On a card, drawn clear until it's hovered rather than hidden with
+   opacity; see .follow-toggle. A list row always shows it, so every row
+   has the same things in the same places. */
 @media not (hover: none) {
-  :is(.mod-row, .mod-card):not(:hover, :focus-within) .mod-priority:not(.set, .open) {
+  .mod-card:not(:hover, :focus-within) .mod-priority:not(.set, .open) {
     color: transparent !important;
     background: transparent !important;
     border-color: transparent !important;
@@ -2845,14 +2887,12 @@ span.mod-version {
   white-space: nowrap;
 }
 
-/* A newer version than the one in use, just above the version so the
-   switches line up along the bottom of a row. */
+/* A newer version than the one in use, as a small arrow just above the
+   version, so the switches line up along the bottom of a row. */
 .card-update {
   display: flex;
   justify-content: flex-end;
   margin: -4px 10px 4px;
-  font-size: 12px;
-  font-weight: 600;
   color: var(--pw-accent);
 }
 
@@ -2860,38 +2900,101 @@ span.mod-version {
   display: none;
 }
 
-.card-update button {
-  padding: 1px 6px;
+.card-update .update-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
   color: inherit;
   background: transparent;
-  border-color: var(--pw-accent);
+  border-color: transparent;
   border-radius: 999px;
 }
 
-.card-update button:hover {
+.update-mark svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.card-update .update-mark:hover,
+.card-update .update-mark.open {
   color: var(--pw-accent-text);
   background: var(--pw-accent);
 }
 
 /* A pinned mod is pinned for a reason, so a newer version is only noted */
 .card-update.pinned {
-  font-weight: normal;
   color: var(--pw-muted);
 }
 
-.card-update.pinned button {
-  padding: 1px 4px;
-  border-color: transparent;
-}
-
-.card-update.pinned button:hover {
+.card-update.pinned .update-mark:hover,
+.card-update.pinned .update-mark.open {
   color: var(--pw-text);
-  background: transparent;
-  text-decoration: underline;
+  background: var(--pw-hover);
+  border-color: var(--pw-border);
 }
 
-.card-update.pinned .dismiss:hover {
-  text-decoration: none;
+/* The popover an update arrow opens, put on the page itself. */
+.update-popover {
+  position: fixed;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  /* as wide as its buttons need (a theme's font can be wider), within reason */
+  width: max-content;
+  min-width: 260px;
+  max-width: min(400px, calc(100vw - 8px));
+  box-sizing: border-box;
+  padding: 10px;
+  background: var(--pw-surface);
+  border: 1px solid var(--pw-border);
+  border-radius: var(--pw-radius);
+  box-shadow: var(--pw-shadow-lg);
+}
+
+.update-versions {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 10px;
+  margin: 0;
+}
+
+.update-versions dt {
+  color: var(--pw-muted);
+}
+
+.update-versions dd {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.update-versions .newest {
+  font-weight: 600;
+  color: var(--pw-accent);
+}
+
+.update-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.update-actions button {
+  flex: 1;
+  padding: 3px 4px;
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 .result .remove {
@@ -3353,40 +3456,65 @@ body.dragging-mod .mod-card .card-footer {
   height: 16px;
 }
 
-.mod-row .mod-settings {
-  flex: none;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  color: var(--pw-muted);
-  background: transparent;
-  border-color: transparent;
-}
-
-/* Once any mod has settings, rows without keep the space, so the cogs and
-   switches line up. */
-body.mod-settings-shown .mod-row .mod-settings[hidden] {
-  display: inline-flex !important;
-  visibility: hidden;
-}
-
-.mod-row .mod-settings svg {
-  width: 16px;
-  height: 16px;
-}
-
-.mod-row .mod-settings:hover {
-  color: var(--pw-text);
-  border-color: var(--pw-border);
-}
-
 .mod-settings.edited {
   color: var(--pw-accent);
 }
 
-.mod-row.disabled .mod-settings {
-  opacity: 0.5;
+/* On a list row, each setting is a chip of its own under the name, saying
+   what it opens (see settingsChips() in config.js). */
+.setting-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+  min-width: 0;
+}
+
+.setting-chips:empty {
+  display: none;
+}
+
+.setting-chip {
+  flex: none;
+  max-width: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  height: 18px;
+  padding: 0 7px 0 5px;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--pw-muted);
+  background: transparent;
+  border: 1px solid var(--pw-border);
+  border-radius: 999px;
+}
+
+.setting-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.setting-chip svg {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.setting-chip:hover {
+  color: var(--pw-text);
+  border-color: var(--pw-muted);
+}
+
+.setting-chip.edited {
+  color: var(--pw-accent);
+  border-color: color-mix(in srgb, var(--pw-accent) 50%, transparent);
 }
 
 .result.disabled .switch {

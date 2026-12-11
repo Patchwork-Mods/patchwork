@@ -24,7 +24,7 @@
 // with gets its mods, but off, and each person turns them on for
 // themselves. Its switch is then this person's alone.
 
-import { $, chevronIcon, folderIcon, h } from "./dom.js";
+import { $, chevronIcon, folderIcon, folderMoveIcon, h } from "./dom.js";
 import { errorText, invoke, run, state, status } from "./state.js";
 import { showProfile } from "./profile.js";
 import { dragHandle, saveOrder } from "./reorder.js";
@@ -322,7 +322,7 @@ async function setEnabled(folder, input) {
  * out of its own, or a new one.
  */
 export function folderButton(m, iconAction) {
-  return iconAction(folderIcon(), t("folder-button"), {
+  return iconAction(folderMoveIcon(), t("folder-button"), {
     class: "mod-folder-button",
     title: t("folder-button-title"),
     "aria-haspopup": "menu",

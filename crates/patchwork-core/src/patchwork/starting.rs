@@ -212,6 +212,7 @@ impl Patchwork {
                 id,
                 version: None,
                 seen: None,
+                ignore_updates: false,
                 channel: None,
                 enabled: c.enabled && old[0].enabled,
                 priority: 0,

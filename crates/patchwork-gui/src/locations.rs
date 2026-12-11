@@ -159,6 +159,57 @@ pub fn open_profile_folder(app: State<'_, App>, profile: String) -> CmdResult<()
     open_dir(&app.pw.instance_dir(&profile))
 }
 
+/// Shows where a profile's mod `name` is in the game, going by what was
+/// deployed: its file picked out in the file manager when it's one file
+/// (a jar in `mods`), otherwise the deepest folder holding all its files
+/// (`Data` for a mod with meshes and textures). Its copy in the store isn't
+/// offered: it's shared between profiles and checked against its hash, so
+/// it's not somewhere to look or change things.
+#[tauri::command]
+pub fn show_mod_files(app: State<'_, App>, profile: String, name: String) -> CmdResult<()> {
+    let profile = app.pw.find_profile(&profile).map_err(msg)?;
+    let loaded = app.pw.load_profile(&profile).map_err(msg)?;
+    let target = app.pw.deploy_target(&loaded).map_err(msg)?;
+    let state = app.pw.deploy_state(&target).map_err(msg)?;
+    let roots = state.roots();
+    let mut dests = state
+        .files
+        .iter()
+        .filter(|(_, file)| file.mod_name == name)
+        .map(|(dest, _)| dest);
+    let Some(first) = dests.next() else {
+        return Err(msg(tr!("mod-files-not-deployed", name = name.as_str())));
+    };
+    // where they all are: the first one's root, and the folders in it that
+    // every file in that root shares (a mod's files in another root, like
+    // its saves folder, are left out)
+    let mut common: Vec<&str> = first.path.components().collect();
+    let mut count = 1;
+    for dest in dests.filter(|d| d.root == first.root) {
+        let shared = common
+            .iter()
+            .zip(dest.path.components())
+            .take_while(|(a, b)| *a == b)
+            .count();
+        common.truncate(shared);
+        count += 1;
+    }
+    let base = roots
+        .get(&first.root)
+        .ok_or_else(|| msg(format!("{} isn't a folder of the game's", first.root)))?;
+    let path = common.iter().fold(base.to_owned(), |p, c| p.join(c));
+    if count == 1 && path.is_file() {
+        return tauri_plugin_opener::reveal_item_in_dir(&path).map_err(msg);
+    }
+    // all in one folder, or a single file that's gone since
+    let dir = if path.is_dir() {
+        path
+    } else {
+        path.parent().map(Path::to_owned).unwrap_or(path)
+    };
+    open_dir(&dir)
+}
+
 /// What moving `what` (the data folder, or the store) to `to` would do,
 /// to ask before doing it.
 #[tauri::command]

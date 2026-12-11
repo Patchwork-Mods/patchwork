@@ -17,6 +17,7 @@ dialog shows, so the heading has to match the version being released.
   - Mod files can also be moved on their own
 - Every folder in game and profile settings has an Open button
 - Now supports dependencies being links to other mod managers
+- Updated mod layout to present names more clearly
 - Changing a game's folder (or how mods are linked) while mods are deployed offers to undeploy them and deploy them again in the new place
 - Added an Activity page, showing what patchwork is doing
 - Game cards show how many mod updates are waiting in the profile you last played

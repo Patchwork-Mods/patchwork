@@ -1201,6 +1201,7 @@ fn replaced(m: &ProfileMod, source: &str, id: &str, name: Option<String>) -> Pro
         id: id.to_owned(),
         version: None,
         seen: None,
+        ignore_updates: false,
         game_versions: None,
         ignores: Vec::new(),
         edits: Default::default(),

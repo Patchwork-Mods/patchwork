@@ -2332,6 +2332,19 @@ fn dismiss_update(
     profile_detail(&app.pw, id)
 }
 
+/// Sets whether pinned mod `name` has its updates pointed out at all.
+#[tauri::command]
+fn set_ignore_updates(
+    app: State<'_, App>,
+    id: String,
+    name: String,
+    ignore: bool,
+) -> CmdResult<ProfileDetail> {
+    let r = profile_ref(&id)?;
+    app.pw.set_ignore_updates(&r, &name, ignore).map_err(msg)?;
+    profile_detail(&app.pw, id)
+}
+
 /// Sets whether mod `name` ignores its soft dependency `ident`, so it isn't
 /// pointed out as missing.
 #[tauri::command]
@@ -3705,6 +3718,7 @@ fn main() {
             locations::open_app_folder,
             locations::open_game_folder,
             locations::open_profile_folder,
+            locations::show_mod_files,
             locations::plan_data_move,
             locations::clean_store,
             locations::move_data,
@@ -3784,6 +3798,7 @@ fn main() {
             set_ignored,
             set_without,
             dismiss_update,
+            set_ignore_updates,
             changelog::preview_updates,
             changelog::mod_changelog,
             update_mods,

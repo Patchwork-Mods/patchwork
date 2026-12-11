@@ -111,18 +111,21 @@ async function forget(f) {
 
 $("#config-filter").addEventListener("input", renderConfig);
 
-// Each mod's own settings button, on its card or list row. It covers all of
-// the mod's settings: its sets of choices (like SMF's options or a FOMOD
+// Each mod's own settings: a button on its card, and a chip for each on its
+// list row. They cover all of the mod's settings: its sets of choices (like SMF's options or a FOMOD
 // installer, from the profile) and the config files for it (see `owner` in
 // config_files), which are loaded in the background after the profile is,
-// like its conflicts. It only shows when there's something. One thing opens
-// straight away; more open a menu of them.
+// like its conflicts. They only show when there's something. A card's
+// button opens one thing straight away, or a menu of them.
 
 /** Each mod's config files by name, for the profile they were loaded for. */
 let owned = { id: null, byMod: new Map() };
 
 /** The settings button of each mod on screen, and the mod, by name. */
 const buttons = new Map();
+
+/** The settings chips of each mod on screen, and the mod, by name. */
+const chipLists = new Map();
 
 /** The latest owner load, so an older one finishing late is ignored. */
 let ownerLoads = 0;
@@ -132,7 +135,6 @@ export async function loadModConfigs() {
   const p = state.profile;
   if (!p) return;
   const seq = ++ownerLoads;
-  markShown();
   let list = [];
   if (p.hasConfig) {
     try {
@@ -147,24 +149,18 @@ export async function loadModConfigs() {
     if (f.owner && !f.missing) byMod.set(f.owner, [...(byMod.get(f.owner) ?? []), f]);
   }
   owned = { id: p.id, byMod };
-  markShown();
   for (const [name, { button, m }] of buttons) {
     if (button.isConnected) fillSettings(button, m);
     else buttons.delete(name);
   }
-}
-
-/** List rows keep a gap where a mod has no settings, once any has, so their
- * cogs and switches line up. */
-function markShown() {
-  const mods = state.profile?.mods ?? [];
-  const any = mods.some((m) => m.options?.length) || filesOwned().size > 0;
-  document.body.classList.toggle("mod-settings-shown", any);
+  for (const [name, { el, m }] of chipLists) {
+    if (el.isConnected) fillChips(el, m);
+    else chipLists.delete(name);
+  }
 }
 
 const filesOwned = () => (owned.id === state.profile?.id ? owned.byMod : new Map());
 
-/** Everything `m` has settings in, each with a label and a way to open it. */
 /** The settings a mod has: its installer options and the config files it owns. */
 export function settingsOf(m) {
   const fileName = (f) => f.title ?? f.path.split("/").pop();
@@ -179,14 +175,21 @@ export function settingsOf(m) {
       about: f.edited ? t("config-changed-here", { path: f.path }) : f.path,
       edited: f.edited,
       open: () => showConfig(f),
-      file: f.path.split("/").pop(),
+      path: f.path,
     })),
   ];
-  // two files with the same title are told apart by their names
+  // Files with the same title are told apart by the folders they're in,
+  // less those they all share: config/debugify.json and
+  // config/yosbr/config/debugify.json are "debugify.json" and
+  // "debugify.json (yosbr/config)".
   for (const s of all) {
-    if (s.file && all.filter((other) => other.label === s.label).length > 1) {
-      s.shown = t("config-same-title", { title: s.label, file: s.file });
-    }
+    const same = all.filter((other) => other.path && other.label === s.label);
+    if (!s.path || same.length < 2) continue;
+    const dirs = same.map((o) => o.path.split("/").slice(0, -1));
+    let shared = 0;
+    while (dirs.every((d) => shared < d.length && d[shared] === dirs[0][shared])) shared++;
+    const folder = s.path.split("/").slice(shared, -1).join("/");
+    if (folder) s.shown = t("config-same-title", { title: s.label, folder });
   }
   for (const s of all) s.label = s.shown ?? s.label;
   return all;
@@ -220,6 +223,40 @@ function fillSettings(button, m) {
       ? t("config-button-one", { mod: m.name, setting: all[0].label, about: all[0].about })
       : t("config-button-many", { mod: m.name, settings: all.map((s) => s.label).join(", ") });
   button.setAttribute("aria-label", button.title);
+}
+
+/**
+ * A mod's settings for its list row: a chip for each, named, so it's plain
+ * what's there without opening anything. Empty while it has none.
+ */
+export function settingsChips(m) {
+  const el = h("span", { class: "setting-chips" });
+  chipLists.set(m.name, { el, m });
+  fillChips(el, m);
+  return el;
+}
+
+function fillChips(el, m) {
+  el.replaceChildren(
+    ...settingsOf(m).map((s) =>
+      h(
+        "button",
+        {
+          type: "button",
+          class: s.edited ? "setting-chip edited" : "setting-chip",
+          title: s.about,
+          "aria-label": t("config-chip-label", { mod: m.name, setting: s.label }),
+          onclick: (e) => {
+            // it sits on a list row, which expands when clicked
+            e.stopPropagation();
+            s.open();
+          },
+        },
+        gearIcon(),
+        h("span", {}, s.label),
+      ),
+    ),
+  );
 }
 
 // The menu a settings button opens when there's more than one thing. It's

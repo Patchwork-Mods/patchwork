@@ -1,6 +1,6 @@
 // The open profile's mods, as cards or list rows.
 
-import { activity, run, sourceName, state, status } from "./state.js";
+import { activity, errorText, invoke, run, sourceName, state, status } from "./state.js";
 import {
   $,
   ago,
@@ -8,8 +8,10 @@ import {
   chevronIcon,
   compact,
   copyString,
+  externalIcon,
   h,
   initials,
+  folderOpenIcon,
   gamepadIcon,
   historyIcon,
   link,
@@ -28,7 +30,7 @@ import { arrange, folderButton, folderItems, folderItemsForAll, folderOf, folder
 import { conflictMark } from "./conflicts.js";
 import { describeVersions, gameVersionsOf, showGameVersions } from "./gameversions.js";
 import { requirementsList, requirementsMark } from "./requirements.js";
-import { settingsButton, settingsOf } from "./config.js";
+import { settingsButton, settingsChips, settingsOf } from "./config.js";
 import { onContext } from "./menu.js";
 import {
   clearSelection,
@@ -197,6 +199,15 @@ function followToggle(m) {
   return button;
 }
 
+/** Has a pinned mod's updates pointed out, or never again; see openUpdate(). */
+async function setIgnoreUpdates(m, ignore) {
+  const profile = await run("set_ignore_updates", { id: state.profile.id, name: m.name, ignore });
+  showProfile(profile);
+  status(
+    ignore ? t("mods-update-ignored", { mod: m.name, followed: "no" }) : t("mods-update-told", { mod: m.name }),
+  );
+}
+
 /** Follows a mod, or stops following it; see followToggle(). */
 async function setFollowed(m, follow) {
   const { unheard } = await run("set_followed", { source: m.source, id: m.id, follow });
@@ -335,6 +346,7 @@ function closePriority({ save }) {
  */
 function openPriority(chip, m, typed) {
   closePriority({ save: true });
+  closeUpdate();
   const field = h("input", {
     type: "text",
     inputmode: "numeric",
@@ -397,17 +409,24 @@ function openPriority(chip, m, typed) {
   priorityPopover = { el, chip, m, field };
   chip.classList.add("open");
   chip.setAttribute("aria-expanded", "true");
+  placePopover(el, chip);
+  field.focus();
+  if (typed == null) field.select();
+  else field.setSelectionRange(typed.length, typed.length);
+}
+
+/**
+ * Puts popover `el` on the page below `anchor`, lined up with its right
+ * edge, or above it if there isn't room, kept on screen.
+ */
+function placePopover(el, anchor) {
   document.body.append(el);
-  // below the chip, or above it if there isn't room, kept on screen
-  const at = chip.getBoundingClientRect();
+  const at = anchor.getBoundingClientRect();
   const { offsetWidth: w, offsetHeight: ht } = el;
   const left = Math.max(4, Math.min(at.right - w, innerWidth - w - 4));
   const top = at.bottom + 4 + ht > innerHeight ? Math.max(4, at.top - 4 - ht) : at.bottom + 4;
   el.style.left = `${left}px`;
   el.style.top = `${top}px`;
-  field.focus();
-  if (typed == null) field.select();
-  else field.setSelectionRange(typed.length, typed.length);
 }
 
 /** The chip whose popover a press on it just closed, so the click that
@@ -420,12 +439,17 @@ document.addEventListener("mousedown", (e) => {
     if (priorityPopover.chip.contains(e.target)) closedByChip = priorityPopover.chip;
     closePriority({ save: true });
   }
+  if (updatePopover && !updatePopover.el.contains(e.target)) {
+    if (updatePopover.mark.contains(e.target)) closedByChip = updatePopover.mark;
+    closeUpdate();
+  }
 });
-// it'd be left behind on scrolling
+// they'd be left behind on scrolling
 document.addEventListener(
   "scroll",
   (e) => {
     if (priorityPopover && !priorityPopover.el.contains(e.target)) closePriority({ save: true });
+    if (updatePopover && !updatePopover.el.contains(e.target)) closeUpdate();
   },
   true,
 );
@@ -547,7 +571,13 @@ function modRow(m, { movable, onToggle, onRemove, onVersion }) {
           requirementsMark(m),
           followToggle(m),
         ),
-        item.author && h("span", { class: "author" }, authorLink(item)),
+        // who made it, then its settings, each named; see settingsChips()
+        h(
+          "span",
+          { class: "row-sub" },
+          item.author && h("span", { class: "author" }, authorLink(item)),
+          settingsChips(m),
+        ),
       ),
     );
     if (!details.hidden) fillDetails();
@@ -585,10 +615,7 @@ function modRow(m, { movable, onToggle, onRemove, onVersion }) {
   row.append(
     head,
     update,
-    // the chip is left of the cog, so while it's hidden its space runs into
-    // the name's rather than parting the cog from the switch
     priorityInput(m),
-    settingsButton(m),
     h(
       "label",
       { class: "switch", title: t("mods-switch-title") },
@@ -627,7 +654,8 @@ function rowDetails(m, item, onRemove) {
       ),
     count(item.downloads, "mods-downloads"),
     count(item.rating, "mods-likes"),
-    sourceLink(m, item),
+    // plain, to select and copy; the page has a button of its own below
+    h("span", { class: "source-id" }, `${m.source}:${m.shownId}`),
     worksWith(m),
   ].filter(Boolean);
   return [
@@ -644,7 +672,20 @@ function rowDetails(m, item, onRemove) {
     h(
       "div",
       { class: "row-actions" },
+      item.url &&
+        h(
+          "button",
+          {
+            type: "button",
+            class: "page-button",
+            title: t("mods-open-page", { url: item.url }),
+            onclick: () => openExternal(item.url),
+          },
+          externalIcon(),
+          t("mods-menu-view-on", { source: sourceName(m.source) }),
+        ),
       editButton(m),
+      showFilesButton(m),
       folderButton(m, iconAction),
       changelogButton(m),
       gameVersionsButton(m),
@@ -834,6 +875,11 @@ function modMenu(m, el, { onRemove, onVersion }) {
         label: t("mods-menu-pin-to", { version: shownVersion(m, m.update) }),
         run: () => onVersion?.(m.update),
       },
+    m.version && {
+      label: t("mods-menu-tell-updates"),
+      checked: !m.ignore_updates,
+      run: () => setIgnoreUpdates(m, !m.ignore_updates),
+    },
     versions.length > 0 && {
       label: t("mods-menu-version"),
       items: [
@@ -852,6 +898,7 @@ function modMenu(m, el, { onRemove, onVersion }) {
     },
     "-",
     { label: t("mods-menu-edit"), run: () => showEditMod(m) },
+    { label: t("mods-menu-show-files"), run: () => showFiles(m) },
     settings.length === 1 && {
       label: t("mods-menu-opens", { label: settings[0].label }),
       title: settings[0].about,
@@ -1195,6 +1242,19 @@ function changelogButton(m) {
   return m.versioned && iconAction(historyIcon(), t("mods-changelog"), { onclick: () => showChangelog(m) });
 }
 
+/** Opens the folder a mod's files are in, in the game; see show_mod_files. */
+function showFiles(m) {
+  invoke("show_mod_files", { profile: state.profile.id, name: m.name }).catch((e) => status(errorText(e), true));
+}
+
+/** Shows a mod's files in the file manager. */
+function showFilesButton(m) {
+  return iconAction(folderOpenIcon(), t("mods-show-files"), {
+    title: t("mods-show-files-title"),
+    onclick: () => showFiles(m),
+  });
+}
+
 /** Says which versions of the game it works with. */
 function gameVersionsButton(m) {
   return iconAction(gamepadIcon(), t("mods-game-versions"), {
@@ -1211,6 +1271,7 @@ function cardMore(m, item, settings) {
       "div",
       { class: "card-actions" },
       editButton(m),
+      showFilesButton(m),
       folderButton(m, iconAction),
       settings,
       changelogButton(m),
@@ -1221,72 +1282,169 @@ function cardMore(m, item, settings) {
 }
 
 /**
- * Says when a newer version than the one in use is out (`m.update`, which
- * the backend works out). A mod that follows the latest version gets a
- * button that updates it, as Update would. A pinned mod is pinned for a
- * reason, so it only gets a quiet note: clicking it pins the mod to the new
- * version, and × dismisses it until an even newer one is out (the backend
- * leaves out versions the user has seen; see `seen` in profile.rs).
+ * The note on a mod's row or card that a newer version is out: a small
+ * arrow, so it doesn't crowd the row. Clicking it opens a popover (see
+ * openUpdate()) saying which version it's at and which is out, with what
+ * can be done about it. A mod that follows the latest version is updated
+ * from there, as Update would. A pinned mod is pinned for a reason, so its
+ * arrow is quieter, and its popover pins it to the new version, ignores
+ * that version until an even newer one is out (the backend leaves out
+ * versions the user has seen; see `seen` in profile.rs), or ignores its
+ * updates for good (`ignore_updates`; the mod's menu turns them back on).
  */
 export function fillUpdate(el, m, onVersion) {
   const newest = shownVersion(m, m.update);
-  const current = shownVersion(m, m.version ?? m.locked);
   el.classList.toggle("pinned", !!m.version);
+  if (updatePopover?.m === m) closeUpdate();
   if (!newest) {
     el.replaceChildren();
     return;
   }
-  if (m.version) {
-    const dismiss = h(
-      "button",
-      {
-        type: "button",
-        class: "dismiss",
-        "aria-label": t("mods-update-dismiss-label", { version: newest }),
-        title: t("mods-update-dismiss-title", { version: newest }),
-        onclick: async () => {
-          dismiss.disabled = true;
-          try {
-            const profile = await run("dismiss_update", { id: state.profile.id, name: m.name, version: m.update });
-            Object.assign(m, profile.mods.find((n) => n.key === m.key));
-            fillUpdate(el, m, onVersion);
-          } catch {
-            dismiss.disabled = false;
-          }
-        },
-      },
-      "×",
-    );
-    el.replaceChildren(
-      h(
-        "button",
-        {
-          type: "button",
-          title: t("mods-update-pinned-title", { current, version: newest }),
-          onclick: () => onVersion?.(m.update),
-        },
-        t("mods-update-available", { version: newest }),
-      ),
-      dismiss,
-    );
-    return;
-  }
-  const button = h(
+  const mark = h(
     "button",
     {
-      title: t("mods-update-title", { version: newest }),
-      onclick: async () => {
-        button.disabled = true;
-        try {
-          await updateMod(m);
-        } finally {
-          button.disabled = false;
-        }
-      },
+      type: "button",
+      class: "update-mark",
+      title: m.version
+        ? t("mods-update-pinned-mark-title", { version: newest })
+        : t("mods-update-mark-title", { version: newest }),
+      "aria-label": t("mods-update-mark-label", { mod: m.name, version: newest }),
+      "aria-haspopup": "dialog",
+      "aria-expanded": "false",
     },
-    `↑ ${newest}`,
+    updateIcon(),
   );
-  el.replaceChildren(button);
+  mark.addEventListener("click", (e) => {
+    // it sits on a list row, which expands when clicked
+    e.stopPropagation();
+    if (closedByChip === mark) {
+      closedByChip = null;
+      return;
+    }
+    openUpdate(mark, el, m, onVersion);
+  });
+  el.replaceChildren(mark);
+}
+
+/** An arrow pointing up out of a circle. */
+function updateIcon() {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const circle = document.createElementNS(ns, "circle");
+  circle.setAttribute("cx", "12");
+  circle.setAttribute("cy", "12");
+  circle.setAttribute("r", "10");
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", "M12 17V7M8 11l4-4 4 4");
+  svg.append(circle, path);
+  return svg;
+}
+
+/** The open update popover, if any. */
+let updatePopover = null;
+
+function closeUpdate() {
+  const open = updatePopover;
+  if (!open) return;
+  updatePopover = null;
+  open.el.remove();
+  open.mark.classList.remove("open");
+  open.mark.setAttribute("aria-expanded", "false");
+}
+
+/**
+ * Opens the popover for update mark `mark` (in note `note`) of mod `m`:
+ * the version it's at and the one that's out, and buttons to update to it
+ * or, for a pinned mod, to ignore it or every update. It stays open until
+ * one's picked, Escape, or a click elsewhere, so the pointer can wander.
+ */
+function openUpdate(mark, note, m, onVersion) {
+  closePriority({ save: true });
+  closeUpdate();
+  const newest = shownVersion(m, m.update);
+  const current = shownVersion(m, m.version ?? m.locked);
+  const pinned = !!m.version;
+  // the popover goes first, so focus isn't left on a button that's gone
+  const act = async (button, work) => {
+    for (const b of el.querySelectorAll("button")) b.disabled = true;
+    try {
+      await work();
+      closeUpdate();
+      if (mark.isConnected) mark.focus();
+    } catch {
+      for (const b of el.querySelectorAll("button")) b.disabled = false;
+      button.focus();
+    }
+  };
+  // the profile a command sends back, put into the mod as it's shown
+  const take = (profile) => {
+    Object.assign(m, profile.mods.find((n) => n.key === m.key));
+    fillUpdate(note, m, onVersion);
+  };
+  const button = (text, title, work, attrs = {}) => {
+    const b = h("button", { type: "button", title, ...attrs }, text);
+    b.addEventListener("click", () => act(b, work));
+    return b;
+  };
+  const id = state.profile.id;
+  const actions = pinned
+    ? [
+        button(t("mods-update-pin"), t("mods-update-pin-title", { current, version: newest }), () => onVersion?.(m.update), {
+          class: "primary",
+        }),
+        button(t("mods-update-dismiss"), t("mods-update-dismiss-title", { version: newest }), async () =>
+          take(await run("dismiss_update", { id, name: m.name, version: m.update })),
+        ),
+        button(t("mods-update-ignore"), t("mods-update-ignore-title"), async () => {
+          const followed = m.followed;
+          take(await run("set_ignore_updates", { id, name: m.name, ignore: true }));
+          // being told about it some other way wouldn't make sense
+          if (followed) {
+            await setFollowed(m, false);
+            summaryViews.get(m.key)?.();
+          }
+          status(t("mods-update-ignored", { mod: m.name, followed: followed ? "yes" : "no" }));
+        }),
+      ]
+    : [
+        button(t("mods-update-now"), t("mods-update-title", { version: newest }), () => updateMod(m), {
+          class: "primary",
+        }),
+      ];
+  const el = h(
+    "div",
+    {
+      class: "update-popover",
+      role: "dialog",
+      "aria-label": t("mods-update-popover-label", { mod: m.name }),
+    },
+    h(
+      "dl",
+      { class: "update-versions" },
+      h("dt", {}, pinned ? t("mods-update-pinned-to") : t("mods-update-installed")),
+      h("dd", { title: m.version ?? m.locked ?? "" }, current ?? "?"),
+      h("dt", {}, t("mods-update-newest")),
+      h("dd", { class: "newest", title: m.update }, newest),
+    ),
+    h("div", { class: "update-actions" }, ...actions),
+  );
+  el.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      closeUpdate();
+      mark.focus();
+    }
+  });
+  el.addEventListener("focusout", (e) => {
+    if (updatePopover?.el === el && e.relatedTarget && !el.contains(e.relatedTarget)) closeUpdate();
+  });
+  updatePopover = { el, mark, m };
+  mark.classList.add("open");
+  mark.setAttribute("aria-expanded", "true");
+  placePopover(el, mark);
+  actions[0].focus();
 }
 
 /** Asks before taking a mod out of the profile; resolves to whether to go ahead. */

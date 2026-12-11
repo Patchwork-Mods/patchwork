@@ -254,6 +254,25 @@ export const eyeOffIcon = () =>
 export const folderIcon = () =>
   strokeIcon("M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z");
 
+/** An open folder, for showing a mod's files in the file manager. */
+export const folderOpenIcon = () =>
+  strokeIcon(
+    "m6 14 1.45-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.55 6a2 2 0 0 1-1.94 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.93a2 2 0 0 1 1.66.9l.82 1.2a2 2 0 0 0 1.66.9H18a2 2 0 0 1 2 2v2",
+  );
+
+/** A folder with an arrow going into it, for moving a mod into one of the
+ * profile's folders (so it isn't taken for opening a folder on disk). */
+export const folderMoveIcon = () =>
+  strokeIcon(
+    "M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1",
+    "M2 13h10",
+    "m9 16 3-3-3-3",
+  );
+
+/** A box with an arrow leaving it, for opening a page in the browser. */
+export const externalIcon = () =>
+  strokeIcon("M15 3h6v6", "M10 14 21 3", "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6");
+
 /** A pencil, for editing how a mod is shown. */
 export const pencilIcon = () =>
   strokeIcon("M17 3a2.85 2.85 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z", "M15 5l4 4");

@@ -1028,6 +1028,7 @@ async fn a_pinned_mod_is_told_only_about_versions_not_yet_seen() {
         id: "a".to_owned(),
         version: None,
         seen: None,
+        ignore_updates: false,
         channel: None,
         enabled: true,
         priority: 0,
@@ -1070,15 +1071,28 @@ async fn a_pinned_mod_is_told_only_about_versions_not_yet_seen() {
     pw.versions(&lookup, "listed", "a").await.unwrap();
     assert_eq!(update().as_deref(), Some("1.3"));
 
+    // ignoring its updates hides every newer one, until it's unpinned
+    pw.set_ignore_updates(&profile, "mod", true).unwrap();
+    assert_eq!(update(), None);
+    listed.lock().unwrap().insert(0, "1.4".to_owned());
+    pw.versions(&lookup, "listed", "a").await.unwrap();
+    assert_eq!(update(), None);
+    pw.set_ignore_updates(&profile, "mod", false).unwrap();
+    assert_eq!(update().as_deref(), Some("1.4"));
+    pw.set_ignore_updates(&profile, "mod", true).unwrap();
+    pw.set_version(&profile, "mod", None).unwrap();
+    assert!(!pw.load_profile(&profile).unwrap().mods[0].ignore_updates);
+    assert!(pw.set_ignore_updates(&profile, "mod", true).is_err());
+
     // pinning to the latest leaves nothing seen, and unpinning forgets it
-    pw.set_version(&profile, "mod", Some("1.3".to_owned()))
+    pw.set_version(&profile, "mod", Some("1.4".to_owned()))
         .unwrap();
     assert_eq!(pw.load_profile(&profile).unwrap().mods[0].seen, None);
     pw.set_version(&profile, "mod", Some("1.0".to_owned()))
         .unwrap();
     pw.set_version(&profile, "mod", None).unwrap();
     assert_eq!(pw.load_profile(&profile).unwrap().mods[0].seen, None);
-    assert!(pw.dismiss_update(&profile, "mod", "1.3").is_err());
+    assert!(pw.dismiss_update(&profile, "mod", "1.4").is_err());
 }
 
 #[tokio::test]
@@ -1726,6 +1740,7 @@ fn duplicating_a_profile_copies_its_mods_and_lockfile() {
         ext: Default::default(),
         replaces: Vec::new(),
         seen: None,
+        ignore_updates: false,
         channel: None,
         ignores: Vec::new(),
         edits: Default::default(),
@@ -1781,6 +1796,7 @@ fn priorities_change_the_load_order_but_not_the_list() {
             ext: Default::default(),
             replaces: Vec::new(),
             seen: None,
+            ignore_updates: false,
             channel: None,
             ignores: Vec::new(),
             edits: Default::default(),
@@ -1946,6 +1962,7 @@ async fn profiles_from_before_local_mod_ids_are_migrated() {
         ext: Default::default(),
         replaces: Vec::new(),
         seen: None,
+        ignore_updates: false,
         channel: None,
         ignores: Vec::new(),
         edits: Default::default(),
@@ -5130,6 +5147,7 @@ fn folders_keep_their_mods_together() {
             ext: Default::default(),
             replaces: Vec::new(),
             seen: None,
+            ignore_updates: false,
             channel: None,
             ignores: Vec::new(),
             edits: Default::default(),
@@ -6749,6 +6767,7 @@ fn checkpoints_undo_and_redo_any_change() {
             ext: Default::default(),
             replaces: Vec::new(),
             seen: None,
+            ignore_updates: false,
             channel: None,
             ignores: Vec::new(),
             edits: Default::default(),
@@ -7388,6 +7407,7 @@ fn only_sorts_that_tell_the_mods_apart_are_offered() {
         ext: Default::default(),
         replaces: Vec::new(),
         seen: None,
+        ignore_updates: false,
         channel: None,
         ignores: Vec::new(),
         edits: Default::default(),

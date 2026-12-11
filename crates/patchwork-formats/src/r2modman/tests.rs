@@ -35,6 +35,7 @@ fn profile_mod(source: &str, id: &str, enabled: bool) -> ProfileMod {
         ext: Default::default(),
         replaces: Vec::new(),
         seen: None,
+        ignore_updates: false,
         channel: None,
         ignores: Vec::new(),
         edits: Default::default(),

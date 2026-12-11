@@ -381,6 +381,7 @@ pub(crate) fn new_mod(kind: Option<&str>, name: String, spec: ModSpec) -> Profil
         ext: Default::default(),
         replaces: Vec::new(),
         seen: None,
+        ignore_updates: false,
         channel: None,
         ignores: Vec::new(),
         edits: Default::default(),

@@ -246,6 +246,7 @@ button:where(:not(
     .back,
     .mod-priority,
     .mod-settings,
+    .setting-chip,
     .remove,
     .theme-choice,
     .favorite,
@@ -278,6 +279,7 @@ button:where(:not(
     .back,
     .mod-priority,
     .mod-settings,
+    .setting-chip,
     .remove,
     .theme-choice,
     .favorite,
@@ -648,6 +650,7 @@ dialog,
 .settings-menu,
 .context-menu,
 .priority-popover,
+.update-popover,
 .ties-popup,
 .result,
 .profile-card,
@@ -787,14 +790,14 @@ dialog.settings.page :is(.tag, .badge) {
 }
 
 /* Text boxes inside panels keep their dark grey and light text. */
-:is(dialog, .menu-items, .settings-menu, .result, .priority-popover)
+:is(dialog, .menu-items, .settings-menu, .result, .priority-popover, .update-popover)
   input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]),
-:is(dialog, .menu-items, .settings-menu, .result, .priority-popover) textarea {
+:is(dialog, .menu-items, .settings-menu, .result, .priority-popover, .update-popover) textarea {
   color: #e0e0e0;
 }
 
 /* The game's grey buttons keep their own white text in a panel. */
-:is(dialog, .result, .profile-card, .priority-popover)
+:is(dialog, .result, .profile-card, .priority-popover, .update-popover)
   :is(
     button:not(
         .link,

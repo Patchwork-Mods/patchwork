@@ -1375,6 +1375,7 @@ impl Patchwork {
             ext: Default::default(),
             replaces: Vec::new(),
             seen: None,
+            ignore_updates: false,
             channel: None,
             ignores: Vec::new(),
             edits: Default::default(),
@@ -1643,6 +1644,9 @@ impl Patchwork {
                 .filter(|latest| latest != version)
                 .map(str::to_owned)
         });
+        if version.is_none() {
+            m.ignore_updates = false;
+        }
         m.version = version;
         self.save_profile(profile, &loaded)
     }
@@ -1659,6 +1663,22 @@ impl Patchwork {
             return Err(Error::invalid(tr!("not-pinned", name = name.to_string())));
         }
         m.seen = Some(version.to_owned());
+        self.save_profile(profile, &loaded)
+    }
+
+    /// Sets whether pinned mod `name` has its updates pointed out at all
+    /// (see [`ProfileMod::ignore_updates`]). Its versions can still be
+    /// picked from as ever.
+    pub fn set_ignore_updates(&self, profile: &ProfileRef, name: &str, ignore: bool) -> Result<()> {
+        let mut loaded = self.load_profile(profile)?;
+        let label = loaded.label();
+        let m = loaded
+            .find_mut(name)
+            .ok_or_else(|| no_such_mod(&label, name))?;
+        if ignore && m.version.is_none() {
+            return Err(Error::invalid(tr!("not-pinned", name = name.to_string())));
+        }
+        m.ignore_updates = ignore;
         self.save_profile(profile, &loaded)
     }
 
@@ -1987,7 +2007,9 @@ impl Patchwork {
     /// versions as last fetched, from the one it's pinned to or else the
     /// one `lock` has it at. `None` if it's at the latest, has never been locked, or its
     /// versions have never been fetched, or if it's pinned and the latest
-    /// is the one the user has already seen (see [`ProfileMod::seen`]).
+    /// is the one the user has already seen (see [`ProfileMod::seen`]) or
+    /// they've asked not to hear about its updates at all
+    /// ([`ProfileMod::ignore_updates`]).
     ///
     /// Every check for updates goes by this or [`Versions::newer`] (the
     /// GUI's update notes, its Update button and update preview, the
@@ -2008,6 +2030,9 @@ impl Patchwork {
                 .version
                 .as_deref()
         });
+        if m.version.is_some() && m.ignore_updates {
+            return None;
+        }
         let known = self.known_versions(lookup, &m.source, &m.id)?;
         known
             .versions

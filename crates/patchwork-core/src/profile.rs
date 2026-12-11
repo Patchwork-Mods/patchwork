@@ -512,6 +512,10 @@ pub struct ProfileMod {
     /// [`crate::Patchwork::known_update`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seen: Option<String>,
+    /// For a mod pinned to a `version`: never point out newer versions of
+    /// it, whatever [`ProfileMod::seen`] is. Unpinning it clears this.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ignore_updates: bool,
     /// The least stable versions it moves to on its own, in place of the
     /// profile's [`Profile::channel`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -574,6 +578,8 @@ struct ProfileModFile {
     #[serde(default)]
     seen: Option<String>,
     #[serde(default)]
+    ignore_updates: bool,
+    #[serde(default)]
     channel: Option<Channel>,
     #[serde(default = "enabled_by_default")]
     enabled: bool,
@@ -617,6 +623,7 @@ impl From<ProfileModFile> for ProfileMod {
             id: file.id,
             version: file.version,
             seen: file.seen,
+            ignore_updates: file.ignore_updates,
             channel: file.channel,
             enabled: file.enabled,
             priority: file.priority,
