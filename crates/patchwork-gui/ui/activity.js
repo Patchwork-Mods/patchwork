@@ -64,7 +64,7 @@ import { $, ago, h } from "./dom.js";
 import { openPage } from "./page.js";
 import { openGame } from "./games.js";
 import { issueAction, openProfile } from "./profile.js";
-import { go } from "./nav.js";
+import { go, reopens } from "./nav.js";
 import { revealMod } from "./mods.js";
 import { lang, t } from "./i18n.js";
 
@@ -352,6 +352,7 @@ export function openActivity({ mod } = {}) {
   renderProblems();
   renderEvents();
   openPage(dialog);
+  reopens(dialog, () => openActivity({ mod }));
   markSeen();
   for (const e of events) e.unseen = false;
   save();

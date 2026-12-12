@@ -1,6 +1,6 @@
 // Back and forward through the places the user has been: the game picker, or
-// a game's profile and tab. Mouse back/forward buttons and Alt+←/→ move
-// through them, like a browser.
+// a game's profile and tab, and the dialogs and pages opened there. Mouse
+// back/forward buttons and Alt+←/→ move through them, like a browser.
 
 import { gameInfo, profilesOf, state } from "./state.js";
 import { openGame, showGames } from "./games.js";
@@ -8,6 +8,7 @@ import { switchProfile } from "./profile.js";
 import { ADD_TAB, selectTab, sources } from "./browse.js";
 import { listTab } from "./list.js";
 import { OVERVIEW, overviewShown, showOverview } from "./overview.js";
+import { cancelDialog } from "./dom.js";
 
 /** Where the user is now. */
 const here = () => ({
@@ -48,6 +49,8 @@ export function go(navigate) {
 
 /** Whether a remembered place still exists. */
 function exists(place) {
+  // a dialog closed by Back, left behind once it's been moved past
+  if (isDialog(place)) return false;
   if (!place.game) return true;
   if (!gameInfo(place.game)) return false;
   return !place.profile || profilesOf(place.game).some((p) => p.id === place.profile);
@@ -84,18 +87,80 @@ function step(from, to) {
   });
 }
 
+// Dialogs and pages are steps too: Back closes the one on top (as its Cancel
+// or Escape would), and Forward opens it again if it was opened through
+// `reopens`. Forward only reopens one where it was closed: anywhere else it's
+// forgotten.
+
+/** How to open each dialog again, as it was last opened. */
+const reopeners = new WeakMap();
+/** Set while Forward reopens a dialog, so that isn't a new step. */
+let reopening = false;
+
+/**
+ * Notes that `dialog` (a modal or a page) was just opened, and that
+ * `reopen()` opens it again the same way, for Forward after Back closes it.
+ * Call it as the dialog opens.
+ */
+export function reopens(dialog, reopen) {
+  reopeners.set(dialog, reopen);
+  if (!reopening) forwardStack.length = 0;
+}
+
+/** A dialog or page closed by Back, to open again on Forward. */
+const isDialog = (entry) => "reopen" in entry;
+
+/** The modal dialog on top, if any: the one the pointer or focus is in,
+ * since everything under a modal is inert. */
+function topModal(target) {
+  const open = [...document.querySelectorAll("dialog[open]:not(.page)")];
+  if (!open.length) return null;
+  const within = (el) => el?.closest?.("dialog[open]:not(.page)");
+  return within(target) ?? within(document.activeElement) ?? open.at(-1);
+}
+
+/** A settings page that's open (see page.js). */
+const page = () => document.querySelector("dialog.page[open]");
+
+/** Closes `dialog` as Back does, remembering how to open it again. */
+function closeForBack(dialog) {
+  const at = here();
+  const reopen = reopeners.get(dialog);
+  if (dialog.classList.contains("page")) dialog.close();
+  else cancelDialog(dialog);
+  // a busy dialog stays open
+  if (!dialog.open && reopen) forwardStack.push({ reopen, at });
+}
+
+function moveBack(target) {
+  const dialog = topModal(target) ?? page();
+  if (dialog) closeForBack(dialog);
+  else back();
+}
+
+function moveForward(target) {
+  if (topModal(target)) return;
+  const next = forwardStack.at(-1);
+  if (next && isDialog(next)) {
+    forwardStack.pop();
+    if (!same(next.at, here())) return moveForward(target);
+    reopening = true;
+    try {
+      Promise.resolve(next.reopen()).catch(() => {});
+    } finally {
+      reopening = false;
+    }
+  } else if (!page()) {
+    forward();
+  }
+}
+
 export const back = () => step(backStack, forwardStack);
 export const forward = () => step(forwardStack, backStack);
 
-/** A dialog or menu is in the way, so moving would happen behind it. */
-const blocked = () => !!document.querySelector("dialog[open]:not(.page)");
-
-/** A settings page that's open, which Back closes (see autosave.js). */
-const page = () => document.querySelector("dialog.page[open]");
-
 // Mouse buttons 3 and 4 are back and forward. Their default is cancelled so
 // the webview doesn't try to navigate the page itself.
-const NAV_BUTTONS = { 3: back, 4: forward };
+const NAV_BUTTONS = { 3: moveBack, 4: moveForward };
 for (const type of ["mousedown", "auxclick"]) {
   document.addEventListener(type, (e) => {
     if (NAV_BUTTONS[e.button]) e.preventDefault();
@@ -105,19 +170,13 @@ document.addEventListener("mouseup", (e) => {
   const move = NAV_BUTTONS[e.button];
   if (!move) return;
   e.preventDefault();
-  if (blocked()) return;
-  if (page()) {
-    if (move === back) page().close();
-  } else move();
+  move(e.target);
 });
 
 document.addEventListener("keydown", (e) => {
   if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-  const move = e.key === "ArrowLeft" ? back : e.key === "ArrowRight" ? forward : null;
+  const move = e.key === "ArrowLeft" ? moveBack : e.key === "ArrowRight" ? moveForward : null;
   if (!move) return;
   e.preventDefault();
-  if (blocked()) return;
-  if (page()) {
-    if (move === back) page().close();
-  } else move();
+  move(e.target);
 });

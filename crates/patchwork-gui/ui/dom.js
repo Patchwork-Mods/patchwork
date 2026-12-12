@@ -56,6 +56,18 @@ export async function copyString(text, done = t("copied")) {
   status(done);
 }
 
+/** Cancels `dialog` as its Cancel (or Close) button would, or as Escape
+ * does if it has none. A dialog that's busy, with its Cancel disabled or
+ * hidden or turning Escape away, stays open. */
+export function cancelDialog(dialog) {
+  const cancel = [...dialog.querySelectorAll("button[value=cancel]")].find((b) => b.closest("dialog") === dialog);
+  if (cancel) {
+    if (!cancel.disabled && !cancel.hidden) cancel.click();
+  } else if (dialog.dispatchEvent(new Event("cancel", { cancelable: true }))) {
+    dialog.close();
+  }
+}
+
 /** Opens a URL in the browser rather than the app. */
 export function openExternal(url) {
   window.__TAURI__.opener.openUrl(url).catch((err) => status(String(err), true));

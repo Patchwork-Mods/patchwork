@@ -24,6 +24,7 @@ import { activity, Cancelled, errorText, gameInfo, invoke, invokeResolving, list
 import { $, h } from "./dom.js";
 import { cancelJob, deployFirst } from "./deploy.js";
 import { signIn } from "./accounts.js";
+import { reopens } from "./nav.js";
 import { t } from "./i18n.js";
 
 /** Whether the game's being started, which takes a few seconds. */
@@ -371,4 +372,5 @@ async function showGameLog(game, summary) {
       .then(() => status(t("game-log-copied")))
       .catch((err) => status(errorText(err), true));
   $("#game-log-dialog").showModal();
+  reopens($("#game-log-dialog"), () => showGameLog(game, summary));
 }

@@ -7,6 +7,7 @@
 
 import { $, h } from "./dom.js";
 import { run, state } from "./state.js";
+import { reopens } from "./nav.js";
 import { andList, t } from "./i18n.js";
 
 /** Each mod's conflicts by name, for the profile they were loaded for. */
@@ -126,4 +127,5 @@ function showConflicts(name) {
     ].filter(Boolean),
   );
   $("#conflicts-dialog").showModal();
+  reopens($("#conflicts-dialog"), () => showConflicts(name));
 }

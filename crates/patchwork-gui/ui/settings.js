@@ -16,6 +16,7 @@ import { renderLinks } from "./links.js";
 import { renderAppearance } from "./theme.js";
 import { renderAccounts } from "./accounts.js";
 import { autosave } from "./autosave.js";
+import { reopens } from "./nav.js";
 import { lang, t } from "./i18n.js";
 
 /** What to say under a field about where its value came from. */
@@ -331,6 +332,7 @@ export async function openSettings(tab) {
   $("#links-state").textContent = t("settings-checking");
   $("#links-handle").hidden = true;
   saving.open({ tab });
+  reopens($("#settings-dialog"), () => openSettings());
   const loads = [
     renderAccounts(),
     render(),

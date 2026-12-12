@@ -3,6 +3,7 @@
 
 import { run, state } from "./state.js";
 import { $, h, link } from "./dom.js";
+import { reopens } from "./nav.js";
 import { t } from "./i18n.js";
 
 /**
@@ -29,6 +30,10 @@ export async function showChangelog(m) {
   $("#changelog-title").textContent = t("changelog-title-mod", { mod: m.name });
   body.replaceChildren(h("p", { class: "muted" }, t("changelog-loading")));
   $("#changelog-dialog").showModal();
+  reopens($("#changelog-dialog"), () => {
+    const cur = state.profile?.mods.find((x) => x.key === key);
+    if (cur) showChangelog(cur);
+  });
   let entries;
   try {
     entries = await run("mod_changelog", { id: state.profile.id, key });

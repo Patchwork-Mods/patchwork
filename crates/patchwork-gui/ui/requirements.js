@@ -14,6 +14,7 @@
 import { $, h, link } from "./dom.js";
 import { activity, listen, run, state, status } from "./state.js";
 import { showProfile } from "./profile.js";
+import { reopens } from "./nav.js";
 import { andList, lang, t } from "./i18n.js";
 
 /** What to call a soft dependency. */
@@ -141,7 +142,10 @@ function showRequirements(name) {
   shownIn = name;
   fillDialog();
   const dialog = $("#requirements-dialog");
-  if (!dialog.open) dialog.showModal();
+  if (!dialog.open) {
+    dialog.showModal();
+    reopens(dialog, () => showRequirements(name));
+  }
 }
 
 function fillDialog() {

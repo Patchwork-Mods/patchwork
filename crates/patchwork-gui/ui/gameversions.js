@@ -5,6 +5,7 @@
 import { invoke, state, status } from "./state.js";
 import { $ } from "./dom.js";
 import { showProfile } from "./profile.js";
+import { reopens } from "./nav.js";
 import { orList, t } from "./i18n.js";
 
 const form = $("#game-versions-form");
@@ -38,6 +39,10 @@ export function showGameVersions(m) {
   $("#game-versions-reset").hidden = !m.game_versions?.length;
   $("#game-versions-error").hidden = true;
   dialog.showModal();
+  reopens(dialog, () => {
+    const cur = state.profile?.mods.find((x) => x.key === m.key);
+    if (cur) showGameVersions(cur);
+  });
   form.elements.versions.focus();
 }
 

@@ -16,6 +16,7 @@ import { colorPicker } from "./colorpick.js";
 import { run, state, status } from "./state.js";
 import { showProfile } from "./profile.js";
 import { refreshList } from "./list.js";
+import { reopens } from "./nav.js";
 import { t } from "./i18n.js";
 
 /**
@@ -51,6 +52,9 @@ const STATES = {
   couldBeUsable: "options-state-could-be-usable",
 };
 
+/** Mod `key` in the open profile, as it is now. */
+const modKeyed = (key) => state.profile?.mods.find((m) => m.key === key);
+
 /** Opens #options-dialog on `m`'s choices `options` (one of `m.options`),
  * starting from what's saved. */
 export async function showOptions(m, options) {
@@ -79,6 +83,11 @@ export async function showOptions(m, options) {
   $("#options-next").disabled = true;
   $("#options-back").disabled = true;
   $("#options-dialog").showModal();
+  reopens($("#options-dialog"), () => {
+    const cur = modKeyed(m.key);
+    const opts = cur?.options?.find((o) => o.id === options.id);
+    if (opts) showOptions(cur, opts);
+  });
   await load(null);
 }
 
@@ -114,6 +123,7 @@ export async function showConfig(file) {
   $("#options-next").disabled = true;
   $("#options-back").disabled = true;
   $("#options-dialog").showModal();
+  reopens($("#options-dialog"), () => showConfig(file));
   await load(null);
 }
 

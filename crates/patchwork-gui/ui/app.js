@@ -14,6 +14,7 @@ import { refresh } from "./profile.js";
 import { recordMissed } from "./daemon.js";
 import { invoke } from "./state.js";
 import { detectGames } from "./games.js";
+import { cancelDialog } from "./dom.js";
 // these only wire up their parts of the page
 import "./browse.js";
 import "./list.js";
@@ -80,12 +81,7 @@ document.addEventListener("click", (e) => {
   const dialog = pressedOutside;
   pressedOutside = null;
   if (!dialog || !outside(dialog, e)) return;
-  const cancel = [...dialog.querySelectorAll("button[value=cancel]")].find((b) => b.closest("dialog") === dialog);
-  if (cancel) {
-    if (!cancel.disabled && !cancel.hidden) cancel.click();
-  } else if (dialog.dispatchEvent(new Event("cancel", { cancelable: true }))) {
-    dialog.close();
-  }
+  cancelDialog(dialog);
 });
 
 // Whether the window is in the background (not focused, or hidden), so

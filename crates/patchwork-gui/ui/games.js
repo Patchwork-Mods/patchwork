@@ -17,7 +17,7 @@ import { $, copyString, h, initials, pickFile, pickFolder } from "./dom.js";
 import { onContext } from "./menu.js";
 import { refresh, renderProfile, renderSidebar, switchProfile } from "./profile.js";
 import { selectTab } from "./browse.js";
-import { go } from "./nav.js";
+import { go, reopens } from "./nav.js";
 import { openSettings, readSetting, settingField } from "./settings.js";
 import { applyTheme, renderGameTheme } from "./theme.js";
 import { renderGameAppearance, saveGameAppearance, setGameAppearance } from "./editgame.js";
@@ -1165,6 +1165,7 @@ async function openGameSettings(id, tab) {
   }
   gameChanged = false;
   saving.open({ key: id, tab });
+  reopens(settingsDialog, () => openGameSettings(id).catch(() => {}));
 }
 
 $("#game-settings-app").addEventListener("click", () => {

@@ -11,6 +11,7 @@
 import { gameInfo, invoke, state, status } from "./state.js";
 import { $, h } from "./dom.js";
 import { showProfile } from "./profile.js";
+import { reopens } from "./nav.js";
 import { changesOf, fieldView, resetAll, wireForm } from "./editfields.js";
 import { t } from "./i18n.js";
 
@@ -41,6 +42,10 @@ export async function showEditMod(m) {
   errorEl.hidden = true;
   updateResetAll();
   dialog.showModal();
+  reopens(dialog, () => {
+    const cur = state.profile?.mods.find((x) => x.key === m.key);
+    if (cur) showEditMod(cur);
+  });
   open.views[0]?.control.focus();
 }
 
