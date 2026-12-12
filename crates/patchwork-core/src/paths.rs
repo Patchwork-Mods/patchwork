@@ -228,6 +228,13 @@ impl Paths {
         self.data.join("backups")
     }
 
+    /// What mods' config files had when patchwork first saw them, one
+    /// `<game>.json` each, standing in for defaults the files don't name;
+    /// see `patchwork::first_seen`.
+    pub fn first_seen(&self) -> PathBuf {
+        self.data.join("first-seen")
+    }
+
     /// Files deployers built, which deployed files can be links to.
     pub fn generated(&self) -> PathBuf {
         self.data.join("generated")

@@ -3012,6 +3012,11 @@ async fn launch_game(
             if let Err(e) = handle.state::<App>().pw.read_back_for(&profile) {
                 eprintln!("couldn't read back settings changed in game: {e}");
             }
+            // and what mods wrote in theirs on their first run, which
+            // stands in for defaults the files don't name
+            if let Err(e) = handle.state::<App>().pw.note_config_defaults(&profile) {
+                eprintln!("couldn't note what config files first had: {e}");
+            }
             let _ = handle.emit(
                 "patchwork://game-exited",
                 GameExited {

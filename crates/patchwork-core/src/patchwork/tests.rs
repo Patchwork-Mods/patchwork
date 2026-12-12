@@ -4339,6 +4339,107 @@ async fn setting_config_needs_one_file() {
 }
 
 #[tokio::test]
+async fn what_mods_first_wrote_stands_in_for_their_defaults() {
+    use crate::deploy::Dest;
+    use crate::options::{Answer, Value};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let packed = tmp.path().join("mods/Fast");
+    fs::create_dir_all(packed.join("config")).unwrap();
+    fs::write(packed.join("config/fast.cfg"), "[speed]\nlevel = 1\n").unwrap();
+    let pw = Patchwork::builder(Paths::rooted(&tmp.path().join("pw")))
+        .source(LocalFiles)
+        .deployer(AsPacked)
+        .extension(KeyValuesExtension)
+        .open()
+        .unwrap();
+    let mut def = new_game("my-game", "as-packed");
+    def.config = vec![
+        toml::from_str(
+            r#"files = "config/**/*.cfg"
+format = "test.kv""#,
+        )
+        .unwrap(),
+    ];
+    pw.add_game(def).unwrap();
+    let game = tmp.path().join("game");
+    fs::create_dir_all(game.join("config")).unwrap();
+    fs::write(game.join("config/game.cfg"), "[video]\nfov = 5\n").unwrap();
+    fs::write(
+        game.join("config/pack.cfg"),
+        "[video]\nfov = 3\nshadows = 2\n",
+    )
+    .unwrap();
+    pw.set_game_path("my-game", &game).unwrap();
+    let game = game.canonicalize().unwrap();
+    let profile = pw.create_profile("my-game", "default").unwrap();
+    pw.add_mod(&profile, local_spec(&packed), None, true)
+        .await
+        .unwrap();
+    pw.lock(&profile, false).await.unwrap();
+    // a pack's starting files set the pack's fov
+    let start = tmp.path().join("start");
+    fs::create_dir_all(start.join("config")).unwrap();
+    fs::write(start.join("config/pack.cfg"), "[video]\nfov = 3\n").unwrap();
+    let hash = pw.store.ingest_path(&start, ArtifactFormat::Dir).unwrap();
+    pw.set_starting_files(&profile, Some(hash)).unwrap();
+
+    let fast: Dest = "config/fast.cfg".parse().unwrap();
+    let own: Dest = "config/game.cfg".parse().unwrap();
+    let pack: Dest = "config/pack.cfg".parse().unwrap();
+    let default_of = |path: &Dest, group: &str, field: &str| {
+        let view = pw.config_form(&profile, path, None).unwrap();
+        let first = view
+            .first_seen
+            .get(group)
+            .and_then(|g| g.get(field))
+            .cloned();
+        let found = view.form.pages[0]
+            .groups
+            .iter()
+            .filter(|g| g.id == group)
+            .flat_map(|g| g.fields())
+            .find(|f| f.id == field)
+            .unwrap()
+            .default
+            .clone();
+        assert_eq!(found, first, "{path} {group}.{field}");
+        found
+    };
+
+    // a mod's own copy says what it first wrote
+    assert_eq!(default_of(&fast, "speed", "level"), Some(Value::Int(1)));
+    // and the game's files what they had when first seen
+    assert_eq!(default_of(&own, "video", "fov"), Some(Value::Int(5)));
+    // but not what the pack's starting files set
+    assert_eq!(default_of(&pack, "video", "fov"), None);
+    assert_eq!(default_of(&pack, "video", "shadows"), Some(Value::Int(2)));
+
+    // the game changing it doesn't change what was first seen, but what
+    // it adds is seen when it's new
+    fs::write(
+        game.join("config/game.cfg"),
+        "[video]\nfov = 7\nvsync = 1\n",
+    )
+    .unwrap();
+    pw.note_config_defaults(&profile).unwrap();
+    assert_eq!(default_of(&own, "video", "fov"), Some(Value::Int(5)));
+    assert_eq!(default_of(&own, "video", "vsync"), Some(Value::Int(1)));
+
+    // what patchwork deploys into it isn't seen as the mod's: it goes by
+    // the file as it was before
+    let fov = vec![Answer::values(
+        "video",
+        BTreeMap::from([("fov".to_owned(), Value::Int(9))]),
+    )];
+    pw.set_config(&profile, &own, Some(&fov), None).unwrap();
+    let plan = pw.plan_deploy(&profile).await.unwrap();
+    pw.apply(&plan).unwrap();
+    fs::remove_dir_all(pw.paths.first_seen()).unwrap();
+    assert_eq!(default_of(&own, "video", "fov"), Some(Value::Int(7)));
+}
+
+#[tokio::test]
 async fn config_files_change_settings_and_keep_what_the_game_changes() {
     use crate::deploy::Dest;
     use crate::options::{Answer, Value};

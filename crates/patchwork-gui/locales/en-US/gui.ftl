@@ -2511,6 +2511,10 @@ config-now-synced = { $name } is now kept in sync for everyone
 options-reset-profile = Reset to profile default ({ $value })
 options-reset-mod = Reset to mod default ({ $value })
 options-reset-mod-everyone = Reset to mod default for everyone ({ $value })
+# For a setting whose file doesn't say its default: what the mod wrote in it
+# when patchwork first saw it, which might not be the default.
+options-reset-first = Reset to what the mod first wrote ({ $value })
+options-reset-first-everyone = Reset to what the mod first wrote, for everyone ({ $value })
 options-make-default = Make this the profile's default
 options-make-default-group = Make your settings in { $name } the profile's defaults
 options-make-default-file = Make your settings in { $name } the profile's defaults
@@ -2562,6 +2566,8 @@ options-opacity = Opacity
 options-no-description = No description.
 options-default = Default: { $value }
 options-defaults = Mod default: { $mod } · Profile: { $profile }
+options-first-default = As the mod first wrote it: { $value }
+options-first-defaults = As the mod first wrote it: { $mod } · Profile: { $profile }
 options-profile-default = Profile default: { $value }
 options-on = On
 options-off = Off

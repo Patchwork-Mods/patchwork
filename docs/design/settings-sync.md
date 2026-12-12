@@ -2,8 +2,8 @@
 
 Status (2026-12-12): steps 1 (core rules, precedence, pinning, schema,
 CLI), 2 (saving by state, the dialog's rows and menus, the Sync tab
-read-out), 3 (in game) and 4 (profile defaults) of the order of work are
-built; the rest isn't.
+read-out), 3 (in game), 4 (profile defaults) and 5 (mods' defaults
+from first sight) of the order of work are built; the rest isn't.
 
 ## The problem
 
@@ -326,8 +326,26 @@ entries, outside the profile's file.
    description says "Mod default: 12 · Profile: 8". CLI: `settings FILE
    --make-default [WHAT]`. Most Minecraft configs name no mod default, so
    their rows only get Reset to profile default until step 5.
-5. **Mods' defaults from first sight.** Keep the first copy of a config
-   file, and use it for defaults the file doesn't name.
+5. ✅ **Mods' defaults from first sight.** Done
+   (`patchwork/config/first_seen.rs`): rather than a copy of the file
+   per mod version, each setting's value is kept the first time it's
+   seen, per game and file (`<data>/first-seen/<game>.json`, this
+   computer only), so a setting a mod update adds is picked up when it
+   first appears, and a value the game changes later isn't. A mod's
+   version doesn't help for files in the game's folders, which keep
+   their old values across updates, and the owning mod is only a guess
+   there. It's read from the copy patchwork hasn't changed (the file, or
+   its backup once patchwork's deployed over it; never one patchwork
+   started), leaving out what the profile's starting files set (a
+   pack's, not the mod's). Noted whenever the files are listed or one is
+   opened, and when a game the GUI started exits
+   (`note_config_defaults`). A mod's own copy of a file needs nothing
+   kept: its values are what the mod wrote. Either fills `Field::default`
+   where the file names none, and `ConfigView::first_seen` says which,
+   so the dialog says *As the mod first wrote it: 12* and *Reset to what
+   the mod first wrote (12)*; *Changed* and the groups' counts go by them
+   too. Not caught: a file changed in game during the very first run,
+   before patchwork could see it.
 6. **Sending as a code.** The tray, Send my settings, the code, taking
    them on the other side.
 7. **Sending over sync**, and followers' suggestions.

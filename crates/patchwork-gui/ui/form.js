@@ -492,6 +492,12 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const profileDefault = (group, field) =>
   syncedProfile() ? open.view.defaults?.[group.id]?.[field.id] : undefined;
 
+/** Whether setting `field` in `group` has for its default what the mod
+ * first wrote (its own copy, or what was first seen of the game's), since
+ * the file doesn't name one: so it might not be the mod's real default. */
+const firstSeen = (group, field) =>
+  open?.path != null && open.view?.firstSeen?.[group.id]?.[field.id] !== undefined;
+
 /** The saved state of setting `field` in `group`, if it has one. */
 const ownState = (group, field) =>
   open.view.settings.find((s) => s.group === group.id && s.field === field.id);
@@ -562,9 +568,9 @@ function fieldDefaultItems(group, field, set) {
     mod != null &&
       !same(field.value, mod) &&
       !(profile !== undefined && same(profile, mod)) && {
-        label: t(synced ? "options-reset-mod-everyone" : "options-reset-mod", {
-          value: shown(field, mod),
-        }),
+        label: firstSeen(group, field)
+          ? t(synced ? "options-reset-first-everyone" : "options-reset-first", { value: shown(field, mod) })
+          : t(synced ? "options-reset-mod-everyone" : "options-reset-mod", { value: shown(field, mod) }),
         run: () => set(mod),
       },
     syncedProfile() &&
@@ -1073,8 +1079,10 @@ function preview(item, group = null) {
     own?.profile != null && !isSynced({ group: group.id, setting: item.id })
       ? shown(item, own.profile)
       : null;
-  if (mod != null && profile != null) text += `\n\n${t("options-defaults", { mod, profile })}`;
-  else if (mod != null) text += `\n\n${t("options-default", { value: mod })}`;
+  const first = group && firstSeen(group, item);
+  if (mod != null && profile != null)
+    text += `\n\n${t(first ? "options-first-defaults" : "options-defaults", { mod, profile })}`;
+  else if (mod != null) text += `\n\n${t(first ? "options-first-default" : "options-default", { value: mod })}`;
   else if (profile != null) text += `\n\n${t("options-profile-default", { value: profile })}`;
   $("#options-description").textContent = text;
 }

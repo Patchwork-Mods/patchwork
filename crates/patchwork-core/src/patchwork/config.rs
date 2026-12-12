@@ -22,13 +22,15 @@ use crate::event::Event;
 use crate::ext::Hook;
 use crate::game::GameDef;
 use crate::hash::ContentHash;
-use crate::options::{Answer, Form, GroupKind, Page, Value};
+use crate::options::{Answer, FieldKind, Form, GroupKind, Page, Value};
 use crate::personal::{PERSONAL_NAME, Personal};
 use crate::profile::{Include, Profile, ProfileRef};
 use crate::relpath::RelPath;
 use crate::set::{merge_config, own_config, personal_config, sets_config};
 use crate::synced::{self, Spot, SyncRule};
 use crate::{Error, Result, fsutil, tr};
+
+mod first_seen;
 
 /// A config file whose settings can be changed, from
 /// [`Patchwork::config_files`].
@@ -166,6 +168,11 @@ pub struct ConfigView {
     /// it drops the person's own. Empty on other profiles, where what's
     /// changed is the profile's.
     pub defaults: Edits,
+    /// The settings whose default (`Field::default`) is what the mod first
+    /// had, since the file doesn't name one: the mod's own copy of the
+    /// file, or what patchwork first saw in the game's (see `first_seen`).
+    /// So it may not be the mod's real default, and frontends say so.
+    pub first_seen: Edits,
     /// One page of groups of fields. Its `answers` are only the settings
     /// that are changed.
     pub form: Form,
@@ -181,6 +188,11 @@ struct Base {
     from: Option<String>,
     /// What it's beside, if it's a file beside something.
     beside: Option<Beside>,
+    /// For a file in the game's folders, the copy patchwork hasn't changed
+    /// (the game's, or what it was before patchwork deployed over it), if
+    /// there is one, for seeing what a mod first wrote in it (see
+    /// `first_seen`).
+    untouched: Option<PathBuf>,
 }
 
 impl Base {
@@ -229,6 +241,9 @@ impl Patchwork {
             return Ok(Vec::new());
         }
         let bases = self.config_bases(&loaded, &setup)?;
+        if let Err(e) = self.note_first_seen(&loaded, &setup, &bases) {
+            eprintln!("couldn't note what config files first had: {e}");
+        }
         let mut found = Vec::new();
         for (path, base) in &bases {
             let Some(def) = setup.defs.find(path) else {
@@ -294,6 +309,15 @@ impl Patchwork {
         let game = &registry.game(&loaded.game)?.value;
         let setup = self.config_setup(game)?;
         let (path, format, base, contents) = self.config_contents(&loaded, &setup, path)?;
+        if let Err(e) = self.note_first_seen(&loaded, &setup, [(&path, &base)]) {
+            eprintln!("couldn't note what {path} first had: {e}");
+        }
+        // what the mod first had, for settings the file names no default
+        // for: its own copy, or what was first seen of the game's
+        let first = match base.from {
+            Some(_) => contents.values(),
+            None => self.first_seen(&loaded.game, &path),
+        };
         let synced_profile = self.is_synced(profile);
         let save_to = default_save_to(
             &loaded,
@@ -333,6 +357,27 @@ impl Patchwork {
                 group
             })
             .collect();
+        let mut first_seen = Edits::new();
+        for group in &mut groups {
+            let GroupKind::Fields { fields } = &mut group.kind else {
+                continue;
+            };
+            for field in fields {
+                if field.default.is_some() || matches!(field.kind, FieldKind::Preset { .. }) {
+                    continue;
+                }
+                let Some(value) = first.get(&group.id).and_then(|g| g.get(&field.id)) else {
+                    continue;
+                };
+                if let Ok(value) = field.check(value) {
+                    field.default = Some(value.clone());
+                    first_seen
+                        .entry(group.id.clone())
+                        .or_default()
+                        .insert(field.id.clone(), value);
+                }
+            }
+        }
         crate::options::match_presets(&mut groups);
         let changed = kept.values().map(BTreeMap::len).sum::<usize>();
         let own = own_config(&loaded);
@@ -417,6 +462,7 @@ impl Patchwork {
             path: path.clone(),
             format,
             defaults,
+            first_seen,
             from: base.from,
             saved: saved.is_some(),
             own: own.is_some(),
@@ -1313,6 +1359,7 @@ impl Patchwork {
                     src: Some(p.src),
                     from,
                     beside: None,
+                    untouched: None,
                 };
                 bases.insert(key, base);
             }
@@ -1323,6 +1370,7 @@ impl Patchwork {
                     Some((_, base)) => base.beside = Some(beside),
                     None => {
                         let src = original(&roots, &state, &path)?;
+                        let untouched = untouched(&roots, &state, &path);
                         let beside = Some(beside);
                         bases.insert(
                             path,
@@ -1330,6 +1378,7 @@ impl Patchwork {
                                 src,
                                 from: None,
                                 beside,
+                                untouched,
                             },
                         );
                     }
@@ -1387,6 +1436,7 @@ impl Patchwork {
                         src: Some(src),
                         from: None,
                         beside: None,
+                        untouched: untouched(&roots, &state, &dest),
                     };
                     bases.insert(dest, base);
                 }
@@ -1461,6 +1511,17 @@ fn original(roots: &Roots, state: &DeployState, dest: &Dest) -> Result<Option<Pa
         Some(deployed) if !changed_since_deployed(&path, deployed) => deployed.backup.clone(),
         _ => path.is_file().then_some(path),
     })
+}
+
+/// The game's own copy of `dest` as patchwork hasn't changed it: what it
+/// was before patchwork deployed over it, or the file itself where
+/// patchwork hasn't. `None` for one patchwork started.
+fn untouched(roots: &Roots, state: &DeployState, dest: &Dest) -> Option<PathBuf> {
+    let path = roots.path(dest).ok()?;
+    match state.files.get(dest) {
+        Some(deployed) => deployed.backup.clone(),
+        None => path.is_file().then_some(path),
+    }
 }
 
 /// What `loaded` changes in the file deployed to `path`, matched ignoring
