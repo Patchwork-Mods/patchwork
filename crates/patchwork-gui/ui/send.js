@@ -103,7 +103,7 @@ function ticked(list, view, sent = null) {
   return view.files
     .map((file, i) => {
       const settings = {};
-      for (const box of list.querySelectorAll(`input[data-file="${i}"]:checked`)) {
+      for (const box of list.querySelectorAll(`input[data-file="${i}"]:checked:not(:disabled)`)) {
         const s = file.settings[Number(box.dataset.setting)];
         (settings[s.group] ??= {})[s.setting] = s.value;
       }
@@ -266,7 +266,7 @@ function showTaking(view, error = null) {
   $("#take-note").textContent = view?.note ?? "";
   $("#take-intro").hidden = !view;
   $("#take-intro").textContent = view
-    ? t(state.profile?.synced ? "take-intro-synced" : "take-intro", { profile: state.profile?.label ?? "" })
+    ? t("take-intro", { profile: state.profile?.label ?? "" })
     : "";
   $("#take-files").replaceChildren(
     ...(view?.files ?? []).map((file, i) => {
@@ -287,7 +287,9 @@ function showTaking(view, error = null) {
             { class: can ? "sent-setting" : "sent-setting disabled" },
             h("input", {
               type: "checkbox",
-              checked: can,
+              // One the user has already shows ticked, so the row doesn't
+              // read as left out.
+              checked: can || s.state.type === "same",
               disabled: !can,
               "data-file": i,
               "data-setting": j,
@@ -308,11 +310,14 @@ function showTaking(view, error = null) {
 }
 
 function renderTake() {
-  const n = $("#take-files").querySelectorAll("input:checked").length;
-  const any = taking?.view?.files.some((f) => f.settings.some((s) => s.state.type === "new"));
+  const n = $("#take-files").querySelectorAll("input:checked:not(:disabled)").length;
+  const settings = taking?.view?.files.flatMap((f) => f.settings) ?? [];
+  const any = settings.some((s) => s.state.type === "new");
   $("#take-submit").disabled = n === 0;
   $("#take-submit").textContent = t("take-submit", { count: n });
   $("#take-nothing").hidden = !taking?.view || any;
+  $("#take-nothing").textContent =
+    settings.length > 0 && settings.every((s) => s.state.type === "same") ? t("take-nothing-same") : t("take-nothing");
 }
 
 $("#take-code").addEventListener("input", (e) => {

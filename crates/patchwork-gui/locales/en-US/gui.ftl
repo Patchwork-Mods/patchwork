@@ -2568,8 +2568,7 @@ take-code =
     .aria-label = Settings code
 take-no-profile = Open the profile to take the settings into, then paste the code again.
 take-from = From { $from }
-take-intro = Tick the settings to take into { $profile }. They're as if you'd changed them yourself, and you can undo it.
-take-intro-synced = Tick the settings to take into { $profile }. They're yours, only on your computers, as if you'd changed them yourself, and you can undo it.
+take-intro = Tick the settings to take into { $profile }.
 # When the sender had another version of the mod.
 take-version = Sent from { $mod } { $theirs }; you have { $here }
 take-missing-file = This profile doesn't have this file, so its settings can't be taken. Its mod may not be in the profile, or the game hasn't made the file yet.
@@ -2580,6 +2579,7 @@ take-unfit = Doesn't fit here: { $problem }
 # What you have now, and what was sent.
 take-change = { $yours } → { $theirs }
 take-nothing = None of these settings can be taken here.
+take-nothing-same = You have all of these settings already.
 take-submit = { $count ->
     [0] Take
     [one] Take 1 setting

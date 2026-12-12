@@ -4545,6 +4545,13 @@ details.options-group > summary > .options-more {
   color: var(--pw-muted);
 }
 
+/* Faded, as game themes draw their own checkboxes and most don't show
+   one that's disabled any differently. */
+.sent-setting input:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .sent-name {
   overflow-wrap: anywhere;
 }
