@@ -5771,6 +5771,7 @@ dialog.settings.page .settings-saved {
 }
 
 .option-card {
+  position: relative;
   display: grid;
   grid-template-columns: auto 1fr;
   grid-template-rows: auto auto;
@@ -5788,7 +5789,11 @@ dialog.settings.page .settings-saved {
   pointer-events: none;
 }
 
+/* Each part placed explicitly: WebKitGTK can count the hidden radio as a
+   grid item and auto-place it, pushing the name into the icon's narrow
+   column (a word a line) and the note out from under it. */
 .option-card svg {
+  grid-column: 1;
   grid-row: 1 / 3;
   width: 22px;
   height: 22px;
@@ -5798,6 +5803,19 @@ dialog.settings.page .settings-saved {
   stroke-linecap: round;
   stroke-linejoin: round;
   color: var(--pw-muted);
+}
+
+.option-card > :not(input, svg) {
+  grid-column: 2;
+  min-width: 0;
+}
+
+.option-card > b {
+  grid-row: 1;
+}
+
+.option-card > small {
+  grid-row: 2;
 }
 
 .option-card:hover {
@@ -5919,4 +5937,71 @@ dialog.settings.page .settings-saved {
 :where(:root:not([data-pointer])) .result:focus-visible {
   outline: 2px solid var(--pw-focus);
   outline-offset: 1px;
+}
+
+/* What's synced, on the Sync tab: a row for each kind of thing, a column
+   for each place it goes. */
+.sync-what {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.sync-what th,
+.sync-what td {
+  text-align: left;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--pw-border);
+  vertical-align: top;
+}
+
+.sync-what thead th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--pw-muted);
+}
+
+.sync-what tbody th {
+  font-weight: 500;
+}
+
+/* Mods' settings, under it: a row for each mod (fold, name, counts, its
+   Everyone | Just you switch), with its files under it once unfolded. */
+.sync-settings {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.sync-setting {
+  display: grid;
+  grid-template-columns: 1.2em minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--pw-border);
+}
+
+.sync-setting-name {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A config file's row: its path where the mod's name is. */
+.sync-setting-file > :first-child {
+  grid-column: 2;
+  justify-self: start;
+  min-width: 0;
+  text-align: left;
+}
+
+.sync-setting-file code {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.sync-what-fold {
+  width: 1.2em;
+  text-decoration: none;
 }

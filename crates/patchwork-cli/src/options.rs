@@ -12,7 +12,18 @@ use patchwork_core::{
     Patchwork, Replacement, ReplacementCheck, SaveTo,
 };
 
+use patchwork_core::synced::Spot;
+
 use crate::common::{print_setting, selected};
+
+/// How `--sync` would name `at`.
+fn spot_name(at: &Spot) -> String {
+    match (&at.group, &at.setting) {
+        (None, _) => "the whole file".to_owned(),
+        (Some(g), None) => format!("group {g}"),
+        (Some(g), Some(s)) => format!("{g}/{s}"),
+    }
+}
 
 /// The id of the choices `wanted` names (an id, or the last part of one)
 /// for mod `name`, or `None` to let core take the mod's only ones.
@@ -275,6 +286,22 @@ pub(crate) fn print_config(view: &ConfigView, profile: &ProfileRef) {
             println!("{}/{}: from {}", s.group, s.field, s.set);
         }
     }
+    for rule in &view.synced {
+        let mut line = format!("Synced for everyone: {}", spot_name(&rule.at));
+        if !rule.except.is_empty() {
+            let except: Vec<String> = rule.except.iter().map(spot_name).collect();
+            line.push_str(&format!(", except {}", except.join(", ")));
+        }
+        println!("{line}");
+    }
+    for s in view.settings.iter().filter(|s| s.synced) {
+        if let Some(yours) = &s.yours {
+            println!(
+                "{}/{}: synced, so your own value ({}) isn't used; it's kept for if it stops being",
+                s.group, s.field, yours
+            );
+        }
+    }
     let to = match view.save_to {
         SaveTo::Profile => "the profile".to_owned(),
         SaveTo::Set(id) => view.sets.iter().find(|s| s.id == id).map_or_else(
@@ -487,6 +514,28 @@ pub(crate) struct Settings {
     /// is in, if it's in one, or `personal` if that changes the file.
     #[arg(long, value_name = "profile|personal|FOLDER", requires = "file")]
     to: Option<String>,
+    /// For a synced profile, keep settings in sync for everyone: the whole
+    /// file, or a GROUP, a SETTING or GROUP/SETTING. Everyone gets the
+    /// value you have now, over their own. Repeat for more.
+    #[arg(
+        long = "sync",
+        value_name = "WHAT",
+        num_args = 0..=1,
+        default_missing_value = "",
+        requires = "file"
+    )]
+    sync: Vec<String>,
+    /// Stop keeping settings in sync: the whole file, or a GROUP, a
+    /// SETTING or GROUP/SETTING, like within a file that's synced. The
+    /// profile's values stay as its defaults. Repeat for more.
+    #[arg(
+        long = "stop-syncing",
+        value_name = "WHAT",
+        num_args = 0..=1,
+        default_missing_value = "",
+        requires = "file"
+    )]
+    stop_syncing: Vec<String>,
 }
 
 /// `patchwork settings`.
@@ -497,6 +546,8 @@ pub(crate) fn settings(pw: &Patchwork, explicit: &Option<String>, args: Settings
         sets,
         reset,
         to,
+        sync,
+        stop_syncing,
     } = args;
     let (profile, _) = selected(pw, explicit)?;
     let to = match to.as_deref() {
@@ -545,8 +596,66 @@ pub(crate) fn settings(pw: &Patchwork, explicit: &Option<String>, args: Settings
         }
         pw.set_config(&profile, &path, Some(&answers), to)?;
     }
+    for (what, on) in sync
+        .iter()
+        .map(|w| (w, true))
+        .chain(stop_syncing.iter().map(|w| (w, false)))
+    {
+        let form = pw.config_form(&profile, &path, None)?.form;
+        let at = find_spot(&form, what, on)?;
+        pw.sync_settings(&profile, &path, &at, on)?;
+    }
     print_config(&pw.config_form(&profile, &path, None)?, &profile);
     Ok(())
+}
+
+/// The place in a config file `what` names: the whole file if it's empty,
+/// a group by its title or id, or a setting as SETTING or GROUP/SETTING.
+/// When stopping (`!sync`), a group or setting the form doesn't have is
+/// taken as named, so one a mod update removed can still be stopped.
+fn find_spot(form: &Form, what: &str, sync: bool) -> Result<Spot> {
+    let what = what.trim();
+    if what.is_empty() {
+        return Ok(Spot::file());
+    }
+    let groups: Vec<_> = form.pages.iter().flat_map(|p| &p.groups).collect();
+    let group_named = |name: &str| {
+        groups.iter().find(|g| {
+            g.id == name
+                || g.title.eq_ignore_ascii_case(name)
+                || g.full_title().eq_ignore_ascii_case(name)
+        })
+    };
+    let field_named = |g: &patchwork_core::options::Group, name: &str| {
+        g.fields()
+            .iter()
+            .find(|f| f.id == name || f.title.eq_ignore_ascii_case(name))
+            .map(|f| f.id.clone())
+    };
+    if let Some((group, setting)) = what.rsplit_once('/') {
+        let (group, setting) = (group.trim(), setting.trim());
+        return match group_named(group) {
+            Some(g) => match field_named(g, setting) {
+                Some(id) => Ok(Spot::setting(g.id.clone(), id)),
+                None if !sync => Ok(Spot::setting(g.id.clone(), setting)),
+                None => bail!("{} has no setting called `{setting}`", g.title),
+            },
+            None if !sync => Ok(Spot::setting(group, setting)),
+            None => bail!("there's no group called `{group}`"),
+        };
+    }
+    if let Some(g) = group_named(what) {
+        return Ok(Spot::group(g.id.clone()));
+    }
+    let found: Vec<_> = groups
+        .iter()
+        .filter_map(|g| Some((g.id.clone(), field_named(g, what)?)))
+        .collect();
+    match found.as_slice() {
+        [(group, id)] => Ok(Spot::setting(group.clone(), id.clone())),
+        [] => bail!("there's no group or setting called `{what}`; name a setting as GROUP/SETTING"),
+        _ => bail!("more than one group has a setting called `{what}`; say which, as GROUP/{what}"),
+    }
 }
 
 #[derive(clap::Args)]

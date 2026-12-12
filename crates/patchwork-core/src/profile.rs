@@ -13,6 +13,7 @@ use crate::ext::ExtTables;
 use crate::hash::ContentHash;
 use crate::list::ListEntry;
 use crate::source::VersionReq;
+use crate::synced::SyncRule;
 use crate::versions::Channel;
 use crate::{Error, tr};
 
@@ -27,8 +28,14 @@ use crate::{Error, tr};
 /// would publish for everyone; a profile with none is saved as before.
 /// Schema 6 added starting files ([`Profile::starting_files`]), which older
 /// builds would drop when they saved it; a profile without is saved as
-/// before.
-pub const PROFILE_SCHEMA: u32 = 6;
+/// before. Schema 7 added synced settings ([`Profile::synced`]), which
+/// older builds would let each person's own settings win over; a profile
+/// without is saved as before.
+pub const PROFILE_SCHEMA: u32 = 7;
+
+/// The schema a profile with starting files, but no synced settings, is
+/// saved as.
+pub const SCHEMA_WITHOUT_SYNCED: u32 = 6;
 
 /// The schema a profile with optional folders, but no starting files, is
 /// saved as.
@@ -123,6 +130,10 @@ pub struct Profile {
     /// everything else stays as the file has it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub config: BTreeMap<Dest, Edits>,
+    /// The settings in `config` everyone has the profile's value for, over
+    /// their own; see [`crate::synced`]. Only synced profiles have any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub synced: Vec<SyncRule>,
     /// As loaded, what of `config` is the personal layer's, and what of
     /// the profile's own that hides (see [`crate::set::merge_config`]).
     #[serde(skip)]
@@ -147,6 +158,7 @@ impl Profile {
             accepts: BTreeMap::new(),
             without: BTreeMap::new(),
             config: BTreeMap::new(),
+            synced: Vec::new(),
             personal_config: PersonalConfig::default(),
         }
     }
@@ -188,13 +200,16 @@ impl Profile {
             .map_or(self.channel, |m| self.channel_of(m))
     }
 
-    /// The schema the profile is saved as: [`PROFILE_SCHEMA`] if it has
-    /// starting files, otherwise the one from before them if it has an
+    /// The schema the profile is saved as: [`PROFILE_SCHEMA`] if it syncs
+    /// settings, otherwise the one from before that if it has starting
+    /// files, otherwise the one from before them if it has an
     /// optional folder, otherwise the one from before those if it includes
     /// a set, otherwise the one from before there were sets.
     pub fn saved_schema(&self) -> u32 {
-        if self.starting_files.is_some() {
+        if !self.synced.is_empty() {
             PROFILE_SCHEMA
+        } else if self.starting_files.is_some() {
+            SCHEMA_WITHOUT_SYNCED
         } else if self.folders.iter().any(|f| f.optional) {
             SCHEMA_WITHOUT_STARTING_FILES
         } else if self.includes.is_empty() {
@@ -347,6 +362,8 @@ struct ProfileFile {
     without: BTreeMap<String, BTreeSet<String>>,
     #[serde(default)]
     config: BTreeMap<Dest, Edits>,
+    #[serde(default)]
+    synced: Vec<SyncRule>,
     /// Schema 2's plugin load order.
     #[serde(default, rename = "plugin")]
     plugins: Vec<ListEntry>,
@@ -372,8 +389,10 @@ impl From<ProfileFile> for Profile {
             accepts: file.accepts,
             without: file.without,
             config: file.config,
+            synced: file.synced,
             personal_config: PersonalConfig::default(),
         };
+        crate::synced::tidy(&mut profile.synced);
         profile.group_folders();
         profile
     }

@@ -26,6 +26,11 @@
 //! - `config/<path>`: the settings changed in the config file deployed to
 //!   `<path>` (see [`Profile::config`]), so changes to different files
 //!   made at once all survive
+//! - `synced/<path>`: what's synced of the settings in the config file
+//!   deployed to `<path>` (see [`Profile::synced`]), as a list of its
+//!   rules without their `file`, so syncing different files made at once
+//!   all survive. Its own entry, so a change to what's synced and a change
+//!   to the file's settings made at once both survive too.
 //! - `accept/<source>:<id>`: the version requirements of that mod the
 //!   user has said are fine (see [`Profile::accepts`]), as a map of the
 //!   dependency's `source:id` to the requirement
@@ -77,6 +82,7 @@ use crate::lock::{LOCK_SCHEMA, LockedGame, LockedMod, Lockfile};
 use crate::profile::{
     Folder, LEGACY_PLUGINS, PROFILE_SCHEMA, Profile, ProfileMod, upgrade_plugins,
 };
+use crate::synced::{self, Spot, SyncRule};
 use crate::versions::Channel;
 use crate::{Error, Result, tr};
 
@@ -84,8 +90,13 @@ use crate::{Error, Result, tr};
 /// the plugin load order into extensions' state, which format 1 builds
 /// would lose. 3 added optional folders, which format 2 builds would
 /// publish as required ones; a profile with none is written as 2 (see
-/// [`format_of`]), so they still read the rest.
-pub const SYNC_FORMAT: u32 = 3;
+/// [`format_of`]), so they still read the rest. 4 added synced settings,
+/// which format 3 builds would let each person's own settings win over.
+pub const SYNC_FORMAT: u32 = 4;
+
+/// The format a profile with optional folders, but no synced settings, is
+/// written as.
+const FORMAT_WITHOUT_SYNCED: u32 = 3;
 
 /// The format a profile with no optional folders is written as.
 const FORMAT_WITHOUT_OPTIONAL: u32 = 2;
@@ -103,6 +114,7 @@ pub const LOCK: &str = "lock/";
 pub const LOCK_ENV: &str = "lock-env";
 pub const EXT: &str = "ext/";
 pub const CONFIG: &str = "config/";
+pub const SYNCED: &str = "synced/";
 pub const FOLDER: &str = "folder/";
 pub const ACCEPT: &str = "accept/";
 pub const WITHOUT: &str = "without/";
@@ -117,6 +129,16 @@ pub const REMOVED: &[u8] = b"null";
 #[derive(Serialize, Deserialize)]
 struct FormatEntry {
     format: u32,
+}
+
+/// One of a file's rules in a `synced/<path>` entry: a [`SyncRule`]
+/// without its file, which the key says.
+#[derive(Serialize, Deserialize)]
+struct SyncedEntry {
+    #[serde(flatten)]
+    at: Spot,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    except: Vec<Spot>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -184,6 +206,16 @@ pub fn to_entries(profile: &Profile, lock: Option<&Lockfile>) -> Entries {
     for (path, edits) in &profile.config {
         entries.insert(format!("{CONFIG}{path}"), json(edits));
     }
+    for (path, rules) in synced::by_file(&profile.synced) {
+        let rules: Vec<SyncedEntry> = rules
+            .into_iter()
+            .map(|r| SyncedEntry {
+                at: r.at,
+                except: r.except,
+            })
+            .collect();
+        entries.insert(format!("{SYNCED}{path}"), json(&rules));
+    }
     for (key, accepted) in &profile.accepts {
         entries.insert(format!("{ACCEPT}{key}"), json(accepted));
     }
@@ -219,6 +251,7 @@ pub fn from_entries(entries: &Entries) -> Result<Synced> {
     let mut locked: HashMap<String, LockedMod> = HashMap::new();
     let mut ext = BTreeMap::new();
     let mut config = BTreeMap::new();
+    let mut synced = Vec::new();
     let mut accepts = BTreeMap::new();
     let mut without = BTreeMap::new();
     let mut folders = Vec::new();
@@ -227,6 +260,17 @@ pub fn from_entries(entries: &Entries) -> Result<Synced> {
             // A path this build can't read is someone else's business.
             if let (Ok(path), Some(edits)) = (path.parse::<Dest>(), decode(entries, key)?) {
                 config.insert(path, edits);
+            }
+        } else if let Some(path) = key.strip_prefix(SYNCED) {
+            if let (Ok(path), Some(rules)) = (
+                path.parse::<Dest>(),
+                decode::<Vec<SyncedEntry>>(entries, key)?,
+            ) {
+                synced.extend(rules.into_iter().map(|r| SyncRule {
+                    file: path.clone(),
+                    at: r.at,
+                    except: r.except,
+                }));
             }
         } else if let Some(id) = key.strip_prefix(FOLDER) {
             // like config paths, an id this build can't read is skipped
@@ -291,8 +335,10 @@ pub fn from_entries(entries: &Entries) -> Result<Synced> {
         accepts,
         without,
         config,
+        synced,
         personal_config: Default::default(),
     };
+    synced::tidy(&mut profile.synced);
     // two machines' moves can leave a folder's mods apart
     profile.group_folders();
     // A lockfile with no mods still has its env (a Minecraft profile's
@@ -325,6 +371,7 @@ pub fn changes(base: &Entries, now: &Entries) -> Vec<(String, Vec<u8>)> {
                     || k.starts_with(LOCK)
                     || k.starts_with(EXT)
                     || k.starts_with(CONFIG)
+                    || k.starts_with(SYNCED)
                     || k.starts_with(FOLDER)
                     || k.starts_with(ACCEPT)
                     || k.starts_with(WITHOUT)
@@ -359,9 +406,12 @@ pub fn unlocked<'a>(profile: &'a Profile, lock: Option<&Lockfile>) -> Vec<&'a st
 /// it, so builds that would get it wrong refuse it, but the rest still
 /// read it.
 fn format_of(profile: &Profile) -> u32 {
-    match profile.folders.iter().any(|f| f.optional) {
-        true => SYNC_FORMAT,
-        false => FORMAT_WITHOUT_OPTIONAL,
+    if !profile.synced.is_empty() {
+        SYNC_FORMAT
+    } else if profile.folders.iter().any(|f| f.optional) {
+        FORMAT_WITHOUT_SYNCED
+    } else {
+        FORMAT_WITHOUT_OPTIONAL
     }
 }
 

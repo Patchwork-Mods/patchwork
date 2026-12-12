@@ -1698,6 +1698,14 @@ settings-connect-direct = Direct only
 settings-connect-direct-note = No relays. Computers behind some routers can't be reached.
 settings-connect-relay = Relay only
 settings-connect-relay-note = Others never see your IP address. Slower.
+settings-in-game = Settings changed in game
+settings-in-game-intro = When you change a shader's sliders or a mod's settings in game, in a synced profile. Settings you've put in a shared folder go back to it either way. Applies to every mod you haven't picked for on a profile's Sync tab.
+# What changed, for undo.
+settings-in-game-label = Where settings changed in game go
+settings-in-game-just-me = Just for me
+settings-in-game-just-me-note = Kept with your own settings, on your computers. No one else's game changes.
+settings-in-game-everyone = Everyone
+settings-in-game-everyone-note = Saved in the profile, so everyone it's shared with gets them.
 # A source's setting, for saying it was changed: "Saved the Nexus Mods API key".
 settings-source-setting-label = { $source } { LOWER($label) }
 # Under a setting, where its value came from: $var is an environment variable.
@@ -1937,6 +1945,106 @@ sync-summary =
        *[other] { $online } of { $count } connected now
     }
 sync-mode-change = Change
+# What's synced, on a synced profile's Sync tab: a row for each kind of
+# thing, and a column for each place it goes (everyone, or just the user).
+sync-what = What's synced
+sync-what-everyone =
+    { $following ->
+        [yes] Shared with you
+       *[other] Everyone
+    }
+sync-what-everyone-title =
+    { $following ->
+        [yes] What whoever shares the profile gives everyone who follows it
+       *[other] Goes to everyone the profile's synced with
+    }
+sync-what-mine = Just you
+sync-what-mine-title =
+    { $devices ->
+        [yes] Your own mods and settings, on your linked computers, not on anyone else's
+       *[other] Your own mods and settings, not on anyone else's. Link your computers to have them on all of them.
+    }
+sync-what-mods-row = Mods
+sync-what-mods-title = A mod's menu can keep it just for you, or share it with everyone
+sync-what-mods =
+    { $count ->
+        [one] { $count } mod
+       *[other] { $count } mods
+    }
+# $folder is an optional folder's name.
+sync-what-optional-row = { $folder } (optional)
+sync-what-optional-title = Everyone gets this folder's mods, and turns them on for themselves
+sync-what-optional-everyone =
+    { $count ->
+        [one] { $count } mod, off until turned on
+       *[other] { $count } mods, off until turned on
+    }
+sync-what-optional-on = You have it on
+sync-what-optional-off = You have it off
+sync-what-file-open = Open its settings
+# $sets lists shared folders by name.
+sync-what-file-sets = Some from { $sets }
+sync-what-starting-row = Starting files
+sync-what-starting-title = Files the profile started with, like a modpack's settings. What the game changes in them since stays on this computer.
+sync-what-starting-everyone = As the profile got them
+# Mods' settings, under What's synced: a row for each mod with config
+# files, saying how many settings are changed for everyone and just for
+# the user, and a switch for where its settings go.
+sync-settings = Mods' settings
+sync-settings-intro =
+    { $devices ->
+        [yes] Pick where each mod's settings go when you change them, in game or in their settings: to everyone, or just to you, on your computers.
+       *[other] Pick where each mod's settings go when you change them, in game or in their settings: to everyone, or just to you.
+    }
+sync-settings-intro-following = You follow this profile, so settings you change are always just yours. They win over what's shared with you.
+sync-settings-following-title = You follow this profile, so you can't change what everyone gets
+# For config files that no mod is known to be for.
+sync-settings-other = Other files
+sync-settings-unchanged = No changes
+# $everyone and $mine are how many settings are changed for everyone and
+# just for the user.
+sync-settings-counts =
+    { $mine ->
+        [0] { $everyone ->
+            [one] { $everyone } setting for everyone
+           *[other] { $everyone } settings for everyone
+        }
+       *[other] { $everyone ->
+            [0] { $mine ->
+                [one] { $mine } setting just yours
+               *[other] { $mine } settings just yours
+            }
+           *[other] { $everyone } for everyone, { $mine } just yours
+        }
+    }
+# How many config files a mod has, on the button that shows them.
+sync-settings-files =
+    { $count ->
+        [one] Show its { $count } file
+       *[other] Show its { $count } files
+    }
+sync-settings-everyone = Everyone
+sync-settings-just-me = Just you
+# $name is a mod's name, or a config file's.
+sync-settings-switch = Where { $name }'s settings go
+sync-settings-now-everyone = { $name }'s settings now go to everyone
+sync-settings-now-just-me = { $name }'s settings are now just yours
+# Asked when a mod's settings are switched to everyone while the user has
+# some of their own. $name is the mod's name.
+sync-share-title = Share your settings for { $name }?
+sync-share-detail =
+    { $count ->
+        [one] You have { $count } setting of your own for { $name }. Share it, so everyone gets it, or keep it just yours, where it still wins over everyone's for you.
+       *[other] You have { $count } settings of your own for { $name }. Share them, so everyone gets them, or keep them just yours, where they still win over everyone's for you.
+    }
+sync-share-keep = Keep mine
+sync-share-move = Share mine
+sync-in-game-just-me =
+    { $devices ->
+        [yes] For mods you haven't picked for, settings you change in game are kept just for you, on your computers.
+       *[other] For mods you haven't picked for, settings you change in game are kept just for you.
+    }
+sync-in-game-everyone = For mods you haven't picked for, settings you change in game go to everyone.
 sync-mode-any = Connects directly where it can, through a relay where it can't.
 sync-mode-direct = Connects directly only, never through a relay.
 sync-mode-relay = Connects through relays only, so others don't see your IP address.

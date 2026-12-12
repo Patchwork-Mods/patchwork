@@ -1,0 +1,309 @@
+# Syncing and sending mods' settings
+
+Status (2026-12-12): step 1 of the order of work is built (core rules,
+precedence, pinning, schema, CLI); the rest isn't.
+
+## The problem
+
+A synced profile has several controls for where a mod's settings go, and
+they overlap:
+
+1. The options dialog's **Save changes in** (`#options-save-to`,
+   `core::patchwork::config::SaveTo`): this profile (for everyone), each
+   shared folder the profile includes, or just you. It's picked per edit,
+   per file.
+2. The Sync tab's **Mods' settings**: an Everyone / Just you switch per
+   mod, which only says where settings changed *in game* go
+   (`Personal::sharing`, used by `read_back_config`). Switching it to
+   Everyone can ask to move your own settings over.
+3. A **global default** for in-game changes (`in-game-settings` in
+   `app.toml`, `personal::in_game`), for mods with no switch picked.
+4. **Following** a profile makes everything you change yours, so 1–3 mean
+   something different there.
+5. **Shared folders** carry settings too (a set's `config`), so they show
+   up in 1 as places to save.
+
+1 and 2 can disagree about the same file. And since the personal layer
+wins over the profile's settings, "everyone" never makes a setting match:
+anyone can still have their own. That's the opposite of what's needed for
+settings that change how the game plays.
+
+What people want to do is simpler:
+
+- **Keep a setting in sync**: "ProperSave's *Save on stage start* changes
+  the game, so everyone has it the same."
+- **Send settings once**: "I like this config, try it." The other person
+  gets them as their own, and nothing ties them to the sender afterwards.
+
+## The model
+
+Every setting is addressed as file → group → setting id, as the options
+form already does (`Field::id` in its group, in a `Dest`).
+
+### A setting's state: synced or yours
+
+On a synced profile, each setting is either:
+
+- **⟳ Synced**: everyone has the profile's value. Your own value for it
+  is ignored, and the row is read-only for whoever can't change the
+  profile (followers).
+- **● Yours** (the default): what you change is yours. It goes to your
+  personal layer and your linked computers, whether you change it in the
+  dialog or in game.
+
+So there's no longer a question of where an edit goes: it follows from
+the setting's state, which the row shows.
+
+Syncing can be set on a **setting**, a **group** or a **whole file**,
+with exceptions underneath ("ProperSave.cfg is synced, except
+*Auto-load*"). A mod's menu offers *Sync all its settings*, which adds a
+rule for each of its files. Rules over a group or file are kept as rules,
+not expanded into a setting each, so settings a mod update adds are
+covered, and the profile doesn't fill up with hundreds of entries.
+
+Not synced profiles have no states: everything you change is the
+profile's, as today, and nothing here is shown but the defaults and
+sending.
+
+### A setting's value: mod default → profile default → yours, synced over all
+
+| Layer | Example | Who it applies to |
+|---|---|---|
+| The mod's default | 12 | everyone, unless something below changes it |
+| The profile's default | 8 | everyone who hasn't changed it themselves |
+| Yours | 16 | you, on your computers |
+| Synced | the profile's value | everyone, over yours |
+
+- The **profile's default** is a value that keeps following the profile:
+  if whoever can change the profile makes it 6, everyone who hasn't set
+  their own gets 6, and those who have keep theirs. It's what the
+  profile's `config` is today, so nothing new is stored for it.
+- A **synced setting is a profile value that yours doesn't override.**
+  Its value is the same profile `config` entry; the rule only says the
+  personal layer is skipped for it. So syncing needs no second copy of
+  values, and *Change for everyone* on a synced setting and *Make this
+  the profile's default* on another both write the profile's `config`.
+- **Syncing pins a value.** Syncing a setting writes its current value
+  (yours, as you see it) into the profile's `config`, even when that's the
+  mod's default, so everyone ends up with what you saw. Syncing a group
+  or file pins every setting in it. A setting added later under a rule,
+  with no value pinned, is at the mod's default; where that isn't known
+  the Sync tab says so (see "Checking").
+- Your own values for synced settings are kept, not deleted, so they come
+  back if the setting stops being synced. The row says so.
+- **Shared folders**: settings in a set the profile includes for
+  everyone are under the profile's defaults, as now; a set in your
+  personal layer counts as yours. The dialog no longer offers a set as a
+  place to save. See open questions.
+
+### The mod's own default
+
+`Field::default` (core's options.rs) is the mod's default where the file
+says it: BepInEx configs (`# Default value:`), shader packs, and plain
+INI/JSON/TOML files only where a comment says `default:`. Most Minecraft
+mod configs say nothing.
+
+To cover more, patchwork keeps a copy of a config file the **first time
+it sees it**, before any edit of patchwork's or anyone's, in the store,
+keyed by the mod, its version and the file. Many mods write their config
+on first run with everything at its default, so that copy's values serve
+as defaults where the file names none. They might not be (the file could
+have been edited before patchwork saw it), so they're labelled "As the
+mod first wrote it", not "Mod default".
+
+## In the options dialog
+
+Each setting's row:
+
+```
+  Save on stage start     [✓]                     ⟳ Synced
+  Auto-load               [ ]                     ● Yours        ⋯
+  Max saves               [ 5     ]                              ⋯
+```
+
+- The **indicator** is the setting's state, when it isn't plain: ⟳ Synced
+  (click: who synced it, *Stop syncing*), ● Yours (you've changed it), or
+  nothing. An exception inside a synced file shows as ● Yours (not
+  synced). A synced setting this computer doesn't have right yet (changed
+  in game, not deployed) shows **⟳ ⚠ Out of sync**: "You have 10,
+  everyone has 5", with *Put it back* and *Change it for everyone*.
+- **⋯** on every row: *Keep in sync for everyone* / *Stop syncing*,
+  *Make this the profile's default*, *Send to…*, and Reset. It's drawn on
+  every row, not shown on hover: a whole column of icons would be noise in
+  a shader pack, and revealing things on hover with `opacity` is slow in
+  WebKitGTK (see CLAUDE.md's GUI performance notes).
+- **Reset** goes to the profile's default when there is one, and offers
+  the mod's too: *Reset to profile default (8)*, *Reset to mod default
+  (12)*.
+- The description panel says the defaults: "Mod default: 12 · Profile:
+  8", leaving out what isn't known.
+- A group's header and the file get a ⋯ too, for syncing or sending the
+  whole group or file.
+- The filter gets **All / Changed / Synced** chips. *Changed* compares
+  with the profile's default, or the mod's where there's none, so it
+  means what you've changed, not what the pack did.
+- **Save changes in** goes, and so does `SaveTo` in the GUI.
+
+A profile default that's the same as the mod's default does nothing, so
+it's dropped when saved.
+
+## Sending settings
+
+Sending one setting at a time is rare; sending three or four from a
+couple of files is the usual case. So sending collects them first:
+
+- *Send to…* on a row (or a group or file) adds it to a **send tray** at
+  the bottom of the dialog: "Sending 3 settings ▸ Send". The tray lasts
+  while you move between the mod's files, and between mods.
+- The mod's menu has **Send my settings**: the tray filled with every
+  setting of the mod's you've changed from its defaults (sending defaults
+  changes nothing). Each can be unticked.
+- **Send** offers everyone on the profile, one person on it, or *Copy as
+  code* for anyone else (another profile, or someone who isn't syncing).
+
+What's sent is data, not text: the game, each file's `Dest` and its
+settings as `Edits`, the mod and version they came from, who sent it and
+an optional note. As a code it's that, compressed and base64'd, with a
+prefix (`pw-settings:`), so pasting it anywhere in the window (or Add →
+Settings from a code) opens it.
+
+The recipient sees each setting with their value beside the sender's and
+ticks which to take. Taking them writes them as **theirs** (the personal
+layer, or the profile's own when it isn't synced), as one change they can
+undo. Settings that are synced on their profile are skipped with a note,
+and so are settings their version of the mod doesn't have.
+
+Over sync, a sent bundle is a one-time entry addressed to the person (or
+everyone), which each recipient removes once they've taken or dismissed
+it. It shows as an issue-style notice on the profile ("Alex sent you 4
+settings for Sodium": *Look* / *Dismiss*), and the daemon notifies once.
+
+A follower, who can't change what's synced, can use the same thing to
+**suggest** settings to whoever shares the profile, whose choices then
+include *Keep in sync for everyone*.
+
+## In game
+
+`read_back_config` takes up what the game changed in a config file. Now:
+
+- A change to a setting that's yours goes to the personal layer, always.
+  `Personal::sharing` and the global `in-game-settings` stop being read.
+- A change to a **synced** setting isn't taken up. The next deploy puts
+  the profile's value back. For someone who can change the profile, it's
+  an issue first ("You changed *Max saves* in game, but it's synced"),
+  with fixes *Change it for everyone* (a new `Fix::ShareSetting`) and *Put
+  it back* (`Fix::PutBack`, which redeploys the file).
+- For a follower it's put back, with a warning saying so.
+
+## The Sync tab
+
+**Mods' settings** becomes a read-out of what's synced, by mod:
+
+```
+ProperSave       whole file, except 1        ⟳
+Sodium           2 settings                  ⟳
+                 ⚠ 1 out of sync on this computer
+```
+
+Each row opens the mod's settings filtered to *Synced*. The per-mod
+Everyone / Just you switches, the share-your-settings question and the
+in-game line go.
+
+### Checking
+
+The read-out also lists what needs a look: synced settings the mod no
+longer has (renamed in an update), with *Stop syncing*, and settings
+under a rule with no pinned value whose mod default isn't known, with
+*Pin the value you have*.
+
+## Storage
+
+The profile's `config` stays as it is: its values are the profile's
+defaults, and the synced settings' values. Rules are a new table:
+
+```toml
+[[synced]]
+file = "BepInEx/config/ProperSave.cfg"   # a Dest, as config's keys
+except = [{ group = "Main", setting = "AutoLoad" }]
+
+[[synced]]
+file = "config/sodium-options.json"
+group = "quality"
+setting = "render_distance"               # no group: the whole file
+```
+
+A setting is synced when the most specific rule or exception that covers
+it says so. Files are matched ignoring case, as `same_dest` does.
+
+The profile is saved with a new schema only when it has `synced` rules,
+as sets do with `config`, so older builds (which would let personal values
+win over them) refuse it with an *update patchwork* blocker rather than
+playing with the wrong settings.
+
+The rules sync with the profile. Sent bundles over sync are their own
+entries, outside the profile's file.
+
+## Migration
+
+- The profile's `config` becomes the profile's defaults: no change in
+  data or in what anyone gets.
+- The personal layer's `config` becomes yours: no change.
+- `Personal::sharing` and `in-game-settings` are no longer read. They
+  only said where future in-game changes go; what they already put where
+  stays. `personal.toml` keeps reading `sharing` so a file with it still
+  opens; it's dropped when next saved.
+- Nothing becomes synced by itself: syncing is new, so a profile has no
+  rules until someone adds them.
+
+## Order of work
+
+1. ✅ **Core: rules and precedence.** Done: `crate::synced` (rules,
+   `sync`/`stop`, most specific wins, an exception on a tie),
+   `Profile::synced` (profile schema 7, sync entries `synced/<path>` at
+   format 4), `set::personal_config` leaving synced settings out of the
+   personal layer, `Patchwork::sync_settings` (pins, refuses unsynced
+   and followed profiles), `ConfigView::{synced, can_sync, settings}`,
+   in-game changes to synced settings dropped with a warning (step 3
+   adds the issue), and `patchwork settings FILE --sync [WHAT]` /
+   `--stop-syncing [WHAT]`. The CLI flags replace the planned
+   `patchwork config sync`, since `config` is sources' settings. Left
+   for step 2: `set_config` still saves an edit to a synced setting
+   wherever it's told (to the personal layer, it's kept but unused).
+2. **GUI: rows and the Sync tab.** The `synced` table, the precedence
+   (synced skips the personal layer), syncing pins values, schema. A
+   form's fields say their state and defaults. CLI: `patchwork config
+   sync <file> [group [setting]]`, `--stop`, `--except`. Tests for the
+   precedence with sets and the personal layer.
+2. **GUI: rows and the Sync tab.** The indicator, ⋯ menus on rows, groups
+   and files, the filter chips, the Sync tab read-out. Remove Save changes
+   in, the per-mod switches and the in-game default.
+3. **In game.** Changes to synced settings: the issue and its fixes for
+   those who can change the profile, put back for followers.
+4. **Profile defaults.** *Make this the profile's default*, Reset to
+   profile or mod default, *Changed* comparing with the defaults,
+   dropping defaults equal to the mod's.
+5. **Mods' defaults from first sight.** Keep the first copy of a config
+   file, and use it for defaults the file doesn't name.
+6. **Sending as a code.** The tray, Send my settings, the code, taking
+   them on the other side.
+7. **Sending over sync**, and followers' suggestions.
+
+## Decisions since
+
+- **Settings in shared folders** (decided 2026-12-12): a mod in a linked
+  folder offers *Use in every profile with <folder>* in its ⋯, an action
+  like the profile default.
+- **The uncommitted per-mod switches** (`Personal::sharing`, personal
+  schema 5, `in-game-settings`, `sync_overview.rs`) are reworked in
+  place in step 2: the overview's grouping of files by mod stays, the
+  switches and in-game default go.
+
+## Open questions
+
+- **A profile-wide state.** States could be inherited from the profile
+  (all settings synced by default, with some kept yours, for a
+  competitive pack). Left for later; the rules above can take a
+  profile-level rule without changing their format.
+- **Sent bundles over sync** (to decide at step 7): whether entries addressed to one person
+  should be kept from the others (they're in the same document), or
+  whether that doesn't matter for settings.

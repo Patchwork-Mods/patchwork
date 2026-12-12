@@ -376,3 +376,41 @@ pub async fn sync_set_connect(handle: AppHandle, connect: Connect) -> CmdResult<
     }
     Ok(())
 }
+
+/// What of profile `id` goes to everyone it's synced with, what only to
+/// the user's own computers, and where settings changed in game go.
+#[tauri::command]
+pub fn sync_overview(app: State<'_, App>, id: String) -> CmdResult<patchwork_core::SyncOverview> {
+    app.pw.sync_overview(&profile_ref(&id)?).map_err(msg)
+}
+
+/// Picks where settings changed in game in profile `id`'s config files
+/// `paths` go (a mod's, from the Sync tab), moving the user's own settings
+/// in them into the profile if `move_mine` and they're to go to everyone.
+#[tauri::command]
+pub fn set_settings_sharing(
+    app: State<'_, App>,
+    id: String,
+    paths: Vec<patchwork_core::deploy::Dest>,
+    to: patchwork_core::personal::InGame,
+    move_mine: bool,
+) -> CmdResult<()> {
+    app.pw
+        .set_settings_sharing(&profile_ref(&id)?, &paths, to, move_mine)
+        .map_err(msg)
+}
+
+/// Where settings changed in game go, for every synced profile.
+#[tauri::command]
+pub fn in_game_settings(app: State<'_, App>) -> patchwork_core::personal::InGame {
+    patchwork_core::personal::in_game(app.pw.paths())
+}
+
+/// Sets where settings changed in game go.
+#[tauri::command]
+pub fn set_in_game_settings(
+    app: State<'_, App>,
+    to: patchwork_core::personal::InGame,
+) -> CmdResult<()> {
+    patchwork_core::personal::set_in_game(app.pw.paths(), to).map_err(msg)
+}

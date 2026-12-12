@@ -186,7 +186,7 @@ pub fn save(paths: &Paths, language: Option<&str>) -> Result<()> {
 
 /// `<config>/app.toml`, the preferences every frontend and the daemon
 /// share.
-fn app_toml(paths: &Paths) -> std::path::PathBuf {
+pub(crate) fn app_toml(paths: &Paths) -> std::path::PathBuf {
     paths.config.join("app.toml")
 }
 

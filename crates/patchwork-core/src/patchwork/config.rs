@@ -22,11 +22,12 @@ use crate::event::Event;
 use crate::ext::Hook;
 use crate::game::GameDef;
 use crate::hash::ContentHash;
-use crate::options::{Answer, Form, GroupKind, Page};
-use crate::personal::{PERSONAL_NAME, Personal};
+use crate::options::{Answer, Form, GroupKind, Page, Value};
+use crate::personal::{InGame, PERSONAL_NAME, Personal};
 use crate::profile::{Include, Profile, ProfileRef};
 use crate::relpath::RelPath;
-use crate::set::{merge_config, own_config, sets_config};
+use crate::set::{merge_config, own_config, personal_config, sets_config};
+use crate::synced::{self, Spot, SyncRule};
 use crate::{Error, Result, fsutil, tr};
 
 /// A config file whose settings can be changed, from
@@ -105,6 +106,25 @@ pub struct SharedSetting {
     pub overridden: bool,
 }
 
+/// Where one setting of a config file stands, from
+/// [`ConfigView::settings`].
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingState {
+    pub group: String,
+    pub field: String,
+    /// Whether everyone has the profile's value for it (see
+    /// [`crate::synced`]).
+    pub synced: bool,
+    /// The profile's own value for it: the value everyone has if it's
+    /// synced, otherwise the profile's default, which everyone without a
+    /// value of their own has.
+    pub profile: Option<Value>,
+    /// The person's own value for it, from the personal layer or a set
+    /// included personally. Kept while it's synced, but not used.
+    pub yours: Option<Value>,
+}
+
 /// A config file's settings as a frontend shows them, from
 /// [`Patchwork::config_form`].
 #[derive(Debug, Clone, Serialize)]
@@ -127,6 +147,15 @@ pub struct ConfigView {
     pub save_to: SaveTo,
     /// The settings that come from the sets.
     pub shared: Vec<SharedSetting>,
+    /// What the profile syncs of the file: its rules for it (see
+    /// [`crate::synced`]).
+    pub synced: Vec<SyncRule>,
+    /// Whether settings can be synced or stop being synced here: the
+    /// profile's synced, and not only followed here.
+    pub can_sync: bool,
+    /// The settings that are synced, or that the profile or the person
+    /// has a value of their own for, and which.
+    pub settings: Vec<SettingState>,
     /// One page of groups of fields. Its `answers` are only the settings
     /// that are changed.
     pub form: Form,
@@ -255,7 +284,14 @@ impl Patchwork {
         let game = &registry.game(&loaded.game)?.value;
         let setup = self.config_setup(game)?;
         let (path, format, base, contents) = self.config_contents(&loaded, &setup, path)?;
-        let save_to = default_save_to(&loaded, &path, Some(&base), contents.title.as_deref());
+        let just_me = self.sharing(profile)?.saved_just_mine(&path);
+        let save_to = default_save_to(
+            &loaded,
+            &path,
+            Some(&base),
+            contents.title.as_deref(),
+            just_me,
+        );
         let saved = edits_for(&loaded, &path).cloned();
         let wanted = match answers {
             Some(answers) => edits_of(answers),
@@ -290,7 +326,8 @@ impl Patchwork {
         let changed = kept.values().map(BTreeMap::len).sum::<usize>();
         let own = own_config(&loaded);
         let own = edits_in(&own, &path);
-        let personal = sets_config(&loaded, true);
+        let all_personal = sets_config(&loaded, true);
+        let personal = personal_config(&loaded);
         let has = |edits: Option<&Edits>, group: &str, field: &str| {
             edits.is_some_and(|o| o.get(group).is_some_and(|v| v.contains_key(field)))
         };
@@ -301,6 +338,12 @@ impl Patchwork {
             };
             for (group, values) in edits_in(&linked.config, &path).into_iter().flatten() {
                 for field in values.keys() {
+                    // a person's own value for a synced setting isn't used
+                    if include.personal
+                        && synced::is_setting_synced(&loaded.synced, &path, group, field)
+                    {
+                        continue;
+                    }
                     // a later set's wins
                     shared.retain(|s: &SharedSetting| !(s.group == *group && s.field == *field));
                     shared.push(SharedSetting {
@@ -315,15 +358,42 @@ impl Patchwork {
                 }
             }
         }
+        let mut settings: Vec<SettingState> = Vec::new();
+        for (group, values) in own.into_iter().flatten() {
+            for (field, value) in values {
+                setting_state(&mut settings, &loaded.synced, &path, group, field).profile =
+                    Some(value.clone());
+            }
+        }
+        for (group, values) in edits_in(&all_personal, &path).into_iter().flatten() {
+            for (field, value) in values {
+                setting_state(&mut settings, &loaded.synced, &path, group, field).yours =
+                    Some(value.clone());
+            }
+        }
+        // and synced settings nobody's pinned a value for
+        for group in &groups {
+            if let GroupKind::Fields { fields } = &group.kind {
+                for field in fields {
+                    if synced::is_setting_synced(&loaded.synced, &path, &group.id, &field.id) {
+                        setting_state(&mut settings, &loaded.synced, &path, &group.id, &field.id);
+                    }
+                }
+            }
+        }
+        let synced_profile = self.is_synced(profile);
         Ok(ConfigView {
             path: path.clone(),
             format,
             from: base.from,
             saved: saved.is_some(),
             own: own.is_some(),
-            sets: config_sets(&loaded, &path, self.is_synced(profile)),
+            sets: config_sets(&loaded, &path, synced_profile),
             save_to,
             shared,
+            synced: synced::rules_for(&loaded.synced, &path).cloned().collect(),
+            can_sync: synced_profile && !self.is_followed(profile)?,
+            settings,
             form: Form {
                 title: contents.title.unwrap_or_else(|| file_name.to_owned()),
                 pages: vec![Page {
@@ -380,10 +450,17 @@ impl Patchwork {
                     .config_setup(game)
                     .and_then(|setup| self.config_contents(&loaded, &setup, path))
                     .map(|(path, _, base, contents)| {
-                        default_save_to(&loaded, &path, Some(&base), contents.title.as_deref())
+                        // where they are, not where new ones go
+                        default_save_to(
+                            &loaded,
+                            &path,
+                            Some(&base),
+                            contents.title.as_deref(),
+                            false,
+                        )
                     })
                     // one that isn't there
-                    .unwrap_or_else(|_| default_save_to(&loaded, path, None, None)),
+                    .unwrap_or_else(|_| default_save_to(&loaded, path, None, None, false)),
             };
             match to {
                 SaveTo::Profile => {
@@ -414,9 +491,23 @@ impl Patchwork {
         if !problems.is_empty() {
             return Err(Error::invalid(problems.join("; ")));
         }
-        let to = to.unwrap_or_else(|| {
-            default_save_to(&loaded, &path, Some(&base), contents.title.as_deref())
-        });
+        let to = match to {
+            Some(to) => to,
+            None => {
+                let just_me = self.sharing(profile)?.saved_just_mine(&path);
+                let to = default_save_to(
+                    &loaded,
+                    &path,
+                    Some(&base),
+                    contents.title.as_deref(),
+                    just_me,
+                );
+                if to == SaveTo::Set(loaded.id) && loaded.personal().is_none() {
+                    loaded.includes.push(personal_include(&loaded));
+                }
+                to
+            }
+        };
         let personal = match to {
             SaveTo::Set(id) => is_personal(&loaded, id),
             SaveTo::Profile => false,
@@ -441,7 +532,7 @@ impl Patchwork {
         // value, so anywhere else keeps what it had.
         let cover = match personal {
             true => Edits::new(),
-            false => edits_in(&sets_config(&loaded, true), &path)
+            false => edits_in(&personal_config(&loaded), &path)
                 .cloned()
                 .unwrap_or_default(),
         };
@@ -481,9 +572,101 @@ impl Patchwork {
         self.save_profile(profile, &loaded)
     }
 
+    /// Makes everything at `at` in the config file deployed to `path`
+    /// synced for everyone `profile` is synced with (`sync`), or stops
+    /// that (see [`crate::synced`]).
+    ///
+    /// Syncing pins what's synced: each of its settings gets the value
+    /// it has here now (the person's own, if they have one) as the
+    /// profile's, even where that's what the file has anyway, so everyone
+    /// ends up with what was seen. Stopping leaves the profile's values as
+    /// its defaults, and the person's own (kept all along) are used again.
+    pub fn sync_settings(
+        &self,
+        profile: &ProfileRef,
+        path: &Dest,
+        at: &Spot,
+        sync: bool,
+    ) -> Result<()> {
+        self.read_back_for(profile)?;
+        let mut loaded = self.load_profile(profile)?;
+        if !self.is_synced(profile) {
+            return Err(Error::invalid(tr!(
+                "config-sync-not-synced",
+                profile = loaded.label()
+            )));
+        }
+        if self.is_followed(profile)? {
+            return Err(Error::invalid(tr!(
+                "config-sync-followed",
+                profile = loaded.label()
+            )));
+        }
+        if !sync {
+            // whether the file's there or not
+            let file = synced::rules_for(&loaded.synced, path)
+                .next()
+                .map_or_else(|| path.clone(), |r| r.file.clone());
+            let own = own_config(&loaded);
+            synced::stop(&mut loaded.synced, &file, at);
+            merge_config(&mut loaded, &own);
+            return self.save_profile(profile, &loaded);
+        }
+        let registry = self.registry();
+        let game = &registry.game(&loaded.game)?.value;
+        let setup = self.config_setup(game)?;
+        let (path, _, _, contents) = self.config_contents(&loaded, &setup, path)?;
+        let mut seen = FileEdits::from([(path.clone(), contents.values())]);
+        overlay(
+            &mut seen,
+            &FileEdits::from([(
+                path.clone(),
+                edits_in(&loaded.config, &path).cloned().unwrap_or_default(),
+            )]),
+        );
+        let seen = seen.remove(&path).unwrap_or_default();
+        if let Some(group) = &at.group {
+            let Some(values) = seen.get(group) else {
+                return Err(Error::invalid(tr!(
+                    "config-no-such-group",
+                    path = path.to_string(),
+                    group = group.as_str()
+                )));
+            };
+            if let Some(setting) = &at.setting
+                && !values.contains_key(setting)
+            {
+                return Err(Error::invalid(tr!(
+                    "config-no-such-setting",
+                    path = path.to_string(),
+                    group = group.as_str(),
+                    setting = setting.as_str()
+                )));
+            }
+        }
+        let mut pinned = Edits::new();
+        for (group, values) in seen {
+            for (id, value) in values {
+                if at.covers(&Spot::setting(group.clone(), id.clone())) {
+                    pinned.entry(group.clone()).or_default().insert(id, value);
+                }
+            }
+        }
+        let (pinned, _) = checked_edits(&contents, &pinned);
+        let mut own = own_config(&loaded);
+        add_edits(&mut own, &path, pinned);
+        // a rule for the file as it's spelled here, unless it has some
+        let file = synced::rules_for(&loaded.synced, &path)
+            .next()
+            .map_or_else(|| path.clone(), |r| r.file.clone());
+        synced::sync(&mut loaded.synced, &file, at);
+        merge_config(&mut loaded, &own);
+        self.save_profile(profile, &loaded)
+    }
+
     /// The set `id`, if `loaded` includes it, or its personal layer
     /// (which may have nothing in it yet).
-    fn included_set(&self, loaded: &Profile, id: Uuid) -> Result<crate::set::Set> {
+    pub(super) fn included_set(&self, loaded: &Profile, id: Uuid) -> Result<crate::set::Set> {
         if id == loaded.id {
             if loaded.personal().is_none() {
                 return Err(not_synced(loaded));
@@ -529,6 +712,7 @@ impl Patchwork {
                 .map(|(dst, f)| (dst, f.src.as_path(), f.mod_name.as_str())),
         );
         let snapshots = self.paths.generated().join(target.key()).join("config");
+        let sharing = self.sharing(&profile)?;
         let warn = |message: String| self.reporter.report(Event::Warning(message));
         let mut changed_profile = false;
         let mut changed_state = false;
@@ -561,6 +745,19 @@ impl Patchwork {
                     continue;
                 }
             };
+            let synced_changes = synced::filter_file(&loaded.synced, dest, &changes, true);
+            let changes = match synced_changes.is_empty() {
+                true => changes,
+                false => {
+                    let count: usize = synced_changes.values().map(BTreeMap::len).sum();
+                    warn(tr!(
+                        "config-synced-in-game",
+                        count = count,
+                        path = dest.to_string()
+                    ));
+                    synced::filter_file(&loaded.synced, dest, &changes, false)
+                }
+            };
             if !changes.is_empty() {
                 // what the personal layer gives goes back to it, since
                 // it'd win over the profile's own anyway
@@ -572,7 +769,29 @@ impl Patchwork {
                         changed_profile = true;
                     }
                 }
-                if !own.is_empty() {
+                if !own.is_empty() && sharing.of(dest) == InGame::JustMe {
+                    // the person's own, unless they've said in-game
+                    // changes to this file (or every one) are for
+                    // everyone; the profile's own that they come to hide
+                    // stay its own
+                    let profiles_own = own_config(&loaded);
+                    if loaded.personal().is_none() {
+                        loaded.includes.push(personal_include(&loaded));
+                    }
+                    let mut set = self.included_set(&loaded, loaded.id)?;
+                    add_edits(&mut set.config, dest, own);
+                    self.save_set_config(&set)?;
+                    if let Some(linked) = loaded
+                        .includes
+                        .iter_mut()
+                        .find(|i| i.set == set.id)
+                        .and_then(|i| i.linked.as_mut())
+                    {
+                        linked.config = set.config;
+                    }
+                    merge_config(&mut loaded, &profiles_own);
+                    changed_profile = true;
+                } else if !own.is_empty() {
                     add_edits(&mut loaded.config, dest, own);
                     changed_profile = true;
                 }
@@ -1091,13 +1310,16 @@ fn config_sets(loaded: &Profile, path: &Dest, synced: bool) -> Vec<ConfigSet> {
 /// whose linked folder its mod is in (the one whose copy it is, or that
 /// it's named like), as editing the folder's mods changes the set, or
 /// the personal layer if the mod's in that. Otherwise the personal layer
-/// (or a set included personally) if it changes the file's settings now,
-/// or the profile, unless only a shared set does.
+/// (or a set included personally) if it changes the file's settings now
+/// or the file's are to be the person's own (`just_me`, see
+/// `Sharing::saved_just_mine`), or the
+/// profile, unless only a shared set does.
 fn default_save_to(
     loaded: &Profile,
     path: &Dest,
     base: Option<&Base>,
     title: Option<&str>,
+    just_me: bool,
 ) -> SaveTo {
     let owner = base
         .and_then(Base::owner)
@@ -1122,6 +1344,11 @@ fn default_save_to(
     if let Some(to) = last(true) {
         return to;
     }
+    // the person's own, if they've said this file's are (or only
+    // follow the profile)
+    if just_me {
+        return SaveTo::Set(loaded.id);
+    }
     if edits_in(&own_config(loaded), path).is_none()
         && let Some(to) = last(false)
     {
@@ -1136,7 +1363,7 @@ fn default_save_to(
 /// `com.author.name`), or its title. A mod goes by its name or the last
 /// `-`-separated part of its id (for a Thunderstore-style `Author-Name`).
 /// Names under three letters are too likely to match by chance.
-fn owner_by_name(profile: &Profile, path: &Dest, title: Option<&str>) -> Option<String> {
+pub(super) fn owner_by_name(profile: &Profile, path: &Dest, title: Option<&str>) -> Option<String> {
     fn key(s: &str) -> Option<String> {
         let key: String = s
             .chars()
@@ -1200,7 +1427,7 @@ fn split_personal(loaded: &Profile, path: &Dest, changes: Edits) -> (Vec<(Uuid, 
 }
 
 /// Adds `changes` to what `config` changes in the file at `path`.
-fn add_edits(config: &mut FileEdits, path: &Dest, changes: Edits) {
+pub(super) fn add_edits(config: &mut FileEdits, path: &Dest, changes: Edits) {
     let key = config
         .keys()
         .find(|p| same_dest(p, path))
@@ -1247,6 +1474,34 @@ fn in_order(loaded: &Profile) -> impl Iterator<Item = &Include> {
 
 fn not_synced(loaded: &Profile) -> Error {
     Error::invalid(tr!("config-not-synced", profile = loaded.label()))
+}
+
+/// The state of the setting `field` in `group` in `settings`, added if
+/// it's not there yet.
+fn setting_state<'a>(
+    settings: &'a mut Vec<SettingState>,
+    rules: &[SyncRule],
+    path: &Dest,
+    group: &str,
+    field: &str,
+) -> &'a mut SettingState {
+    let at = match settings
+        .iter()
+        .position(|s| s.group == group && s.field == field)
+    {
+        Some(at) => at,
+        None => {
+            settings.push(SettingState {
+                group: group.to_owned(),
+                field: field.to_owned(),
+                synced: synced::is_setting_synced(rules, path, group, field),
+                profile: None,
+                yours: None,
+            });
+            settings.len() - 1
+        }
+    };
+    &mut settings[at]
 }
 
 /// `answers`' values as edits; their picks mean nothing for config files.

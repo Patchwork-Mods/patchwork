@@ -4978,6 +4978,7 @@ mod running;
 mod sets;
 mod starting;
 mod sync;
+mod sync_overview;
 mod synced_sets;
 
 pub use capture::{Captured, ToolRan};
@@ -4995,6 +4996,7 @@ pub use relocate::{DataMove, Movable, MoveProgress};
 pub use running::{GameStatus, GameStopped, LaunchedAt};
 pub use starting::StartingFiles;
 pub use sync::{Applied as SyncApplied, ProfileChange};
+pub use sync_overview::{ModSettings, OptionalFolder, SyncOverview, SyncedSettings};
 
 /// What to call `resolved` when its own name is taken: its name with its
 /// file's after it, without the archive's extension, like

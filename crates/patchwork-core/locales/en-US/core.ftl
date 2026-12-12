@@ -528,6 +528,14 @@ config-missing = { $path } isn't there; if the game makes it, start the game onc
 config-beside-off = { $path } is for something none of the profile's enabled mods deploy
 config-cant-start-path = { $path } isn't there yet and `{ $format }` files can't be started empty
 config-not-synced = { $profile } isn't synced, so it has no personal settings; its own are only on this computer already
+config-sync-not-synced = { $profile } isn't synced, so there's nobody to keep its settings in sync with
+config-sync-followed = you follow { $profile }, so only whoever shares it can change which of its settings are synced
+config-no-such-group = { $path } has no group `{ $group }`
+config-no-such-setting = { $path } has no setting `{ $setting }` in `{ $group }`
+config-synced-in-game = { $count ->
+    [one] a setting changed in game in { $path } is synced, so it'll go back to the profile's value when it's next deployed
+   *[other] { $count } settings changed in game in { $path } are synced, so they'll go back to the profile's values when it's next deployed
+}
 
 ## Moving patchwork's folders (relocate.rs). $what is which: patchwork's
 ## data folder (data), or the folder of mods' files (store).

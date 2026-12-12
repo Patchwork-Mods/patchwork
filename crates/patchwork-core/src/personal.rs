@@ -53,6 +53,15 @@
 //! disabled = ["Shaders"]   # its mods the person still has off
 //! ```
 //!
+//! With schema 5, it keeps where settings changed in game go for
+//! particular config files, when the person has picked that for a mod
+//! (see [`Personal::sharing`]); the rest go by [`in_game`]:
+//!
+//! ```toml
+//! [sharing]
+//! "BepInEx/config/fast.cfg" = "everyone"
+//! ```
+//!
 //! Loading a profile includes it, so its mods show as a linked folder,
 //! "Personal", and everything that reads a profile sees them. Syncing
 //! leaves it out ([`without`]), and so does what's synced of the lockfile:
@@ -60,21 +69,26 @@
 //! `personal.lock` beside it ([`split_lock`]), and locked on top of the
 //! shared one without changing it.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::config::{FileEdits, overlay};
+use crate::config::{FileEdits, overlay, same_dest};
+use crate::deploy::Dest;
 use crate::lock::{LockedMod, Lockfile, mod_key};
 use crate::profile::{Include, Profile, ProfileMod};
 use crate::set::{Set, merge_config, own_config};
 
 /// The newest schema of `personal.toml` this build reads. Schema 2 added
-/// `include`, 3 `config` and 4 `optional`; a layer is saved as the oldest
+/// `include`, 3 `config`, 4 `optional` and 5 `sharing`; a layer is saved as the oldest
 /// that has everything in it (see [`Personal::saved_schema`]), so builds
 /// that would drop them don't open ones that do.
-pub const PERSONAL_SCHEMA: u32 = 4;
+pub const PERSONAL_SCHEMA: u32 = 5;
+
+/// The schema a personal layer that picks where no file's settings go,
+/// but opts into optional folders, is saved as.
+const SCHEMA_WITHOUT_SHARING: u32 = 4;
 
 /// The schema a personal layer that opts into no optional folders, but
 /// changes settings, is saved as.
@@ -89,6 +103,46 @@ const SCHEMA_WITHOUT_INCLUDES: u32 = 1;
 
 /// What the personal layer's linked folder is called.
 pub const PERSONAL_NAME: &str = "Personal";
+
+/// Where settings the game changes in a synced profile's config files (a
+/// shader pack's sliders, a mod's in-game menu) are kept when they're read
+/// back: `in-game-settings` in `<config>/app.toml`, for every profile.
+/// Those a set changes go back to it either way; this is for the rest.
+/// Profiles that aren't synced have nowhere personal to keep them, so
+/// theirs are always the profile's.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum InGame {
+    /// In the personal layer, so they're only on this person's computers.
+    #[default]
+    JustMe,
+    /// In the profile, for everyone it's synced with.
+    Everyone,
+}
+
+const IN_GAME_KEY: &str = "in-game-settings";
+
+/// Where settings changed in game go, as picked in `<config>/app.toml`.
+/// Anything it can't read is the default.
+pub fn in_game(paths: &crate::paths::Paths) -> InGame {
+    let file: Option<toml::Table> =
+        crate::fsutil::read_toml(&crate::i18n::app_toml(paths)).unwrap_or_default();
+    file.and_then(|mut f| f.remove(IN_GAME_KEY))
+        .and_then(|v| v.try_into().ok())
+        .unwrap_or_default()
+}
+
+/// Saves where settings changed in game go in `<config>/app.toml`,
+/// keeping anything else that's there.
+pub fn set_in_game(paths: &crate::paths::Paths, to: InGame) -> crate::Result<()> {
+    let path = crate::i18n::app_toml(paths);
+    let mut file: toml::Table = crate::fsutil::read_toml(&path)?.unwrap_or_default();
+    match to {
+        InGame::JustMe => file.remove(IN_GAME_KEY),
+        InGame::Everyone => file.insert(IN_GAME_KEY.into(), "everyone".into()),
+    };
+    crate::fsutil::write_toml(&path, &file)
+}
 
 /// A profile's personal layer, as kept in `personal.toml`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -118,6 +172,11 @@ pub struct Personal {
     /// The profile's optional folders the person has opted into.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub optional: Vec<OptIn>,
+    /// Where settings changed in game go for config files the person has
+    /// picked that for (by mod, in the window), over [`in_game`]. Keyed
+    /// as [`FileEdits`] are; see [`Personal::sharing_of`].
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub sharing: BTreeMap<Dest, InGame>,
 }
 
 /// A person's opting into one of a synced profile's optional folders (see
@@ -145,13 +204,33 @@ impl Personal {
             mods: Vec::new(),
             config: FileEdits::new(),
             optional: Vec::new(),
+            sharing: BTreeMap::new(),
         }
     }
 
+    /// Where the person picked settings changed in game in the config file
+    /// deployed to `path` go, if they have.
+    pub fn sharing_of(&self, path: &Dest) -> Option<InGame> {
+        self.sharing
+            .iter()
+            .find(|(p, _)| same_dest(p, path))
+            .map(|(_, to)| *to)
+    }
+
+    /// Picks where settings changed in game in `path` go.
+    pub fn set_sharing(&mut self, path: &Dest, to: InGame) {
+        self.sharing.retain(|p, _| !same_dest(p, path));
+        self.sharing.insert(path.clone(), to);
+    }
+
     /// Whether there's nothing in the profile `id`'s layer: no mods or
-    /// settings of its own, no sets, and no optional folders opted into.
+    /// settings of its own, no sets, no optional folders opted into and
+    /// nothing picked about where settings go.
     pub fn is_empty(&self, id: Uuid) -> bool {
-        !self.has_own() && self.includes.iter().all(|i| i.set == id) && self.optional.is_empty()
+        !self.has_own()
+            && self.includes.iter().all(|i| i.set == id)
+            && self.optional.is_empty()
+            && self.sharing.is_empty()
     }
 
     /// Whether it has mods or settings of its own, so it's included
@@ -161,12 +240,15 @@ impl Personal {
     }
 
     /// The oldest schema that has everything in it: [`PERSONAL_SCHEMA`] if
-    /// it opts into optional folders, otherwise the one from before it
+    /// it picks where some file's settings go, the one from before it could
+    /// if it opts into optional folders, otherwise the one from before it
     /// could if it changes settings, or from before it could, or from
     /// before it could include sets if it includes none.
     pub fn saved_schema(&self) -> u32 {
-        if !self.optional.is_empty() {
+        if !self.sharing.is_empty() {
             PERSONAL_SCHEMA
+        } else if !self.optional.is_empty() {
+            SCHEMA_WITHOUT_SHARING
         } else if !self.config.is_empty() {
             SCHEMA_WITHOUT_OPTIONAL
         } else if !self.includes.is_empty() {
@@ -284,6 +366,11 @@ impl Layer {
         for opt_in in ours.personal.optional {
             if !personal.optional.iter().any(|o| o.folder == opt_in.folder) {
                 personal.optional.push(opt_in);
+            }
+        }
+        for (path, to) in ours.personal.sharing {
+            if personal.sharing_of(&path).is_none() {
+                personal.sharing.insert(path, to);
             }
         }
         // theirs win where both change a setting
@@ -560,7 +647,7 @@ mod tests {
             disabled: Vec::new(),
         });
         assert!(!personal.is_empty(id));
-        assert_eq!(personal.saved_schema(), PERSONAL_SCHEMA);
+        assert_eq!(personal.saved_schema(), SCHEMA_WITHOUT_SHARING);
         // they don't make the layer a folder of its own
         assert!(personal.includes(id).is_empty());
 
@@ -589,6 +676,46 @@ mod tests {
         let merged = Layer::merge(theirs, ours).personal.optional;
         assert_eq!(merged.len(), 2);
         assert_eq!(merged[0].disabled, ["a"]);
+    }
+
+    #[test]
+    fn where_files_settings_go_is_kept_with_a_schema_that_has_it() {
+        let id = Uuid::new_v4();
+        let path: Dest = "config:BepInEx/config/Fast.cfg".parse().unwrap();
+        let same: Dest = "config:bepinex/config/fast.cfg".parse().unwrap();
+        let mut personal = Personal::new("g");
+        personal.set_sharing(&path, InGame::Everyone);
+        assert!(!personal.is_empty(id));
+        assert!(personal.includes(id).is_empty());
+        assert_eq!(personal.saved_schema(), PERSONAL_SCHEMA);
+        // matched as config files are, ignoring case
+        assert_eq!(personal.sharing_of(&same), Some(InGame::Everyone));
+        personal.set_sharing(&same, InGame::JustMe);
+        assert_eq!(personal.sharing.len(), 1);
+        assert_eq!(personal.sharing_of(&path), Some(InGame::JustMe));
+
+        // and it reads back as it was saved
+        let text = toml::to_string(&personal).unwrap();
+        assert_eq!(toml::from_str::<Personal>(&text).unwrap(), personal);
+
+        // theirs win where both computers picked
+        let other: Dest = "config:BepInEx/config/Slow.cfg".parse().unwrap();
+        let layer = |picks: &[(&Dest, InGame)]| {
+            let mut personal = Personal::new("g");
+            for (path, to) in picks {
+                personal.set_sharing(path, *to);
+            }
+            Layer {
+                personal,
+                locked: Vec::new(),
+            }
+        };
+        let theirs = layer(&[(&path, InGame::Everyone)]);
+        let ours = layer(&[(&same, InGame::JustMe), (&other, InGame::Everyone)]);
+        let merged = Layer::merge(theirs, ours).personal;
+        assert_eq!(merged.sharing.len(), 2);
+        assert_eq!(merged.sharing_of(&path), Some(InGame::Everyone));
+        assert_eq!(merged.sharing_of(&other), Some(InGame::Everyone));
     }
 
     #[test]

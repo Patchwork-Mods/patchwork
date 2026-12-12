@@ -5467,9 +5467,172 @@ async fn shared_folders_carry_their_mods_config_edits() {
 }
 
 #[tokio::test]
+async fn synced_settings_are_the_profiles_over_each_persons_own() {
+    use crate::deploy::Dest;
+    use crate::options::{Answer, Value};
+    use crate::synced::{Spot, SyncRule};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let packed = tmp.path().join("mods/Fast");
+    fs::create_dir_all(packed.join("config")).unwrap();
+    fs::write(
+        packed.join("config/fast.cfg"),
+        "[speed]\nlevel = 1\nmax = 1\n",
+    )
+    .unwrap();
+    let pw = Patchwork::builder(Paths::rooted(&tmp.path().join("pw")))
+        .source(LocalFiles)
+        .deployer(AsPacked)
+        .extension(KeyValuesExtension)
+        .open()
+        .unwrap();
+    let mut def = new_game("my-game", "as-packed");
+    def.config = vec![toml::from_str("files = \"config/**/*.cfg\"\nformat = \"test.kv\"").unwrap()];
+    pw.add_game(def).unwrap();
+    let game = tmp.path().join("game");
+    fs::create_dir_all(&game).unwrap();
+    pw.set_game_path("my-game", &game).unwrap();
+    let game = game.canonicalize().unwrap();
+    let fast: Dest = "config/fast.cfg".parse().unwrap();
+    let speed = |level: i64, max: i64| {
+        vec![Answer::values(
+            "speed",
+            BTreeMap::from([
+                ("level".to_owned(), Value::Int(level)),
+                ("max".to_owned(), Value::Int(max)),
+            ]),
+        )]
+    };
+    let shown = |p: &ProfileRef| {
+        let view = pw.config_form(p, &fast, None).unwrap();
+        let fields = view.form.pages[0].groups[0].fields();
+        let n = |i: usize| match fields[i].value {
+            Value::Int(n) => n,
+            ref other => panic!("{other:?}"),
+        };
+        (n(0), n(1))
+    };
+    let level = Spot::setting("speed", "level");
+    let a = pw.create_profile("my-game", "a").unwrap();
+    pw.add_mod(&a, local_spec(&packed), None, true)
+        .await
+        .unwrap();
+    pw.lock(&a, false).await.unwrap();
+    pw.set_config(&a, &fast, Some(&speed(4, 1)), None).unwrap();
+    // only a synced profile can sync settings
+    assert!(pw.sync_settings(&a, &fast, &level, true).is_err());
+    assert!(!pw.config_form(&a, &fast, None).unwrap().can_sync);
+
+    pw.start_sync(&a).unwrap();
+    let mine = SaveTo::Set(a.uuid);
+    pw.set_config(&a, &fast, Some(&speed(9, 2)), Some(mine))
+        .unwrap();
+    assert_eq!(shown(&a), (9, 2));
+    let view = pw.config_form(&a, &fast, None).unwrap();
+    assert!(view.can_sync && view.synced.is_empty());
+
+    // syncing pins the value seen here, the person's own, as the
+    // profile's, and a new schema keeps older builds from letting the
+    // person's own win over it
+    let bad = Spot::setting("speed", "nope");
+    assert!(pw.sync_settings(&a, &fast, &bad, true).is_err());
+    pw.sync_settings(&a, &fast, &level, true).unwrap();
+    assert_eq!(shown(&a), (9, 2));
+    let stored = fs::read_to_string(pw.profile_file(&a)).unwrap();
+    assert!(
+        stored.contains("schema = 7")
+            && stored.contains("[[synced]]")
+            && stored.contains("level = 9"),
+        "{stored}"
+    );
+    let view = pw.config_form(&a, &fast, None).unwrap();
+    assert_eq!(view.synced, [SyncRule::new(fast.clone(), level.clone())]);
+    let state = |view: &crate::ConfigView, field: &str| {
+        view.settings
+            .iter()
+            .find(|s| s.field == field)
+            .cloned()
+            .unwrap()
+    };
+    let now = state(&view, "level");
+    assert!(now.synced);
+    assert_eq!(
+        (now.profile, now.yours),
+        (Some(Value::Int(9)), Some(Value::Int(9)))
+    );
+    let max = state(&view, "max");
+    assert!(!max.synced);
+    assert_eq!(max.yours, Some(Value::Int(2)));
+    assert!(!view.shared.iter().any(|s| s.field == "level"));
+
+    // the person's own value for it is kept, but not used
+    pw.set_config(&a, &fast, Some(&speed(6, 2)), Some(mine))
+        .unwrap();
+    assert_eq!(shown(&a), (9, 2));
+    let layer = pw.personal_layer(&a).unwrap().unwrap();
+    assert_eq!(
+        layer.personal.config[&fast]["speed"]["level"],
+        Value::Int(6)
+    );
+    // and what's published has the rule and the value
+    let loaded = pw.load_profile(&a).unwrap();
+    let shared = crate::personal::without(&loaded);
+    assert_eq!(shared.config[&fast]["speed"]["level"], Value::Int(9));
+    let entries = crate::sync::to_entries(&shared, None);
+    assert!(entries.keys().any(|k| k.starts_with(crate::sync::SYNCED)));
+    let back = crate::sync::from_entries(&entries).unwrap().profile;
+    assert_eq!(back.synced, shared.synced);
+
+    // deployed with the profile's value; changed in game, it isn't taken
+    // up, while a setting that's the person's own is
+    pw.apply(&pw.plan_deploy(&a).await.unwrap()).unwrap();
+    assert_eq!(
+        fs::read_to_string(game.join("config/fast.cfg")).unwrap(),
+        "[speed]\nlevel = 9\nmax = 2\n"
+    );
+    fs::write(
+        game.join("config/fast.cfg"),
+        "[speed]\nlevel = 7\nmax = 5\n",
+    )
+    .unwrap();
+    assert_eq!(shown(&a), (9, 5));
+    let stored = fs::read_to_string(pw.profile_file(&a)).unwrap();
+    assert!(!stored.contains("level = 7"), "{stored}");
+
+    // syncing the whole file but one setting pins the rest too
+    pw.sync_settings(&a, &fast, &Spot::file(), true).unwrap();
+    pw.sync_settings(&a, &fast, &level, false).unwrap();
+    let view = pw.config_form(&a, &fast, None).unwrap();
+    assert_eq!(view.synced.len(), 1);
+    assert_eq!(view.synced[0].except, std::slice::from_ref(&level));
+    // the person's own level is used again, and max is everyone's
+    assert_eq!(shown(&a), (6, 5));
+    let stored = fs::read_to_string(pw.profile_file(&a)).unwrap();
+    assert!(stored.contains("max = 5"), "{stored}");
+    pw.set_config(&a, &fast, Some(&speed(6, 8)), Some(mine))
+        .unwrap();
+    assert_eq!(shown(&a), (6, 5));
+
+    // stopping, the profile's values stay as its defaults, under the
+    // person's own, and the schema goes back
+    pw.sync_settings(&a, &fast, &Spot::file(), false).unwrap();
+    assert_eq!(shown(&a), (6, 8));
+    let stored = fs::read_to_string(pw.profile_file(&a)).unwrap();
+    assert!(
+        !stored.contains("[[synced]]") && !stored.contains("schema = 7"),
+        "{stored}"
+    );
+    let loaded = pw.load_profile(&a).unwrap();
+    let shared = crate::personal::without(&loaded);
+    assert_eq!(shared.config[&fast]["speed"]["level"], Value::Int(9));
+    assert_eq!(shared.config[&fast]["speed"]["max"], Value::Int(5));
+}
+
+#[tokio::test]
 async fn synced_profiles_keep_personal_settings_over_the_shared_ones() {
     use crate::deploy::Dest;
     use crate::options::{Answer, Value};
+    use crate::personal::InGame;
 
     let tmp = tempfile::tempdir().unwrap();
     let packed = tmp.path().join("mods/Fast");
@@ -5577,12 +5740,15 @@ async fn synced_profiles_keep_personal_settings_over_the_shared_ones() {
     let stored = fs::read_to_string(pw.profile_file(&a)).unwrap();
     assert!(stored.contains("level = 4"), "{stored}");
 
-    // deployed with it, and what the game changes goes back to it
+    // deployed with it, and what the game changes goes back to it; the
+    // rest, with in-game changes for everyone, to the profile
     pw.apply(&pw.plan_deploy(&a).await.unwrap()).unwrap();
     assert_eq!(
         fs::read_to_string(game.join("config/fast.cfg")).unwrap(),
         "[speed]\nlevel = 9\nmax = 3\n"
     );
+    assert_eq!(crate::personal::in_game(pw.paths()), InGame::JustMe);
+    crate::personal::set_in_game(pw.paths(), InGame::Everyone).unwrap();
     fs::write(
         game.join("config/fast.cfg"),
         "[speed]\nlevel = 7\nmax = 5\n",
@@ -5600,11 +5766,86 @@ async fn synced_profiles_keep_personal_settings_over_the_shared_ones() {
         "{stored}"
     );
 
-    // forgotten, it's the profile's again, and the layer goes
+    // by default, they're the person's own, and nothing's published
+    crate::personal::set_in_game(pw.paths(), InGame::JustMe).unwrap();
+    fs::write(
+        game.join("config/fast.cfg"),
+        "[speed]\nlevel = 7\nmax = 6\n",
+    )
+    .unwrap();
+    assert_eq!(shown(&a), (7, 6));
+    let kept = fs::read_to_string(&file).unwrap();
+    assert!(kept.contains("max = 6"), "{kept}");
+    let stored = fs::read_to_string(pw.profile_file(&a)).unwrap();
+    assert!(stored.contains("max = 5"), "{stored}");
+    let overview = pw.sync_overview(&a).unwrap();
+    assert!(overview.synced && !overview.following);
+    assert_eq!(overview.settings.len(), 1);
+    assert_eq!(overview.settings[0].name.as_deref(), Some("Fast"));
+    let shared = &overview.settings[0].files[0];
+    assert_eq!((shared.everyone, shared.mine), (2, 2));
+    assert_eq!((shared.goes_to, shared.picked), (InGame::JustMe, false));
+    assert_eq!((overview.everyone, overview.mine), (1, 0));
+
+    // picked for the mod, its changes in game go to everyone while the
+    // rest stay the person's, and moving theirs makes them everyone's
+    pw.set_settings_sharing(&a, std::slice::from_ref(&fast), InGame::Everyone, true)
+        .unwrap();
+    let kept = fs::read_to_string(&file).unwrap();
+    assert!(
+        kept.contains("schema = 5") && kept.contains("everyone") && !kept.contains("max = 6"),
+        "{kept}"
+    );
+    let stored = fs::read_to_string(pw.profile_file(&a)).unwrap();
+    assert!(
+        stored.contains("level = 7") && stored.contains("max = 6"),
+        "{stored}"
+    );
+    assert_eq!(shown(&a), (7, 6));
+    fs::write(
+        game.join("config/fast.cfg"),
+        "[speed]\nlevel = 8\nmax = 6\n",
+    )
+    .unwrap();
+    assert_eq!(shown(&a), (8, 6));
+    let stored = fs::read_to_string(pw.profile_file(&a)).unwrap();
+    assert!(stored.contains("level = 8"), "{stored}");
+    let file_of = |o: &crate::SyncOverview| o.settings[0].files[0].clone();
+    let now = file_of(&pw.sync_overview(&a).unwrap());
+    assert_eq!(
+        (now.everyone, now.mine, now.goes_to, now.picked),
+        (2, 0, InGame::Everyone, true)
+    );
+    assert_eq!(
+        pw.config_form(&a, &fast, None).unwrap().save_to,
+        SaveTo::Profile
+    );
+
+    // and back, the form saves them personally too, and nothing moves
+    pw.set_settings_sharing(&a, std::slice::from_ref(&fast), InGame::JustMe, true)
+        .unwrap();
+    assert_eq!(pw.config_form(&a, &fast, None).unwrap().save_to, mine);
+    pw.set_config(&a, &fast, Some(&speed(8, 2)), None).unwrap();
+    let stored = fs::read_to_string(pw.profile_file(&a)).unwrap();
+    assert!(stored.contains("max = 6"), "{stored}");
+    let now = file_of(&pw.sync_overview(&a).unwrap());
+    assert_eq!(
+        (now.everyone, now.mine, now.goes_to),
+        (2, 1, InGame::JustMe)
+    );
+
+    // forgotten, it's the profile's again, and the layer only keeps
+    // where the file's settings go
     pw.set_config(&a, &fast, None, Some(mine)).unwrap();
-    assert_eq!(shown(&a), (4, 5));
-    assert!(!file.exists());
+    assert_eq!(shown(&a), (8, 6));
+    let kept = fs::read_to_string(&file).unwrap();
+    assert!(!kept.contains("[config"), "{kept}");
     assert!(pw.config_form(&a, &fast, None).unwrap().sets[0].personal);
+    // and without that, it goes
+    let mut layer = pw.personal_layer(&a).unwrap().unwrap();
+    layer.personal.sharing.clear();
+    pw.apply_personal(&a, Some(&layer)).unwrap();
+    assert!(!file.exists());
 }
 
 #[tokio::test]

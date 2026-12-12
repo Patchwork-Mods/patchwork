@@ -128,7 +128,10 @@ fn starting_files_are_saved_as_a_newer_schema() {
         crate::profile::SCHEMA_WITHOUT_INCLUDES
     );
     profile.starting_files = Some(ContentHash::of(b"files"));
-    assert_eq!(profile.saved_schema(), crate::profile::PROFILE_SCHEMA);
+    assert_eq!(
+        profile.saved_schema(),
+        crate::profile::SCHEMA_WITHOUT_SYNCED
+    );
     let text = toml::to_string(&profile).unwrap();
     let back: Profile = toml::from_str(&text).unwrap();
     assert_eq!(back.starting_files, profile.starting_files);

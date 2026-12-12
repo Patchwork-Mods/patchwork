@@ -437,6 +437,29 @@
 					<small id="sync-me" class="muted"></small>
 					<p id="sync-error" class="error" hidden></p>
 				</div>
+				<!-- What of the profile goes to whom: everyone it's synced
+				     with or just the user (their personal layer, on their own
+				     computers). Each mod's menu moves it; mods' settings are
+				     picked here, by mod. See sync.js. -->
+				<div id="sync-what" class="sync-page stack" hidden>
+					<div class="section-rule" data-l10n-id="sync-what">What's synced</div>
+					<table class="sync-what">
+						<thead>
+							<tr>
+								<th></th>
+								<th id="sync-what-everyone" scope="col"></th>
+								<th id="sync-what-mine" scope="col"></th>
+							</tr>
+						</thead>
+						<tbody id="sync-what-rows"></tbody>
+					</table>
+					<div id="sync-settings" class="stack" hidden>
+						<div class="section-rule" data-l10n-id="sync-settings">Mods' settings</div>
+						<small id="sync-settings-intro" class="muted"></small>
+						<ul id="sync-settings-list" class="sync-settings"></ul>
+						<small id="sync-in-game-line" class="muted sync-in-game"><span id="sync-in-game"></span> <button type="button" id="sync-in-game-change" class="link" data-l10n-id="sync-mode-change">Change</button></small>
+					</div>
+				</div>
 			</section>
 			<!-- The open profile's settings, for every game: renaming and the like,
 			     then what it picks about the game it runs and whether it has an
@@ -896,6 +919,27 @@
 							<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="4" cy="17" r="2.5"/><circle cx="20" cy="17" r="2.5"/><rect x="9" y="3" width="6" height="6" rx="1"/><path d="M6 15.5 10 9M18 15.5 14 9"/></svg>
 							<b data-l10n-id="settings-connect-relay">Relay only</b>
 							<small class="muted" data-l10n-id="settings-connect-relay-note">Others never see your IP address. Slower.</small>
+						</label>
+					</div>
+				</fieldset>
+				<!-- Where settings the game changes in a synced profile go when
+				     they're read back: the user's own (the default) or everyone's.
+				     For every profile; see sync.js. -->
+				<fieldset id="in-game-settings" class="stack" data-panel="computers">
+					<legend data-l10n-id="settings-in-game">Settings changed in game</legend>
+					<p class="muted" data-l10n-id="settings-in-game-intro">When you change a shader's sliders or a mod's settings in game, in a synced profile. Settings you've put in a shared folder go back to it either way. Applies to every mod you haven't picked for on a profile's Sync tab.</p>
+					<div class="option-cards">
+						<label class="option-card">
+							<input type="radio" name="in-game" value="just-me">
+							<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c1-4 4-6 7-6s6 2 7 6"/></svg>
+							<b data-l10n-id="settings-in-game-just-me">Just for me</b>
+							<small class="muted" data-l10n-id="settings-in-game-just-me-note">Kept with your own settings, on your computers. No one else's game changes.</small>
+						</label>
+						<label class="option-card">
+							<input type="radio" name="in-game" value="everyone">
+							<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="9" r="3"/><circle cx="16" cy="9" r="3"/><path d="M2 20c.8-3.5 3-5 6-5s5.2 1.5 6 5M14 15.3c.6-.2 1.3-.3 2-.3 3 0 5.2 1.5 6 5"/></svg>
+							<b data-l10n-id="settings-in-game-everyone">Everyone</b>
+							<small class="muted" data-l10n-id="settings-in-game-everyone-note">Saved in the profile, so everyone it's shared with gets them.</small>
 						</label>
 					</div>
 				</fieldset>
@@ -1546,6 +1590,20 @@
 				<div class="row end">
 					<button value="cancel" data-l10n-id="cancel">Cancel</button>
 					<button value="stop" class="danger" data-l10n-id="stop-game-confirm">Stop the game</button>
+				</div>
+			</form>
+		</dialog>
+
+		<!-- Asked when a mod's settings are switched to everyone while the
+		     user has settings of their own in them; see sync.js. -->
+		<dialog id="sync-share-dialog">
+			<form method="dialog" class="stack">
+				<h2 id="sync-share-title"></h2>
+				<p id="sync-share-detail"></p>
+				<div class="row end">
+					<button value="cancel" data-l10n-id="cancel">Cancel</button>
+					<button value="keep" data-l10n-id="sync-share-keep">Keep mine</button>
+					<button value="move" class="primary" data-l10n-id="sync-share-move">Share mine</button>
 				</div>
 			</form>
 		</dialog>

@@ -3857,6 +3857,10 @@ fn main() {
             sync::sync_name_peer,
             sync::sync_connect,
             sync::sync_set_connect,
+            sync::sync_overview,
+            sync::in_game_settings,
+            sync::set_settings_sharing,
+            sync::set_in_game_settings,
             sync::sync_remove_peers,
         ])
         .run(context)

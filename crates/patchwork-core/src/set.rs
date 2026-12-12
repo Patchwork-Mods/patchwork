@@ -148,7 +148,7 @@ pub fn sets_config(profile: &Profile, personal: bool) -> FileEdits {
 /// had under it, if anything (see [`Profile::personal_config`]).
 pub fn own_config(profile: &Profile) -> FileEdits {
     let mut own = beyond(&profile.config, &sets_config(profile, false));
-    let mut over = sets_config(profile, true);
+    let mut over = personal_config(profile);
     overlay(&mut over, &profile.personal_config.given);
     if !over.is_empty() {
         own = covered(&own, &over, false);
@@ -157,10 +157,19 @@ pub fn own_config(profile: &Profile) -> FileEdits {
     own
 }
 
+/// The settings `profile`'s personal layer and the sets it includes
+/// personally change, as [`sets_config`] gives them, but those the profile
+/// syncs (see [`crate::synced`]): everyone has the profile's value for
+/// those, and the person's own is kept where it is, unused.
+pub fn personal_config(profile: &Profile) -> FileEdits {
+    crate::synced::filter(&profile.synced, &sets_config(profile, true), false)
+}
+
 /// Sets `profile`'s config to `own` over what its sets change, with what
-/// its personal layer changes over that, as [`expand`] does.
+/// its personal layer changes over that (but for synced settings), as
+/// [`expand`] does.
 pub fn merge_config(profile: &mut Profile, own: &FileEdits) {
-    let personal = sets_config(profile, true);
+    let personal = personal_config(profile);
     let mut config = sets_config(profile, false);
     overlay(&mut config, own);
     profile.personal_config.hidden = covered(own, &personal, true);
