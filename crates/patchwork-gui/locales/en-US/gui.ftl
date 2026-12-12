@@ -1688,6 +1688,16 @@ settings-computers-paste =
     .aria-label = Ticket from your other computer
 settings-computers-link = Link
 settings-computers-unlink = Unlink
+settings-connect = Connecting to other computers
+settings-connect-intro = Force connections to your other computers to be direct or go through a relay, or let them use whatever works. Applies to every profile.
+# What changed, for undo.
+settings-connect-label = How this computer connects
+settings-connect-any = Whatever works
+settings-connect-any-note = Directly where it can, through a relay where it can't.
+settings-connect-direct = Direct only
+settings-connect-direct-note = No relays. Computers behind some routers can't be reached.
+settings-connect-relay = Relay only
+settings-connect-relay-note = Others never see your IP address. Slower.
 # A source's setting, for saying it was changed: "Saved the Nexus Mods API key".
 settings-source-setting-label = { $source } { LOWER($label) }
 # Under a setting, where its value came from: $var is an environment variable.
@@ -1903,8 +1913,7 @@ add-link-not-mod = (probably not a mod)
 ## Sharing a profile
 
 share-title = Share profile
-share-peers = Computers that can change it
-share-peers-hint = name them to tell them apart; names stay on this computer
+share-who = Who it's synced with, and how they're connected, is on its <button data-l10n-name="sync">Sync</button> tab.
 share-mode-write =
     .title = Everyone can add, remove and change mods, and every change goes to everyone
 share-mode-write-label = With friends
@@ -1921,6 +1930,35 @@ sync-updated = Updated by another computer; deploy to apply the changes
 sync-synced = Synced
 # $id is the start of this computer's id.
 sync-me = This computer is { $id }
+tab-sync = Sync
+sync-summary =
+    { $count ->
+        [0] Not synced with anyone yet
+       *[other] { $online } of { $count } connected now
+    }
+sync-mode-change = Change
+sync-mode-any = Connects directly where it can, through a relay where it can't.
+sync-mode-direct = Connects directly only, never through a relay.
+sync-mode-relay = Connects through relays only, so others don't see your IP address.
+# What another computer is to a profile, in the list of who it's synced with.
+sync-role-device = Your computer
+sync-role-writer = Can change it
+sync-role-follower = Follows it
+sync-route-direct = Direct
+# $relay is the relay server's address.
+sync-route-relay = Through { $relay }
+sync-route-relayed = Through a relay
+sync-route-connecting = Connecting…
+sync-offline = Not connected
+# A round trip to the other computer; $ms is a number.
+sync-latency = { $ms } ms
+# $when is how long ago, like "3 hours ago".
+sync-last-seen = seen { $when }
+sync-just-now = just now
+sync-never-seen = not seen yet
+sync-reconnecting = Reconnecting…
+# $mode is one of the sync-mode-* sentences.
+sync-connect-saved = Saved. { $mode }
 sync-no-peers = No one else yet; they appear here once they've joined.
 sync-peer-name-placeholder = Give them a name
 sync-peer-name-title = Names stay on this computer

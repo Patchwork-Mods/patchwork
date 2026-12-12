@@ -3855,6 +3855,8 @@ fn main() {
             sync::sync_unlink,
             sync::sync_peers,
             sync::sync_name_peer,
+            sync::sync_connect,
+            sync::sync_set_connect,
             sync::sync_remove_peers,
         ])
         .run(context)

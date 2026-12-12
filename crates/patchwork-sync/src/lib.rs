@@ -72,6 +72,7 @@ use iroh_docs::engine::LiveEvent;
 use iroh_docs::protocol::Docs;
 use iroh_docs::store::Query;
 use iroh_docs::{AuthorId, CapabilityKind, DocTicket, NamespaceId};
+use jiff::Timestamp;
 use patchwork_core::profile::ProfileRef;
 use patchwork_core::sync::{Entries, FILE, MOD, MOVED, PEER, REMOVED};
 use patchwork_core::{Error, Patchwork, SyncApplied};
@@ -81,11 +82,13 @@ use uuid::Uuid;
 
 pub mod files;
 mod follows;
+pub mod links;
 pub mod moves;
 pub mod names;
 mod personal;
 mod sets;
 
+pub use links::{Connect, Link, PeerLink, Role, Route, connect, set_connect};
 pub use moves::Removed;
 pub use names::{peer_names, set_peer_name};
 
@@ -282,12 +285,23 @@ pub struct Node {
     moves_rx: Mutex<Option<mpsc::UnboundedReceiver<moves::Incoming>>>,
     /// The machines being told of a move right now, by profile.
     telling: Mutex<HashSet<(Uuid, PublicKey)>>,
+    /// Every connection to another machine (see [`links`]).
+    tracker: links::Tracker,
+    /// What keeps track of each open document's swarm and syncs (see
+    /// [`Node::observe`]).
+    observing: Mutex<HashMap<NamespaceId, tokio::task::AbortHandle>>,
+    /// Who's in each document's swarm.
+    neighbours: std::sync::Arc<links::Neighbours>,
+    /// When each machine was last seen in each document.
+    seen: std::sync::Arc<links::Seen>,
+    /// Set to stop [`Node::run`].
+    stopping: tokio::sync::watch::Sender<bool>,
 }
 
 impl Node {
     /// Starts the node, with the key this machine always uses, made the
     /// first time. Other machines are found through iroh's relays and
-    /// address lookup.
+    /// address lookup, and reached the ways [`connect`] allows.
     pub async fn spawn(dir: &Path) -> Result<Self> {
         Self::spawn_with(dir, presets::N0).await
     }
@@ -298,8 +312,16 @@ impl Node {
     pub async fn spawn_with(dir: &Path, preset: impl Preset) -> Result<Self> {
         fs::create_dir_all(dir).with_context(|| dir.display().to_string())?;
         let key = secret_key(&dir.join("secret.key"))?;
-        let endpoint = Endpoint::builder(preset)
+        let tracker = links::Tracker::default();
+        let mut builder = Endpoint::builder(preset)
             .secret_key(key)
+            .hooks(tracker.clone());
+        builder = match connect(dir)? {
+            Connect::Any => builder,
+            Connect::Direct => builder.clear_relay_transports(),
+            Connect::Relay => builder.clear_ip_transports(),
+        };
+        let endpoint = builder
             .bind()
             .await
             .context("starting the network endpoint")?;
@@ -336,6 +358,11 @@ impl Node {
             open_docs: Mutex::default(),
             moves_rx: Mutex::new(Some(moves_rx)),
             telling: Mutex::default(),
+            tracker,
+            observing: Mutex::default(),
+            neighbours: Default::default(),
+            seen: std::sync::Arc::new(links::Seen::load(dir)),
+            stopping: tokio::sync::watch::channel(false).0,
         })
     }
 
@@ -347,11 +374,18 @@ impl Node {
     /// given up (like moving patchwork's data folder, which it's in). It
     /// can't be used afterwards.
     pub async fn stop(&self) -> Result<()> {
+        self.seen.flush();
         self.router.shutdown().await?;
         // the blob store can stop without answering, which is just as
         // stopped
         let _ = self.blobs.shutdown().await;
         Ok(())
+    }
+
+    /// Makes [`Node::run`] return once it's done what it's in the middle
+    /// of, so the node can be stopped without cutting a sync short.
+    pub fn stop_running(&self) {
+        self.stopping.send_replace(true);
     }
 
     /// The id other machines know this one by. It's the same in every
@@ -483,6 +517,7 @@ impl Node {
             .with_context(|| tr!("sync-not-a-ticket"))?;
         let writable = matches!(ticket.capability.kind(), CapabilityKind::Write);
         let (doc, events) = self.docs.import_and_subscribe(ticket).await?;
+        let events = self.noted(doc.id(), events);
         let doc = self.keep(doc).await?;
         wait_for_sync(events, timeout).await;
         let entries = self.read_entries(&doc).await?;
@@ -622,8 +657,62 @@ impl Node {
                 doc.close().await?;
                 Ok(kept)
             }
-            None => Ok(doc),
+            None => {
+                self.observe(&doc).await?;
+                Ok(doc)
+            }
         }
+    }
+
+    /// `events`, from document `id`, noting who's in its swarm and when
+    /// each of them was last heard from as they go by (see [`links`]). Events
+    /// from a document's import come before [`Node::observe`] can see them.
+    fn noted<S: Stream<Item = Result<LiveEvent>>>(
+        &self,
+        id: NamespaceId,
+        events: S,
+    ) -> impl Stream<Item = Result<LiveEvent>> + use<S> {
+        let neighbours = self.neighbours.clone();
+        let seen = self.seen.clone();
+        events.inspect(move |event| match event {
+            Ok(LiveEvent::NeighborUp(peer)) => {
+                neighbours.up(id, *peer);
+                seen.saw(id, *peer, Timestamp::now());
+            }
+            Ok(LiveEvent::NeighborDown(peer)) => {
+                neighbours.down(id, peer);
+                seen.saw(id, *peer, Timestamp::now());
+            }
+            // iroh-docs doesn't always say when a sync finished (not when
+            // two overlap), so whatever comes from a machine counts
+            Ok(LiveEvent::SyncFinished(e)) if e.result.is_ok() => {
+                if let Ok(at) = Timestamp::try_from(e.finished) {
+                    seen.saw(id, e.peer, at);
+                }
+            }
+            Ok(LiveEvent::InsertRemote { from, .. }) => seen.saw(id, *from, Timestamp::now()),
+            _ => {}
+        })
+    }
+
+    /// Keeps track of who's in `doc`'s swarm, and when each of them was
+    /// last heard from, for as long as it's open (see [`links`]).
+    async fn observe(&self, doc: &Doc) -> Result<()> {
+        let id = doc.id();
+        let events = self.noted(id, doc.subscribe().await?);
+        let observer = tokio::spawn(async move {
+            let mut events = std::pin::pin!(events);
+            while events.next().await.is_some() {}
+        });
+        if let Some(previous) = self
+            .observing
+            .lock()
+            .unwrap()
+            .insert(id, observer.abort_handle())
+        {
+            previous.abort();
+        }
+        Ok(())
     }
 
     /// Stops syncing document `id`, and removes it from this machine.
@@ -641,6 +730,11 @@ impl Node {
             doc.leave().await?;
             doc.close().await?;
         }
+        if let Some(observer) = self.observing.lock().unwrap().remove(&id) {
+            observer.abort();
+        }
+        self.neighbours.clear(&id);
+        self.seen.forget(&id);
         self.docs.drop_doc(id).await?;
         Ok(())
     }
@@ -767,6 +861,7 @@ impl Node {
             .take()
             .ok_or_else(|| anyhow!("the node is already running"))?;
         let mut changes = pw.watch_profiles();
+        let mut stopping = self.stopping.subscribe();
         let mut hand_edits = tokio::time::interval(HAND_EDITS_EVERY);
         let mut tell_moves = tokio::time::interval(moves::TELL_EVERY);
         let mut telling = FuturesUnordered::new();
@@ -798,6 +893,7 @@ impl Node {
         }
         loop {
             let watched = tokio::select! {
+                () = async { let _ = stopping.wait_for(|s| *s).await; } => return Ok(()),
                 Some(watched) = doc_events.recv() => watched,
                 Some(incoming) = moves_rx.recv() => {
                     if let Some(outcome) = self.take_move(pw, incoming).await {

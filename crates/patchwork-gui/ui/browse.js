@@ -20,6 +20,7 @@ import { go } from "./nav.js";
 import { listOf, listTab, openList } from "./list.js";
 import { CONFIG_TAB, openConfig } from "./config.js";
 import { SETTINGS_TAB, leaveSetup, showSetup } from "./setup.js";
+import { SYNC_TAB, showSyncTab } from "./sync.js";
 import { MODS_TAB, isKindTab, kindTabs, searchKinds, shownKindTab } from "./kinds.js";
 import { asLink } from "./addlink.js";
 import { sourcesChanged } from "./sourcesearch.js";
@@ -105,6 +106,7 @@ export function selectTab(key) {
   const config = key === CONFIG_TAB;
   const add = key === ADD_TAB;
   const settings = key === SETTINGS_TAB && !!state.profile;
+  const sync = key === SYNC_TAB && !!state.profile?.synced;
   if (state.tab === SETTINGS_TAB && !settings) leaveSetup();
   const otherKind = kind && key !== state.kindTab;
   state.tab = key;
@@ -118,11 +120,13 @@ export function selectTab(key) {
   $("#tab-config").hidden = !config;
   $("#tab-browse").hidden = !add;
   $("#tab-settings").hidden = !settings;
+  $("#tab-sync").hidden = !sync;
   clearTimeout(typing);
   if (list) openList(list);
   if (config) openConfig();
   if (add) showSearch();
   if (settings) showSetup().catch(() => {});
+  if (sync) showSyncTab();
   if (otherKind && state.profile) {
     renderKindTab();
     renderModsSoon();
@@ -233,8 +237,8 @@ function renderSorts() {
 /**
  * Replaces the tabs, staying on the open one if it's still there: one for
  * each kind of mod the game lists apart (or just Mods), one for each of the
- * game's ordered lists, Config if the game has config files, then the
- * profile's Settings. With no profile, it's Mods, then Add mods if there are
+ * game's ordered lists, Config if the game has config files, Sync if the
+ * profile's synced, then the profile's Settings. With no profile, it's Mods, then Add mods if there are
  * sources to look through.
  */
 export function renderTabs() {
@@ -250,6 +254,7 @@ export function renderTabs() {
     ...lists.map((l) => tab(listTab(l.id), l.title)),
     ...(config ? [tab(CONFIG_TAB, t("tab-config"))] : []),
     ...(!p && add ? [tab(ADD_TAB, t("tab-add"))] : []),
+    ...(p?.synced ? [tab(SYNC_TAB, t("tab-sync"))] : []),
     ...(p ? [tab(SETTINGS_TAB, t("tab-settings"))] : []),
   );
   $("#browse-back").hidden = !p;
@@ -264,7 +269,9 @@ export function renderTabs() {
         ? config
         : state.tab === SETTINGS_TAB
           ? !!p
-          : state.tab === ADD_TAB && add;
+          : state.tab === SYNC_TAB
+            ? !!p?.synced
+            : state.tab === ADD_TAB && add;
   selectTab(still ? state.tab : MODS_TAB);
 }
 

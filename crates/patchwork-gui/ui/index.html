@@ -423,6 +423,21 @@
 				<!-- Scrolling near this loads the next page; see showMore() in browse.js. -->
 				<p id="more" data-l10n-id="browse-loading-more" class="muted" hidden>Loading more…</p>
 			</section>
+			<!-- Who a synced profile is synced with, and how each is connected
+			     right now: straight to them or through a relay, and how long a
+			     round trip takes. Checked every few seconds while it's shown;
+			     see sync.js. -->
+			<section id="tab-sync" class="tab" hidden>
+				<div id="sync-peers" class="sync-page stack">
+					<div class="row sync-header">
+						<p id="sync-summary"></p>
+						<small class="muted sync-mode"><span id="sync-mode"></span> <button type="button" id="sync-mode-change" class="link" data-l10n-id="sync-mode-change">Change</button></small>
+					</div>
+					<ul id="sync-peer-list" class="peer-list"></ul>
+					<small id="sync-me" class="muted"></small>
+					<p id="sync-error" class="error" hidden></p>
+				</div>
+			</section>
 			<!-- The open profile's settings, for every game: renaming and the like,
 			     then what it picks about the game it runs and whether it has an
 			     instance of its own on this machine, for games with any; see
@@ -857,6 +872,33 @@
 						<button type="button" id="computers-unlink" data-l10n-id="settings-computers-unlink" class="danger-text" hidden>Unlink</button>
 					</div>
 				</fieldset>
+				<!-- How this computer may reach others, for every profile it
+				     syncs. Saved as it's changed, which starts syncing again;
+				     see sync.js. -->
+				<fieldset id="sync-connect" class="stack" data-panel="computers">
+					<legend data-l10n-id="settings-connect">Connecting to other computers</legend>
+					<p class="muted" data-l10n-id="settings-connect-intro">Force connections to your other computers to be direct or go through a relay, or let them use whatever works. Applies to every profile.</p>
+					<div class="option-cards">
+						<label class="option-card">
+							<input type="radio" name="connect" value="any">
+							<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="12" r="2.5"/><path d="M7.5 12h9M12 5v3M12 16v3"/></svg>
+							<b data-l10n-id="settings-connect-any">Whatever works</b>
+							<small class="muted" data-l10n-id="settings-connect-any-note">Directly where it can, through a relay where it can't.</small>
+						</label>
+						<label class="option-card">
+							<input type="radio" name="connect" value="direct">
+							<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="12" r="2.5"/><path d="M7.5 12h9"/></svg>
+							<b data-l10n-id="settings-connect-direct">Direct only</b>
+							<small class="muted" data-l10n-id="settings-connect-direct-note">No relays. Computers behind some routers can't be reached.</small>
+						</label>
+						<label class="option-card">
+							<input type="radio" name="connect" value="relay">
+							<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="4" cy="17" r="2.5"/><circle cx="20" cy="17" r="2.5"/><rect x="9" y="3" width="6" height="6" rx="1"/><path d="M6 15.5 10 9M18 15.5 14 9"/></svg>
+							<b data-l10n-id="settings-connect-relay">Relay only</b>
+							<small class="muted" data-l10n-id="settings-connect-relay-note">Others never see your IP address. Slower.</small>
+						</label>
+					</div>
+				</fieldset>
 				<fieldset id="daemon" class="stack" data-panel="daemon">
 					<legend data-l10n-id="settings-daemon">Background</legend>
 					<p class="muted" data-l10n-id="settings-daemon-intro">Keeps syncing and checking for updates after Patchwork closes.</p>
@@ -1134,12 +1176,7 @@
 			<form id="share-form" method="dialog" class="stack">
 				<h2 id="share-title" data-l10n-id="share-title">Share profile</h2>
 				<p id="share-state" class="muted" hidden></p>
-				<div id="share-peers" class="field" hidden>
-					<span><span data-l10n-id="share-peers">Computers that can change it</span> <small class="muted" data-l10n-id="share-peers-hint">name them to tell them apart; names stay on
-							this computer</small></span>
-					<ul id="share-peer-list" class="peer-list"></ul>
-					<small id="share-me" class="muted"></small>
-				</div>
+				<small id="share-who" class="muted" data-l10n-id="share-who" hidden>Who it's synced with, and how they're connected, is on its <button type="button" id="share-sync-tab" class="link" data-l10n-name="sync">Sync</button> tab.</small>
 				<div id="share-modes" class="stack">
 					<div class="option-cards">
 						<label class="option-card" data-l10n-id="share-mode-write" title="Everyone can add, remove and change mods, and every change goes to everyone">

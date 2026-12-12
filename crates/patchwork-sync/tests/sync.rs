@@ -16,7 +16,7 @@ use patchwork_core::profile::ProfileRef;
 use patchwork_core::source::ModSpec;
 use patchwork_deployers::RulesDeployer;
 use patchwork_sources::LocalSource;
-use patchwork_sync::{Addresses, Joined, Node, Outcome};
+use patchwork_sync::{Addresses, Connect, Joined, Node, Outcome, Role, Route};
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -698,4 +698,74 @@ async fn a_friend_offline_during_a_removal_is_told_later() {
 
     a_node.shutdown().await.unwrap();
     b_node.shutdown().await.unwrap();
+}
+
+/// Waits until `node` sees `other` syncing `profile`, able to change it
+/// and connected with a round trip measured.
+async fn sees(
+    node: &Node,
+    profile: &ProfileRef,
+    other: iroh::PublicKey,
+) -> patchwork_sync::PeerLink {
+    loop {
+        let found = node.connections(Some(profile)).await.unwrap();
+        if let Some(peer) = found.iter().find(|p| p.id == other)
+            && peer.online
+            && peer.last_seen.is_some()
+            // a follower until its `peer/` entry arrives
+            && peer.role == Role::Writer
+            && peer.link.as_ref().is_some_and(|l| l.latency.is_some())
+        {
+            return peer.clone();
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn each_machine_sees_how_its_connected_to_the_other() {
+    let tmp = tempfile::tempdir().unwrap();
+    let a = patchwork(&tmp.path().join("a"));
+    let profile = a.create_profile("my-game", "default").unwrap();
+    let a_node = node(&a).await;
+    let ticket = a_node
+        .share(&a, &profile, true, Addresses::Included)
+        .await
+        .unwrap();
+    let b = patchwork(&tmp.path().join("b"));
+    let b_node = node(&b).await;
+    b_node.join(&b, &ticket, TIMEOUT).await.unwrap();
+
+    let (a_id, b_id) = (a_node.id(), b_node.id());
+    both_running((&a_node, &a), (&b_node, &b), async {
+        let (from_a, from_b) = tokio::time::timeout(
+            TIMEOUT,
+            futures_util::future::join(
+                sees(&a_node, &profile, b_id),
+                sees(&b_node, &profile, a_id),
+            ),
+        )
+        .await
+        .expect("timed out");
+        for peer in [from_a, from_b] {
+            assert_eq!(peer.role, Role::Writer);
+            assert_eq!(peer.link.unwrap().route, Route::Direct);
+        }
+    })
+    .await;
+    // when it was last seen is still known once the node's started again
+    a_node.shutdown().await.unwrap();
+    let a_node = node(&a).await;
+    let found = a_node.connections(Some(&profile)).await.unwrap();
+    let peer = found.iter().find(|p| p.id == b_id).unwrap();
+    assert!(peer.last_seen.is_some() && !peer.online && peer.link.is_none());
+
+    a_node.shutdown().await.unwrap();
+    b_node.shutdown().await.unwrap();
+}
+
+#[test]
+fn the_connect_setting_starts_out_any() {
+    let tmp = tempfile::tempdir().unwrap();
+    assert_eq!(patchwork_sync::connect(tmp.path()).unwrap(), Connect::Any);
 }

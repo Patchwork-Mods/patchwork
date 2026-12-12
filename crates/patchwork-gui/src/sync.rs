@@ -3,12 +3,14 @@
 //! patchwork's open, and once there's anything to sync, the iroh node runs
 //! in the background and tells the window `patchwork://synced` whenever a
 //! sync changes a profile, so it can show it. Synced changes are never
-//! deployed.
+//! deployed. Changing how this computer connects to others
+//! ([`patchwork_sync::Connect`]) starts the node again.
 
-use patchwork_sync::{Node, Outcome};
+use std::sync::Arc;
+
+use patchwork_sync::{Connect, Link, Node, Outcome, Role};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
-use tokio::sync::OnceCell;
 
 use patchwork_core::profile::ProfileRef;
 
@@ -22,7 +24,13 @@ const JOIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
 #[derive(Default)]
 pub struct Sync {
-    node: OnceCell<Node>,
+    node: tokio::sync::Mutex<Option<Running>>,
+}
+
+/// The node, and what keeps profiles in step with it in the background.
+struct Running {
+    node: Arc<Node>,
+    task: tauri::async_runtime::JoinHandle<()>,
 }
 
 #[derive(Clone, Serialize)]
@@ -71,28 +79,40 @@ pub fn start_if_synced(handle: &AppHandle) {
 }
 
 /// The node, started (along with its background syncing) the first time.
-async fn node(handle: &AppHandle) -> CmdResult<&Node> {
+async fn node(handle: &AppHandle) -> CmdResult<Arc<Node>> {
     let app = handle.state::<App>().inner();
-    let mut started = false;
-    let node = app
-        .sync
-        .node
-        .get_or_try_init(|| async {
-            started = true;
-            Node::spawn(&app.pw.paths().sync()).await.map_err(msg)
-        })
-        .await?;
-    if started {
-        let handle = handle.clone();
+    let mut running = app.sync.node.lock().await;
+    if let Some(running) = &*running {
+        return Ok(running.node.clone());
+    }
+    let node = Arc::new(Node::spawn(&app.pw.paths().sync()).await.map_err(msg)?);
+    let task = {
+        let (handle, node) = (handle.clone(), node.clone());
         tauri::async_runtime::spawn(async move {
             let app = handle.state::<App>();
-            let node = app.sync.node.get().expect("started above");
             if let Err(e) = node.run(&app.pw, |outcome| emit(&handle, outcome)).await {
                 emit(&handle, Err(e));
             }
-        });
-    }
+        })
+    };
+    *running = Some(Running {
+        node: node.clone(),
+        task,
+    });
     Ok(node)
+}
+
+/// Stops the node, once what it's in the middle of is done, closing its
+/// files. Whatever's using it at the time fails.
+async fn stop_node(app: &App) -> anyhow::Result<()> {
+    // held until its files are closed, so no other node opens them first
+    let mut running = app.sync.node.lock().await;
+    let Some(stopping) = running.take() else {
+        return Ok(());
+    };
+    stopping.node.stop_running();
+    let _ = stopping.task.await;
+    stopping.node.stop().await
 }
 
 fn emit(handle: &AppHandle, outcome: Result<Outcome, impl std::fmt::Display>) {
@@ -204,6 +224,8 @@ pub async fn sync_leave(handle: AppHandle, app: State<'_, App>, id: String) -> C
 pub struct Peers {
     /// This computer's id, so people can tell which of them is which.
     me: String,
+    /// How this computer may connect to others.
+    connect: Connect,
     peers: Vec<PeerInfo>,
 }
 
@@ -213,28 +235,41 @@ pub struct PeerInfo {
     id: String,
     /// What the user calls it here, if they've named it.
     name: Option<String>,
+    role: Role,
+    /// Whether it's connected right now.
+    online: bool,
+    /// How it's connected: straight to it or through a relay, and the
+    /// round trip in milliseconds.
+    link: Option<Link>,
+    /// When it was last connected for this: now, while it's online.
+    last_seen: Option<jiff::Timestamp>,
 }
 
-/// The other computers that can change the profile `id`, or the user's
-/// other computers without one, with the names they've been given here.
+/// The other computers syncing the profile `id` (those that can change
+/// it, then any that only follow it), or the user's other computers
+/// without one, with the names they've been given here and how each is
+/// connected right now.
 #[tauri::command]
 pub async fn sync_peers(handle: AppHandle, id: Option<String>) -> CmdResult<Peers> {
     let node = node(&handle).await?;
-    let peers = match id {
-        Some(id) => node.peers(&profile_ref(&id)?).await,
-        None => node.device_peers().await,
-    }
-    .map_err(msg)?;
+    let profile = id.as_deref().map(profile_ref).transpose()?;
+    let peers = node.connections(profile.as_ref()).await.map_err(msg)?;
     let mut names = node.peer_names().map_err(msg)?;
+    let connect = patchwork_sync::connect(&handle.state::<App>().pw.paths().sync()).map_err(msg)?;
     Ok(Peers {
         me: node.id().to_string(),
+        connect,
         peers: peers
             .into_iter()
             .map(|p| {
-                let id = p.to_string();
+                let id = p.id.to_string();
                 PeerInfo {
                     name: names.remove(&id),
                     id,
+                    role: p.role,
+                    online: p.online,
+                    link: p.link,
+                    last_seen: p.last_seen,
                 }
             })
             .collect(),
@@ -317,9 +352,27 @@ pub async fn wait_for_files(handle: &AppHandle, profile: &ProfileRef) -> CmdResu
 /// Stops syncing for good, closing the node's files, for moving the data
 /// folder they're in. The app restarts afterwards.
 pub async fn stop(app: &App) {
-    if let Some(node) = app.sync.node.get()
-        && let Err(e) = node.stop().await
-    {
+    if let Err(e) = stop_node(app).await {
         eprintln!("couldn't stop syncing: {e:#}");
     }
+}
+
+/// How this computer may connect to others, for every profile it syncs.
+#[tauri::command]
+pub fn sync_connect(app: State<'_, App>) -> CmdResult<Connect> {
+    patchwork_sync::connect(&app.pw.paths().sync()).map_err(msg)
+}
+
+/// Sets how this computer may connect to others, starting the node again
+/// if it's running so it takes effect straight away.
+#[tauri::command]
+pub async fn sync_set_connect(handle: AppHandle, connect: Connect) -> CmdResult<()> {
+    let app = handle.state::<App>();
+    patchwork_sync::set_connect(&app.pw.paths().sync(), connect).map_err(msg)?;
+    let was_running = app.sync.node.lock().await.is_some();
+    if was_running {
+        stop_node(&app).await.map_err(msg)?;
+        node(&handle).await?;
+    }
+    Ok(())
 }

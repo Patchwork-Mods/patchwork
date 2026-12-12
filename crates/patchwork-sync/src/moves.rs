@@ -446,6 +446,7 @@ impl Node {
         // it has to be the same profile before the old document's left
         let nodes = ticket.nodes.clone();
         let (new, events) = self.docs.import_and_subscribe(ticket).await?;
+        let events = self.noted(new.id(), events);
         let new = self.keep(new).await?;
         let entries = self.first_sync(&new, events, nodes).await?;
         if entries.is_empty() {

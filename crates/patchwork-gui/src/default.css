@@ -4484,6 +4484,21 @@ textarea {
   align-items: center;
 }
 
+/* The name and id, with how it's connected under them. */
+.peer-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.peer-top {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
 .peer-name {
   flex: 1;
   min-width: 0;
@@ -4492,6 +4507,56 @@ textarea {
 .peer-id {
   color: var(--pw-muted);
   font-size: 12px;
+}
+
+.peer-status {
+  overflow-wrap: anywhere;
+}
+
+/* Whether it's connected, and which way: filled green when direct, a
+   green ring through a relay, hollow when it isn't. */
+.peer-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid var(--pw-muted);
+  box-sizing: border-box;
+}
+
+.peer-dot.direct {
+  border-color: var(--pw-success);
+  background: var(--pw-success);
+}
+
+.peer-dot.relay {
+  border-color: var(--pw-success);
+  background: color-mix(in srgb, var(--pw-success) 35%, transparent);
+}
+
+.peer-dot.connecting {
+  border-color: var(--pw-warning);
+}
+
+/* A profile's Sync tab (see sync.js). */
+.sync-page {
+  width: 100%;
+  max-width: 44rem;
+}
+
+.sync-header {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.sync-header p {
+  margin: 0;
+  font-weight: 600;
+}
+
+#sync-peer-list {
+  gap: 10px;
 }
 
 /* Signing in to a game's account (see accounts.js): the code to type in

@@ -3,9 +3,30 @@
 use anyhow::{Result, bail};
 use clap::Subcommand;
 use patchwork_core::Patchwork;
-use patchwork_sync::{Addresses, Joined, Node};
+use patchwork_sync::{Addresses, Connect, Joined, Node, PeerLink, Role, Route};
 
 use crate::common::selected;
+
+/// How `patchwork sync connect` may connect.
+#[derive(Clone, Copy, clap::ValueEnum)]
+pub(crate) enum ConnectArg {
+    Any,
+    Direct,
+    Relay,
+}
+
+impl From<ConnectArg> for Connect {
+    fn from(arg: ConnectArg) -> Self {
+        match arg {
+            ConnectArg::Any => Connect::Any,
+            ConnectArg::Direct => Connect::Direct,
+            ConnectArg::Relay => Connect::Relay,
+        }
+    }
+}
+
+/// How long `patchwork sync status` waits for others to connect.
+const STATUS_WAIT: std::time::Duration = std::time::Duration::from_secs(8);
 
 #[derive(Subcommand)]
 pub(crate) enum SyncCommand {
@@ -46,6 +67,20 @@ pub(crate) enum SyncCommand {
     /// List the other computers that can change the profile, by the id
     /// each prints with `patchwork sync id`, and the name you gave each.
     Peers,
+    /// Show who the profile is synced with, or with `--computers` your
+    /// other computers, and how each is connected: directly or through a
+    /// relay, the round trip, and when it was last seen. Waits a few
+    /// seconds for them to connect.
+    Status {
+        /// Your other computers, rather than a profile's.
+        #[arg(long)]
+        computers: bool,
+    },
+    /// Show or set how this computer connects to others, for every
+    /// profile: `any` (directly where it can, through a relay where it
+    /// can't), `direct` (never through a relay) or `relay` (only through
+    /// relays, so others don't see your IP address).
+    Connect { how: Option<ConnectArg> },
     /// Give another computer a name to know it by here (see `peers`), or
     /// forget its name if none is given. Names aren't synced.
     Name { id: String, name: Vec<String> },
@@ -85,6 +120,26 @@ pub(crate) async fn run(
         } else {
             println!("{id} is now called {}", name.trim());
         }
+        return Ok(());
+    }
+    if let Some(SyncCommand::Connect { how }) = &command {
+        let dir = pw.paths().sync();
+        let Some(how) = how else {
+            println!("{}", connect_name(patchwork_sync::connect(&dir)?));
+            return Ok(());
+        };
+        patchwork_sync::set_connect(&dir, (*how).into())?;
+        // the daemon starts syncing again after a pause, which is when it
+        // reads how to connect
+        drop(patchwork_daemon::pause(pw.paths())?);
+        println!(
+            "this computer now connects {}; Patchwork, if it's open, does once it's restarted",
+            match Connect::from(*how) {
+                Connect::Any => "directly where it can, through a relay where it can't",
+                Connect::Direct => "directly only",
+                Connect::Relay => "through relays only",
+            }
+        );
         return Ok(());
     }
     let node = Node::spawn(&pw.paths().sync()).await?;
@@ -217,6 +272,31 @@ async fn sync_with(
                 }
             }
         }
+        SyncCommand::Status { computers } => {
+            let profile = if computers {
+                if !node.devices_linked()? {
+                    bail!("this computer isn't linked to any others");
+                }
+                None
+            } else {
+                Some(selected(pw, explicit)?.0)
+            };
+            let peers = node
+                .check_connections(profile.as_ref(), STATUS_WAIT)
+                .await?;
+            let names = node.peer_names()?;
+            println!(
+                "this computer is {} and connects {}",
+                node.id(),
+                connect_name(patchwork_sync::connect(&pw.paths().sync())?)
+            );
+            if peers.is_empty() {
+                println!("no one else yet");
+            }
+            for peer in &peers {
+                println!("{}", peer_line(peer, names.get(&peer.id.to_string())));
+            }
+        }
         SyncCommand::Remove { ids } => {
             let (profile, loaded) = selected(pw, explicit)?;
             let peers = ids
@@ -245,9 +325,51 @@ async fn sync_with(
         }
         SyncCommand::Run => run_sync(pw, node).await?,
         SyncCommand::Id => println!("{}", node.id()),
-        SyncCommand::ResetId | SyncCommand::Name { .. } => unreachable!("handled by `sync`"),
+        SyncCommand::ResetId | SyncCommand::Name { .. } | SyncCommand::Connect { .. } => {
+            unreachable!("handled by `sync`")
+        }
     }
     Ok(())
+}
+
+fn connect_name(connect: Connect) -> &'static str {
+    match connect {
+        Connect::Any => "any way that works",
+        Connect::Direct => "directly only",
+        Connect::Relay => "through relays only",
+    }
+}
+
+/// One line of `patchwork sync status`.
+fn peer_line(peer: &PeerLink, name: Option<&String>) -> String {
+    let role = match peer.role {
+        Role::Device => "your computer",
+        Role::Writer => "can change it",
+        Role::Follower => "follows it",
+    };
+    let how = match &peer.link {
+        Some(link) => {
+            let route = match &link.route {
+                Route::Direct => "direct".to_owned(),
+                Route::Relay { url } => format!("through {url}"),
+            };
+            match link.latency {
+                Some(rtt) => format!("{route}, {:.1} ms", rtt.as_secs_f64() * 1000.0),
+                None => route,
+            }
+        }
+        None if peer.online => "connecting".to_owned(),
+        None => "not connected".to_owned(),
+    };
+    let seen = match peer.last_seen {
+        Some(at) if !peer.online => format!(", last seen {}", at.strftime("%Y-%m-%d %H:%M UTC")),
+        _ => String::new(),
+    };
+    let who = match name {
+        Some(name) => format!("{}  {name}", peer.id),
+        None => peer.id.to_string(),
+    };
+    format!("{who}  ({role}): {how}{seen}")
 }
 
 /// How long `sync join` waits for the profile to arrive.
