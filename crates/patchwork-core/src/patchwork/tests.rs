@@ -5636,6 +5636,103 @@ async fn synced_settings_are_the_profiles_over_each_persons_own() {
 }
 
 #[tokio::test]
+async fn a_persons_own_settings_can_become_the_profiles_defaults() {
+    use crate::deploy::Dest;
+    use crate::options::{Answer, Value};
+    use crate::synced::Spot;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let packed = tmp.path().join("mods/Fast");
+    fs::create_dir_all(packed.join("config")).unwrap();
+    fs::write(
+        packed.join("config/fast.cfg"),
+        "[speed]\nlevel = 1\nmax = 1\n",
+    )
+    .unwrap();
+    let pw = Patchwork::builder(Paths::rooted(&tmp.path().join("pw")))
+        .source(LocalFiles)
+        .deployer(AsPacked)
+        .extension(KeyValuesExtension)
+        .open()
+        .unwrap();
+    let mut def = new_game("my-game", "as-packed");
+    def.config = vec![toml::from_str("files = \"config/**/*.cfg\"\nformat = \"test.kv\"").unwrap()];
+    pw.add_game(def).unwrap();
+    let game = tmp.path().join("game");
+    fs::create_dir_all(&game).unwrap();
+    pw.set_game_path("my-game", &game).unwrap();
+    let fast: Dest = "config/fast.cfg".parse().unwrap();
+    let speed = |level: i64, max: i64| {
+        vec![Answer::values(
+            "speed",
+            BTreeMap::from([
+                ("level".to_owned(), Value::Int(level)),
+                ("max".to_owned(), Value::Int(max)),
+            ]),
+        )]
+    };
+    let level = Spot::setting("speed", "level");
+    let a = pw.create_profile("my-game", "a").unwrap();
+    pw.add_mod(&a, local_spec(&packed), None, true)
+        .await
+        .unwrap();
+    pw.lock(&a, false).await.unwrap();
+    // a profile that isn't synced has no defaults apart from its own
+    assert!(pw.make_settings_default(&a, &fast, &level).is_err());
+    assert!(pw.config_form(&a, &fast, None).unwrap().defaults.is_empty());
+
+    pw.start_sync(&a).unwrap();
+    pw.set_config(&a, &fast, Some(&speed(9, 2)), Some(SaveTo::Set(a.uuid)))
+        .unwrap();
+    let view = |p: &ProfileRef| pw.config_form(p, &fast, None).unwrap();
+    let state = |view: &crate::ConfigView, field: &str| {
+        view.settings.iter().find(|s| s.field == field).cloned()
+    };
+    let default = |view: &crate::ConfigView, field: &str| view.defaults["speed"][field].clone();
+    let v = view(&a);
+    assert_eq!(default(&v, "level"), Value::Int(1));
+    assert_eq!(state(&v, "level").unwrap().yours, Some(Value::Int(9)));
+
+    // the person's own becomes the profile's, and isn't theirs any more
+    pw.make_settings_default(&a, &fast, &level).unwrap();
+    let v = view(&a);
+    assert_eq!(default(&v, "level"), Value::Int(9));
+    let now = state(&v, "level").unwrap();
+    assert_eq!((now.profile, now.yours), (Some(Value::Int(9)), None));
+    assert_eq!(state(&v, "max").unwrap().yours, Some(Value::Int(2)));
+    let loaded = pw.load_profile(&a).unwrap();
+    let shared = crate::personal::without(&loaded);
+    assert_eq!(shared.config[&fast]["speed"]["level"], Value::Int(9));
+
+    // one that's what the file has anyway isn't kept as a default
+    pw.set_config(&a, &fast, Some(&speed(1, 2)), None).unwrap();
+    assert_eq!(
+        state(&view(&a), "level").unwrap().yours,
+        Some(Value::Int(1))
+    );
+    pw.make_settings_default(&a, &fast, &Spot::file()).unwrap();
+    let v = view(&a);
+    assert_eq!(default(&v, "level"), Value::Int(1));
+    assert_eq!(default(&v, "max"), Value::Int(2));
+    assert!(state(&v, "level").is_none());
+    assert!(v.settings.iter().all(|s| s.yours.is_none()));
+    let loaded = pw.load_profile(&a).unwrap();
+    let shared = crate::personal::without(&loaded);
+    assert!(!shared.config[&fast]["speed"].contains_key("level"));
+    assert_eq!(shared.config[&fast]["speed"]["max"], Value::Int(2));
+
+    // a synced setting's value is the profile's already, and is left as
+    // it is
+    pw.sync_settings(&a, &fast, &Spot::setting("speed", "max"), true)
+        .unwrap();
+    pw.set_config(&a, &fast, Some(&speed(5, 2)), None).unwrap();
+    pw.make_settings_default(&a, &fast, &Spot::file()).unwrap();
+    let v = view(&a);
+    assert_eq!(default(&v, "level"), Value::Int(5));
+    assert_eq!(default(&v, "max"), Value::Int(2));
+}
+
+#[tokio::test]
 async fn synced_settings_changed_in_game_are_asked_about() {
     use crate::deploy::Dest;
     use crate::fix::Fix;

@@ -2,7 +2,8 @@
 
 Status (2026-12-12): steps 1 (core rules, precedence, pinning, schema,
 CLI), 2 (saving by state, the dialog's rows and menus, the Sync tab
-read-out) and 3 (in game) of the order of work are built; the rest isn't.
+read-out), 3 (in game) and 4 (profile defaults) of the order of work are
+built; the rest isn't.
 
 ## The problem
 
@@ -307,9 +308,24 @@ entries, outside the profile's file.
    --share-in-game`, `deploy --put-back`, and `settings FILE` says which
    are out of sync. A game started outside patchwork is only read back
    when the profile's settings are opened or it's deployed.
-4. **Profile defaults.** *Make this the profile's default*, Reset to
-   profile or mod default, *Changed* comparing with the defaults,
-   dropping defaults equal to the mod's.
+4. ✅ **Profile defaults.** Done: `Patchwork::make_settings_default`
+   moves the person's own values at a `Spot` (not synced ones) into the
+   profile's `config` and out of the personal layer, so they follow the
+   default like everyone (values from a set included personally stay in
+   it). A default that's what the file (with the profile's shared sets)
+   has anyway is dropped, rather than one equal to the mod's
+   `Field::default`: that's what the setting would be without it, while
+   the mod's default may not be (a file the pack edited). `ConfigView::
+   defaults` gives each setting's profile default on a synced profile.
+   The dialog: ⋯ on a row has *Reset to profile default (8)*, *Reset to
+   mod default (12)* (*for everyone* on a synced row) and *Make this the
+   profile's default*; a group's and the file's ⋯ make all the person's
+   own in them defaults (`make_config_default`, saving unsaved edits
+   first). Reset is an edit like typing, saved with Save. *Changed*
+   compares with the profile's default on a synced profile; the
+   description says "Mod default: 12 · Profile: 8". CLI: `settings FILE
+   --make-default [WHAT]`. Most Minecraft configs name no mod default, so
+   their rows only get Reset to profile default until step 5.
 5. **Mods' defaults from first sight.** Keep the first copy of a config
    file, and use it for defaults the file doesn't name.
 6. **Sending as a code.** The tray, Send my settings, the code, taking

@@ -160,6 +160,12 @@ pub struct ConfigView {
     /// The settings that are synced, or that the profile or the person
     /// has a value of their own for, and which.
     pub settings: Vec<SettingState>,
+    /// On a synced profile, the profile's defaults: each setting's value
+    /// for whoever hasn't one of their own, the file's with the profile's
+    /// changes (and its shared folders') over it. Resetting a setting to
+    /// it drops the person's own. Empty on other profiles, where what's
+    /// changed is the profile's.
+    pub defaults: Edits,
     /// One page of groups of fields. Its `answers` are only the settings
     /// that are changed.
     pub form: Form,
@@ -302,6 +308,7 @@ impl Patchwork {
             None => saved.clone().unwrap_or_default(),
         };
         let (kept, problems) = checked_edits(&contents, &wanted);
+        let file_values = contents.values();
         let file_name = path.path.as_str().rsplit('/').next().unwrap_or_default();
         let mut warnings = contents.warnings.clone();
         warnings.extend(
@@ -391,9 +398,25 @@ impl Patchwork {
                 }
             }
         }
+        let defaults = match synced_profile {
+            true => {
+                let mut under = FileEdits::from([(path.clone(), file_values)]);
+                for include in in_order(&loaded).filter(|i| !i.personal) {
+                    if let Some(linked) = &include.linked {
+                        overlay(&mut under, &linked.config);
+                    }
+                }
+                if let Some(own) = own {
+                    overlay(&mut under, &FileEdits::from([(path.clone(), own.clone())]));
+                }
+                under.remove(&path).unwrap_or_default()
+            }
+            false => Edits::new(),
+        };
         Ok(ConfigView {
             path: path.clone(),
             format,
+            defaults,
             from: base.from,
             saved: saved.is_some(),
             own: own.is_some(),
@@ -720,6 +743,114 @@ impl Patchwork {
             .next()
             .map_or_else(|| path.clone(), |r| r.file.clone());
         synced::sync(&mut loaded.synced, &file, at);
+        merge_config(&mut loaded, &own);
+        self.save_profile(profile, &loaded)
+    }
+
+    /// Makes the person's own values for the settings at `at` in the
+    /// config file deployed to `path` `profile`'s defaults: what everyone
+    /// on it has unless they've changed it themselves (see
+    /// [`ConfigView::defaults`]). Their own values are taken out of the
+    /// personal layer, so they follow the profile's default like everyone
+    /// else; those from a shared folder included personally stay there.
+    /// A default that's what the file (with the shared folders the profile
+    /// includes) has anyway is dropped, as it'd change nothing. Synced
+    /// settings are left alone: theirs is the profile's already.
+    pub fn make_settings_default(
+        &self,
+        profile: &ProfileRef,
+        path: &Dest,
+        at: &Spot,
+    ) -> Result<()> {
+        self.read_back_for(profile)?;
+        let mut loaded = self.load_profile(profile)?;
+        if !self.is_synced(profile) {
+            return Err(Error::invalid(tr!(
+                "config-default-not-synced",
+                profile = loaded.label()
+            )));
+        }
+        if self.is_followed(profile)? {
+            return Err(Error::invalid(tr!(
+                "config-default-followed",
+                profile = loaded.label()
+            )));
+        }
+        let registry = self.registry();
+        let game = &registry.game(&loaded.game)?.value;
+        let setup = self.config_setup(game)?;
+        let (path, _, _, contents) = self.config_contents(&loaded, &setup, path)?;
+        // the person's own, but for synced settings (personal_config
+        // leaves those out)
+        let mut taken = Edits::new();
+        for (group, values) in edits_in(&personal_config(&loaded), &path)
+            .into_iter()
+            .flatten()
+        {
+            for (id, value) in values {
+                if at.covers(&Spot::setting(group.clone(), id.clone())) {
+                    taken
+                        .entry(group.clone())
+                        .or_default()
+                        .insert(id.clone(), value.clone());
+                }
+            }
+        }
+        // only settings the file still has
+        let (taken, _) = checked_edits(&contents, &taken);
+        if taken.is_empty() {
+            return Ok(());
+        }
+        let mut under = FileEdits::from([(path.clone(), contents.values())]);
+        for include in in_order(&loaded).filter(|i| !i.personal) {
+            if let Some(linked) = &include.linked {
+                overlay(&mut under, &linked.config);
+            }
+        }
+        let under = under.remove(&path).unwrap_or_default();
+        let mut own = own_config(&loaded);
+        let key = own
+            .keys()
+            .find(|p| same_dest(p, &path))
+            .cloned()
+            .unwrap_or_else(|| path.clone());
+        let edits = own.entry(key.clone()).or_default();
+        for (group, values) in &taken {
+            let into = edits.entry(group.clone()).or_default();
+            for (id, value) in values {
+                match under.get(group).and_then(|v| v.get(id)) == Some(value) {
+                    true => into.remove(id),
+                    false => into.insert(id.clone(), value.clone()),
+                };
+            }
+        }
+        edits.retain(|_, v| !v.is_empty());
+        if edits.is_empty() {
+            own.remove(&key);
+        }
+        if loaded.personal().is_some() {
+            let mut set = self.included_set(&loaded, loaded.id)?;
+            for (_, edits) in set.config.iter_mut().filter(|(p, _)| same_dest(p, &path)) {
+                for (group, values) in &taken {
+                    if let Some(theirs) = edits.get_mut(group) {
+                        for id in values.keys() {
+                            theirs.remove(id);
+                        }
+                    }
+                }
+                edits.retain(|_, v| !v.is_empty());
+            }
+            set.config.retain(|_, edits| !edits.is_empty());
+            self.save_set_config(&set)?;
+            if let Some(linked) = loaded
+                .includes
+                .iter_mut()
+                .find(|i| i.set == set.id)
+                .and_then(|i| i.linked.as_mut())
+            {
+                linked.config = set.config;
+            }
+        }
         merge_config(&mut loaded, &own);
         self.save_profile(profile, &loaded)
     }

@@ -2174,6 +2174,31 @@ fn sync_config_settings(
     profile_detail(&app.pw, id)
 }
 
+/// Makes the user's own values for the settings at `at` in the config file
+/// deployed to `path` profile `id`'s defaults, after saving `answers` first
+/// if there are changes not saved yet, so what's made the default is what
+/// the user sees.
+#[tauri::command]
+fn make_config_default(
+    app: State<'_, App>,
+    id: String,
+    path: String,
+    at: patchwork_core::synced::Spot,
+    answers: Option<Vec<Answer>>,
+) -> CmdResult<ProfileDetail> {
+    let path: Dest = path.parse().map_err(msg)?;
+    let profile = profile_ref(&id)?;
+    if let Some(answers) = answers {
+        app.pw
+            .set_config(&profile, &path, Some(&answers), None)
+            .map_err(msg)?;
+    }
+    app.pw
+        .make_settings_default(&profile, &path, &at)
+        .map_err(msg)?;
+    profile_detail(&app.pw, id)
+}
+
 /// Makes what the game changed the synced settings at `at` in the config
 /// file deployed to `path` to on this computer everyone's (`share`), or
 /// lets the next deploy put the profile's values back (see
@@ -3841,6 +3866,7 @@ fn main() {
             config_form,
             set_config,
             sync_config_settings,
+            make_config_default,
             settle_config_in_game,
             conflicts,
             refresh_details,

@@ -547,10 +547,22 @@ pub(crate) struct Settings {
         requires = "file"
     )]
     stop_syncing: Vec<String>,
+    /// For a synced profile, make your own values the profile's defaults:
+    /// for the whole file, or a GROUP, a SETTING or GROUP/SETTING.
+    /// Everyone who hasn't changed them gets them, and you follow the
+    /// profile's like them. Repeat for more.
+    #[arg(
+        long = "make-default",
+        value_name = "WHAT",
+        num_args = 0..=1,
+        default_missing_value = "",
+        requires = "file"
+    )]
+    make_default: Vec<String>,
     /// Make what the game changed synced settings to on this computer
     /// everyone's: in FILE, or in every file. Without it, deploying puts
     /// the profile's values back (see `deploy --put-back`).
-    #[arg(long, conflicts_with_all = ["sets", "reset", "sync", "stop_syncing"])]
+    #[arg(long, conflicts_with_all = ["sets", "reset", "sync", "stop_syncing", "make_default"])]
     share_in_game: bool,
 }
 
@@ -564,6 +576,7 @@ pub(crate) fn settings(pw: &Patchwork, explicit: &Option<String>, args: Settings
         to,
         sync,
         stop_syncing,
+        make_default,
         share_in_game,
     } = args;
     let (profile, _) = selected(pw, explicit)?;
@@ -628,6 +641,11 @@ pub(crate) fn settings(pw: &Patchwork, explicit: &Option<String>, args: Settings
         let form = pw.config_form(&profile, &path, None)?.form;
         let at = find_spot(&form, what, on)?;
         pw.sync_settings(&profile, &path, &at, on)?;
+    }
+    for what in &make_default {
+        let form = pw.config_form(&profile, &path, None)?.form;
+        let at = find_spot(&form, what, true)?;
+        pw.make_settings_default(&profile, &path, &at)?;
     }
     print_config(&pw.config_form(&profile, &path, None)?, &profile);
     Ok(())

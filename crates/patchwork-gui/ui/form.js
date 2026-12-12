@@ -14,11 +14,21 @@
 // and the chips above show only those changed or synced. A synced setting
 // the game changed on this computer is ⟳ ⚠ Out of sync until it's deployed
 // again; its ⋯ makes the game's value everyone's or puts the profile's back
-// (settle_config_in_game, core's in_game.rs).
+// (settle_config_in_game, core's in_game.rs). A synced profile's own values
+// are its defaults (the view's `defaults`), which everyone without one of
+// their own has: ⋯ makes the person's own the profile's
+// (make_config_default), and a row's Reset goes back to the profile's
+// default or the mod's (a change like any other, until it's saved).
+//
+// What's saved can change while the form's open: another computer syncing
+// the profile changes a setting, say. The form then shows what's saved now,
+// with the person's own changes not saved yet still over it (reload()), and
+// saving sends only those changes over what's saved by then (latest()), so a
+// form opened before someone else's change doesn't put it back.
 
 import { $, h } from "./dom.js";
 import { colorPicker } from "./colorpick.js";
-import { errorText, run, state, status } from "./state.js";
+import { errorText, invoke, listen, run, state, status } from "./state.js";
 import { deployProfile } from "./deploy.js";
 import { popupMenu } from "./menu.js";
 import { showProfile } from "./profile.js";
@@ -71,6 +81,8 @@ export async function showOptions(m, options) {
     options: options.id,
     title: options.title,
     answers: null,
+    // the answers as saved, when they were last loaded
+    saved: null,
     view: null,
     page: 0,
     pictures: new Map(),
@@ -110,6 +122,8 @@ export async function showConfig(file, { show = "all" } = {}) {
     path: file.path,
     title: null,
     answers: null,
+    // the answers as saved, when they were last loaded
+    saved: null,
     // whether there are changes not saved yet
     dirty: false,
     // which settings are shown: all, changed or synced
@@ -139,32 +153,120 @@ export async function showConfig(file, { show = "all" } = {}) {
   await load(null);
 }
 
+/** The form `cur` is of, worked out for `answers` (what's saved, if
+ * null), by `call` (run, or invoke where a blocker shouldn't be shown). */
+async function formFor(cur, answers, call = run) {
+  return cur.path
+    ? { ...(await call("config_form", { id: cur.id, path: cur.path, answers })), pictures: {} }
+    : await call("mod_options", {
+        id: cur.id,
+        name: cur.name,
+        options: cur.options,
+        answers,
+        have: [...cur.pictures.keys()],
+      });
+}
+
 /** Works out the form for `answers` (what's saved, if null) and shows it. */
 async function load(answers) {
   const cur = open;
   const seq = ++loads;
   let view;
   try {
-    view = cur.path
-      ? { ...(await run("config_form", { id: cur.id, path: cur.path, answers })), pictures: {} }
-      : await run("mod_options", {
-          id: cur.id,
-          name: cur.name,
-          options: cur.options,
-          answers,
-          have: [...cur.pictures.keys()],
-        });
+    view = await formFor(cur, answers);
   } catch (e) {
     if (cur === open) $("#options-groups").replaceChildren(h("p", { class: "error" }, String(e)));
     return;
   }
   if (seq !== loads || cur !== open) return;
+  if (answers === null) cur.saved = view.form.answers;
+  showView(cur, view);
+}
+
+/** Shows `view`, the form worked out for `cur`. */
+function showView(cur, view) {
   for (const [path, src] of Object.entries(view.pictures)) cur.pictures.set(path, src);
   cur.view = view;
   cur.answers = view.form.answers;
   cur.page = Math.max(0, Math.min(cur.page, view.form.pages.length - 1));
   render();
 }
+
+/** What's different in answers `now` from `saved`: each group's picks, if
+ * they're different, and the values that are (undefined where one's gone). */
+function ownChanges(now, saved) {
+  const was = new Map(saved.map((a) => [a.group, a]));
+  const sorted = (items) => [...(items ?? [])].sort();
+  const changes = [];
+  for (const a of now) {
+    const b = was.get(a.group);
+    const items = same(sorted(a.items), sorted(b?.items)) ? null : a.items;
+    const [av, bv] = [a.values ?? {}, b?.values ?? {}];
+    const values = {};
+    for (const k of new Set([...Object.keys(av), ...Object.keys(bv)])) {
+      if (!same(av[k], bv[k])) values[k] = av[k];
+    }
+    if (items || Object.keys(values).length) changes.push({ group: a.group, items, values });
+  }
+  return changes;
+}
+
+/** Answers `saved` with `changes` (from ownChanges()) over them. */
+function withChanges(saved, changes) {
+  const answers = saved.map((a) => ({ ...a, items: [...(a.items ?? [])], values: { ...a.values } }));
+  for (const c of changes) {
+    let a = answers.find((x) => x.group === c.group);
+    if (!a) answers.push((a = { group: c.group, items: [], values: {} }));
+    if (c.items) a.items = c.items;
+    for (const [k, v] of Object.entries(c.values)) {
+      if (v === undefined) delete a.values[k];
+      else a.values[k] = v;
+    }
+  }
+  return answers;
+}
+
+/** What `cur`'s answers are to save: what's saved now, which may have
+ * changed since the form was shown, with the person's changes over it. */
+async function latest(cur) {
+  const view = await formFor(cur, null);
+  return withChanges(view.form.answers, ownChanges(cur.answers, cur.saved));
+}
+
+/** Takes in what's typed in the field with focus but not set yet, as
+ * leaving it would, before the form's drawn again under it. */
+function takeTyping() {
+  const el = document.activeElement;
+  if (!el?.dataset?.field || !$("#options-groups").contains(el)) return;
+  if (!["text", "number"].includes(el.type) && el.tagName !== "TEXTAREA") return;
+  if (el.value !== el.defaultValue) el.dispatchEvent(new Event("change"));
+}
+
+/** Shows the form again as it's saved now, keeping the person's changes
+ * not saved yet over it. */
+async function reload() {
+  const cur = open;
+  if (!cur?.view || !cur.saved) return;
+  takeTyping();
+  let fresh;
+  try {
+    fresh = await formFor(cur, null, invoke);
+  } catch {
+    return;
+  }
+  if (cur !== open) return;
+  // as they are now, with any made while it was being fetched
+  const changes = ownChanges(cur.answers, cur.saved);
+  cur.saved = fresh.form.answers;
+  cur.dirty = changes.length > 0;
+  await load(withChanges(cur.saved, changes));
+}
+
+// Another computer changed the profile: someone may have changed what's
+// shown.
+listen("patchwork://synced", ({ payload: e }) => {
+  if (e.changed && open && e.profile === open.id) reload();
+});
 
 function render() {
   const { view, page: at, name } = open;
@@ -209,7 +311,8 @@ function render() {
   const fields = page?.groups.flatMap((g) => g.fields ?? []) ?? [];
   $("#options-filter").hidden = fields.length <= FILTER_PAST;
   filter();
-  preview(items.find((i) => i.picked) ?? items[0] ?? fields[0] ?? null);
+  const first = page?.groups.find((g) => g.fields?.length) ?? null;
+  preview(items.find((i) => i.picked) ?? items[0] ?? fields[0] ?? null, first);
 
   $("#options-warnings").replaceChildren(
     ...form.warnings.map((w) => h("li", { class: "warning" }, w)),
@@ -305,7 +408,7 @@ async function syncAt(at, sync, name) {
       path: cur.path,
       at,
       sync,
-      answers: cur.dirty ? cur.answers : null,
+      answers: cur.dirty ? await latest(cur) : null,
     });
     if (cur !== open) return;
     cur.dirty = false;
@@ -346,7 +449,7 @@ function inGameItems(at, name) {
 /** The ⋯ button for something with `items()` in its menu, or nothing if
  * it'd have none. */
 function moreButton(items) {
-  if (!items().some(Boolean)) return null;
+  if (!items().some((i) => i && i !== "-")) return null;
   return h(
     "button",
     {
@@ -381,11 +484,114 @@ function syncItems(at, name) {
   ];
 }
 
+/** Whether `a` and `b` are the same value. */
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/** The profile's default for setting `field` in `group`, on a synced
+ * profile: what whoever hasn't changed it has. */
+const profileDefault = (group, field) =>
+  syncedProfile() ? open.view.defaults?.[group.id]?.[field.id] : undefined;
+
+/** The saved state of setting `field` in `group`, if it has one. */
+const ownState = (group, field) =>
+  open.view.settings.find((s) => s.group === group.id && s.field === field.id);
+
+/** Makes the person's own values for everything at `at` (named `name`) the
+ * profile's defaults, saving what's changed but not saved first, then shows
+ * the form again as it's saved. */
+async function makeDefault(at, name) {
+  const cur = open;
+  try {
+    const profile = await run("make_config_default", {
+      id: cur.id,
+      path: cur.path,
+      at,
+      answers: cur.dirty ? await latest(cur) : null,
+    });
+    if (cur !== open) return;
+    cur.dirty = false;
+    status(t("config-made-default", { name }));
+    if (state.profile?.id === cur.id) showProfile(profile);
+    await load(null);
+  } catch (e) {
+    status(errorText(e), true);
+  }
+}
+
+/** Whether the person has values of their own at `at` (that aren't synced)
+ * that could be the profile's defaults. */
+function canMakeDefault(at) {
+  if (!syncedProfile() || !open.view.canSync) return false;
+  if (open.dirty) return true;
+  return open.view.settings.some((s) => {
+    const here = { group: s.group, setting: s.field };
+    return s.yours != null && covers(at, here) && !isSynced(here);
+  });
+}
+
+/** Making the person's own at `at` (a group or the file) the profile's
+ * defaults. */
+function defaultItems(at, name) {
+  if (!open.path || !canMakeDefault(at)) return [];
+  return [
+    "-",
+    {
+      label: t(depth(at) === 1 ? "options-make-default-group" : "options-make-default-file", { name }),
+      run: () => makeDefault(at, name),
+    },
+  ];
+}
+
+/** A setting's Reset, to the profile's default or the mod's, and making
+ * the person's own the profile's default. `set` changes its value. */
+function fieldDefaultItems(group, field, set) {
+  if (!open.path || field.type === "preset") return [];
+  const at = { group: group.id, setting: field.id };
+  const synced = syncedProfile() && isSynced(at);
+  if (synced && !open.view.canSync) return [];
+  const profile = synced ? undefined : profileDefault(group, field);
+  const mod = field.default;
+  const own = ownState(group, field);
+  return [
+    "-",
+    profile !== undefined &&
+      !same(field.value, profile) && {
+        label: t("options-reset-profile", { value: shown(field, profile) }),
+        run: () => set(profile),
+      },
+    mod != null &&
+      !same(field.value, mod) &&
+      !(profile !== undefined && same(profile, mod)) && {
+        label: t(synced ? "options-reset-mod-everyone" : "options-reset-mod", {
+          value: shown(field, mod),
+        }),
+        run: () => set(mod),
+      },
+    syncedProfile() &&
+      open.view.canSync &&
+      !synced &&
+      (own?.yours != null || (profile !== undefined && !same(field.value, profile))) && {
+        label: t("options-make-default"),
+        run: () => makeDefault(at, field.title),
+      },
+  ];
+}
+
+/** Whether setting `field` in `group` is changed: on a synced profile, from
+ * the profile's default (so it's what the person changed, not what the
+ * profile did); otherwise from the mod's default, or if the profile
+ * changes it. */
+function isChanged(group, field, own) {
+  const profile = profileDefault(group, field);
+  if (profile !== undefined) return !same(field.value, profile);
+  return changed(field) || own?.yours != null || own?.profile != null;
+}
+
 /** The file's own ⋯, beside where it's deployed. */
 function renderFileMore() {
   const button = $("#options-file-more");
-  const items = () => syncItems({}, open.view.form.title);
-  button.hidden = !items().some(Boolean);
+  const items = () => [...syncItems({}, open.view.form.title), ...defaultItems({}, open.view.form.title)];
+  button.hidden = !items().some((i) => i && i !== "-");
   button.onclick = (e) => popupMenu(e.currentTarget, items());
 }
 
@@ -657,26 +863,35 @@ function fieldsView(group, index, fold, openFirst) {
       "label",
       {
         class: toggle ? "options-field options-item" : "options-field",
-        "data-changed": changed(field) || own?.yours != null || own?.profile != null,
+        "data-changed": open.path ? isChanged(group, field, own) : changed(field),
         "data-synced": synced,
         "data-search": [field.title, field.id, field.description]
           .filter(Boolean)
           .join("\n")
           .toLowerCase(),
-        onmouseenter: () => preview(field),
-        onfocusin: () => preview(field),
+        onmouseenter: () => preview(field, group),
+        onfocusin: () => preview(field, group),
       },
       toggle && control,
       h("span", {}, field.title, note),
       !toggle && control,
-      moreButton(() => [...inGameItems(at, field.title), ...syncItems(at, field.title)]),
+      moreButton(() => [
+        ...inGameItems(at, field.title),
+        ...syncItems(at, field.title),
+        ...fieldDefaultItems(group, field, set),
+      ]),
     );
   });
   // Groups can share an id (a shader pack's pages are all ""), and then
   // syncing one would sync them all.
   const groups = open.path ? open.view.form.pages.flatMap((p) => p.groups) : [];
   const alone = group.id !== "" && groups.filter((g) => g.id === group.id).length === 1;
-  const more = alone ? moreButton(() => syncItems({ group: group.id }, group.title)) : null;
+  const more = alone
+    ? moreButton(() => [
+        ...syncItems({ group: group.id }, group.title),
+        ...defaultItems({ group: group.id }, group.title),
+      ])
+    : null;
   if (!fold) {
     return h(
       "fieldset",
@@ -841,8 +1056,9 @@ function sliderControl(field, set, key) {
 }
 
 /** Shows an item's or field's picture and description beside the groups,
- * with a field's default. */
-function preview(item) {
+ * with a field's defaults: the mod's, and on a synced profile the
+ * profile's, where it changes it (`group` is the field's). */
+function preview(item, group = null) {
   const picture = $("#options-picture");
   const src = item?.image && open?.pictures.get(item.image);
   picture.hidden = !src;
@@ -851,9 +1067,15 @@ function preview(item) {
   let text = item ? item.description || t("options-no-description") : "";
   const preset = item?.type === "preset" && item.presets.find((p) => p.id === item.value);
   if (preset) text += `\n\n${preset.title}${preset.description ? `: ${preset.description}` : ""}`;
-  if (item && "default" in item && item.default != null) {
-    text += `\n\n${t("options-default", { value: shown(item, item.default) })}`;
-  }
+  const mod = item && "default" in item && item.default != null ? shown(item, item.default) : null;
+  const own = group && open?.path && syncedProfile() ? ownState(group, item) : null;
+  const profile =
+    own?.profile != null && !isSynced({ group: group.id, setting: item.id })
+      ? shown(item, own.profile)
+      : null;
+  if (mod != null && profile != null) text += `\n\n${t("options-defaults", { mod, profile })}`;
+  else if (mod != null) text += `\n\n${t("options-default", { value: mod })}`;
+  else if (profile != null) text += `\n\n${t("options-profile-default", { value: profile })}`;
   $("#options-description").textContent = text;
 }
 
@@ -898,9 +1120,11 @@ $("#options-reset").addEventListener("click", () =>
 
 /** Saves `answers` (or forgets them, if null) and closes the dialog. */
 async function save(answers, message) {
-  const { id, name, options, path } = open;
+  const cur = open;
+  const { id, name, options, path } = cur;
   $("#options-next").disabled = true;
   try {
+    if (answers) answers = await latest(cur);
     const profile = path
       ? await run("set_config", { id, path, answers })
       : await run("set_mod_options", { id, name, options, answers });
