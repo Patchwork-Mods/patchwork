@@ -151,6 +151,12 @@ pub enum IssueKind {
         installed: String,
         wanted: String,
     },
+    /// The game changed `count` of the profile's synced settings on this
+    /// computer (see [`Patchwork::changed_in_game`]), which the next
+    /// deploy puts back.
+    ///
+    /// [`Patchwork::changed_in_game`]: crate::Patchwork::changed_in_game
+    SyncedInGame { count: usize },
     /// What an extension's [`Check`](crate::check::Check) found.
     Check {
         /// The check's id, `<extension>.<check>`.

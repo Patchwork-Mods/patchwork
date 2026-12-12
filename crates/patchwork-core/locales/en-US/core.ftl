@@ -93,6 +93,10 @@ fix-go-without =
        *[other] Go without them
     }
 fix-go-without-doing = Leaving out what { $mods } can't get…
+fix-share-in-game = Change for everyone
+fix-share-in-game-doing = Changing the synced settings for everyone…
+fix-put-back = Use the profile's
+fix-put-back-doing = Putting the profile's settings back…
 
 ## Issues: problems with a profile, shown in its warnings (issue.rs and
 ## where they're found). Names of mods and the like are in `backticks`.
@@ -103,6 +107,15 @@ issue-incompatible-game = `{ $name }` is for { $game } { $supports }, but { $ver
 # loader", and $supports a list of what the mod works with ("Fabric or
 # Quilt")
 issue-incompatible-env = `{ $name }` is for { $axis } { $supports }, but the profile uses { $value }; look for a version of it that works with { $value }
+# $names are settings' names, like "Max saves, Auto-load and 2 more"
+issue-synced-in-game = { $count ->
+    [one] You changed { $names } in game, but it's synced, so everyone has the profile's value; deploying puts that back here
+   *[other] You changed { $names } in game, but they're synced, so everyone has the profile's values; deploying puts those back here
+}
+issue-synced-in-game-followed = { $count ->
+    [one] { $names } was changed in game, but it's synced, so it goes back to the profile's value when it's next deployed
+   *[other] { $names } were changed in game, but they're synced, so they go back to the profile's values when it's next deployed
+}
 issue-incompatible-mod = `{ $name }` says it doesn't work with `{ $with }`; the game may crash or misbehave with both
 issue-incompatible-mod-version = `{ $name }` says it doesn't work with `{ $with }` { $version }; the game may crash or misbehave with both
 issue-missing-extension = { $game } uses the `{ $id }` extension, which this build of patchwork doesn't include, so some of what it does for { $game } is missing
@@ -533,6 +546,19 @@ config-sync-followed = you follow { $profile }, so only whoever shares it can ch
 config-synced-followed = you follow { $profile }, so its synced settings are whatever whoever shares it picks; only your own settings can change here
 config-no-such-group = { $path } has no group `{ $group }`
 config-no-such-setting = { $path } has no setting `{ $setting }` in `{ $group }`
+synced-in-game-message = { $count ->
+    [one] a synced setting of { $profile } was changed in game; say whether everyone has it, or it's put back
+   *[other] { $count } synced settings of { $profile } were changed in game; say whether everyone has them, or they're put back
+}
+synced-in-game-title = { $count ->
+    [one] A synced setting changed in game
+   *[other] { $count } synced settings changed in game
+}
+# $names are settings' names, like "Max saves, Auto-load and 2 more"
+synced-in-game-detail = { $count ->
+    [one] You changed { $names } in game, but it's synced, so everyone has the profile's value. Change it for everyone, or put the profile's back here?
+   *[other] You changed { $names } in game, but they're synced, so everyone has the profile's values. Change them for everyone, or put the profile's back here?
+}
 config-synced-in-game = { $count ->
     [one] a setting changed in game in { $path } is synced, so it'll go back to the profile's value when it's next deployed
    *[other] { $count } settings changed in game in { $path } are synced, so they'll go back to the profile's values when it's next deployed

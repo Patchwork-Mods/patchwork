@@ -2174,6 +2174,29 @@ fn sync_config_settings(
     profile_detail(&app.pw, id)
 }
 
+/// Makes what the game changed the synced settings at `at` in the config
+/// file deployed to `path` to on this computer everyone's (`share`), or
+/// lets the next deploy put the profile's values back (see
+/// `Patchwork::changed_in_game`).
+#[tauri::command]
+fn settle_config_in_game(
+    app: State<'_, App>,
+    id: String,
+    path: String,
+    at: patchwork_core::synced::Spot,
+    share: bool,
+) -> CmdResult<ProfileDetail> {
+    let path: Dest = path.parse().map_err(msg)?;
+    let profile = profile_ref(&id)?;
+    let only = Some((&path, &at));
+    match share {
+        true => app.pw.share_in_game(&profile, only),
+        false => app.pw.put_back_in_game(&profile, only),
+    }
+    .map_err(msg)?;
+    profile_detail(&app.pw, id)
+}
+
 /// One mod's conflicts, for the Mods tab.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -2957,12 +2980,18 @@ async fn launch_game(
     // it watches the game start for a few seconds, and says if it stops
     // after that
     let exited = {
-        let (game, name) = (game.clone(), name.clone());
+        let (game, name, profile) = (game.clone(), name.clone(), r.clone());
         move |status: std::process::ExitStatus, ran: std::time::Duration| {
+            // what it changed in config files, so synced settings it
+            // changed show as out of sync straight away
+            if let Err(e) = handle.state::<App>().pw.read_back_for(&profile) {
+                eprintln!("couldn't read back settings changed in game: {e}");
+            }
             let _ = handle.emit(
                 "patchwork://game-exited",
                 GameExited {
                     game,
+                    profile: profile.to_string(),
                     name,
                     ok: status.success(),
                     status: match status.code() {
@@ -3083,6 +3112,8 @@ struct Launched {
 #[serde(rename_all = "camelCase")]
 struct GameExited {
     game: String,
+    /// The profile it was started for, by id.
+    profile: String,
     /// How it was started, as the launch option's name.
     name: String,
     /// Whether it says it ended fine.
@@ -3810,6 +3841,7 @@ fn main() {
             config_form,
             set_config,
             sync_config_settings,
+            settle_config_in_game,
             conflicts,
             refresh_details,
             find_games,

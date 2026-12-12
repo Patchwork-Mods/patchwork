@@ -301,6 +301,16 @@ pub(crate) fn print_config(view: &ConfigView, profile: &ProfileRef) {
                 s.group, s.field, yours
             );
         }
+        if let Some(in_game) = &s.in_game {
+            let everyone = s
+                .profile
+                .as_ref()
+                .map_or("the file's".to_owned(), |v| v.to_string());
+            println!(
+                "{}/{}: out of sync here: changed in game to {in_game}, but everyone has {everyone}; deploying puts that back, or `--share-in-game` makes it everyone's",
+                s.group, s.field
+            );
+        }
     }
     let to = match view.save_to {
         SaveTo::Profile => "the profile".to_owned(),
@@ -537,6 +547,11 @@ pub(crate) struct Settings {
         requires = "file"
     )]
     stop_syncing: Vec<String>,
+    /// Make what the game changed synced settings to on this computer
+    /// everyone's: in FILE, or in every file. Without it, deploying puts
+    /// the profile's values back (see `deploy --put-back`).
+    #[arg(long, conflicts_with_all = ["sets", "reset", "sync", "stop_syncing"])]
+    share_in_game: bool,
 }
 
 /// `patchwork settings`.
@@ -549,8 +564,13 @@ pub(crate) fn settings(pw: &Patchwork, explicit: &Option<String>, args: Settings
         to,
         sync,
         stop_syncing,
+        share_in_game,
     } = args;
     let (profile, _) = selected(pw, explicit)?;
+    if share_in_game && file.is_none() {
+        pw.share_in_game(&profile, None)?;
+        return Ok(());
+    }
     let to = match to.as_deref() {
         None => None,
         Some(to) if to.eq_ignore_ascii_case("profile") => Some(SaveTo::Profile),
@@ -583,6 +603,9 @@ pub(crate) fn settings(pw: &Patchwork, explicit: &Option<String>, args: Settings
         return Ok(());
     };
     let path = find_config_file(&files, &file)?;
+    if share_in_game {
+        pw.share_in_game(&profile, Some((&path, &Spot::file())))?;
+    }
     if reset {
         pw.set_config(&profile, &path, None, to)?;
     } else if !sets.is_empty() {

@@ -25,6 +25,7 @@ import { $, h } from "./dom.js";
 import { cancelJob, deployFirst } from "./deploy.js";
 import { signIn } from "./accounts.js";
 import { reopens } from "./nav.js";
+import { openProfile } from "./profile.js";
 import { t } from "./i18n.js";
 
 /** Whether the game's being started, which takes a few seconds. */
@@ -330,6 +331,9 @@ $("#play").addEventListener("click", () => {
 
 listen("patchwork://game-exited", ({ payload: e }) => {
   checkRunning();
+  // main.rs read back what it changed in config files first, so synced
+  // settings it changed show (as an issue, and as needing a deploy)
+  if (state.profile?.id === e.profile) openProfile(e.profile).catch(() => {});
   // quitting the game the usual way isn't news
   if (e.ok) return;
   const message =

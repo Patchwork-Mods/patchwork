@@ -5636,6 +5636,141 @@ async fn synced_settings_are_the_profiles_over_each_persons_own() {
 }
 
 #[tokio::test]
+async fn synced_settings_changed_in_game_are_asked_about() {
+    use crate::deploy::Dest;
+    use crate::fix::Fix;
+    use crate::issue::IssueKind;
+    use crate::options::{Answer, Value};
+    use crate::synced::Spot;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let packed = tmp.path().join("mods/Fast");
+    fs::create_dir_all(packed.join("config")).unwrap();
+    fs::write(
+        packed.join("config/fast.cfg"),
+        "[speed]\nlevel = 1\nmax = 1\n",
+    )
+    .unwrap();
+    let pw = Patchwork::builder(Paths::rooted(&tmp.path().join("pw")))
+        .source(LocalFiles)
+        .deployer(AsPacked)
+        .extension(KeyValuesExtension)
+        .open()
+        .unwrap();
+    let mut def = new_game("my-game", "as-packed");
+    def.config = vec![toml::from_str("files = \"config/**/*.cfg\"\nformat = \"test.kv\"").unwrap()];
+    pw.add_game(def).unwrap();
+    let game = tmp.path().join("game");
+    fs::create_dir_all(&game).unwrap();
+    pw.set_game_path("my-game", &game).unwrap();
+    let game = game.canonicalize().unwrap();
+    let fast: Dest = "config/fast.cfg".parse().unwrap();
+    let deployed = || fs::read_to_string(game.join("config/fast.cfg")).unwrap();
+    let play = |level: i64, max: i64| {
+        fs::write(
+            game.join("config/fast.cfg"),
+            format!("[speed]\nlevel = {level}\nmax = {max}\n"),
+        )
+        .unwrap()
+    };
+    let a = pw.create_profile("my-game", "a").unwrap();
+    pw.add_mod(&a, local_spec(&packed), None, true)
+        .await
+        .unwrap();
+    pw.lock(&a, false).await.unwrap();
+    pw.start_sync(&a).unwrap();
+    let speed = vec![Answer::values(
+        "speed",
+        BTreeMap::from([
+            ("level".to_owned(), Value::Int(4)),
+            ("max".to_owned(), Value::Int(2)),
+        ]),
+    )];
+    pw.set_config(&a, &fast, Some(&speed), None).unwrap();
+    pw.sync_settings(&a, &fast, &Spot::setting("speed", "max"), true)
+        .unwrap();
+    pw.apply(&pw.plan_deploy(&a).await.unwrap()).unwrap();
+    assert_eq!(deployed(), "[speed]\nlevel = 4\nmax = 2\n");
+    assert_eq!(pw.deploy_status(&a).unwrap(), DeployStatus::Deployed);
+
+    // the game changes both: the one that's the person's own is taken
+    // up, the synced one is kept aside, and the profile needs deploying
+    play(6, 9);
+    pw.read_back_for(&a).unwrap();
+    let changed = pw.changed_in_game(&a).unwrap();
+    assert_eq!(changed.len(), 1);
+    assert_eq!(
+        (
+            changed[0].setting.as_str(),
+            &changed[0].value,
+            &changed[0].profile
+        ),
+        ("max", &Value::Int(9), &Some(Value::Int(2)))
+    );
+    assert_eq!(pw.deploy_status(&a).unwrap(), DeployStatus::Stale);
+    let issue = pw
+        .issues(&a)
+        .unwrap()
+        .into_iter()
+        .find(|i| matches!(i.kind, IssueKind::SyncedInGame { count: 1 }))
+        .expect("an issue about it");
+    assert_eq!(issue.fix, Some(Fix::ShareInGame));
+    assert_eq!(issue.other_fixes, [Fix::PutBack { deploy: true }]);
+    let view = pw.config_form(&a, &fast, None).unwrap();
+    let max = view.settings.iter().find(|s| s.field == "max").unwrap();
+    assert_eq!(max.in_game, Some(Value::Int(9)));
+
+    // deploying asks first, and asks again until it's answered
+    for _ in 0..2 {
+        let err = pw.plan_deploy(&a).await.unwrap_err();
+        let blocker = err.blocker().expect("a blocker");
+        assert_eq!(
+            blocker.fixes,
+            [Fix::ShareInGame, Fix::PutBack { deploy: false }]
+        );
+    }
+
+    // putting it back, the deploy puts the profile's value back
+    pw.put_back_in_game(&a, None).unwrap();
+    pw.apply(&pw.plan_deploy(&a).await.unwrap()).unwrap();
+    assert_eq!(deployed(), "[speed]\nlevel = 6\nmax = 2\n");
+    assert!(pw.changed_in_game(&a).unwrap().is_empty());
+
+    // made everyone's, it's the profile's value, and nothing's asked
+    play(6, 7);
+    pw.read_back_for(&a).unwrap();
+    pw.share_in_game(&a, Some((&fast, &Spot::setting("speed", "max"))))
+        .unwrap();
+    assert!(pw.changed_in_game(&a).unwrap().is_empty());
+    let stored = fs::read_to_string(pw.profile_file(&a)).unwrap();
+    assert!(stored.contains("max = 7"), "{stored}");
+    pw.apply(&pw.plan_deploy(&a).await.unwrap()).unwrap();
+    assert_eq!(deployed(), "[speed]\nlevel = 6\nmax = 7\n");
+
+    // only following it, deploying just puts it back, and the issue's
+    // fix is deploying
+    let base = pw.sync_base_file(&a);
+    let mut value: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&base).unwrap()).unwrap();
+    value["followed"] = true.into();
+    fs::write(&base, value.to_string()).unwrap();
+    play(6, 1);
+    pw.read_back_for(&a).unwrap();
+    let issue = pw
+        .issues(&a)
+        .unwrap()
+        .into_iter()
+        .find(|i| matches!(i.kind, IssueKind::SyncedInGame { .. }))
+        .expect("an issue about it");
+    assert_eq!(issue.fix, Some(Fix::Deploy));
+    assert!(pw.share_in_game(&a, None).is_err());
+    pw.apply(&pw.plan_deploy(&a).await.unwrap()).unwrap();
+    assert_eq!(deployed(), "[speed]\nlevel = 6\nmax = 7\n");
+    assert!(pw.changed_in_game(&a).unwrap().is_empty());
+    assert_eq!(pw.deploy_status(&a).unwrap(), DeployStatus::Deployed);
+}
+
+#[tokio::test]
 async fn synced_profiles_keep_personal_settings_over_the_shared_ones() {
     use crate::deploy::Dest;
     use crate::options::{Answer, Value};

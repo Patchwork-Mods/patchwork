@@ -11,11 +11,15 @@
 // person's own (the default, kept in its personal layer, only on their
 // computers); core saves each where its state says. A row's, a group's and
 // the file's ⋯ menus sync them or stop syncing them (sync_config_settings),
-// and the chips above show only those changed or synced.
+// and the chips above show only those changed or synced. A synced setting
+// the game changed on this computer is ⟳ ⚠ Out of sync until it's deployed
+// again; its ⋯ makes the game's value everyone's or puts the profile's back
+// (settle_config_in_game, core's in_game.rs).
 
 import { $, h } from "./dom.js";
 import { colorPicker } from "./colorpick.js";
 import { errorText, run, state, status } from "./state.js";
+import { deployProfile } from "./deploy.js";
 import { popupMenu } from "./menu.js";
 import { showProfile } from "./profile.js";
 import { refreshList } from "./list.js";
@@ -313,6 +317,32 @@ async function syncAt(at, sync, name) {
   }
 }
 
+/** Deals with what the game changed synced setting `at` (named `name`) to
+ * on this computer: makes it everyone's (`share`), or deploys the profile,
+ * putting the profile's value back. */
+async function settleInGame(at, share, name) {
+  const cur = open;
+  try {
+    const profile = await run("settle_config_in_game", { id: cur.id, path: cur.path, at, share });
+    if (state.profile?.id === cur.id) showProfile(profile);
+    if (share) status(t("config-in-game-shared", { name }));
+    else await deployProfile(cur.id);
+    if (cur === open) await load(null);
+  } catch (e) {
+    status(errorText(e), true);
+  }
+}
+
+/** For a synced setting the game changed here, what to do about it. */
+function inGameItems(at, name) {
+  const own = open.view.settings.find((s) => s.group === at.group && s.field === at.setting);
+  if (own?.inGame == null) return [];
+  return [
+    open.view.canSync && { label: t("options-in-game-share"), run: () => settleInGame(at, true, name) },
+    { label: t("options-in-game-put-back"), run: () => settleInGame(at, false, name) },
+  ];
+}
+
 /** The ⋯ button for something with `items()` in its menu, or nothing if
  * it'd have none. */
 function moreButton(items) {
@@ -468,6 +498,17 @@ function stateNote(group, field) {
   const at = { group: group.id, setting: field.id };
   const own = open.view.settings.find((s) => s.group === group.id && s.field === field.id);
   const shared = open.view.shared.find((s) => s.group === group.id && s.field === field.id);
+  if (isSynced(at) && own?.inGame != null) {
+    const everyone = shown(field, own.profile ?? field.value);
+    return h(
+      "small",
+      {
+        class: "options-state synced out-of-sync",
+        title: t("options-out-of-sync-title", { yours: shown(field, own.inGame), everyone }),
+      },
+      t("options-out-of-sync"),
+    );
+  }
   if (isSynced(at)) {
     const yours = own?.yours != null ? shown(field, own.yours) : null;
     return h(
@@ -628,7 +669,7 @@ function fieldsView(group, index, fold, openFirst) {
       toggle && control,
       h("span", {}, field.title, note),
       !toggle && control,
-      moreButton(() => syncItems(at, field.title)),
+      moreButton(() => [...inGameItems(at, field.title), ...syncItems(at, field.title)]),
     );
   });
   // Groups can share an id (a shader pack's pages are all ""), and then

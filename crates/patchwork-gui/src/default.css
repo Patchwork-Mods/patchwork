@@ -4396,6 +4396,11 @@ details.options-group>.options-group-body {
   color: var(--pw-accent);
 }
 
+/* A synced setting the game changed here, until it's deployed again. */
+.options-state.out-of-sync {
+  color: var(--pw-warning);
+}
+
 /* A setting's, group's or file's ⋯, always drawn (revealing it on hover
    is slow in WebKitGTK; see CLAUDE.md). */
 .options-more {

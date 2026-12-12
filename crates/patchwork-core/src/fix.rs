@@ -293,6 +293,16 @@ pub enum Fix {
         left_out: Vec<LeftOut>,
         mods: Vec<String>,
     },
+    /// Make what the game changed the profile's synced settings to here
+    /// everyone's; see
+    /// [`Patchwork::share_in_game`](crate::Patchwork::share_in_game).
+    ShareInGame,
+    /// Let deploying put the profile's values back over what the game
+    /// changed its synced settings to here; see
+    /// [`Patchwork::put_back_in_game`](crate::Patchwork::put_back_in_game).
+    /// With `deploy`, frontends deploy the profile once it's applied;
+    /// without, what it was for is a deploy, which does it.
+    PutBack { deploy: bool },
 }
 
 impl Fix {
@@ -339,6 +349,8 @@ impl Fix {
                 tr!("fix-accept-requirement", version = found.as_str())
             }
             Fix::GoWithout { left_out, .. } => tr!("fix-go-without", count = left_out.len()),
+            Fix::ShareInGame => tr!("fix-share-in-game"),
+            Fix::PutBack { .. } => tr!("fix-put-back"),
         }
     }
 
@@ -385,6 +397,8 @@ impl Fix {
                 dependency = dependency.as_str()
             ),
             Fix::GoWithout { mods, .. } => tr!("fix-go-without-doing", mods = and_list(mods)),
+            Fix::ShareInGame => tr!("fix-share-in-game-doing"),
+            Fix::PutBack { .. } => tr!("fix-put-back-doing"),
         }
     }
 
@@ -477,6 +491,8 @@ impl Fix {
                 .map(|l| on(format!("without {} {}", l.key, l.dependency_key)))
                 .collect::<Vec<_>>()
                 .join(" && "),
+            Fix::ShareInGame => on("settings --share-in-game".to_owned()),
+            Fix::PutBack { .. } => on("deploy --put-back".to_owned()),
             Fix::KeepInBackground {
                 install,
                 turn_on,

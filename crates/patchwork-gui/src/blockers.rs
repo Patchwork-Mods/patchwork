@@ -198,6 +198,9 @@ pub async fn apply_fix(
                 app.pw.set_without(&r, &l.key, &l.dependency_key, true)?;
             }
         }
+        Fix::ShareInGame => app.pw.share_in_game(&profile()?, None)?,
+        // the window deploys after, for an issue's
+        Fix::PutBack { .. } => app.pw.put_back_in_game(&profile()?, None)?,
         Fix::KeepInBackground {
             install,
             turn_on,

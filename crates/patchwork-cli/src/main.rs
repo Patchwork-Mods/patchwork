@@ -300,6 +300,11 @@ enum Command {
         /// have.
         #[arg(long)]
         verify: bool,
+        /// Put the profile's values back over synced settings changed in
+        /// game, rather than being asked whether everyone has them (see
+        /// `settings --share-in-game`).
+        #[arg(long)]
+        put_back: bool,
     },
     /// Keep what tools (DynDOLOD, Nemesis, Synthesis, BodySlide...) wrote
     /// into the game's folder since the profile was deployed, as a mod, and
@@ -556,9 +561,11 @@ async fn run(cli: Cli) -> Result<()> {
             accept,
             update_mod,
         } => deploy::lock(&pw, &cli.profile, update, accept, update_mod).await?,
-        Command::Deploy { dry_run, verify } => {
-            deploy::deploy(&pw, &cli.profile, dry_run, verify).await?
-        }
+        Command::Deploy {
+            dry_run,
+            verify,
+            put_back,
+        } => deploy::deploy(&pw, &cli.profile, dry_run, verify, put_back).await?,
         Command::Capture { name } => deploy::capture(&pw, &cli.profile, name).await?,
         Command::Tool(args) => deploy::tool(&pw, &cli.profile, args).await?,
         Command::History => deploy::history(&pw, &cli.profile)?,

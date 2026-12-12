@@ -2485,6 +2485,12 @@ options-synced-title = Everyone has the profile's value for this.
 options-synced-followed-title = Everyone has the profile's value for this, and only whoever shares the profile can change it.
 options-synced-yours-kept = Yours ({ $value }) is kept for if it stops being synced.
 # A setting the user has a value of their own for.
+options-out-of-sync = ⟳ ⚠ Out of sync
+# $yours is what the game changed it to here, $everyone the profile's value
+options-out-of-sync-title = You changed this to { $yours } in game, but it's synced, so everyone has { $everyone }. Deploying puts { $everyone } back here.
+options-in-game-share = Change it for everyone
+options-in-game-put-back = Put it back
+config-in-game-shared = Everyone has your { $name } now.
 options-mine = ● Yours
 options-mine-from = ● Yours, from { $set }
 # One that isn't synced, though its group or file is.

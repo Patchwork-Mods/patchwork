@@ -55,6 +55,15 @@ export async function deployProfile(id, { verify = false, button = "#deploy", me
 // A blocker's or issue's Deploy (see state.js).
 windowFixes.deploy = (_fix, id) => deployProfile(id);
 
+// A blocker's or issue's Use the profile's, for synced settings the game
+// changed (see core's in_game.rs): from an issue, it deploys, which puts
+// the profile's values back; from deploying's blocker, trying again does.
+windowFixes.putBack = async (fix, id) => {
+  await invokeResolving("apply_fix", { id, fix });
+  if (fix.deploy) await deployProfile(id);
+  return true;
+};
+
 // A blocker's Undeploy and deploy again (see state.js), for a change to a
 // game's folders or how its mods are linked: it undeploys, the change is
 // made, and then the profile that was deployed there is deployed again.

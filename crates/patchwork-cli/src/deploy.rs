@@ -416,8 +416,12 @@ pub(crate) async fn deploy(
     explicit: &Option<String>,
     dry_run: bool,
     verify: bool,
+    put_back: bool,
 ) -> Result<()> {
     let (profile, _) = selected(pw, explicit)?;
+    if put_back && !dry_run {
+        pw.put_back_in_game(&profile, None)?;
+    }
     let check = if verify { Check::Full } else { Check::Quick };
     let plan = pw
         .plan_deploy_checked(&profile, check, &Cancel::never())

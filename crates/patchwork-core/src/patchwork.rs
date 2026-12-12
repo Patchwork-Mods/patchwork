@@ -2818,6 +2818,7 @@ impl Patchwork {
         if !drifted.is_empty() {
             issues.push(Issue::files_changed(&drifted));
         }
+        issues.extend(self.in_game_issue(profile)?);
         Ok(issues)
     }
 
@@ -4198,6 +4199,8 @@ impl Patchwork {
         // Whatever's deployed now is about to be replaced, so the settings
         // the game changed in its config files are kept first.
         self.read_back_config(&self.deploy_target(&self.load_profile(profile)?)?)?;
+        // which deploying would put back
+        self.check_in_game(profile)?;
         let loaded = self.load_profile(profile)?;
         let registry = self.registry();
         let entry = registry.game(&loaded.game)?;
@@ -4340,6 +4343,10 @@ impl Patchwork {
             None => return Ok(DeployStatus::NotDeployed),
             Some(p) if p != profile.to_string() => return Ok(DeployStatus::OtherProfile),
             Some(_) => {}
+        }
+        // synced settings the game changed, which deploying puts back
+        if !self.changed_in_game(profile)?.is_empty() {
+            return Ok(DeployStatus::Stale);
         }
         let (Some(recorded), Some(lock), Some(roots)) = (
             state.inputs,
@@ -4536,6 +4543,8 @@ impl Patchwork {
         if let Some(profile) = plan.profile.as_deref() {
             let profile = profile.parse()?;
             self.save_deployed(&profile, plan.automatic)?;
+            // the profile's values for synced settings are back
+            self.put_back_in_game(&profile, None)?;
             if !plan.automatic {
                 self.deployed_by_hand(&profile)?;
             }
@@ -4964,6 +4973,7 @@ pub use migration::{
     Replacement, ReplacementCheck,
 };
 mod history;
+mod in_game;
 mod instances;
 mod keep;
 mod lists;
@@ -4987,6 +4997,7 @@ pub use cleanup::StoreCleanup;
 pub use config::{ConfigFileInfo, ConfigSet, ConfigView, SaveTo, SharedSetting};
 pub use copying::Copied;
 pub use history::{Change, HISTORY_LIMIT, HistoryEntry};
+pub use in_game::ChangedInGame;
 pub use instances::{InstanceContents, ProfileRunner};
 pub use keep::{AvailableUpdate, FoundUpdates, UpdateFailure};
 pub use lists::ListInfo;

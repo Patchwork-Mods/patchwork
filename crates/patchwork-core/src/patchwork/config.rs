@@ -123,6 +123,10 @@ pub struct SettingState {
     /// The person's own value for it, from the personal layer or a set
     /// included personally. Kept while it's synced, but not used.
     pub yours: Option<Value>,
+    /// For a synced setting the game changed on this computer, what it
+    /// has, until deploying puts the profile's value back (see
+    /// [`Patchwork::changed_in_game`]).
+    pub in_game: Option<Value>,
 }
 
 /// A config file's settings as a frontend shows them, from
@@ -369,6 +373,12 @@ impl Patchwork {
             for (field, value) in values {
                 setting_state(&mut settings, &loaded.synced, &path, group, field).yours =
                     Some(value.clone());
+            }
+        }
+        for c in self.changed_in_game(profile)? {
+            if same_dest(&c.file, &path) {
+                setting_state(&mut settings, &loaded.synced, &path, &c.group, &c.setting).in_game =
+                    Some(c.value);
             }
         }
         // and synced settings nobody's pinned a value for
@@ -795,16 +805,22 @@ impl Patchwork {
                     continue;
                 }
             };
+            // Synced ones aren't taken up: everyone has the profile's
+            // value. They're kept aside (see in_game.rs) until deploying
+            // puts it back.
             let synced_changes = synced::filter_file(&loaded.synced, dest, &changes, true);
             let changes = match synced_changes.is_empty() {
                 true => changes,
                 false => {
-                    let count: usize = synced_changes.values().map(BTreeMap::len).sum();
-                    warn(tr!(
-                        "config-synced-in-game",
-                        count = count,
-                        path = dest.to_string()
-                    ));
+                    if self.is_followed(&profile)? {
+                        let count: usize = synced_changes.values().map(BTreeMap::len).sum();
+                        warn(tr!(
+                            "config-synced-in-game",
+                            count = count,
+                            path = dest.to_string()
+                        ));
+                    }
+                    self.record_in_game(&profile, dest, synced_changes)?;
                     synced::filter_file(&loaded.synced, dest, &changes, false)
                 }
             };
@@ -1044,8 +1060,11 @@ impl Patchwork {
     }
 
     /// Reads settings changed in game back into `profile`, if it's the one
-    /// deployed to its target.
-    fn read_back_for(&self, profile: &ProfileRef) -> Result<()> {
+    /// deployed to its target: the person's own, and synced ones kept aside
+    /// (see [`Patchwork::changed_in_game`]). Done before anything reads
+    /// its settings or deploys it, and worth doing once its game exits,
+    /// so what changed shows straight away.
+    pub fn read_back_for(&self, profile: &ProfileRef) -> Result<()> {
         let loaded = self.load_profile(profile)?;
         let target = self.deploy_target(&loaded)?;
         let deployed = self.deploy_state(&target)?.profile;
@@ -1543,6 +1562,7 @@ fn setting_state<'a>(
                 synced: synced::is_setting_synced(rules, path, group, field),
                 profile: None,
                 yours: None,
+                in_game: None,
             });
             settings.len() - 1
         }

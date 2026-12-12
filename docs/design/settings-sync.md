@@ -1,8 +1,8 @@
 # Syncing and sending mods' settings
 
 Status (2026-12-12): steps 1 (core rules, precedence, pinning, schema,
-CLI) and 2 (saving by state, the dialog's rows and menus, the Sync tab
-read-out) of the order of work are built; the rest isn't.
+CLI), 2 (saving by state, the dialog's rows and menus, the Sync tab
+read-out) and 3 (in game) of the order of work are built; the rest isn't.
 
 ## The problem
 
@@ -192,8 +192,9 @@ include *Keep in sync for everyone*.
 - A change to a **synced** setting isn't taken up. The next deploy puts
   the profile's value back. For someone who can change the profile, it's
   an issue first ("You changed *Max saves* in game, but it's synced"),
-  with fixes *Change it for everyone* (a new `Fix::ShareSetting`) and *Put
-  it back* (`Fix::PutBack`, which redeploys the file).
+  with fixes *Change it for everyone* (`Fix::ShareInGame`) and *Put
+  it back* (`Fix::PutBack`, which redeploys), and deploying asks the same
+  before it puts it back.
 - For a follower it's put back, with a warning saying so.
 
 ## The Sync tab
@@ -290,8 +291,22 @@ entries, outside the profile's file.
    settings a mod no longer has), and a row's Reset (step 4). ⋯ only has
    sync items so far, so it's only drawn where they apply (synced
    profiles not followed here).
-3. **In game.** Changes to synced settings: the issue and its fixes for
-   those who can change the profile, put back for followers.
+3. ✅ **In game.** Done (`patchwork/in_game.rs`): read-back keeps what
+   the game changed synced settings to in the profile's state
+   (`synced-in-game.json`) instead of dropping it, and the profile shows
+   as needing a deploy until it's deployed again (which clears it). For
+   someone who can change the profile, deploying first raises a blocker
+   with `Fix::ShareInGame` (*Change for everyone*, which writes them into
+   the profile's `config`) and `Fix::PutBack` (*Use the profile's*); an
+   issue (`IssueKind::SyncedInGame`) offers the same, its PutBack
+   deploying (`deploy: true`). A follower's issue offers Deploy, and
+   deploying puts them back with a warning. The GUI reads back when a
+   game it started exits, so it shows straight away; the dialog's rows
+   say ⟳ ⚠ Out of sync ("You changed this to 10 in game…") with both in
+   their ⋯ (`settle_config_in_game`). CLI: `settings [FILE]
+   --share-in-game`, `deploy --put-back`, and `settings FILE` says which
+   are out of sync. A game started outside patchwork is only read back
+   when the profile's settings are opened or it's deployed.
 4. **Profile defaults.** *Make this the profile's default*, Reset to
    profile or mod default, *Changed* comparing with the defaults,
    dropping defaults equal to the mod's.

@@ -79,15 +79,15 @@ use std::time::Duration;
 
 pub use error::{Error, Result};
 pub use patchwork::{
-    AvailableUpdate, Builder, Captured, Change, Checkpoint, ConfigFileInfo, ConfigSet, ConfigView,
-    Copied, DataMove, DeployStatus, Detected, Edit, EnvMove, FoundPack, FoundUpdates, GameInstall,
-    GameSetupStatus, GameStatus, GameStopped, GameUpdate, HISTORY_LIMIT, HistoryEntry,
-    ImportOptions, Imported, InstanceContents, KnownSummary, KnownVersions, LaunchedAt, ListInfo,
-    Lookup, MigrationOutcome, MigrationPlan, ModAction, ModMigration, ModOptionsInfo,
-    ModOptionsView, ModSettings, Movable, MoveProgress, OptionalFolder, Patchwork, ProfileChange,
-    ProfileRunner, Provisioned, Readiness, Replacement, ReplacementCheck, SaveTo, SetUp,
-    SharedSetting, StartingFiles, StoreCleanup, SyncApplied, SyncOverview, SyncedFile, ToolRan,
-    UpdateFailure,
+    AvailableUpdate, Builder, Captured, Change, ChangedInGame, Checkpoint, ConfigFileInfo,
+    ConfigSet, ConfigView, Copied, DataMove, DeployStatus, Detected, Edit, EnvMove, FoundPack,
+    FoundUpdates, GameInstall, GameSetupStatus, GameStatus, GameStopped, GameUpdate, HISTORY_LIMIT,
+    HistoryEntry, ImportOptions, Imported, InstanceContents, KnownSummary, KnownVersions,
+    LaunchedAt, ListInfo, Lookup, MigrationOutcome, MigrationPlan, ModAction, ModMigration,
+    ModOptionsInfo, ModOptionsView, ModSettings, Movable, MoveProgress, OptionalFolder, Patchwork,
+    ProfileChange, ProfileRunner, Provisioned, Readiness, Replacement, ReplacementCheck, SaveTo,
+    SetUp, SharedSetting, StartingFiles, StoreCleanup, SyncApplied, SyncOverview, SyncedFile,
+    ToolRan, UpdateFailure,
 };
 
 /// The HTTP client every request shares, so connections to a host are kept
