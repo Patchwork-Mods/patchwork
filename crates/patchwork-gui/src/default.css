@@ -4374,7 +4374,55 @@ details.options-group>.options-group-body {
   font-size: 0.85em;
 }
 
-.options-save-to {
+/* Where the file's deployed with its ⋯, and the filter with the chips. */
+.options-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.options-head:not(:has(> :not([hidden]))) {
+  display: none;
+}
+
+/* A setting's state on a synced profile: ⟳ Synced or ● Yours. */
+.options-state {
+  display: block;
+  font-size: 0.85em;
+  color: var(--pw-muted);
+}
+
+.options-state.synced {
+  color: var(--pw-accent);
+}
+
+/* A setting's, group's or file's ⋯, always drawn (revealing it on hover
+   is slow in WebKitGTK; see CLAUDE.md). */
+.options-more {
+  padding: 0 6px;
+  min-height: 0;
+  line-height: 1.4;
+  border-color: transparent;
+  background: none;
+  color: var(--pw-muted);
+}
+
+.options-more:hover {
+  color: var(--pw-text);
+  border-color: var(--pw-border);
+}
+
+.options-field:not(.options-item):has(> .options-more) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+}
+
+.options-item > .options-more,
+.options-group legend > .options-more,
+details.options-group > summary > .options-more {
+  margin-left: auto;
+}
+
+.options-group legend {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -5964,8 +6012,8 @@ dialog.settings.page .settings-saved {
   font-weight: 500;
 }
 
-/* Mods' settings, under it: a row for each mod (fold, name, counts, its
-   Everyone | Just you switch), with its files under it once unfolded. */
+/* Mods' settings, under it: a row for each synced config file (its mod's
+   name on the first of the mod's, the file, what of it's synced, ⟳). */
 .sync-settings {
   list-style: none;
   margin: 0;
@@ -5974,7 +6022,7 @@ dialog.settings.page .settings-saved {
 
 .sync-setting {
   display: grid;
-  grid-template-columns: 1.2em minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 10em) minmax(0, 1fr) auto 1.2em;
   align-items: center;
   gap: 8px;
   padding: 4px 8px;
@@ -5988,20 +6036,17 @@ dialog.settings.page .settings-saved {
   white-space: nowrap;
 }
 
-/* A config file's row: its path where the mod's name is. */
-.sync-setting-file > :first-child {
-  grid-column: 2;
+.sync-setting > button {
   justify-self: start;
   min-width: 0;
   text-align: left;
-}
-
-.sync-setting-file code {
-  font-size: 12px;
   overflow-wrap: anywhere;
 }
 
-.sync-what-fold {
-  width: 1.2em;
-  text-decoration: none;
+.sync-setting code {
+  font-size: 12px;
+}
+
+.sync-setting-mark {
+  color: var(--pw-accent);
 }

@@ -23,7 +23,7 @@ use crate::ext::Hook;
 use crate::game::GameDef;
 use crate::hash::ContentHash;
 use crate::options::{Answer, Form, GroupKind, Page, Value};
-use crate::personal::{InGame, PERSONAL_NAME, Personal};
+use crate::personal::{PERSONAL_NAME, Personal};
 use crate::profile::{Include, Profile, ProfileRef};
 use crate::relpath::RelPath;
 use crate::set::{merge_config, own_config, personal_config, sets_config};
@@ -284,13 +284,13 @@ impl Patchwork {
         let game = &registry.game(&loaded.game)?.value;
         let setup = self.config_setup(game)?;
         let (path, format, base, contents) = self.config_contents(&loaded, &setup, path)?;
-        let just_me = self.sharing(profile)?.saved_just_mine(&path);
+        let synced_profile = self.is_synced(profile);
         let save_to = default_save_to(
             &loaded,
             &path,
             Some(&base),
             contents.title.as_deref(),
-            just_me,
+            synced_profile,
         );
         let saved = edits_for(&loaded, &path).cloned();
         let wanted = match answers {
@@ -381,7 +381,6 @@ impl Patchwork {
                 }
             }
         }
-        let synced_profile = self.is_synced(profile);
         Ok(ConfigView {
             path: path.clone(),
             format,
@@ -413,15 +412,19 @@ impl Patchwork {
     /// file (and its sets) have are kept. Values are checked against their
     /// settings first.
     ///
-    /// `to` says where they're kept (by default, see [`ConfigView::save_to`]).
-    /// Saved to a shared set, they're the set's for every profile that
-    /// includes it, and the profile stops changing the file's settings
-    /// itself, since `answers` are all of them, as the profile has them.
+    /// `to` says where they're kept (by default, see [`ConfigView::save_to`]:
+    /// on a synced profile, the person's own). Saved to a shared set,
+    /// they're the set's for every profile that includes it, and the
+    /// profile stops changing the file's settings itself, since `answers`
+    /// are all of them, as the profile has them.
     ///
     /// Saved to the personal layer of a synced profile (or a set it
     /// includes personally), they're only on this person's computers, over
     /// the profile's own, which stay as they are, so nothing changes for
-    /// anyone else. Saved anywhere else, settings that the personal layer
+    /// anyone else; but the profile's settings that are synced (see
+    /// [`crate::synced`]) are the profile's, so they're saved in it,
+    /// pinned, or refused if they're changed on a profile only followed
+    /// here. Saved anywhere else, settings that the personal layer
     /// changes are kept there as they were, since the form has the
     /// personal values for them and those mustn't go to everyone.
     pub fn set_config(
@@ -437,8 +440,9 @@ impl Patchwork {
         let registry = self.registry();
         let game = &registry.game(&loaded.game)?.value;
         let mut own = own_config(&loaded);
+        let synced_profile = self.is_synced(profile);
         if to == Some(SaveTo::Set(loaded.id)) && loaded.personal().is_none() {
-            if !self.is_synced(profile) {
+            if !synced_profile {
                 return Err(not_synced(&loaded));
             }
             loaded.includes.push(personal_include(&loaded));
@@ -456,11 +460,11 @@ impl Patchwork {
                             &path,
                             Some(&base),
                             contents.title.as_deref(),
-                            false,
+                            synced_profile,
                         )
                     })
                     // one that isn't there
-                    .unwrap_or_else(|_| default_save_to(&loaded, path, None, None, false)),
+                    .unwrap_or_else(|_| default_save_to(&loaded, path, None, None, synced_profile)),
             };
             match to {
                 SaveTo::Profile => {
@@ -494,13 +498,12 @@ impl Patchwork {
         let to = match to {
             Some(to) => to,
             None => {
-                let just_me = self.sharing(profile)?.saved_just_mine(&path);
                 let to = default_save_to(
                     &loaded,
                     &path,
                     Some(&base),
                     contents.title.as_deref(),
-                    just_me,
+                    synced_profile,
                 );
                 if to == SaveTo::Set(loaded.id) && loaded.personal().is_none() {
                     loaded.includes.push(personal_include(&loaded));
@@ -511,6 +514,37 @@ impl Patchwork {
         let personal = match to {
             SaveTo::Set(id) => is_personal(&loaded, id),
             SaveTo::Profile => false,
+        };
+        // Saved as the person's own, synced settings are the profile's
+        // all the same: everyone has its value for them, so a change to
+        // one is everyone's (or refused, for someone who only follows
+        // it), and the person's own value for it stays as it was.
+        let rules = loaded.synced.clone();
+        let kept = match personal {
+            true => {
+                let synced_kept = synced::filter_file(&rules, &path, &kept, true);
+                if !synced_kept.is_empty() {
+                    let mut theirs = FileEdits::from([(path.clone(), contents.values())]);
+                    for include in in_order(&loaded).filter(|i| !i.personal) {
+                        if let Some(linked) = &include.linked {
+                            overlay(&mut theirs, &linked.config);
+                        }
+                    }
+                    overlay(&mut theirs, &own);
+                    let theirs = theirs.remove(&path).unwrap_or_default();
+                    let changed = config::changed(&theirs, &synced_kept);
+                    if !changed.is_empty() && self.is_followed(profile)? {
+                        return Err(Error::invalid(tr!(
+                            "config-synced-followed",
+                            profile = loaded.label()
+                        )));
+                    }
+                    // pinned, even where they're what the file has
+                    add_edits(&mut own, &path, synced_kept);
+                }
+                synced::filter_file(&rules, &path, &kept, false)
+            }
+            false => kept,
         };
         // What it'd be without what's being saved: the file, with the sets'
         // changes (but the one saved to) over it, and the profile's own
@@ -530,11 +564,17 @@ impl Patchwork {
         let changed = config::changed(&under[&path], &kept);
         // Where the personal layer changes a setting, the form has its
         // value, so anywhere else keeps what it had.
+        // (A synced setting's isn't used, so the form has the profile's.)
         let cover = match personal {
             true => Edits::new(),
-            false => edits_in(&personal_config(&loaded), &path)
-                .cloned()
-                .unwrap_or_default(),
+            false => synced::filter_file(
+                &rules,
+                &path,
+                &edits_in(&personal_config(&loaded), &path)
+                    .cloned()
+                    .unwrap_or_default(),
+                false,
+            ),
         };
         if !personal {
             let before = edits_in(&own, &path).cloned();
@@ -552,6 +592,16 @@ impl Patchwork {
             SaveTo::Profile => {}
             SaveTo::Set(id) => {
                 let mut set = self.included_set(&loaded, id)?;
+                // the person's own for synced settings are kept as they were
+                let cover = match personal {
+                    true => synced::filter_file(
+                        &rules,
+                        &path,
+                        &edits_in(&set.config, &path).cloned().unwrap_or_default(),
+                        true,
+                    ),
+                    false => cover,
+                };
                 let edits = keep_covered(&changed, edits_in(&set.config, &path), &cover);
                 set.config.retain(|p, _| !same_dest(p, &path));
                 if !edits.is_empty() {
@@ -712,7 +762,7 @@ impl Patchwork {
                 .map(|(dst, f)| (dst, f.src.as_path(), f.mod_name.as_str())),
         );
         let snapshots = self.paths.generated().join(target.key()).join("config");
-        let sharing = self.sharing(&profile)?;
+        let synced_profile = self.is_synced(&profile);
         let warn = |message: String| self.reporter.report(Event::Warning(message));
         let mut changed_profile = false;
         let mut changed_state = false;
@@ -769,11 +819,9 @@ impl Patchwork {
                         changed_profile = true;
                     }
                 }
-                if !own.is_empty() && sharing.of(dest) == InGame::JustMe {
-                    // the person's own, unless they've said in-game
-                    // changes to this file (or every one) are for
-                    // everyone; the profile's own that they come to hide
-                    // stay its own
+                if !own.is_empty() && synced_profile {
+                    // the person's own, since they aren't synced; the
+                    // profile's own that they come to hide stay its own
                     let profiles_own = own_config(&loaded);
                     if loaded.personal().is_none() {
                         loaded.includes.push(personal_include(&loaded));
@@ -1306,20 +1354,19 @@ fn config_sets(loaded: &Profile, path: &Dest, synced: bool) -> Vec<ConfigSet> {
     sets
 }
 
-/// Where changes to `path`'s settings go unless said otherwise: the set
-/// whose linked folder its mod is in (the one whose copy it is, or that
-/// it's named like), as editing the folder's mods changes the set, or
-/// the personal layer if the mod's in that. Otherwise the personal layer
-/// (or a set included personally) if it changes the file's settings now
-/// or the file's are to be the person's own (`just_me`, see
-/// `Sharing::saved_just_mine`), or the
-/// profile, unless only a shared set does.
+/// Where changes to `path`'s settings go unless said otherwise. On a
+/// `synced` profile, they're the person's own: in a set included
+/// personally that changes them, or the one whose linked folder the
+/// file's mod is in, or else its personal layer. Otherwise, the set whose
+/// linked folder its mod is in (the one whose copy it is, or that it's
+/// named like), as editing the folder's mods changes the set, or else the
+/// profile, unless only a shared set changes them.
 fn default_save_to(
     loaded: &Profile,
     path: &Dest,
     base: Option<&Base>,
     title: Option<&str>,
-    just_me: bool,
+    synced: bool,
 ) -> SaveTo {
     let owner = base
         .and_then(Base::owner)
@@ -1327,6 +1374,7 @@ fn default_save_to(
     if let Some(m) = owner.as_deref().and_then(|name| loaded.find(name))
         && loaded.is_linked(m)
         && let Some(id) = m.folder
+        && (!synced || is_personal(loaded, id))
     {
         return SaveTo::Set(id);
     }
@@ -1344,9 +1392,7 @@ fn default_save_to(
     if let Some(to) = last(true) {
         return to;
     }
-    // the person's own, if they've said this file's are (or only
-    // follow the profile)
-    if just_me {
+    if synced {
         return SaveTo::Set(loaded.id);
     }
     if edits_in(&own_config(loaded), path).is_none()

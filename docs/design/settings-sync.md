@@ -1,7 +1,8 @@
 # Syncing and sending mods' settings
 
-Status (2026-12-12): step 1 of the order of work is built (core rules,
-precedence, pinning, schema, CLI); the rest isn't.
+Status (2026-12-12): steps 1 (core rules, precedence, pinning, schema,
+CLI) and 2 (saving by state, the dialog's rows and menus, the Sync tab
+read-out) of the order of work are built; the rest isn't.
 
 ## The problem
 
@@ -266,17 +267,29 @@ entries, outside the profile's file.
    in-game changes to synced settings dropped with a warning (step 3
    adds the issue), and `patchwork settings FILE --sync [WHAT]` /
    `--stop-syncing [WHAT]`. The CLI flags replace the planned
-   `patchwork config sync`, since `config` is sources' settings. Left
-   for step 2: `set_config` still saves an edit to a synced setting
-   wherever it's told (to the personal layer, it's kept but unused).
-2. **GUI: rows and the Sync tab.** The `synced` table, the precedence
-   (synced skips the personal layer), syncing pins values, schema. A
-   form's fields say their state and defaults. CLI: `patchwork config
-   sync <file> [group [setting]]`, `--stop`, `--except`. Tests for the
-   precedence with sets and the personal layer.
-2. **GUI: rows and the Sync tab.** The indicator, ⋯ menus on rows, groups
-   and files, the filter chips, the Sync tab read-out. Remove Save changes
-   in, the per-mod switches and the in-game default.
+   `patchwork config sync`, since `config` is sources' settings.
+2. ✅ **GUI: rows and the Sync tab.** Done: on a synced profile
+   `set_config` saves by state by default (`default_save_to` is the
+   personal layer, or a set included personally): synced settings go in
+   the profile, pinned, and the person's own for them stay as they were;
+   a follower changing one is refused (`config-synced-followed`). In-game
+   changes that aren't synced are always the person's own on a synced
+   profile. `Personal::sharing` (schema 5 is still read, and dropped on
+   save), `in-game-settings`, `set_settings_sharing` and the share
+   dialog are gone. The dialog: ⟳ Synced / ● Yours / ● Yours (not
+   synced) under a row's title, read-only synced rows for followers, ⋯
+   on rows, groups (with an id of their own, not a shader pack's `""`)
+   and the file, syncing through `sync_config_settings` (which saves
+   unsaved edits first, so what's pinned is what's shown), All / Changed
+   / Synced chips, and no Save changes in (the GUI's `set_config` takes
+   no `to`; the CLI's `--to` stays). Menus open inside the dialog they're
+   for (menu.js). The Sync tab lists synced files by mod (`SyncedFile`:
+   whole file, groups, settings, exceptions), each opening its settings
+   showing *Synced*. Not done here: the mod menu's *Sync all its
+   settings*, the ⟳ ⚠ Out of sync state (step 3), *Checking* (synced
+   settings a mod no longer has), and a row's Reset (step 4). ⋯ only has
+   sync items so far, so it's only drawn where they apply (synced
+   profiles not followed here).
 3. **In game.** Changes to synced settings: the issue and its fixes for
    those who can change the profile, put back for followers.
 4. **Profile defaults.** *Make this the profile's default*, Reset to
@@ -293,10 +306,15 @@ entries, outside the profile's file.
 - **Settings in shared folders** (decided 2026-12-12): a mod in a linked
   folder offers *Use in every profile with <folder>* in its ⋯, an action
   like the profile default.
-- **The uncommitted per-mod switches** (`Personal::sharing`, personal
-  schema 5, `in-game-settings`, `sync_overview.rs`) are reworked in
-  place in step 2: the overview's grouping of files by mod stays, the
-  switches and in-game default go.
+- **The per-mod switches** (`Personal::sharing`, personal schema 5,
+  `in-game-settings`, `sync_overview.rs`) were reworked in place in
+  step 2: the overview's grouping of files by mod stays, the switches
+  and in-game default went.
+- **Shared folders on a synced profile** (step 2): edits to a mod in a
+  shared folder are the person's own now, like any other; putting them
+  in the folder is the ⋯ action decided above (not built yet). On a
+  profile that isn't synced they still go to the mod's folder by
+  default, as before.
 
 ## Open questions
 

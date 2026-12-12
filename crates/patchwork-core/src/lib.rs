@@ -86,7 +86,7 @@ pub use patchwork::{
     Lookup, MigrationOutcome, MigrationPlan, ModAction, ModMigration, ModOptionsInfo,
     ModOptionsView, ModSettings, Movable, MoveProgress, OptionalFolder, Patchwork, ProfileChange,
     ProfileRunner, Provisioned, Readiness, Replacement, ReplacementCheck, SaveTo, SetUp,
-    SharedSetting, StartingFiles, StoreCleanup, SyncApplied, SyncOverview, SyncedSettings, ToolRan,
+    SharedSetting, StartingFiles, StoreCleanup, SyncApplied, SyncOverview, SyncedFile, ToolRan,
     UpdateFailure,
 };
 

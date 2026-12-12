@@ -6,14 +6,17 @@
 // picked. Nothing's saved until the last page's Save. Nothing here knows
 // what the choices are for; it draws the form core hands it: groups of items
 // to pick, or of fields to set. A config file's settings can come from the
-// shared folders (sets) the profile includes, and changes can be saved in
-// one of those instead of the profile, for every profile that includes it.
-// A synced profile's can be saved as the person's own (its personal layer),
-// which only their computers have and which win over everyone's.
+// shared folders (sets) the profile includes. On a synced profile, each
+// setting is either synced (everyone has the profile's value) or the
+// person's own (the default, kept in its personal layer, only on their
+// computers); core saves each where its state says. A row's, a group's and
+// the file's ⋯ menus sync them or stop syncing them (sync_config_settings),
+// and the chips above show only those changed or synced.
 
 import { $, h } from "./dom.js";
 import { colorPicker } from "./colorpick.js";
-import { run, state, status } from "./state.js";
+import { errorText, run, state, status } from "./state.js";
+import { popupMenu } from "./menu.js";
 import { showProfile } from "./profile.js";
 import { refreshList } from "./list.js";
 import { reopens } from "./nav.js";
@@ -79,7 +82,8 @@ export async function showOptions(m, options) {
   preview(null);
   $("#options-warnings").replaceChildren();
   $("#options-summary").textContent = "";
-  $("#options-save-to").hidden = true;
+  $("#options-show").hidden = true;
+  $("#options-file-more").hidden = true;
   $("#options-next").disabled = true;
   $("#options-back").disabled = true;
   $("#options-dialog").showModal();
@@ -92,18 +96,20 @@ export async function showOptions(m, options) {
 }
 
 /** Opens #options-dialog on a config file's settings (one of those from
- * config_files in main.rs), starting from what's saved. */
-export async function showConfig(file) {
+ * config_files in main.rs), starting from what's saved, showing those
+ * `show` says (all, changed or synced). */
+export async function showConfig(file, { show = "all" } = {}) {
   const name = file.title ?? file.path.split("/").pop();
   open = {
     id: state.profile.id,
     name,
     path: file.path,
     title: null,
-    // where changes are saved: "profile" or a set's id; core's pick until
-    // the first load
-    to: null,
     answers: null,
+    // whether there are changes not saved yet
+    dirty: false,
+    // which settings are shown: all, changed or synced
+    show,
     view: null,
     page: 0,
     pictures: new Map(),
@@ -119,11 +125,13 @@ export async function showConfig(file) {
   preview(null);
   $("#options-warnings").replaceChildren();
   $("#options-summary").textContent = "";
-  $("#options-save-to").hidden = true;
+  $("#options-show").hidden = true;
+  $("#options-file-more").hidden = true;
   $("#options-next").disabled = true;
   $("#options-back").disabled = true;
   $("#options-dialog").showModal();
-  reopens($("#options-dialog"), () => showConfig(file));
+  const opened = open;
+  reopens($("#options-dialog"), () => showConfig(file, { show: opened.show }));
   await load(null);
 }
 
@@ -149,7 +157,6 @@ async function load(answers) {
   if (seq !== loads || cur !== open) return;
   for (const [path, src] of Object.entries(view.pictures)) cur.pictures.set(path, src);
   cur.view = view;
-  if (cur.path && cur.to == null) cur.to = view.saveTo === "profile" ? "profile" : view.saveTo.set;
   cur.answers = view.form.answers;
   cur.page = Math.max(0, Math.min(cur.page, view.form.pages.length - 1));
   render();
@@ -207,7 +214,8 @@ function render() {
   $("#options-summary").textContent = [form.summary, view.saved || open.path ? "" : t("options-until-saved")]
     .filter(Boolean)
     .join(" ");
-  renderSaveTo();
+  renderShow(fields.length > 0);
+  renderFileMore();
   $("#options-back").disabled = at === 0;
   // A form of one page, like a config file's, has nowhere to go back to.
   $("#options-back").hidden = pages.length <= 1;
@@ -217,69 +225,161 @@ function render() {
   renderReset();
 }
 
-/** The shared set changes are saved in, if they're saved in one. */
-const savingIn = () =>
-  open.path && open.to !== "profile" ? open.view.sets.find((s) => s.id === open.to) : null;
+/** The shared set changes are saved in, if core saves them in one rather
+ * than the profile. */
+function savingIn() {
+  const to = open.path && open.view.saveTo;
+  return to && to !== "profile" ? open.view.sets.find((s) => s.id === to.set) : null;
+}
 
 /** "yes" if personal settings go to all the person's linked computers, for messages. */
 const devices = () => (state.profile?.devicesLinked ? "yes" : "no");
 
-/** What a set settings are saved in is called: the personal layer is the
- * person's own settings. */
-const setName = (s) =>
-  s.personal
-    ? s.id === open.id
-      ? t("options-just-for-you", { devices: devices() })
-      : t("options-personal-set", { set: s.name, devices: devices() })
-    : t("options-shared-set", { set: s.name });
+/** Whether the open config file's profile is synced, so its settings are
+ * each synced or the person's own. */
+const syncedProfile = () => Boolean(open.path && state.profile?.synced);
 
-/** The Save changes in choice, for a config file when the profile includes
- * shared folders or is synced (so has the person's own settings). */
-function renderSaveTo() {
-  const { view } = open;
-  const sets = open.path ? view.sets : [];
-  $("#options-save-to").hidden = !sets.length;
-  if (!sets.length) return;
-  $("#options-save-to-select").replaceChildren(
-    h(
-      "option",
-      { value: "profile", selected: open.to === "profile" },
-      t(state.profile?.synced ? "options-save-to-everyone" : "options-save-to-profile"),
-    ),
-    ...sets.map((s) => h("option", { value: s.id, selected: open.to === s.id }, setName(s))),
-  );
-  const set = savingIn();
-  $("#options-save-to").title = !set
-    ? t(state.profile?.synced ? "options-save-to-everyone-title" : "options-save-to-profile-title")
-    : set.personal
-      ? t("options-save-to-personal-title", { devices: devices() })
-      : t("options-save-to-set-title", { set: set.name });
-}
-
-/** Undo all changes, for what's saved where changes are being saved. */
+/** Undo all changes, for what's saved where changes are being saved: on a
+ * synced profile, the person's own. */
 function renderReset() {
   const { view } = open;
   const set = savingIn();
-  $("#options-reset").hidden = open.path ? !(set ? set.edited : view.own) : !view.saved;
+  const mine = syncedProfile() && view.settings.some((s) => s.yours != null);
+  $("#options-reset").hidden = open.path
+    ? !(syncedProfile() ? mine : set ? set.edited : view.own)
+    : !view.saved;
   $("#options-reset").textContent = t(open.path ? "options-undo-all" : "options-reset");
   $("#options-reset").title = !open.path
     ? t("options-reset-title")
-    : set?.personal
+    : syncedProfile() || set?.personal
       ? t("options-reset-personal-title")
       : set
         ? t("options-reset-set-title", { set: set.name })
         : t(view.sets.length ? "options-reset-sets-title" : "options-reset-config-title");
 }
 
-$("#options-save-to-select").addEventListener("change", (e) => {
-  if (!open?.view) return;
-  open.to = e.target.value;
-  renderSaveTo();
-  renderReset();
-});
+// What's synced. A place in the file is `{ group, setting }`, either left
+// out for the whole file or a group, as core's Spot; the view's `synced`
+// are the rules for the file (SyncRule in core), each a place with
+// exceptions under it.
 
-/** Where `set_config` saves, as core takes it. */
-const saveTo = (to) => (to === "profile" ? "profile" : { set: to });
+const depth = (at) => (at.group == null ? 0 : at.setting == null ? 1 : 2);
+
+/** Whether `outer` is `at` or has it inside it. */
+const covers = (outer, at) =>
+  outer.group == null ||
+  (outer.group === at.group && (outer.setting == null || outer.setting === at.setting));
+
+/** Whether `at` is synced: what the most specific rule or exception over it
+ * says, an exception winning a tie (as `is_synced` in core's synced.rs). */
+function isSynced(at) {
+  let best = null;
+  const consider = (d, synced) => {
+    if (!best || d > best.d || (d === best.d && best.synced && !synced)) best = { d, synced };
+  };
+  for (const rule of open.view.synced ?? []) {
+    if (!covers(rule, at)) continue;
+    consider(depth(rule), true);
+    for (const e of rule.except ?? []) if (covers(e, at)) consider(depth(e), false);
+  }
+  return best?.synced ?? false;
+}
+
+/** Whether a rule syncs something over `at` (so if it isn't synced, it's an
+ * exception), or anything inside it. */
+const ruleOver = (at) => (open.view.synced ?? []).some((r) => covers(r, at) && depth(r) < depth(at));
+const anyInside = (at) => (open.view.synced ?? []).some((r) => covers(at, r));
+
+/** Syncs everything at `at` (named `name`) for everyone, or stops that,
+ * saving what's changed but not saved first, so what's pinned is what's
+ * shown, then shows the form again as it's saved. */
+async function syncAt(at, sync, name) {
+  const cur = open;
+  try {
+    const profile = await run("sync_config_settings", {
+      id: cur.id,
+      path: cur.path,
+      at,
+      sync,
+      answers: cur.dirty ? cur.answers : null,
+    });
+    if (cur !== open) return;
+    cur.dirty = false;
+    status(t(sync ? "config-now-synced" : "config-sync-stopped", { name }));
+    if (state.profile?.id === cur.id) showProfile(profile);
+    await load(null);
+  } catch (e) {
+    status(errorText(e), true);
+  }
+}
+
+/** The ⋯ button for something with `items()` in its menu, or nothing if
+ * it'd have none. */
+function moreButton(items) {
+  if (!items().some(Boolean)) return null;
+  return h(
+    "button",
+    {
+      type: "button",
+      class: "options-more",
+      title: t("options-more-title"),
+      "aria-label": t("options-more-title"),
+      "aria-haspopup": "menu",
+      onclick: (e) => {
+        // not the row's control, nor a fold's toggle
+        e.preventDefault();
+        e.stopPropagation();
+        popupMenu(e.currentTarget, items());
+      },
+    },
+    "⋯",
+  );
+}
+
+/** Syncing or not, for a setting, a group or the file at `at`, named
+ * `name`, where the profile lets this computer change that. */
+function syncItems(at, name) {
+  if (!open.path || !open.view.canSync) return [];
+  const synced = isSynced(at);
+  const whole = depth(at) === 2 ? "" : depth(at) === 1 ? "-group" : "-file";
+  return [
+    !synced && { label: t(`options-sync-keep${whole}`, { name }), run: () => syncAt(at, true, name) },
+    (synced || (whole && anyInside(at))) && {
+      label: t(`options-sync-stop${whole}`, { name }),
+      run: () => syncAt(at, false, name),
+    },
+  ];
+}
+
+/** The file's own ⋯, beside where it's deployed. */
+function renderFileMore() {
+  const button = $("#options-file-more");
+  const items = () => syncItems({}, open.view.form.title);
+  button.hidden = !items().some(Boolean);
+  button.onclick = (e) => popupMenu(e.currentTarget, items());
+}
+
+/** The All / Changed / Synced chips, for a config file's fields; Synced
+ * only on a synced profile. */
+function renderShow(fields) {
+  const box = $("#options-show");
+  box.setAttribute("aria-label", t("options-show-label"));
+  box.hidden = !open.path || !fields;
+  if (box.hidden) return;
+  if (!syncedProfile() && open.show === "synced") open.show = "all";
+  for (const button of box.querySelectorAll("button")) {
+    button.setAttribute("aria-pressed", String(button.dataset.show === open.show));
+    if (button.dataset.show === "synced") button.hidden = !syncedProfile();
+  }
+}
+
+$("#options-show").addEventListener("click", (e) => {
+  const button = e.target.closest("button[data-show]");
+  if (!button || !open?.view) return;
+  open.show = button.dataset.show;
+  renderShow(true);
+  filter();
+});
 
 /** A group's items, as radio buttons or checkboxes. */
 function groupView(group, index) {
@@ -343,6 +443,7 @@ function pick(group, input) {
 /** Replaces `group`'s answer with what `change` makes of it (an empty one,
  * if it hasn't got one), and works them out again. */
 function answer(group, change) {
+  open.dirty = true;
   const at = open.answers.findIndex((a) => a.group === group.id);
   const answers = [...open.answers];
   const changed = change(at < 0 ? { group: group.id, items: [] } : answers[at]);
@@ -352,13 +453,46 @@ function answer(group, change) {
   load(answers);
 }
 
-/** Where a setting's value comes from, when it isn't the profile's own. */
-function sharedNote(shared) {
-  const set = shared.set;
-  if (!shared.personal) return t(shared.overridden ? "options-over-set" : "options-from-set", { set });
-  const own = shared.id === open.id;
-  if (shared.overridden) return t(own ? "options-yours-over" : "options-yours-from-over", { set });
-  return own ? t("options-yours") : t("options-yours-from", { set });
+/** Where a setting's value comes from, when it's a shared folder's. */
+const sharedNote = (shared) =>
+  h(
+    "small",
+    { class: "options-shared muted" },
+    t(shared.overridden ? "options-over-set" : "options-from-set", { set: shared.set }),
+  );
+
+/** A synced profile's setting `field` in `group`: ⟳ Synced, ● Yours (if
+ * the person has a value of their own), or nothing. */
+function stateNote(group, field) {
+  if (!syncedProfile()) return null;
+  const at = { group: group.id, setting: field.id };
+  const own = open.view.settings.find((s) => s.group === group.id && s.field === field.id);
+  const shared = open.view.shared.find((s) => s.group === group.id && s.field === field.id);
+  if (isSynced(at)) {
+    const yours = own?.yours != null ? shown(field, own.yours) : null;
+    return h(
+      "small",
+      {
+        class: "options-state synced",
+        title: [
+          t(open.view.canSync ? "options-synced-title" : "options-synced-followed-title"),
+          yours != null && t("options-synced-yours-kept", { value: yours }),
+        ]
+          .filter(Boolean)
+          .join(" "),
+      },
+      t("options-synced"),
+    );
+  }
+  if (own?.yours == null) return shared && !shared.personal ? sharedNote(shared) : null;
+  const from = shared?.personal && shared.id !== open.id ? shared.set : null;
+  return h(
+    "small",
+    { class: "options-state mine", title: t("options-mine-title", { devices: devices() }) },
+    from
+      ? t("options-mine-from", { set: from })
+      : t(ruleOver(at) ? "options-mine-except" : "options-mine"),
+  );
 }
 
 /** What finds the `index`th group, `group`, again once the form's drawn
@@ -407,9 +541,9 @@ function groupsView(groups) {
   return top;
 }
 
-/** A group that folds away under `title`, remembering whether it's open by
- * `key`, with `children` in it. */
-function foldView(key, title, children, openFirst) {
+/** A group that folds away under `title` (with `more`, its ⋯, if it has
+ * one), remembering whether it's open by `key`, with `children` in it. */
+function foldView(key, title, children, openFirst, more = null) {
   return h(
     "details",
     {
@@ -422,7 +556,7 @@ function foldView(key, title, children, openFirst) {
         if (!filtering()) open?.unfolded.set(key, e.target.open);
       },
     },
-    h("summary", {}, title),
+    h("summary", {}, title, more),
     h("div", { class: "options-group-body" }, ...children),
   );
 }
@@ -463,16 +597,27 @@ function fieldsView(group, index, fold, openFirst) {
         },
       }));
     const key = JSON.stringify([group.id, field.id]);
+    const at = { group: group.id, setting: field.id };
+    const synced = Boolean(open.path) && isSynced(at);
     const control = fieldControl(field, set, key);
+    // Someone who only follows the profile can't change a synced one.
+    if (synced && !open.view.canSync) {
+      for (const el of [control, ...control.querySelectorAll("input, select, textarea")]) el.disabled = true;
+    }
     const toggle = field.type === "toggle";
     const shared = open.path
       ? open.view.shared.find((s) => s.group === group.id && s.field === field.id)
       : null;
+    const own = open.path
+      ? open.view.settings.find((s) => s.group === group.id && s.field === field.id)
+      : null;
+    const note = open.path && (syncedProfile() ? stateNote(group, field) : shared && sharedNote(shared));
     return h(
       "label",
       {
         class: toggle ? "options-field options-item" : "options-field",
-        "data-changed": changed(field),
+        "data-changed": changed(field) || own?.yours != null || own?.profile != null,
+        "data-synced": synced,
         "data-search": [field.title, field.id, field.description]
           .filter(Boolean)
           .join("\n")
@@ -481,29 +626,25 @@ function fieldsView(group, index, fold, openFirst) {
         onfocusin: () => preview(field),
       },
       toggle && control,
-      h(
-        "span",
-        {},
-        field.title,
-        shared &&
-          h(
-            "small",
-            { class: "options-shared muted" },
-            sharedNote(shared),
-          ),
-      ),
+      h("span", {}, field.title, note),
       !toggle && control,
+      moreButton(() => syncItems(at, field.title)),
     );
   });
+  // Groups can share an id (a shader pack's pages are all ""), and then
+  // syncing one would sync them all.
+  const groups = open.path ? open.view.form.pages.flatMap((p) => p.groups) : [];
+  const alone = group.id !== "" && groups.filter((g) => g.id === group.id).length === 1;
+  const more = alone ? moreButton(() => syncItems({ group: group.id }, group.title)) : null;
   if (!fold) {
     return h(
       "fieldset",
       { class: "options-group options-fields" },
-      h("legend", {}, group.title),
+      h("legend", {}, group.title, more),
       ...fields,
     );
   }
-  return foldView(foldKey(group, index), group.title, fields, openFirst);
+  return foldView(foldKey(group, index), group.title, fields, openFirst, more);
 }
 
 /** The words being filtered by, if any. */
@@ -513,21 +654,26 @@ const filtering = () => $("#options-filter").value.trim().toLowerCase().split(/\
  * groups with any of them, opening folded ones while it does. */
 function filter() {
   const words = $("#options-filter").hidden ? [] : filtering();
+  const show = open.path ? open.show : "all";
+  const narrowed = words.length > 0 || show !== "all";
   let any = false;
   for (const group of $("#options-groups").querySelectorAll(".options-fields")) {
     let shown = 0;
     for (const field of group.querySelectorAll("[data-search]")) {
-      field.hidden = !words.every((w) => field.dataset.search.includes(w));
+      field.hidden =
+        !words.every((w) => field.dataset.search.includes(w)) ||
+        (show === "changed" && !("changed" in field.dataset)) ||
+        (show === "synced" && !("synced" in field.dataset));
       if (!field.hidden) shown += 1;
     }
     group.hidden = shown === 0;
     any ||= shown > 0;
     if (group.dataset.fold) {
       const unfolded = open.unfolded.get(group.dataset.fold);
-      group.open = words.length ? true : (unfolded ?? "openFirst" in group.dataset);
+      group.open = narrowed ? true : (unfolded ?? "openFirst" in group.dataset);
     }
   }
-  $("#options-no-match").hidden = any || !words.length;
+  $("#options-no-match").hidden = any || !narrowed;
 }
 
 $("#options-filter").addEventListener("input", () => {
@@ -694,7 +840,7 @@ $("#options-next").addEventListener("click", async () => {
     open.answers,
     !open.path
       ? t("options-saved", { mod: open.name, title: open.title })
-      : savingIn()
+      : savingIn() && !savingIn().personal
         ? t("config-saved-in", { file: open.name, set: savingIn().name })
         : t("config-saved", { file: open.name }),
   );
@@ -711,11 +857,11 @@ $("#options-reset").addEventListener("click", () =>
 
 /** Saves `answers` (or forgets them, if null) and closes the dialog. */
 async function save(answers, message) {
-  const { id, name, options, path, to } = open;
+  const { id, name, options, path } = open;
   $("#options-next").disabled = true;
   try {
     const profile = path
-      ? await run("set_config", { id, path, answers, to: saveTo(to) })
+      ? await run("set_config", { id, path, answers })
       : await run("set_mod_options", { id, name, options, answers });
     $("#options-dialog").close();
     if (state.profile?.id === id) {

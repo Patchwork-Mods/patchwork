@@ -530,6 +530,7 @@ config-cant-start-path = { $path } isn't there yet and `{ $format }` files can't
 config-not-synced = { $profile } isn't synced, so it has no personal settings; its own are only on this computer already
 config-sync-not-synced = { $profile } isn't synced, so there's nobody to keep its settings in sync with
 config-sync-followed = you follow { $profile }, so only whoever shares it can change which of its settings are synced
+config-synced-followed = you follow { $profile }, so its synced settings are whatever whoever shares it picks; only your own settings can change here
 config-no-such-group = { $path } has no group `{ $group }`
 config-no-such-setting = { $path } has no setting `{ $setting }` in `{ $group }`
 config-synced-in-game = { $count ->

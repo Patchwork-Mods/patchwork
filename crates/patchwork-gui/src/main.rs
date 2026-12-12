@@ -65,7 +65,7 @@ use patchwork_core::source::{FileChoice, ModSpec, SourceFile};
 use patchwork_core::versions::Channel;
 use patchwork_core::{
     ConfigFileInfo, ConfigView, DeployStatus, GameInstall, HistoryEntry, ImportOptions, ListInfo,
-    ModOptionsInfo, ModOptionsView, Patchwork, SaveTo,
+    ModOptionsInfo, ModOptionsView, Patchwork,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -2131,19 +2131,45 @@ async fn config_form(
 }
 
 /// Saves `answers` as the settings changed in the config file deployed to
-/// `path`, or with `None` forgets them, in the profile or the shared set
-/// `to` says (by default, the view's `saveTo`).
+/// `path`, or with `None` forgets them: where core puts them by default
+/// (on a synced profile, the user's own, but for synced settings, which
+/// are the profile's).
 #[tauri::command]
 fn set_config(
     app: State<'_, App>,
     id: String,
     path: String,
     answers: Option<Vec<Answer>>,
-    to: Option<SaveTo>,
 ) -> CmdResult<ProfileDetail> {
     let path: Dest = path.parse().map_err(msg)?;
     app.pw
-        .set_config(&profile_ref(&id)?, &path, answers.as_deref(), to)
+        .set_config(&profile_ref(&id)?, &path, answers.as_deref(), None)
+        .map_err(msg)?;
+    profile_detail(&app.pw, id)
+}
+
+/// Keeps everything at `at` in the config file deployed to `path` in sync
+/// for everyone profile `id` is synced with (`sync`), or stops that, after
+/// saving `answers` first if there are changes not saved yet, so what's
+/// pinned is what the user sees.
+#[tauri::command]
+fn sync_config_settings(
+    app: State<'_, App>,
+    id: String,
+    path: String,
+    at: patchwork_core::synced::Spot,
+    sync: bool,
+    answers: Option<Vec<Answer>>,
+) -> CmdResult<ProfileDetail> {
+    let path: Dest = path.parse().map_err(msg)?;
+    let profile = profile_ref(&id)?;
+    if let Some(answers) = answers {
+        app.pw
+            .set_config(&profile, &path, Some(&answers), None)
+            .map_err(msg)?;
+    }
+    app.pw
+        .sync_settings(&profile, &path, &at, sync)
         .map_err(msg)?;
     profile_detail(&app.pw, id)
 }
@@ -3783,6 +3809,7 @@ fn main() {
             config_files,
             config_form,
             set_config,
+            sync_config_settings,
             conflicts,
             refresh_details,
             find_games,
@@ -3858,9 +3885,6 @@ fn main() {
             sync::sync_connect,
             sync::sync_set_connect,
             sync::sync_overview,
-            sync::in_game_settings,
-            sync::set_settings_sharing,
-            sync::set_in_game_settings,
             sync::sync_remove_peers,
         ])
         .run(context)

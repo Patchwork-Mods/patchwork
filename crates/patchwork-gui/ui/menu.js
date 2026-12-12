@@ -114,9 +114,11 @@ function keys(e, menu, level) {
   }
 }
 
-/** Shows `menu` with its corner at `x`, `y`, moved to stay inside the window. */
+/** Shows `menu` with its corner at `x`, `y`, moved to stay inside the window.
+ * It goes in the open dialog it's for, if it's for one, since a modal
+ * dialog is drawn over everything outside it. */
 function place(menu, x, y, { flipX, flipY } = {}) {
-  document.body.append(menu);
+  (menu.host ?? document.body).append(menu);
   const { offsetWidth: w, offsetHeight: ht } = menu;
   if (x + w > innerWidth - 4) x = flipX ?? innerWidth - w - 4;
   if (y + ht > innerHeight - 4) y = flipY ?? innerHeight - ht - 4;
@@ -133,6 +135,7 @@ function openSubmenu(button, items, level, focus) {
   for (const b of open[level].querySelectorAll("[aria-expanded]")) b.setAttribute("aria-expanded", "false");
   const menu = buildMenu(items, level + 1);
   menu.opener = button;
+  menu.host = open[level].host;
   button.setAttribute("aria-expanded", "true");
   const box = button.getBoundingClientRect();
   open.push(menu);
@@ -148,6 +151,7 @@ function openMenu(items, at, anchor = null) {
   if (!menu.children.length) return;
   returnFocus = anchor ?? focused;
   menu.anchor = anchor;
+  menu.host = (anchor ?? focused)?.closest?.("dialog[open]") ?? null;
   open = [menu];
   place(menu, at.x, at.y, at);
   buttonsOf(menu)[0]?.focus({ preventScroll: true });
@@ -165,7 +169,7 @@ export function popupMenu(anchor, items) {
   const box = anchor.getBoundingClientRect();
   // so its height can be known for flipping it above
   const probe = buildMenu(items, 0);
-  document.body.append(probe);
+  (anchor.closest("dialog[open]") ?? document.body).append(probe);
   const height = probe.offsetHeight;
   probe.remove();
   openMenu(items, { x: box.left, y: box.bottom + 4, flipY: box.top - height - 4 }, anchor);

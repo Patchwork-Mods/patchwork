@@ -510,8 +510,9 @@ pub(crate) struct Settings {
     /// Where --set and --reset save: `profile`, or a shared folder the
     /// profile includes, by name, for every profile that includes it, or
     /// for a synced profile `personal`, only on your own computers and over
-    /// the profile's own. By default it's the shared folder the file's mod
-    /// is in, if it's in one, or `personal` if that changes the file.
+    /// the profile's own. By default, on a synced profile it's `personal`
+    /// (settings that are synced go in the profile either way); otherwise
+    /// it's the shared folder the file's mod is in, if it's in one.
     #[arg(long, value_name = "profile|personal|FOLDER", requires = "file")]
     to: Option<String>,
     /// For a synced profile, keep settings in sync for everyone: the whole

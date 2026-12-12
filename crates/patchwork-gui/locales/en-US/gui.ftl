@@ -1698,14 +1698,6 @@ settings-connect-direct = Direct only
 settings-connect-direct-note = No relays. Computers behind some routers can't be reached.
 settings-connect-relay = Relay only
 settings-connect-relay-note = Others never see your IP address. Slower.
-settings-in-game = Settings changed in game
-settings-in-game-intro = When you change a shader's sliders or a mod's settings in game, in a synced profile. Settings you've put in a shared folder go back to it either way. Applies to every mod you haven't picked for on a profile's Sync tab.
-# What changed, for undo.
-settings-in-game-label = Where settings changed in game go
-settings-in-game-just-me = Just for me
-settings-in-game-just-me-note = Kept with your own settings, on your computers. No one else's game changes.
-settings-in-game-everyone = Everyone
-settings-in-game-everyone-note = Saved in the profile, so everyone it's shared with gets them.
 # A source's setting, for saying it was changed: "Saved the Nexus Mods API key".
 settings-source-setting-label = { $source } { LOWER($label) }
 # Under a setting, where its value came from: $var is an environment variable.
@@ -1982,69 +1974,40 @@ sync-what-optional-everyone =
 sync-what-optional-on = You have it on
 sync-what-optional-off = You have it off
 sync-what-file-open = Open its settings
-# $sets lists shared folders by name.
-sync-what-file-sets = Some from { $sets }
 sync-what-starting-row = Starting files
 sync-what-starting-title = Files the profile started with, like a modpack's settings. What the game changes in them since stays on this computer.
 sync-what-starting-everyone = As the profile got them
-# Mods' settings, under What's synced: a row for each mod with config
-# files, saying how many settings are changed for everyone and just for
-# the user, and a switch for where its settings go.
+# Mods' settings, under What's synced: the config files whose settings
+# the profile keeps in sync for everyone, by mod, saying what of each.
 sync-settings = Mods' settings
 sync-settings-intro =
-    { $devices ->
-        [yes] Pick where each mod's settings go when you change them, in game or in their settings: to everyone, or just to you, on your computers.
-       *[other] Pick where each mod's settings go when you change them, in game or in their settings: to everyone, or just to you.
+    { $any ->
+        [yes] { $devices ->
+            [yes] Everyone has the profile's value for these. Every other setting you change is yours, on your computers.
+           *[other] Everyone has the profile's value for these. Every other setting you change is yours.
+        }
+       *[other] { $devices ->
+            [yes] Settings you change are yours, on your computers. To keep one the same for everyone, pick Keep in sync for everyone from its ⋯ in the mod's settings.
+           *[other] Settings you change are yours. To keep one the same for everyone, pick Keep in sync for everyone from its ⋯ in the mod's settings.
+        }
     }
-sync-settings-intro-following = You follow this profile, so settings you change are always just yours. They win over what's shared with you.
-sync-settings-following-title = You follow this profile, so you can't change what everyone gets
+sync-settings-intro-following = You follow this profile, so settings you change are yours, but for these, which everyone has the same.
+# What of a config file is synced, joined into a list.
+sync-settings-whole = The whole file
+sync-settings-groups =
+    { $count ->
+        [one] { $count } group
+       *[other] { $count } groups
+    }
+sync-settings-settings =
+    { $count ->
+        [one] { $count } setting
+       *[other] { $count } settings
+    }
+# $what is the list above.
+sync-settings-except = { $what }, except { $count }
 # For config files that no mod is known to be for.
 sync-settings-other = Other files
-sync-settings-unchanged = No changes
-# $everyone and $mine are how many settings are changed for everyone and
-# just for the user.
-sync-settings-counts =
-    { $mine ->
-        [0] { $everyone ->
-            [one] { $everyone } setting for everyone
-           *[other] { $everyone } settings for everyone
-        }
-       *[other] { $everyone ->
-            [0] { $mine ->
-                [one] { $mine } setting just yours
-               *[other] { $mine } settings just yours
-            }
-           *[other] { $everyone } for everyone, { $mine } just yours
-        }
-    }
-# How many config files a mod has, on the button that shows them.
-sync-settings-files =
-    { $count ->
-        [one] Show its { $count } file
-       *[other] Show its { $count } files
-    }
-sync-settings-everyone = Everyone
-sync-settings-just-me = Just you
-# $name is a mod's name, or a config file's.
-sync-settings-switch = Where { $name }'s settings go
-sync-settings-now-everyone = { $name }'s settings now go to everyone
-sync-settings-now-just-me = { $name }'s settings are now just yours
-# Asked when a mod's settings are switched to everyone while the user has
-# some of their own. $name is the mod's name.
-sync-share-title = Share your settings for { $name }?
-sync-share-detail =
-    { $count ->
-        [one] You have { $count } setting of your own for { $name }. Share it, so everyone gets it, or keep it just yours, where it still wins over everyone's for you.
-       *[other] You have { $count } settings of your own for { $name }. Share them, so everyone gets them, or keep them just yours, where they still win over everyone's for you.
-    }
-sync-share-keep = Keep mine
-sync-share-move = Share mine
-sync-in-game-just-me =
-    { $devices ->
-        [yes] For mods you haven't picked for, settings you change in game are kept just for you, on your computers.
-       *[other] For mods you haven't picked for, settings you change in game are kept just for you.
-    }
-sync-in-game-everyone = For mods you haven't picked for, settings you change in game go to everyone.
 sync-mode-any = Connects directly where it can, through a relay where it can't.
 sync-mode-direct = Connects directly only, never through a relay.
 sync-mode-relay = Connects through relays only, so others don't see your IP address.
@@ -2506,7 +2469,40 @@ options-title = Options
 options-filter =
     .placeholder = Filter settings
     .aria-label = Filter settings
-options-save-to = Save changes in
+# Which of a config file's settings are shown.
+options-show-label = Show
+options-show-all = All
+options-show-changed = Changed
+options-show-synced = Synced
+# The button for a setting's, a group's or a config file's menu.
+options-more = ⋯
+    .title = More
+    .aria-label = More
+options-more-title = More
+# On a synced profile, a setting that everyone has the profile's value for.
+options-synced = ⟳ Synced
+options-synced-title = Everyone has the profile's value for this.
+options-synced-followed-title = Everyone has the profile's value for this, and only whoever shares the profile can change it.
+options-synced-yours-kept = Yours ({ $value }) is kept for if it stops being synced.
+# A setting the user has a value of their own for.
+options-mine = ● Yours
+options-mine-from = ● Yours, from { $set }
+# One that isn't synced, though its group or file is.
+options-mine-except = ● Yours (not synced)
+options-mine-title =
+    { $devices ->
+        [yes] Only you have this, on your computers, over what the profile has.
+       *[other] Only you have this, over what the profile has.
+    }
+# In a setting's, group's or file's menu. $name is its name.
+options-sync-keep = Keep in sync for everyone
+options-sync-stop = Stop syncing
+options-sync-keep-group = Keep all of { $name } in sync for everyone
+options-sync-stop-group = Stop syncing anything in { $name }
+options-sync-keep-file = Keep all of { $name } in sync for everyone
+options-sync-stop-file = Stop syncing anything in { $name }
+config-now-synced = { $name } is now kept in sync for everyone
+config-sync-stopped = { $name } is no longer synced; everyone's own values are used again
 options-reset = Use defaults
     .title = Forget the options picked, and deploy with the defaults
 options-back = Back
@@ -2535,28 +2531,6 @@ options-none = There aren't any options to pick.
 options-no-match = No settings match.
 options-until-saved = Until you save, deploys use the defaults.
 options-save = Save
-# Where config settings are saved: the person's own, or a shared folder.
-options-just-for-you =
-    { $devices ->
-        [yes] Just for you (only on your computers)
-       *[no] Just for you (only on this computer)
-    }
-options-personal-set =
-    { $devices ->
-        [yes] { $set } (only on your computers)
-       *[no] { $set } (only on this computer)
-    }
-options-shared-set = { $set } (shared folder)
-options-save-to-everyone = This profile, for everyone
-options-save-to-profile = This profile only
-options-save-to-everyone-title = Saved in this profile, for everyone it's synced with, over what its shared folders have
-options-save-to-profile-title = Saved in this profile only, over what its shared folders have
-options-save-to-personal-title =
-    { $devices ->
-        [yes] Saved only on your computers, over what the profile has, so no one else gets them
-       *[no] Saved only on this computer, over what the profile has, so no one else gets them
-    }
-options-save-to-set-title = Saved in { $set }, for every profile that includes it
 options-undo-all = Undo all changes
 options-reset-title = Forget the options picked, and deploy with the defaults
 options-reset-personal-title = Forget your own settings in this file, going back to what the profile has
@@ -2569,10 +2543,6 @@ options-changed-count = { $count } changed
 # Where a setting's value comes from, when it isn't the profile's own.
 options-from-set = From { $set }
 options-over-set = Changed here, over { $set }
-options-yours = Yours
-options-yours-from = Yours, from { $set }
-options-yours-over = Yours, over the profile's
-options-yours-from-over = Yours, from { $set }, over the profile's
 # A preset that isn't one of them, as the settings are.
 options-custom = Custom
 options-opacity = Opacity

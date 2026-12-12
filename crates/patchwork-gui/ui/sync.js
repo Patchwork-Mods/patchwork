@@ -16,7 +16,7 @@ import { offerDaemon, offerDaemonAfterJoining } from "./daemon.js";
 import { openSettings } from "./settings.js";
 import { autosave } from "./autosave.js";
 import { selectTab } from "./browse.js";
-import { lang, t } from "./i18n.js";
+import { andList, lang, t } from "./i18n.js";
 import { showConfig } from "./form.js";
 
 // Each sync that changed a profile or warned is kept in Activity, as news:
@@ -204,21 +204,13 @@ export function showSyncTab() {
 // What's synced: a row for each kind of thing in the profile, saying
 // whether it goes to everyone or just the user (their personal layer, which
 // follows them to their own computers). Moving a mod is done from its own
-// menu. Under it, mods' settings by mod, each with where its settings go:
-// changes made in game, and those saved in its settings, go to everyone or
-// stay the user's. That's kept per config file (`set_settings_sharing`);
-// a mod's switch sets all of its files, and unfolding it shows each.
+// menu. Under it, the mods' settings the profile keeps in sync for
+// everyone, by mod: each setting is the user's own unless it's synced,
+// which is done from the ⋯ menus in its settings (form.js), so this only
+// reads out what is, and opens a file's settings showing those.
 
 /** "yes" if what's just the user's goes to all their linked computers. */
 const devices = () => (state.profile?.devicesLinked ? "yes" : "no");
-
-/** Where settings changed in game go, by setting (InGame in core). */
-const IN_GAME = { "just-me": "sync-in-game-just-me", everyone: "sync-in-game-everyone" };
-
-/** The mods whose files are shown, by profile id and mod name ("" for
- * files for no mod). */
-const unfolded = new Set();
-const foldKey = (profile, mod) => `${profile}\n${mod ?? ""}`;
 
 /** A cell saying what of something's in one place: `text`, or a dash for
  * nothing. */
@@ -278,129 +270,53 @@ async function renderWhat(profile) {
   renderSettings(profile, what);
 }
 
-/** Shows profile `profile`'s mods' settings from its overview `what`: a
- * row for each mod with its switch, and its files under it once unfolded. */
+/** What of a config file `f` (SyncedFile in core) is synced, in words. */
+function syncedText(f) {
+  const parts = [];
+  if (f.whole) parts.push(t("sync-settings-whole"));
+  if (f.groups) parts.push(t("sync-settings-groups", { count: f.groups }));
+  if (f.settings) parts.push(t("sync-settings-settings", { count: f.settings }));
+  const text = andList(parts);
+  return f.except ? t("sync-settings-except", { what: text, count: f.except }) : text;
+}
+
+/** Shows what of profile `profile`'s mods' settings is synced, from its
+ * overview `what`: a mod's name, then each of its files with what of it's
+ * synced, which opens its settings showing those. */
 function renderSettings(profile, what) {
   const list = $("#sync-settings-list");
-  $("#sync-settings").hidden = what.settings.length === 0;
+  $("#sync-settings").hidden = false;
   $("#sync-settings-intro").textContent = t(
     what.following ? "sync-settings-intro-following" : "sync-settings-intro",
-    { devices: devices() },
+    { devices: devices(), any: what.settings.length ? "yes" : "no" },
   );
-  const counts = (everyone, mine) =>
-    everyone || mine ? t("sync-settings-counts", { everyone, mine }) : t("sync-settings-unchanged");
-  const sum = (files, key) => files.reduce((n, f) => n + f[key], 0);
   const items = [];
   for (const m of what.settings) {
     const name = m.mod ?? t("sync-settings-other");
-    const key = foldKey(profile, m.mod);
-    const open = unfolded.has(key);
-    const all = new Set(m.files.map((f) => f.goesTo));
-    const goesTo = all.size === 1 ? [...all][0] : null;
-    items.push(
-      h(
-        "li",
-        { class: "sync-setting" },
-        h(
-          "button",
-          {
-            type: "button",
-            class: "link sync-what-fold",
-            "aria-expanded": String(open),
-            title: t("sync-settings-files", { count: m.files.length }),
-            onclick: () => {
-              if (open) unfolded.delete(key);
-              else unfolded.add(key);
-              renderSettings(profile, what);
-            },
-          },
-          open ? "▾" : "▸",
-        ),
-        h("span", { class: m.mod ? "sync-setting-name" : "sync-setting-name muted" }, name),
-        h("small", { class: "muted" }, counts(sum(m.files, "everyone"), sum(m.files, "mine"))),
-        shareSwitch(profile, what, name, m.files, goesTo),
-      ),
-    );
-    if (!open) continue;
-    for (const f of m.files) {
+    m.files.forEach((f, i) =>
       items.push(
         h(
           "li",
-          { class: "sync-setting sync-setting-file" },
+          { class: "sync-setting" },
+          h("span", { class: m.mod ? "sync-setting-name" : "sync-setting-name muted" }, i === 0 ? name : ""),
           h(
             "button",
             {
               type: "button",
               class: "link",
-              title: f.sets.length
-                ? t("sync-what-file-sets", { sets: f.sets.join(", ") })
-                : t("sync-what-file-open"),
-              onclick: () => showConfig({ path: f.path }).catch(() => {}),
+              title: t("sync-what-file-open"),
+              onclick: () => showConfig({ path: f.path, title: f.title }, { show: "synced" }).catch(() => {}),
             },
-            h("code", {}, f.path),
+            f.title ?? h("code", {}, f.path),
           ),
-          h("small", { class: "muted" }, counts(f.everyone, f.mine)),
-          shareSwitch(profile, what, f.title || f.path, [f], f.goesTo),
+          h("small", { class: "muted" }, syncedText(f)),
+          h("span", { class: "sync-setting-mark", "aria-hidden": "true" }, "⟳"),
         ),
-      );
-    }
+      ),
+    );
   }
   list.replaceChildren(...items);
-  $("#sync-in-game").textContent = t(IN_GAME[what.inGame] ?? IN_GAME["just-me"], { devices: devices() });
-  $("#sync-in-game-line").hidden = what.following;
 }
-
-/** Everyone | Just you, for `files` (named `name`), showing `goesTo` (or
- * neither, for a mod whose files differ). Following, it's always the
- * user's. */
-function shareSwitch(profile, what, name, files, goesTo) {
-  const button = (to, id) =>
-    h(
-      "button",
-      {
-        type: "button",
-        "aria-pressed": String(goesTo === to),
-        disabled: what.following,
-        title: what.following ? t("sync-settings-following-title") : undefined,
-        onclick: () => {
-          if (goesTo !== to) share(profile, name, files, to).catch(() => {});
-        },
-      },
-      t(id),
-    );
-  return h(
-    "div",
-    { class: "segmented", role: "group", "aria-label": t("sync-settings-switch", { name }) },
-    button("everyone", "sync-settings-everyone"),
-    button("just-me", "sync-settings-just-me"),
-  );
-}
-
-/** Has `files`' settings (named `name`) go `to` everyone or just the user,
- * asking first whether to share the user's own settings in them. */
-async function share(profile, name, files, to) {
-  const mine = files.reduce((n, f) => n + f.mine, 0);
-  let moveMine = false;
-  if (to === "everyone" && mine > 0) {
-    const dialog = $("#sync-share-dialog");
-    $("#sync-share-title").textContent = t("sync-share-title", { name });
-    $("#sync-share-detail").textContent = t("sync-share-detail", { name, count: mine });
-    dialog.returnValue = "";
-    dialog.showModal();
-    await new Promise((done) => dialog.addEventListener("close", done, { once: true }));
-    if (dialog.returnValue !== "move" && dialog.returnValue !== "keep") return;
-    moveMine = dialog.returnValue === "move";
-  }
-  try {
-    await run("set_settings_sharing", { id: profile, paths: files.map((f) => f.path), to, moveMine });
-    status(t(to === "everyone" ? "sync-settings-now-everyone" : "sync-settings-now-just-me", { name }));
-  } catch (e) {
-    status(errorText(e), true);
-  }
-  if (state.profile?.id === profile) await renderWhat(profile);
-}
-
-$("#sync-in-game-change").addEventListener("click", () => openSettings("computers").catch(() => {}));
 
 $("#sync-mode-change").addEventListener("click", () => openSettings("computers").catch(() => {}));
 
@@ -532,53 +448,6 @@ autosave(settingsDialog).watch(connectBox, (input) => {
         message: t("sync-connect-saved", { mode: t(MODES[after]) }),
         undo: () => setConnect(before),
         redo: () => setConnect(after),
-      };
-    },
-    { tab: "computers" },
-  );
-});
-
-// Where settings changed in game go, in Settings → My computers too. Saved as
-// it's changed.
-
-const inGameBox = $("#in-game-settings");
-
-async function renderInGame() {
-  const to = await run("in_game_settings");
-  for (const input of inGameBox.querySelectorAll("input[name=in-game]")) {
-    input.checked = input.value === to;
-  }
-  inGameBox.dataset.saved = to;
-}
-
-/** Saves `to`, showing it picked, and redraws what shows it. */
-async function setInGame(to) {
-  await invoke("set_in_game_settings", { to });
-  for (const input of inGameBox.querySelectorAll("input[name=in-game]")) {
-    input.checked = input.value === to;
-  }
-  inGameBox.dataset.saved = to;
-  if (!$("#tab-sync").hidden && state.profile) renderWhat(state.profile.id).catch(() => {});
-}
-
-autosave(settingsDialog).watch(inGameBox, (input) => {
-  if (input.name !== "in-game" || !input.checked) return false;
-  return autosave(settingsDialog).change(
-    t("settings-in-game-label"),
-    async () => {
-      const before = inGameBox.dataset.saved ?? "just-me";
-      const after = input.value;
-      if (after === before) return null;
-      try {
-        await setInGame(after);
-      } catch (err) {
-        await renderInGame().catch(() => {});
-        throw err;
-      }
-      return {
-        message: t(IN_GAME[after], { devices: devices() }),
-        undo: () => setInGame(before),
-        redo: () => setInGame(after),
       };
     },
     { tab: "computers" },
