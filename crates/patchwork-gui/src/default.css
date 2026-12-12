@@ -4483,6 +4483,89 @@ details.options-group > summary > .options-more {
   }
 }
 
+/* The settings to send, at the bottom of the options dialog; see
+   send.js. */
+.options-tray {
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--pw-border);
+  border-radius: var(--pw-radius);
+}
+
+.options-tray > span {
+  margin-right: auto;
+}
+
+/* Settings to send, or sent, by file, each to tick. */
+.sent-dialog {
+  width: min(640px, 92vw);
+}
+
+.sent-files {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pw-gap);
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
+.sent-files:empty {
+  display: none;
+}
+
+.sent-file-title {
+  margin: 0 0 4px;
+  font-size: 1em;
+}
+
+.sent-file-title small {
+  margin-left: 6px;
+  font-weight: normal;
+}
+
+.sent-file-title .sent-version {
+  display: block;
+  margin-left: 0;
+}
+
+/* The value's column fits it but stops at half the row, and the name's
+   never gets narrower than 10em: with a plain `auto` value column, a long
+   value (LookingGlass's Tier Order V2) took all the width before the
+   name's 1fr got any, so the name went a word a line and ran under it. */
+.sent-setting {
+  display: grid;
+  grid-template-columns: auto minmax(min(10em, 40%), 1fr) fit-content(50%);
+  align-items: baseline;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.sent-setting.disabled {
+  color: var(--pw-muted);
+}
+
+.sent-name {
+  overflow-wrap: anywhere;
+}
+
+.sent-name small {
+  display: block;
+  font-size: 0.85em;
+}
+
+.sent-value {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.sent-note {
+  margin: 0;
+  padding-left: 10px;
+  border-left: 3px solid var(--pw-border);
+  white-space: pre-line;
+}
+
 /* Lists of downloads (.downloads), on the Activity page. */
 
 .downloads {

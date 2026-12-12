@@ -20,6 +20,9 @@
 // (make_config_default), and a row's Reset goes back to the profile's
 // default or the mod's (a change like any other, until it's saved).
 //
+// A row's, a group's and the file's ⋯ also add their settings, as they're
+// shown, to the settings to send (send.js), whose tray is at the bottom.
+//
 // What's saved can change while the form's open: another computer syncing
 // the profile changes a setting, say. The form then shows what's saved now,
 // with the person's own changes not saved yet still over it (reload()), and
@@ -34,6 +37,7 @@ import { popupMenu } from "./menu.js";
 import { showProfile } from "./profile.js";
 import { refreshList } from "./list.js";
 import { reopens } from "./nav.js";
+import { addToSend, renderTray } from "./send.js";
 import { t } from "./i18n.js";
 
 /**
@@ -102,6 +106,7 @@ export async function showOptions(m, options) {
   $("#options-file-more").hidden = true;
   $("#options-next").disabled = true;
   $("#options-back").disabled = true;
+  renderTray(false);
   $("#options-dialog").showModal();
   reopens($("#options-dialog"), () => {
     const cur = modKeyed(m.key);
@@ -147,6 +152,7 @@ export async function showConfig(file, { show = "all" } = {}) {
   $("#options-file-more").hidden = true;
   $("#options-next").disabled = true;
   $("#options-back").disabled = true;
+  renderTray(true);
   $("#options-dialog").showModal();
   const opened = open;
   reopens($("#options-dialog"), () => showConfig(file, { show: opened.show }));
@@ -330,6 +336,7 @@ function render() {
   $("#options-next").textContent = t(last ? "options-save" : "options-next");
   $("#options-next").disabled = false;
   renderReset();
+  renderTray(Boolean(open.path));
 }
 
 /** The shared set changes are saved in, if core saves them in one rather
@@ -484,6 +491,29 @@ function syncItems(at, name) {
   ];
 }
 
+/** Adding everything at `at` (a setting, a group or the file), named
+ * `name`, to the settings to send, as it's shown. */
+function sendItems(at, name) {
+  if (!open.path) return [];
+  const whole = depth(at) === 2 ? "" : depth(at) === 1 ? "-group" : "-file";
+  return [
+    "-",
+    {
+      label: t(`options-send${whole}`, { name }),
+      run: () => {
+        const settings = {};
+        for (const group of open.view.form.pages.flatMap((p) => p.groups)) {
+          for (const field of group.fields ?? []) {
+            if (field.type === "preset" || !covers(at, { group: group.id, setting: field.id })) continue;
+            (settings[group.id] ??= {})[field.id] = field.value;
+          }
+        }
+        addToSend(open.path, settings);
+      },
+    },
+  ];
+}
+
 /** Whether `a` and `b` are the same value. */
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -596,7 +626,11 @@ function isChanged(group, field, own) {
 /** The file's own ⋯, beside where it's deployed. */
 function renderFileMore() {
   const button = $("#options-file-more");
-  const items = () => [...syncItems({}, open.view.form.title), ...defaultItems({}, open.view.form.title)];
+  const items = () => [
+    ...syncItems({}, open.view.form.title),
+    ...defaultItems({}, open.view.form.title),
+    ...sendItems({}, open.view.form.title),
+  ];
   button.hidden = !items().some((i) => i && i !== "-");
   button.onclick = (e) => popupMenu(e.currentTarget, items());
 }
@@ -885,6 +919,7 @@ function fieldsView(group, index, fold, openFirst) {
         ...inGameItems(at, field.title),
         ...syncItems(at, field.title),
         ...fieldDefaultItems(group, field, set),
+        ...sendItems(at, field.title),
       ]),
     );
   });
@@ -896,6 +931,7 @@ function fieldsView(group, index, fold, openFirst) {
     ? moreButton(() => [
         ...syncItems({ group: group.id }, group.title),
         ...defaultItems({ group: group.id }, group.title),
+        ...sendItems({ group: group.id }, group.title),
       ])
     : null;
   if (!fold) {
@@ -1088,7 +1124,7 @@ function preview(item, group = null) {
 }
 
 /** `value` as `field` shows it: a choice by its title. */
-function shown(field, value) {
+export function shown(field, value) {
   if (field.type === "choice") return field.choices.find((c) => c.id === value)?.title ?? value;
   if (field.type === "toggle") return t(value ? "options-on" : "options-off");
   return String(value);

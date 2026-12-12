@@ -2,8 +2,9 @@
 
 Status (2026-12-12): steps 1 (core rules, precedence, pinning, schema,
 CLI), 2 (saving by state, the dialog's rows and menus, the Sync tab
-read-out), 3 (in game), 4 (profile defaults) and 5 (mods' defaults
-from first sight) of the order of work are built; the rest isn't.
+read-out), 3 (in game), 4 (profile defaults), 5 (mods' defaults
+from first sight) and 6 (sending as a code) of the order of work are
+built; step 7 (sending over sync) isn't.
 
 ## The problem
 
@@ -346,8 +347,31 @@ entries, outside the profile's file.
    the mod first wrote (12)*; *Changed* and the groups' counts go by them
    too. Not caught: a file changed in game during the very first run,
    before patchwork could see it.
-6. **Sending as a code.** The tray, Send my settings, the code, taking
-   them on the other side.
+6. ✅ **Sending as a code.** Done: `crate::sent` is the format
+   (`SentSettings`: format `v`, game, files of `Dest` + `Edits` with
+   the mod and its locked version, optional `from` and `note`), as JSON,
+   deflated, base64url after `pw-settings:`. Decoding finds the code in
+   whatever it was pasted with and takes a chat's line breaks; words
+   after it don't matter, since the deflate stream says where it ends.
+   A newer format is an `UpdatePatchwork` blocker. Core
+   (`patchwork/config/send.rs`): `send_settings` (what's at some
+   `Spot`s, as the sender has it), `my_settings` (a mod's settings the
+   person changed, as the *Changed* chip means it; synced ones aren't
+   theirs), `sent_from`, `look_at_sent` (each setting beside the
+   taker's, `SentState` New / Same / Synced / Missing / Unfit; another
+   game's are refused) and `take_sent` (the New ones, through
+   `set_config` with its default place, so on a synced profile they're
+   the person's own). The window (send.js): *Send to someone…* in a
+   row's, group's and file's ⋯ adds what's shown to a tray at the
+   bottom of the options dialog, kept across files and mods of one
+   profile; the mod menu's *Send my settings…*; #send-dialog to untick
+   and add a note, then *Copy as code*. Pasting a code anywhere, or the
+   Config tab's *Settings from a code…* (rather than an Add menu, which
+   there isn't), opens #take-dialog, ticked where they can be taken;
+   taking is one undo (`take_sent`). CLI: `settings FILE --send [WHAT]`,
+   `settings --mod NAME --send`, `--note`, `settings --take CODE
+   [--dry-run]`. The sender's name (`from`) isn't filled in yet: nothing
+   knows the person's name until step 7.
 7. **Sending over sync**, and followers' suggestions.
 
 ## Decisions since

@@ -59,13 +59,14 @@ use patchwork_core::profile::{Folder, Profile, ProfileMod, ProfileRef};
 use patchwork_core::search::{
     Category, HiddenMods, ModSummary, SearchPage, SearchQuery, SearchSort,
 };
+use patchwork_core::sent::{SentFile, SentSettings};
 use patchwork_core::set::{FolderSource, OtherFolder};
 use patchwork_core::settings::{Origin, SettingState};
 use patchwork_core::source::{FileChoice, ModSpec, SourceFile};
 use patchwork_core::versions::Channel;
 use patchwork_core::{
     ConfigFileInfo, ConfigView, DeployStatus, GameInstall, HistoryEntry, ImportOptions, ListInfo,
-    ModOptionsInfo, ModOptionsView, Patchwork,
+    ModOptionsInfo, ModOptionsView, Patchwork, SentView,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -2222,6 +2223,85 @@ fn settle_config_in_game(
     profile_detail(&app.pw, id)
 }
 
+// Sending settings to someone as a code, and taking settings sent (see
+// patchwork_core::sent and send.js). Settings to send go as their files,
+// each a path and its settings by group; core says which mod and version
+// they're from.
+
+/// Files' settings as the window sends them: only the path and settings of
+/// a [`SentFile`] are its, the rest is core's to fill in.
+fn to_send(files: Vec<SentFile>) -> Vec<(Dest, patchwork_core::config::Edits)> {
+    files.into_iter().map(|f| (f.path, f.settings)).collect()
+}
+
+/// The settings of mod `name`'s the user has changed, to send.
+#[tauri::command]
+async fn my_settings(app: State<'_, App>, id: String, name: String) -> CmdResult<Vec<SentFile>> {
+    Ok(app
+        .pw
+        .my_settings(&profile_ref(&id)?, &name)
+        .map_err(msg)?
+        .files)
+}
+
+/// What sending `files` from profile `id` would send, as the window shows
+/// it before it's sent.
+#[tauri::command]
+async fn send_view(app: State<'_, App>, id: String, files: Vec<SentFile>) -> CmdResult<SentView> {
+    let profile = profile_ref(&id)?;
+    let sent = app
+        .pw
+        .sent_from(&profile, to_send(files), None)
+        .map_err(msg)?;
+    app.pw.look_at_sent(&profile, &sent).map_err(msg)
+}
+
+/// The code for sending `files` from profile `id`, with `note`.
+#[tauri::command]
+async fn settings_code(
+    app: State<'_, App>,
+    id: String,
+    files: Vec<SentFile>,
+    note: Option<String>,
+) -> CmdResult<String> {
+    let sent = app
+        .pw
+        .sent_from(&profile_ref(&id)?, to_send(files), note)
+        .map_err(msg)?;
+    Ok(sent.encode())
+}
+
+/// The settings in the code in `text`.
+#[tauri::command]
+fn read_settings_code(text: String) -> CmdResult<SentSettings> {
+    SentSettings::decode(&text).map_err(msg)
+}
+
+/// What taking `sent` into profile `id` would change.
+#[tauri::command]
+async fn look_at_sent(app: State<'_, App>, id: String, sent: SentSettings) -> CmdResult<SentView> {
+    app.pw.look_at_sent(&profile_ref(&id)?, &sent).map_err(msg)
+}
+
+/// Settings taken by [`take_sent`]: how many, and the profile after.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TakenSent {
+    count: usize,
+    profile: ProfileDetail,
+}
+
+/// Takes the settings in `sent` that can be taken into profile `id` as the
+/// user's own (see `Patchwork::take_sent`).
+#[tauri::command]
+fn take_sent(app: State<'_, App>, id: String, sent: SentSettings) -> CmdResult<TakenSent> {
+    let count = app.pw.take_sent(&profile_ref(&id)?, &sent).map_err(msg)?;
+    Ok(TakenSent {
+        count,
+        profile: profile_detail(&app.pw, id)?,
+    })
+}
+
 /// One mod's conflicts, for the Mods tab.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -3873,6 +3953,12 @@ fn main() {
             sync_config_settings,
             make_config_default,
             settle_config_in_game,
+            my_settings,
+            send_view,
+            settings_code,
+            read_settings_code,
+            look_at_sent,
+            take_sent,
             conflicts,
             refresh_details,
             find_games,

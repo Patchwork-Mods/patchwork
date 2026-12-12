@@ -361,7 +361,12 @@
 					Settings changed here are kept in the profile and applied when you deploy. Settings
 					changed in game are kept too.
 				</p>
-				<input id="config-filter" data-l10n-id="config-filter" type="search" placeholder="Filter config files" autocomplete="off">
+				<div class="row">
+					<input id="config-filter" data-l10n-id="config-filter" type="search" placeholder="Filter config files" autocomplete="off">
+					<!-- Takes settings someone sent as a code; pasting one anywhere
+					     does too. See send.js. -->
+					<button type="button" id="config-from-code" data-l10n-id="config-from-code">Settings from a code…</button>
+				</div>
 				<ul id="config-files" class="config-files"></ul>
 				<p id="config-empty" data-l10n-id="config-empty" class="empty" hidden>
 					No config files yet. Mods often make theirs the first time the game starts with them.
@@ -1534,6 +1539,13 @@
 					</aside>
 				</div>
 				<ul id="options-warnings" class="warnings"></ul>
+				<!-- The settings to send, added from the ⋯ menus; it lasts
+				     between files and mods. See send.js. -->
+				<div id="options-tray" class="options-tray row" hidden>
+					<span id="options-tray-count"></span>
+					<button type="button" id="options-tray-send" data-l10n-id="options-tray-send" class="primary">Send…</button>
+					<button type="button" id="options-tray-clear" data-l10n-id="options-tray-clear" title="Send none of them">Clear</button>
+				</div>
 				<p id="options-summary" class="muted"></p>
 				<div class="row end">
 					<button type="button" id="options-reset" data-l10n-id="options-reset" class="options-reset" hidden title="Forget the options picked, and deploy with the defaults">
@@ -1542,6 +1554,48 @@
 					<button value="cancel" data-l10n-id="cancel">Cancel</button>
 					<button type="button" id="options-back" data-l10n-id="options-back">Back</button>
 					<button type="button" id="options-next" data-l10n-id="options-next" class="primary">Next</button>
+				</div>
+			</form>
+		</dialog>
+
+		<!-- Settings to send to someone, each to untick, as a code to copy.
+		     See send.js. -->
+		<dialog id="send-dialog" class="sent-dialog">
+			<form method="dialog" class="stack">
+				<h2 data-l10n-id="send-title">Send settings</h2>
+				<p class="muted" data-l10n-id="send-intro">Whoever you send them to gets them as their own settings, to change as they like. Nothing ties them to yours afterwards.</p>
+				<div id="send-files" class="sent-files"></div>
+				<label class="stack">
+					<span data-l10n-id="send-note-label">Note (optional)</span>
+					<textarea id="send-note" rows="2"></textarea>
+				</label>
+				<p id="send-count" class="muted"></p>
+				<div class="row end">
+					<button type="button" id="send-clear" data-l10n-id="send-clear" hidden>Send none</button>
+					<button value="cancel" data-l10n-id="cancel">Cancel</button>
+					<button type="button" id="send-copy" data-l10n-id="send-copy" class="primary">Copy as code</button>
+				</div>
+			</form>
+		</dialog>
+
+		<!-- Settings someone sent, each beside what the open profile has, to
+		     take as the user's own. See send.js. -->
+		<dialog id="take-dialog" class="sent-dialog">
+			<form method="dialog" class="stack">
+				<h2 data-l10n-id="take-title">Settings sent to you</h2>
+				<div id="take-paste" class="stack">
+					<p class="muted" data-l10n-id="take-paste-intro">Paste the code you were sent.</p>
+					<textarea id="take-code" rows="3" spellcheck="false" autocomplete="off" data-l10n-id="take-code" placeholder="pw-settings:…" aria-label="Settings code"></textarea>
+				</div>
+				<p id="take-error" class="error" hidden></p>
+				<p id="take-from" hidden></p>
+				<blockquote id="take-note" class="sent-note" hidden></blockquote>
+				<p id="take-intro" class="muted" hidden></p>
+				<div id="take-files" class="sent-files"></div>
+				<p id="take-nothing" class="muted" data-l10n-id="take-nothing" hidden>None of these settings can be taken here.</p>
+				<div class="row end">
+					<button value="cancel" data-l10n-id="cancel">Cancel</button>
+					<button type="button" id="take-submit" class="primary" disabled>Take</button>
 				</div>
 			</form>
 		</dialog>

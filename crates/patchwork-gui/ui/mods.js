@@ -31,6 +31,7 @@ import { conflictMark } from "./conflicts.js";
 import { describeVersions, gameVersionsOf, showGameVersions } from "./gameversions.js";
 import { requirementsList, requirementsMark } from "./requirements.js";
 import { settingsButton, settingsChips, settingsOf } from "./config.js";
+import { sendMine } from "./send.js";
 import { onContext } from "./menu.js";
 import {
   clearSelection,
@@ -907,6 +908,11 @@ function modMenu(m, el, { onRemove, onVersion }) {
     settings.length > 1 && {
       label: t("mods-menu-settings"),
       items: settings.map((s) => ({ label: t("mods-menu-opens", { label: s.label }), title: s.about, run: s.open })),
+    },
+    settings.some((s) => s.path) && {
+      label: t("mods-menu-send-mine"),
+      title: t("mods-menu-send-mine-title"),
+      run: () => sendMine(m),
     },
     { label: t("mods-menu-folder"), items: folderItems(m) },
     chip && {

@@ -689,6 +689,9 @@ mods-show-files-title = Show files: open the folder its files are in, in the gam
 mods-menu-settings = Settings
 # One of a mod's settings pages, like its config, which opens a dialog.
 mods-menu-opens = { $label }…
+# Sends every setting of the mod's the user has changed (send.js).
+mods-menu-send-mine = Send my settings…
+mods-menu-send-mine-title = Send someone the settings you've changed for this mod, as a code they paste into Patchwork
 mods-menu-folder = Move to folder
 mods-menu-priority = Priority
 mods-menu-priority-reset = Reset to 0
@@ -1044,6 +1047,7 @@ list-downloaded = Downloaded mods
 config-intro = Settings changed here are kept in the profile and applied when you deploy. Settings changed in game are kept too.
 config-filter =
     .placeholder = Filter config files
+config-from-code = Settings from a code…
 config-empty = No config files yet. Mods often make theirs the first time the game starts with them.
 config-looking = Looking for config files…
 config-missing-title = It isn't there now, so the settings changed in it aren't applied
@@ -1354,6 +1358,7 @@ undo-change-kind = what kind of mod { $mod } is
 undo-change-mod-channel = { $mod }'s channel
 undo-change-profile-channel = the profile's channel
 undo-change-config = the config
+undo-change-take-sent = taking settings sent to you
 undo-change-hidden-tags = the hidden tags
 undo-change-dismiss-update = dismissing an update to { $mod }
 undo-change-update = updating mods
@@ -2520,6 +2525,71 @@ options-make-default-group = Make your settings in { $name } the profile's defau
 options-make-default-file = Make your settings in { $name } the profile's defaults
 config-made-default = Made your { $name } the profile's default for everyone who hasn't changed it
 config-sync-stopped = { $name } is no longer synced; everyone's own values are used again
+# In a setting's, group's or file's menu: adds it to the settings to send.
+options-send = Send to someone…
+options-send-group = Send all of { $name } to someone…
+options-send-file = Send all of { $name } to someone…
+# The tray at the bottom of the options dialog, of settings to send.
+send-tray = { $count ->
+    [one] Sending 1 setting
+   *[other] Sending { $count } settings
+}
+options-tray-send = Send…
+options-tray-clear = Clear
+    .title = Send none of them
+send-added = { $count ->
+    [one] 1 setting to send. Add more from other settings' ⋯, then Send.
+   *[other] { $count } settings to send. Add more from other settings' ⋯, then Send.
+}
+
+## Sending settings to someone, and taking settings sent (send.js)
+
+send-title = Send settings
+send-intro = Whoever you send them to gets them as their own settings, to change as they like. Nothing ties them to yours afterwards.
+send-note-label = Note (optional)
+send-count = { $count ->
+    [0] Nothing ticked to send.
+    [one] Sending 1 setting.
+   *[other] Sending { $count } settings.
+}
+send-clear = Send none
+send-copy = Copy as code
+send-copied = { $count ->
+    [one] Copied a code for 1 setting. Send it to whoever you like; pasting it into Patchwork takes it.
+   *[other] Copied a code for { $count } settings. Send it to whoever you like; pasting it into Patchwork takes them.
+}
+send-mine-none = You haven't changed any of { $mod }'s settings, so there's nothing to send.
+# A setting in a group, where the group's name says more.
+sent-setting-in = { $group } › { $setting }
+take-title = Settings sent to you
+take-paste-intro = Paste the code you were sent.
+take-code =
+    .placeholder = pw-settings:…
+    .aria-label = Settings code
+take-no-profile = Open the profile to take the settings into, then paste the code again.
+take-from = From { $from }
+take-intro = Tick the settings to take into { $profile }. They're as if you'd changed them yourself, and you can undo it.
+take-intro-synced = Tick the settings to take into { $profile }. They're yours, only on your computers, as if you'd changed them yourself, and you can undo it.
+# When the sender had another version of the mod.
+take-version = Sent from { $mod } { $theirs }; you have { $here }
+take-missing-file = This profile doesn't have this file, so its settings can't be taken. Its mod may not be in the profile, or the game hasn't made the file yet.
+take-same = You have this already
+take-synced = Synced in this profile, so everyone has the profile's
+take-missing = Your version doesn't have this setting
+take-unfit = Doesn't fit here: { $problem }
+# What you have now, and what was sent.
+take-change = { $yours } → { $theirs }
+take-nothing = None of these settings can be taken here.
+take-submit = { $count ->
+    [0] Take
+    [one] Take 1 setting
+   *[other] Take { $count } settings
+}
+take-done = { $count ->
+    [0] None of the settings were different from yours.
+    [one] Took 1 setting. Deploy to use it.
+   *[other] Took { $count } settings. Deploy to use them.
+}
 options-reset = Use defaults
     .title = Forget the options picked, and deploy with the defaults
 options-back = Back

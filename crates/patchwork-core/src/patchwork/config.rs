@@ -31,6 +31,9 @@ use crate::synced::{self, Spot, SyncRule};
 use crate::{Error, Result, fsutil, tr};
 
 mod first_seen;
+mod send;
+
+pub use send::{SentFileView, SentSettingView, SentState, SentView};
 
 /// A config file whose settings can be changed, from
 /// [`Patchwork::config_files`].

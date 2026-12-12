@@ -51,6 +51,7 @@ const UNDOABLE = {
   set_mod_channel: (a) => t("undo-change-mod-channel", { mod: a.name }),
   set_profile_channel: () => t("undo-change-profile-channel"),
   set_config: () => t("undo-change-config"),
+  take_sent: () => t("undo-change-take-sent"),
   set_hidden_tags: () => t("undo-change-hidden-tags"),
   dismiss_update: (a) => t("undo-change-dismiss-update", { mod: a.name }),
   update_mods: () => t("undo-change-update"),

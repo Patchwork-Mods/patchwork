@@ -4994,7 +4994,10 @@ mod synced_sets;
 pub use capture::{Captured, ToolRan};
 pub use checkpoint::{Checkpoint, Edit};
 pub use cleanup::StoreCleanup;
-pub use config::{ConfigFileInfo, ConfigSet, ConfigView, SaveTo, SharedSetting};
+pub use config::{
+    ConfigFileInfo, ConfigSet, ConfigView, SaveTo, SentFileView, SentSettingView, SentState,
+    SentView, SharedSetting,
+};
 pub use copying::Copied;
 pub use history::{Change, HISTORY_LIMIT, HistoryEntry};
 pub use in_game::ChangedInGame;

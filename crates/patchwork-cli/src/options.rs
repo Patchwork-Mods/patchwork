@@ -7,9 +7,10 @@ use patchwork_core::deploy::Dest;
 use patchwork_core::options::{Answer, Field, FieldKind, Form, ItemState, Pick, Value};
 use patchwork_core::profile::ProfileRef;
 use patchwork_core::provision::EnvValue;
+use patchwork_core::sent::SentSettings;
 use patchwork_core::{
     ConfigFileInfo, ConfigView, MigrationOutcome, MigrationPlan, ModAction, ModOptionsView,
-    Patchwork, Replacement, ReplacementCheck, SaveTo,
+    Patchwork, Replacement, ReplacementCheck, SaveTo, SentState,
 };
 
 use patchwork_core::synced::Spot;
@@ -564,6 +565,34 @@ pub(crate) struct Settings {
     /// the profile's values back (see `deploy --put-back`).
     #[arg(long, conflicts_with_all = ["sets", "reset", "sync", "stop_syncing", "make_default"])]
     share_in_game: bool,
+    /// Print a code to send settings to someone, which they take with
+    /// --take: the whole FILE, or a GROUP, a SETTING or GROUP/SETTING in
+    /// it, as you have them. Repeat for more. With --mod instead of FILE,
+    /// every setting of the mod's you've changed.
+    #[arg(
+        long = "send",
+        value_name = "WHAT",
+        num_args = 0..=1,
+        default_missing_value = "",
+        conflicts_with_all = ["sets", "reset", "sync", "stop_syncing", "make_default", "share_in_game"]
+    )]
+    send: Vec<String>,
+    /// A note to send with --send's settings.
+    #[arg(long, value_name = "TEXT", requires = "send")]
+    note: Option<String>,
+    /// Take the settings in a code someone sent (from --send, or Copy as
+    /// code in the window) as your own: on a synced profile, only on your
+    /// computers. Settings that are synced, or that the profile's mods
+    /// don't have, are left out.
+    #[arg(
+        long,
+        value_name = "CODE",
+        conflicts_with_all = ["file", "of", "sets", "reset", "sync", "stop_syncing", "make_default", "share_in_game", "send"]
+    )]
+    take: Option<String>,
+    /// With --take, only show what would be taken.
+    #[arg(long, requires = "take")]
+    dry_run: bool,
 }
 
 /// `patchwork settings`.
@@ -578,8 +607,29 @@ pub(crate) fn settings(pw: &Patchwork, explicit: &Option<String>, args: Settings
         stop_syncing,
         make_default,
         share_in_game,
+        send,
+        note,
+        take,
+        dry_run,
     } = args;
     let (profile, _) = selected(pw, explicit)?;
+    if let Some(code) = take {
+        return take_settings(pw, &profile, &code, dry_run);
+    }
+    if !send.is_empty() && file.is_none() {
+        let Some(name) = &of else {
+            bail!(
+                "say what to send: a FILE, or --mod NAME for the settings of a mod's you've changed"
+            );
+        };
+        let mut sent = pw.my_settings(&profile, name)?;
+        if sent.count() == 0 {
+            bail!("you haven't changed any of {name}'s settings, so there's nothing to send");
+        }
+        sent.note = note.filter(|n| !n.trim().is_empty());
+        println!("{}", sent.encode());
+        return Ok(());
+    }
     if share_in_game && file.is_none() {
         pw.share_in_game(&profile, None)?;
         return Ok(());
@@ -647,7 +697,84 @@ pub(crate) fn settings(pw: &Patchwork, explicit: &Option<String>, args: Settings
         let at = find_spot(&form, what, true)?;
         pw.make_settings_default(&profile, &path, &at)?;
     }
+    if !send.is_empty() {
+        let form = pw.config_form(&profile, &path, None)?.form;
+        let picks = send
+            .iter()
+            .map(|what| Ok((path.clone(), find_spot(&form, what, true)?)))
+            .collect::<Result<Vec<_>>>()?;
+        let mut sent = pw.send_settings(&profile, &picks)?;
+        sent.note = note.filter(|n| !n.trim().is_empty());
+        println!("{}", sent.encode());
+        return Ok(());
+    }
     print_config(&pw.config_form(&profile, &path, None)?, &profile);
+    Ok(())
+}
+
+/// `settings --take`: takes the settings in `code` into `profile` (or
+/// with `dry_run`, only says what it would).
+fn take_settings(pw: &Patchwork, profile: &ProfileRef, code: &str, dry_run: bool) -> Result<()> {
+    let sent = SentSettings::decode(code)?;
+    let view = pw.look_at_sent(profile, &sent)?;
+    if let Some(from) = &view.from {
+        println!("From {from}");
+    }
+    if let Some(note) = &view.note {
+        println!("\"{note}\"");
+    }
+    for file in &view.files {
+        let version = match (&file.version, &file.version_here) {
+            (Some(theirs), Some(here)) if theirs != here => {
+                format!(" (sent from version {theirs}; you have {here})")
+            }
+            _ => String::new(),
+        };
+        println!("{} ({}){version}", file.title, file.path);
+        for s in &file.settings {
+            let name = match &s.field {
+                Some(f) => format!(
+                    "{}/{}",
+                    s.group_title.as_deref().unwrap_or(&s.group),
+                    f.title
+                ),
+                None => format!("{}/{}", s.group, s.setting),
+            };
+            let value = |v: &Value| match &s.field {
+                Some(f) => shown(f, v),
+                None => v.to_string(),
+            };
+            let what = match &s.state {
+                SentState::New => {
+                    let yours = s
+                        .field
+                        .as_ref()
+                        .map(|f| value(&f.value))
+                        .unwrap_or_default();
+                    format!("{yours} -> {}", value(&s.value))
+                }
+                SentState::Same => format!("{} (you have it already)", value(&s.value)),
+                SentState::Synced => format!("{} (left out: it's synced)", value(&s.value)),
+                SentState::Missing => format!("{} (left out: you don't have it)", value(&s.value)),
+                SentState::Unfit { problem } => {
+                    format!("{} (left out: {problem})", value(&s.value))
+                }
+            };
+            println!("  {name}: {what}");
+        }
+    }
+    let new = view
+        .files
+        .iter()
+        .flat_map(|f| &f.settings)
+        .filter(|s| s.state == SentState::New)
+        .count();
+    if dry_run {
+        println!("Would take {new} setting(s).");
+        return Ok(());
+    }
+    let taken = pw.take_sent(profile, &sent)?;
+    println!("Took {taken} setting(s); deploy to use them.");
     Ok(())
 }
 

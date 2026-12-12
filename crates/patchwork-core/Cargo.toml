@@ -17,6 +17,7 @@ async-trait.workspace = true
 base64.workspace = true
 axoupdater.workspace = true
 blake3.workspace = true
+flate2.workspace = true
 directories.workspace = true
 fluent-bundle.workspace = true
 fluent-langneg.workspace = true

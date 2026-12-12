@@ -5834,6 +5834,132 @@ async fn a_persons_own_settings_can_become_the_profiles_defaults() {
 }
 
 #[tokio::test]
+async fn settings_sent_as_a_code_are_taken_as_the_takers_own() {
+    use crate::deploy::Dest;
+    use crate::options::{Answer, Value};
+    use crate::sent::SentSettings;
+    use crate::synced::Spot;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let packed = tmp.path().join("mods/Fast");
+    fs::create_dir_all(packed.join("config")).unwrap();
+    fs::write(
+        packed.join("config/fast.cfg"),
+        "[speed]\nlevel = 1\nmax = 1\nname = x\n",
+    )
+    .unwrap();
+    let pw = Patchwork::builder(Paths::rooted(&tmp.path().join("pw")))
+        .source(LocalFiles)
+        .deployer(AsPacked)
+        .extension(KeyValuesExtension)
+        .open()
+        .unwrap();
+    for id in ["my-game", "other-game"] {
+        let mut def = new_game(id, "as-packed");
+        def.config =
+            vec![toml::from_str("files = \"config/**/*.cfg\"\nformat = \"test.kv\"").unwrap()];
+        pw.add_game(def).unwrap();
+        let game = tmp.path().join(id);
+        fs::create_dir_all(&game).unwrap();
+        pw.set_game_path(id, &game).unwrap();
+    }
+    let fast: Dest = "config/fast.cfg".parse().unwrap();
+    let values = |p: &ProfileRef| {
+        let view = pw.config_form(p, &fast, None).unwrap();
+        view.form.pages[0].groups[0]
+            .fields()
+            .iter()
+            .map(|f| (f.id.clone(), f.value.clone()))
+            .collect::<BTreeMap<_, _>>()
+    };
+    let new_profile = async |game: &str, name: &str| {
+        let p = pw.create_profile(game, name).unwrap();
+        pw.add_mod(&p, local_spec(&packed), None, true)
+            .await
+            .unwrap();
+        pw.lock(&p, false).await.unwrap();
+        p
+    };
+    let a = new_profile("my-game", "a").await;
+    let b = new_profile("my-game", "b").await;
+    let other = new_profile("other-game", "c").await;
+    let owner = pw.config_files(&a).unwrap()[0].owner.clone().unwrap();
+
+    // what's sent is what the sender has: their changes for theirs, or
+    // what was picked
+    pw.set_config(
+        &a,
+        &fast,
+        Some(&[Answer::values(
+            "speed",
+            BTreeMap::from([
+                ("level".to_owned(), Value::Int(4)),
+                ("max".to_owned(), Value::Int(3)),
+            ]),
+        )]),
+        None,
+    )
+    .unwrap();
+    let mine = pw.my_settings(&a, &owner).unwrap();
+    assert_eq!(mine.count(), 2);
+    assert_eq!(mine.files[0].from.as_deref(), Some(owner.as_str()));
+    let picked = pw
+        .send_settings(&a, &[(fast.clone(), Spot::setting("speed", "name"))])
+        .unwrap();
+    assert_eq!(
+        picked.files[0].settings["speed"]["name"],
+        Value::Text("x".into())
+    );
+    assert_eq!(picked.count(), 1);
+
+    // as a code, and back, with a setting the taker hasn't, and one that
+    // doesn't fit
+    let mut sent = SentSettings::decode(&mine.encode()).unwrap();
+    assert_eq!(sent, mine);
+    let speed = sent.files[0].settings.get_mut("speed").unwrap();
+    speed.insert("nope".into(), Value::Int(1));
+    speed.insert("name".into(), Value::Int(50));
+    speed.insert("max".into(), Value::Int(1));
+
+    // b syncs max, so it's everyone's, not the taker's to change
+    pw.start_sync(&b).unwrap();
+    pw.sync_settings(&b, &fast, &Spot::setting("speed", "max"), true)
+        .unwrap();
+    let view = pw.look_at_sent(&b, &sent).unwrap();
+    let state = |id: &str| {
+        view.files[0]
+            .settings
+            .iter()
+            .find(|s| s.setting == id)
+            .unwrap()
+            .state
+            .clone()
+    };
+    assert_eq!(state("level"), crate::SentState::New);
+    assert_eq!(state("max"), crate::SentState::Synced);
+    assert_eq!(state("nope"), crate::SentState::Missing);
+    assert!(matches!(state("name"), crate::SentState::Unfit { .. }));
+
+    // taken, it's b's person's own; the rest are left
+    assert_eq!(pw.take_sent(&b, &sent).unwrap(), 1);
+    let now = values(&b);
+    assert_eq!(now["level"], Value::Int(4));
+    assert_eq!(now["max"], Value::Int(1));
+    let view = pw.config_form(&b, &fast, None).unwrap();
+    let level = view.settings.iter().find(|s| s.field == "level").unwrap();
+    assert_eq!(
+        (level.yours.clone(), level.profile.clone()),
+        (Some(Value::Int(4)), None)
+    );
+    // taken again, it's the same already
+    assert_eq!(pw.take_sent(&b, &sent).unwrap(), 0);
+
+    // another game's settings aren't taken
+    assert!(pw.look_at_sent(&other, &sent).is_err());
+    assert!(pw.take_sent(&other, &sent).is_err());
+}
+
+#[tokio::test]
 async fn synced_settings_changed_in_game_are_asked_about() {
     use crate::deploy::Dest;
     use crate::fix::Fix;

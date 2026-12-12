@@ -1042,3 +1042,11 @@ game-running-detail = Patchwork can't change { $game }'s files while it's runnin
 game-already-running = { $game } is already running.
 game-already-running-detail = { $game } is already running, so patchwork won't start it again. Switch to it, or stop it from here to start it afresh: anything it hasn't saved will be lost.
 game-status-unknown = Patchwork can't tell which programs are running on this computer.
+
+## Settings sent from one person to another (sent.rs, config/send.rs)
+
+sent-bad-code = that isn't a settings code, or not all of it was copied
+# $found and $supported are format numbers
+sent-newer = these settings were sent from a newer version of patchwork (format { $found }, and this version reads up to { $supported }); update patchwork to take them
+sent-newer-detail = These settings were sent from a newer version of Patchwork than this one. Update Patchwork to take them.
+sent-other-game = these settings are for { $game }, not { $profile }'s game

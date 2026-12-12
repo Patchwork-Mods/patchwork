@@ -10,6 +10,7 @@ import { run, state } from "./state.js";
 import { showConfig, showOptions } from "./form.js";
 import { showProfile } from "./profile.js";
 import { andList, t } from "./i18n.js";
+import { openTake } from "./send.js";
 
 /** The tab key for the Config tab. */
 export const CONFIG_TAB = "config";
@@ -110,6 +111,7 @@ async function forget(f) {
 }
 
 $("#config-filter").addEventListener("input", renderConfig);
+$("#config-from-code").addEventListener("click", () => openTake());
 
 // Each mod's own settings: a button on its card, and a chip for each on its
 // list row. They cover all of the mod's settings: its sets of choices (like SMF's options or a FOMOD
