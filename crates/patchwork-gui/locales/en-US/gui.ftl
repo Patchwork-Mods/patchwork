@@ -2576,6 +2576,11 @@ send-to-someone = { $count ->
    *[other] Someone ({ $count } computers)
 }
 send-to-code = Anyone else: copy as code
+send-style-label = Code style
+send-style-plain = Letters and digits
+send-style-emoji = Emoji (40% shorter)
+send-style-compact = Chinese characters (57% shorter)
+send-style-hint = Shorter codes look odd, and some apps count each emoji or Chinese character as two. Anyone with this version of Patchwork can read any style.
 send-nameless = You haven't given your name, so they'll see "Someone". You can give it in Settings → My computers.
 send-sent = { $count ->
     [one] Sent 1 setting. It reaches them when they're online.

@@ -7,7 +7,8 @@
 // same profile. A mod's menu has Send my settings, which sends every
 // setting of the mod's the user has changed (my_settings). Either opens
 // #send-dialog, where each can be unticked, then Copy as code puts a
-// `pw-settings:` code on the clipboard. On a synced profile they can also
+// `pw-settings:` code on the clipboard, written in the code style picked
+// there (kept for next time; core's CodeStyle: plain, emoji or compact). On a synced profile they can also
 // go over sync (patchwork_sync's sending.rs): to everyone on it, to one
 // person who can change it, or, from a follower, to whoever shares it as a
 // suggestion for everyone.
@@ -29,6 +30,15 @@ import { t } from "./i18n.js";
 
 /** What every code starts with (`PREFIX` in core's sent.rs). */
 const PREFIX = "pw-settings:";
+
+/** Where the last code style picked is kept (core's `CodeStyle`). */
+const STYLE_KEY = "patchwork.sendStyle";
+const STYLES = new Set(["plain", "emoji", "compact"]);
+{
+  const saved = localStorage.getItem(STYLE_KEY);
+  if (STYLES.has(saved)) $("#send-style").value = saved;
+}
+$("#send-style").addEventListener("change", (e) => localStorage.setItem(STYLE_KEY, e.target.value));
 
 // The tray. Settings are kept by file, as core takes them: `{ path,
 // settings }`, with `settings` each group's values by id.
@@ -212,6 +222,7 @@ function renderSend() {
   const n = $("#send-files").querySelectorAll("input:checked").length;
   const overSync = sendTo() !== null;
   $("#send-copy").hidden = overSync;
+  $("#send-style-field").hidden = overSync;
   $("#send-submit").hidden = !overSync;
   $("#send-copy").disabled = n === 0;
   $("#send-submit").disabled = n === 0;
@@ -245,7 +256,8 @@ $("#send-copy").addEventListener("click", async () => {
   const note = $("#send-note").value.trim() || null;
   let code;
   try {
-    code = await run("settings_code", { id: cur.id, files, note });
+    const style = $("#send-style").value;
+    code = await run("settings_code", { id: cur.id, files, note, style });
   } catch {
     return;
   }

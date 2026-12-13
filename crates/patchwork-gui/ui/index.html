@@ -1582,6 +1582,16 @@
 					<select id="send-to"></select>
 					<small id="send-nameless" class="muted" data-l10n-id="send-nameless" hidden>You haven't given your name, so they'll see "Someone". You can give it in Settings → My computers.</small>
 				</div>
+				<!-- How a copied code is written (core's CodeStyle). -->
+				<div id="send-style-field" class="field">
+					<label for="send-style" data-l10n-id="send-style-label">Code style</label>
+					<select id="send-style">
+						<option value="plain" data-l10n-id="send-style-plain">Letters and digits</option>
+						<option value="emoji" data-l10n-id="send-style-emoji">Emoji (40% shorter)</option>
+						<option value="compact" data-l10n-id="send-style-compact">Chinese characters (57% shorter)</option>
+					</select>
+					<small class="muted" data-l10n-id="send-style-hint">Shorter codes look odd, and some apps count each emoji or Chinese character as two. Anyone with this version of Patchwork can read any style.</small>
+				</div>
 				<p id="send-count" class="muted"></p>
 				<div class="row end">
 					<button type="button" id="send-clear" data-l10n-id="send-clear" hidden>Send none</button>

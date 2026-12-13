@@ -59,7 +59,7 @@ use patchwork_core::profile::{Folder, Profile, ProfileMod, ProfileRef};
 use patchwork_core::search::{
     Category, HiddenMods, ModSummary, SearchPage, SearchQuery, SearchSort,
 };
-use patchwork_core::sent::{SentFile, SentSettings};
+use patchwork_core::sent::{CodeStyle, SentFile, SentSettings};
 use patchwork_core::set::{FolderSource, OtherFolder};
 use patchwork_core::settings::{Origin, SettingState};
 use patchwork_core::source::{FileChoice, ModSpec, SourceFile};
@@ -2312,12 +2312,13 @@ async fn settings_code(
     id: String,
     files: Vec<SentFile>,
     note: Option<String>,
+    style: Option<CodeStyle>,
 ) -> CmdResult<String> {
     let sent = app
         .pw
         .sent_from(&profile_ref(&id)?, to_send(files), note)
         .map_err(msg)?;
-    Ok(sent.encode())
+    Ok(sent.encode_as(style.unwrap_or_default()))
 }
 
 /// The settings in the code in `text`.

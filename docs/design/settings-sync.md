@@ -354,7 +354,11 @@ entries, outside the profile's file.
    deflated, base64url after `pw-settings:`. Decoding finds the code in
    whatever it was pasted with and takes a chat's line breaks; words
    after it don't matter, since the deflate stream says where it ends.
-   A newer format is an `UpdatePatchwork` blocker. Core
+   A newer format is an `UpdatePatchwork` blocker. The sender can
+   write it shorter (`CodeStyle`, `sent/style.rs`): 1024 emoji at 10
+   bits each, or 16384 CJK ideographs from U+4E00 at 14; the first
+   character after the prefix says which, and variation selectors a chat
+   adds are skipped. Builds before this read those as a bad code. Core
    (`patchwork/config/send.rs`): `send_settings` (what's at some
    `Spot`s, as the sender has it), `my_settings` (a mod's settings the
    person changed, as the *Changed* chip means it; synced ones aren't

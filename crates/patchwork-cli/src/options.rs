@@ -7,7 +7,7 @@ use patchwork_core::deploy::Dest;
 use patchwork_core::options::{Answer, Field, FieldKind, Form, ItemState, Pick, Value};
 use patchwork_core::profile::ProfileRef;
 use patchwork_core::provision::EnvValue;
-use patchwork_core::sent::SentSettings;
+use patchwork_core::sent::{CodeStyle, SentSettings};
 use patchwork_core::{
     ConfigFileInfo, ConfigView, MigrationOutcome, MigrationPlan, ModAction, ModOptionsView,
     Patchwork, Replacement, ReplacementCheck, SaveTo, SentState,
@@ -589,6 +589,16 @@ pub(crate) struct Settings {
     /// computer when it's online.
     #[arg(long, value_name = "WHO", requires = "send")]
     send_to: Option<String>,
+    /// How --send's code is written: `plain` (letters and digits, the
+    /// default), `emoji` (40% shorter) or `compact` (CJK characters, 57%
+    /// shorter). Some apps count an emoji as two characters.
+    #[arg(
+        long,
+        value_name = "STYLE",
+        requires = "send",
+        conflicts_with = "send_to"
+    )]
+    style: Option<CodeStyle>,
     /// List the settings people sent you over sync that you haven't taken
     /// or dismissed yet.
     #[arg(long, conflicts_with_all = ["file", "of", "sets", "reset", "sync", "stop_syncing", "make_default", "share_in_game", "send", "take"])]
@@ -639,6 +649,7 @@ pub(crate) async fn settings(
         send,
         note,
         send_to,
+        style,
         inbox,
         take_sent,
         for_everyone,
@@ -682,7 +693,7 @@ pub(crate) async fn settings(
             bail!("you haven't changed any of {name}'s settings, so there's nothing to send");
         }
         sent.note = note.filter(|n| !n.trim().is_empty());
-        return send_or_print(pw, &profile, send_to.as_deref(), sent).await;
+        return send_or_print(pw, &profile, send_to.as_deref(), style, sent).await;
     }
     if share_in_game && file.is_none() {
         pw.share_in_game(&profile, None)?;
@@ -759,7 +770,7 @@ pub(crate) async fn settings(
             .collect::<Result<Vec<_>>>()?;
         let mut sent = pw.send_settings(&profile, &picks)?;
         sent.note = note.filter(|n| !n.trim().is_empty());
-        return send_or_print(pw, &profile, send_to.as_deref(), sent).await;
+        return send_or_print(pw, &profile, send_to.as_deref(), style, sent).await;
     }
     print_config(&pw.config_form(&profile, &path, None)?, &profile);
     Ok(())
@@ -773,10 +784,11 @@ async fn send_or_print(
     pw: &Patchwork,
     profile: &ProfileRef,
     to: Option<&str>,
+    style: Option<CodeStyle>,
     sent: SentSettings,
 ) -> Result<()> {
     let Some(to) = to else {
-        println!("{}", sent.encode());
+        println!("{}", sent.encode_as(style.unwrap_or_default()));
         return Ok(());
     };
     let dir = pw.paths().sync();
