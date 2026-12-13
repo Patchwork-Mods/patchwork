@@ -5060,8 +5060,18 @@ textarea {
 }
 
 /* A folder input with "Browse…" beside it. */
-.field .row input {
+.field .row input:not([type="checkbox"]) {
   flex: 1;
+}
+
+/* A setting's name with its checkbox right after it (Reduce motion). */
+.field .checkbox-after {
+  align-self: flex-start;
+}
+
+.field .checkbox-after input {
+  flex: none;
+  margin: 0;
 }
 
 /* The link boxes on the Mods and Add mods tabs, with the files to pick

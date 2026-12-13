@@ -6175,6 +6175,7 @@ name = "patchwork-gui"
 version = "0.3.1"
 dependencies = [
  "anyhow",
+ "ashpd",
  "base64 0.22.1",
  "futures-util",
  "jiff",

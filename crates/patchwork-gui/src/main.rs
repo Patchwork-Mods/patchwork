@@ -688,6 +688,55 @@ fn bench_log(line: String) {
     eprintln!("{line}");
 }
 
+/// Whether the desktop asks for dark windows, from the settings portal
+/// (`org.freedesktop.appearance color-scheme`), or None where there's no
+/// portal or no preference. WebKitGTK's `prefers-color-scheme` only goes by
+/// the GTK 3 theme, which often stays light when the desktop is dark (and
+/// Tauri's `setTheme(null)` turns GTK's own dark preference off), so the page
+/// asks here first. Changes come as `patchwork://system-dark`; see
+/// [`watch_system_dark`].
+#[tauri::command]
+async fn system_dark() -> Option<bool> {
+    #[cfg(target_os = "linux")]
+    {
+        let settings = ashpd::desktop::settings::Settings::new().await.ok()?;
+        dark(settings.color_scheme().await.ok()?)
+    }
+    #[cfg(not(target_os = "linux"))]
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn dark(scheme: ashpd::desktop::settings::ColorScheme) -> Option<bool> {
+    use ashpd::desktop::settings::ColorScheme;
+    match scheme {
+        ColorScheme::PreferDark => Some(true),
+        ColorScheme::PreferLight => Some(false),
+        ColorScheme::NoPreference => None,
+    }
+}
+
+/// Sends `patchwork://system-dark` each time the desktop's preference
+/// changes (see [`system_dark`]).
+fn watch_system_dark(handle: AppHandle) {
+    #[cfg(target_os = "linux")]
+    tauri::async_runtime::spawn(async move {
+        use futures_util::StreamExt;
+        let Ok(settings) = ashpd::desktop::settings::Settings::new().await else {
+            return;
+        };
+        let Ok(changes) = settings.receive_color_scheme_changed().await else {
+            return;
+        };
+        let mut changes = std::pin::pin!(changes);
+        while let Some(scheme) = changes.next().await {
+            let _ = handle.emit("patchwork://system-dark", dark(scheme));
+        }
+    });
+    #[cfg(not(target_os = "linux"))]
+    let _ = handle;
+}
+
 #[tauri::command]
 fn native_color_picker() -> bool {
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -3804,6 +3853,7 @@ fn main() {
                 undo: Default::default(),
                 signing_in: Default::default(),
             });
+            watch_system_dark(app.handle().clone());
             if std::env::var("PATCHWORK_BENCH").is_ok_and(|b| !b.starts_with("hover")) {
                 // TEMPORARY main-thread probe
                 let handle = app.handle().clone();
@@ -3877,6 +3927,7 @@ fn main() {
             bench_enabled,
             bench_log,
             native_color_picker,
+            system_dark,
             overview,
             profile,
             create_game,

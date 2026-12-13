@@ -59,6 +59,11 @@ walkdir.workspace = true
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
 libc = "0.2.190"
 
+# The desktop's dark/light preference (see system_dark in main.rs). Already
+# built for the dialog plugin's portal file pickers.
+[target.'cfg(target_os = "linux")'.dependencies]
+ashpd = { version = "0.11.1", default-features = false, features = ["tokio"] }
+
 [dev-dependencies]
 tempfile.workspace = true
 

@@ -28,6 +28,25 @@ import { t } from "./i18n.js";
 
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
 const systemReduced = matchMedia("(prefers-reduced-motion: reduce)");
+/** The desktop's dark preference from the settings portal (Linux), or null
+ *  to go by the media query. WebKitGTK's media query only follows the GTK 3
+ *  theme, which often stays light on a dark desktop; see system_dark in
+ *  main.rs. */
+let portalDark = null;
+{
+  // Waits a little for it, so the first paint is right, but never holds the
+  // window up for a portal that's slow to start.
+  const asked = invoke("system_dark").catch(() => null);
+  const early = await Promise.race([asked, new Promise((r) => setTimeout(() => r(undefined), 300))]);
+  if (early !== undefined) portalDark = early;
+  else
+    asked.then((dark) => {
+      if (dark === null || portalDark !== null) return;
+      portalDark = dark;
+      systemModeChanged();
+    });
+}
+const isSystemDark = () => portalDark ?? systemDark.matches;
 
 /** The last theme() answer, for working the mode out again and for putting
  *  things back after a preview. */
@@ -158,7 +177,7 @@ function paint(theme) {
 
 /** The mode to show: the one picked, unless the themes in use only have one. */
 function modeFor(picked, modes) {
-  if (picked === "system") picked = systemDark.matches ? "dark" : "light";
+  if (picked === "system") picked = isSystemDark() ? "dark" : "light";
   return modes.length && !modes.includes(picked) ? modes[0] : picked;
 }
 
@@ -179,17 +198,26 @@ function applyMode(theme = current) {
   const mode = modeFor(theme.mode, theme.modes);
   document.documentElement.dataset.mode = mode;
   // The title bar too, where the system draws one. Following the system
-  // when nothing forces a mode keeps the media query above honest.
-  const forced = theme.mode !== "system" || theme.modes.length === 1;
+  // when nothing forces a mode keeps the media query above honest; with the
+  // portal's answer there's no need, and on Linux following would turn
+  // GTK's dark preference off.
+  const forced = theme.mode !== "system" || theme.modes.length === 1 || portalDark !== null;
   window.__TAURI__.window
     .getCurrentWindow()
     .setTheme(forced ? mode : null)
     .catch(() => {});
 }
 
-systemDark.addEventListener("change", () => {
+function systemModeChanged() {
   applyMode(previewing === undefined ? current : previewFor(previewing));
   if (appearance.closest("dialog").open && prefs) renderPicker();
+}
+systemDark.addEventListener("change", () => {
+  if (portalDark === null) systemModeChanged();
+});
+listen("patchwork://system-dark", ({ payload }) => {
+  portalDark = payload ?? null;
+  systemModeChanged();
 });
 
 // Previews.
