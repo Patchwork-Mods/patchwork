@@ -359,6 +359,12 @@ play-none-usable = None of the game's launch options can be used
 # Beside a launch option.
 play-option-unavailable = unavailable
 play-option-default = default
+# In Play's menu: undeploys whatever's in the game's folder, then starts
+# it with no mods. Play deploys the profile again next time.
+play-vanilla = Launch vanilla
+play-vanilla-title = Take every mod out of the game and start it without them; Play deploys this profile again next time
+play-vanilla-undeploying = Undeploying before starting the game without mods…
+play-vanilla-undeploy-stopped = Undeploy stopped partway; the game wasn't started
 play-launch-settings = Launch settings…
 play-last-log = Last game log…
 play-starting = Starting the game…
@@ -2826,6 +2832,8 @@ game-added-path-failed = { $game } was added, but its install folder couldn't be
 game-not-set-up = { $game } hasn't been set up
 deploy-failed-partway = deploy failed partway; what was done is recorded and can be undeployed: { $error }
 undeploy-nothing-waiting = there's no undeploy waiting to be applied
+vanilla-instance = { $profile } has its own instance, so there's nothing to undeploy to start the game without mods
+vanilla-deployed = mods are still deployed to the game; undeploy them first to start it without mods
 link-unknown = patchwork doesn't know what { $link } is for
 needs-download = { $count ->
     [one] 1 mod has to be downloaded from its page first

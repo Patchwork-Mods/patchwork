@@ -19,10 +19,16 @@
 // (what a crash report says, if it printed one), then all of it, and the
 // crash report it saved, if it says. Play's menu opens that for the last
 // start too.
+//
+// Launch vanilla, in Play's menu for a profile deployed to the game's own
+// folder (not an instance), undeploys whatever's there without asking, then
+// starts the game the way Play would, with no mods. The profile isn't
+// marked played and the game's changes aren't read back into it; Play
+// deploys it again next time.
 
 import { activity, Cancelled, errorText, gameInfo, invoke, invokeResolving, listen, run, state, status } from "./state.js";
 import { $, h } from "./dom.js";
-import { cancelJob, deployFirst } from "./deploy.js";
+import { cancelJob, deployFirst, undeployFirst } from "./deploy.js";
 import { signIn } from "./accounts.js";
 import { reopens } from "./nav.js";
 import { openProfile } from "./profile.js";
@@ -172,11 +178,11 @@ export function renderPlay(p) {
     queueMicrotask(checkRunning);
   }
   const pick = picked(p);
-  const play = $("#play");
+  const button = $("#play");
   // Play deploying first shows Cancel for it, like Deploy does
   const busy = state.job?.button === "#play";
   const running = !busy && isRunning(p);
-  play.classList.toggle("stop", running);
+  button.classList.toggle("stop", running);
   const label = busy
     ? state.job.cancelled
       ? "job-cancelling"
@@ -186,9 +192,9 @@ export function renderPlay(p) {
         ? "play-stopping-short"
         : "play-stop"
       : "profile-play";
-  play.textContent = t(label);
-  play.disabled = busy ? state.job.cancelled : running ? stopping : !pick || !!state.job || starting;
-  play.title = busy
+  button.textContent = t(label);
+  button.disabled = busy ? state.job.cancelled : running ? stopping : !pick || !!state.job || starting;
+  button.title = busy
     ? t("play-cancel-title")
     : running
       ? t("play-stop-title")
@@ -200,7 +206,7 @@ export function renderPlay(p) {
         })
       : t("play-none-usable");
   $("#play-menu").inert = !!state.job;
-  $("#play-options").replaceChildren(
+  $("#play-options").replaceChildren(...[
     ...options.map((o) =>
       h(
         "button",
@@ -223,6 +229,19 @@ export function renderPlay(p) {
           : o.default && h("span", { class: "muted" }, t("play-option-default")),
       ),
     ),
+    p.canPlayVanilla &&
+      h(
+        "button",
+        {
+          type: "button",
+          role: "menuitem",
+          disabled: !pick,
+          title: t("play-vanilla-title"),
+          onclick: () => play(pick.id, { vanilla: true }).catch(() => {}),
+        },
+        h("span", { class: "tick", "aria-hidden": "true" }),
+        t("play-vanilla"),
+      ),
     h(
       "button",
       {
@@ -250,23 +269,26 @@ export function renderPlay(p) {
       t("play-last-log"),
     ),
     ...accountItems(p),
-  );
+  ].filter(Boolean));
 }
 
 /**
  * Starts the profile's game the way `option` (an id) says, deploying it
  * first if it isn't deployed as it is now. Cancelling that deploy doesn't
- * start the game.
+ * start the game. With `vanilla`, it undeploys the game's folder first
+ * instead, and starts it without mods.
  */
-async function play(option) {
+async function play(option, { vanilla = false } = {}) {
   $("#play-menu").open = false;
   const p = state.profile;
-  if (p.deployStatus !== "deployed" && !(await deployFirst(p.id))) return;
+  if (vanilla) {
+    if (!(await undeployFirst(p.id))) return;
+  } else if (p.deployStatus !== "deployed" && !(await deployFirst(p.id))) return;
   starting = true;
   renderPlay(state.profile);
   try {
     status(t("play-starting"));
-    const launched = await invokeResolving("launch_game", { id: p.id, option });
+    const launched = await invokeResolving("launch_game", { id: p.id, option, vanilla });
     status(launched.said);
     runningFor = p.id;
     for (const m of launched.moved) {

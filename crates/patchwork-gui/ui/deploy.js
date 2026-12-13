@@ -77,6 +77,38 @@ export const deployFirst = (id) =>
   deployProfile(id, { button: "#play", message: t("deploy-before-play") });
 
 /**
+ * Undeploys everything from the game folder profile `id` deploys to, before
+ * starting the game without mods, with Play showing Cancel meanwhile.
+ * Unlike Undeploy in Deploy's menu it doesn't ask first: Launch vanilla is
+ * the asking, and Play deploys the profile again. Resolves to whether the
+ * game's empty now.
+ */
+export async function undeployFirst(id) {
+  const game = state.game;
+  status(t("play-vanilla-undeploying"));
+  const outcome = await job(
+    "#play",
+    async () => {
+      const plan = await run("plan_undeploy", { game, id });
+      if (!plan.ops.length) return { outcome: "nothing", warnings: [] };
+      return run("apply_plan");
+    },
+    id,
+  );
+  if (outcome.outcome === "cancelled") {
+    status(t("play-vanilla-undeploy-stopped"));
+    return false;
+  }
+  if (outcome.warnings?.length) {
+    showWarnings(t("undeploy-done", { game: gameInfo(game)?.name ?? game }), outcome.warnings, {
+      kind: "undeploy",
+      profile: null,
+    });
+  }
+  return true;
+}
+
+/**
  * Runs `work` as the job `button` cancels, and shows profile `id` again once
  * it's done (or failed), since what's deployed has changed either way.
  */

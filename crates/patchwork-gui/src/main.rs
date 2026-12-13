@@ -373,6 +373,10 @@ struct ProfileDetail {
     /// The accounts the game is started signed in to, when patchwork
     /// starts it itself, so Play can say who the user will play as.
     accounts: Option<AccountGroup>,
+    /// Whether Play's menu offers to start the game without mods: only
+    /// for a profile deployed to the game's own folder, which undeploying
+    /// empties.
+    can_play_vanilla: bool,
     /// What it picks about the game it runs, where it's deployed to, and
     /// so on, for the profile settings dialog.
     setup: setup::ProfileSetup,
@@ -1098,6 +1102,7 @@ fn profile_detail(pw: &Patchwork, id: String) -> CmdResult<ProfileDetail> {
         .profile_launch_options(&loaded)
         .map_err(msg)?
         .unwrap_or_default();
+    let can_play_vanilla = !launch_options.is_empty() && !pw.uses_instance(&loaded).map_err(msg)?;
     let accounts = pw.profile_accounts(&loaded).map_err(msg)?;
     let setup = setup::profile_setup(pw, &loaded)?;
     let label = loaded.label();
@@ -1229,6 +1234,7 @@ fn profile_detail(pw: &Patchwork, id: String) -> CmdResult<ProfileDetail> {
         deployed_profile,
         has_changes,
         steam_branch,
+        can_play_vanilla,
         launch_options,
         accounts,
         setup,
@@ -3126,17 +3132,34 @@ async fn apply_plan(handle: AppHandle, app: State<'_, App>) -> CmdResult<Deploye
 /// the default way, like `patchwork launch --no-deploy`: deploying first
 /// is up to the UI. Says how it was started, with a warning if Steam is
 /// needed and isn't running.
+///
+/// With `vanilla`, it starts the game with nothing of patchwork's in it,
+/// for a profile deployed to the game's own folder: the UI undeploys
+/// first, and this refuses if anything's still deployed there. The
+/// profile isn't marked played, and nothing the game changes is read back
+/// into it.
 #[tauri::command]
 async fn launch_game(
     handle: AppHandle,
     app: State<'_, App>,
     id: String,
     option: Option<String>,
+    vanilla: Option<bool>,
 ) -> CmdResult<Launched> {
     let _work = app.work.start()?;
+    let vanilla = vanilla.unwrap_or(false);
     let r = profile_ref(&id)?;
     let loaded = app.pw.load_profile(&r).map_err(msg)?;
     let game = loaded.game.clone();
+    if vanilla {
+        if app.pw.uses_instance(&loaded).map_err(msg)? {
+            return Err(tr!("vanilla-instance", profile = loaded.label()).into());
+        }
+        let target = app.pw.deploy_target(&loaded).map_err(msg)?;
+        if !app.pw.deploy_state(&target).map_err(msg)?.files.is_empty() {
+            return Err(tr!("vanilla-deployed").into());
+        }
+    }
     // not set up again under it, nor started twice
     {
         let target = app.pw.deploy_target(&loaded).map_err(msg)?;
@@ -3151,7 +3174,7 @@ async fn launch_game(
     // a profile's own instance has the game set up in it first, or again
     // if something it leaves to Auto has moved on
     let mut moved = Vec::new();
-    if app.pw.provision_due(&r).await.map_err(msg)? {
+    if !vanilla && app.pw.provision_due(&r).await.map_err(msg)? {
         moved = app.pw.provision(&r).await.map_err(msg)?.moved;
     }
     let launch = app
@@ -3175,12 +3198,12 @@ async fn launch_game(
         move |status: std::process::ExitStatus, ran: std::time::Duration| {
             // what it changed in config files, so synced settings it
             // changed show as out of sync straight away
-            if let Err(e) = handle.state::<App>().pw.read_back_for(&profile) {
+            if !vanilla && let Err(e) = handle.state::<App>().pw.read_back_for(&profile) {
                 eprintln!("couldn't read back settings changed in game: {e}");
             }
             // and what mods wrote in theirs on their first run, which
             // stands in for defaults the files don't name
-            if let Err(e) = handle.state::<App>().pw.note_config_defaults(&profile) {
+            if !vanilla && let Err(e) = handle.state::<App>().pw.note_config_defaults(&profile) {
                 eprintln!("couldn't note what config files first had: {e}");
             }
             let _ = handle.emit(
@@ -3211,7 +3234,9 @@ async fn launch_game(
     if let Ok(target) = app.pw.deploy_target(&loaded) {
         let _ = app.pw.record_launch(&target, &launch, &started);
     }
-    let _ = app.pw.mark_played(&r);
+    if !vanilla {
+        let _ = app.pw.mark_played(&r);
+    }
     let (via, runner) = match &launch.via {
         Via::Steam { .. } => ("steam", ""),
         Via::Direct => ("direct", ""),
