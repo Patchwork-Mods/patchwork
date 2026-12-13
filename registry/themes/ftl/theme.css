@@ -298,12 +298,6 @@ textarea:focus-visible,
   gap: 4px;
 }
 
-#settings-tabs,
-#game-settings-tabs {
-  border-bottom: none;
-  flex-wrap: wrap;
-}
-
 .tabs button,
 .segmented button {
   --ftl-edge: var(--ftl-grey);
@@ -379,11 +373,13 @@ textarea:focus-visible,
   color: var(--ftl-pale);
 }
 
+.settings-nav-group button[aria-current="page"],
 #profiles button[aria-current="true"] {
   --ftl-frame: var(--ftl-button);
   color: var(--ftl-ink);
 }
 
+.settings-nav-group button[aria-current="page"]:hover,
 #profiles button[aria-current="true"]:hover {
   --ftl-frame: var(--ftl-button-hover);
 }
@@ -487,16 +483,13 @@ dialog::backdrop {
 
 /* Sections inside: the same white frame, the title on it. */
 fieldset,
-#settings-dialog fieldset,
-#game-settings-dialog fieldset,
-#tab-settings fieldset {
+#settings-dialog fieldset {
   border: 4px solid var(--ftl-white);
   border-radius: 0;
   background: none;
 }
 
-legend,
-#tab-settings legend {
+legend {
   padding: 0 6px;
   color: var(--ftl-white);
   font-size: 15px;

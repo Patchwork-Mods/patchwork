@@ -437,10 +437,10 @@ async function setConnect(connect) {
   if (!$("#tab-sync").hidden && state.profile) renderPeers("sync", state.profile.id).catch(() => {});
 }
 
-autosave(settingsDialog).watch(connectBox, (input) => {
+autosave($("#settings-app")).watch(connectBox, (input) => {
   if (input.name !== "connect" || !input.checked) return false;
   const label = t("settings-connect-label");
-  return autosave(settingsDialog).change(
+  return autosave($("#settings-app")).change(
     label,
     async () => {
       const before = connectBox.dataset.saved ?? "any";
@@ -481,8 +481,8 @@ async function setMyName(name) {
   myName.defaultValue = name;
 }
 
-autosave(settingsDialog).watch($("#my-name-field"), () => {
-  return autosave(settingsDialog).change(
+autosave($("#settings-app")).watch($("#my-name-field"), () => {
+  return autosave($("#settings-app")).change(
     t("settings-my-name"),
     async () => {
       const before = myName.defaultValue;
@@ -659,7 +659,7 @@ function pollComputers() {
     "computers",
     null,
     () => settingsDialog.open && !$("#computers-unlink").hidden,
-    () => !$("#computers").classList.contains("other-tab"),
+    () => !$("#settings-app").hidden && !$("#computers").classList.contains("other-tab"),
   );
 }
 

@@ -1,4 +1,4 @@
-// The open profile's Settings tab: renaming it and the like, then how its
+// The open profile's part of the Settings page (see settingspage.js): renaming it and the like, then how its
 // game is set up to run: what it picks for the game's [env] axes (its mod
 // loader, say), its channel (whether betas count as updates), how it's
 // kept up to date, whether it's deployed to an instance of its own, its
@@ -22,17 +22,14 @@ import { openProfile, runProfileAction, showProfile, switchProfile } from "./pro
 import { askSwitch, backUp, worthAsking } from "./envswitch.js";
 import { freeName } from "./profilestart.js";
 import { go } from "./nav.js";
-import { selectTab } from "./browse.js";
+import { defineScope, openSettingsPage } from "./settingspage.js";
 import { deployProfile } from "./deploy.js";
 import { autosave } from "./autosave.js";
 import { readSetting, settingField } from "./settings.js";
 import { t } from "./i18n.js";
 import { size } from "./locations.js";
 
-/** The tab's key, for selectTab() in browse.js. */
-export const SETTINGS_TAB = "settings";
-
-const page = $("#tab-settings");
+const page = $("#settings-profile");
 const form = $("#profile-settings-form");
 const saving = autosave(page);
 
@@ -316,15 +313,16 @@ $("#profile-settings-open").addEventListener("click", () =>
   ),
 );
 
-/** The profile the tab was last filled in for. */
+/** The profile the form was last filled in for. */
 let shown = null;
 
 /**
- * Fills the tab in for the open profile, as it's saved: afresh for another
- * profile, otherwise keeping focus and typing that isn't saved yet. Run by
- * selectTab() each time the tab's shown, and so each time the profile is.
+ * Fills the form in for the open profile, as it's saved: afresh for
+ * another profile, otherwise keeping focus and typing that isn't saved
+ * yet. Run each time the part's shown in Settings, and each time the
+ * profile is while it's showing (see profileChanged() in settingspage.js).
  */
-export async function showSetup() {
+async function showSetup() {
   const p = state.profile;
   if (!p) return;
   if (shown !== p.id) {
@@ -338,13 +336,11 @@ export async function showSetup() {
   await saving.refill(() => fill(p));
 }
 
-/**
- * Called by selectTab() when the tab's left: typing that isn't saved yet
- * is saved, as closing a settings dialog does (see autosave.js).
- */
-export function leaveSetup() {
-  page.dispatchEvent(new Event("close"));
-}
+defineScope("profile", {
+  title: () => state.profile?.name ?? "",
+  sections: () => [["general", "profile-settings-tab-general"]],
+  load: showSetup,
+});
 
 // Rename, Duplicate, ... do what the profile's right-click menu does.
 for (const button of page.querySelectorAll("[data-profile-action]")) {
@@ -354,7 +350,7 @@ for (const button of page.querySelectorAll("[data-profile-action]")) {
 // A blocker's Open profile settings (see state.js). What it was for is
 // tried again once the settings are saved, by whoever does it.
 windowFixes.profileSettings = async () => {
-  selectTab(SETTINGS_TAB);
+  await openSettingsPage({ scope: "profile" });
   return false;
 };
 

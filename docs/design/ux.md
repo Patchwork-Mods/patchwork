@@ -270,6 +270,12 @@ fix here, not a special case to add to the GUI.
    ← Back at the top replaces Close at the bottom, and "Saved ✓" moves
    by the undo buttons; Escape and the mouse's back button (nav.js)
    close them. Not seen running yet.*
+   *Merged (2026-12-13) into one Settings page, `#settings-dialog`
+   (settingspage.js): a nav on the left with a part for Patchwork, the
+   game and the open profile, each a `.settings-scope` with its own form
+   and undo history. The profile's Settings tab is gone (its form is the
+   profile part), and `#game-settings-dialog` with it. The gears and
+   Ctrl+, open it where the user is.*
 
 Each step is usable on its own. `ui/index.html` ids are public API for
 themes, so where one goes away its replacement is noted in the changelog.

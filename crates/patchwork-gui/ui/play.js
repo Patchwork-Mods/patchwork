@@ -26,6 +26,7 @@ import { cancelJob, deployFirst } from "./deploy.js";
 import { signIn } from "./accounts.js";
 import { reopens } from "./nav.js";
 import { openProfile } from "./profile.js";
+import { openSettingsPage } from "./settingspage.js";
 import { t } from "./i18n.js";
 
 /** Whether the game's being started, which takes a few seconds. */
@@ -229,7 +230,7 @@ export function renderPlay(p) {
         role: "menuitem",
         onclick: () => {
           $("#play-menu").open = false;
-          $("#game-settings").click();
+          openSettingsPage({ scope: "game", tab: "general" }).catch((err) => status(errorText(err), true));
         },
       },
       h("span", { class: "tick", "aria-hidden": "true" }),

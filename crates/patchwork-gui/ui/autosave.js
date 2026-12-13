@@ -1,43 +1,37 @@
-// Settings dialogs that save each change as it's made, with no Save button,
-// and undo and redo to take changes back: Settings (settings.js) and a
-// game's settings (games.js). A profile's Settings tab (setup.js) works the
-// same way, with the tab's section in place of the dialog: it's never
-// opened as one, and gets a "close" event when it's left.
+// Settings that save each change as it's made, with no Save button, and
+// undo and redo to take changes back. Settings is one page (see
+// settingspage.js) with a part for each place settings apply to:
+// Patchwork's own (settings.js), a game's (games.js) and a profile's
+// (setup.js). Each part, a .settings-scope, gets all of this from
+// `autosave(scope)`, going by what's in it:
 //
-// A dialog gets all of this from `autosave(dialog)` going by what's in it:
+//   <dialog class="settings page">              the page (see page.js)
+//     … <section class="settings-scope">        what autosave() is given
+//       <form class="stack">
+//         <header class="settings-header">          stays at the top
+//           <div class="row settings-title">         undo buttons go at its end
+//             <h2>…</h2>
+//             <small class="muted settings-saved"></small>   flashes "Saved ✓" on each save
+//         </header>
+//         <div data-panel="general">…</div>          shown with its section
+//         <p class="error settings-error" hidden></p>
+//         (fields' labels say what changed, or data-label="message-id" where they don't read well)
 //
-//   <dialog class="settings">                  class="settings page" for a page
-//     <form method="dialog" class="stack">
-//       <header class="settings-header">          stays at the top
-//         <div class="row settings-title">         undo buttons go at its end
-//           <button type="button" value="cancel" class="back">← Back</button>   a page's way out
-//           <h2>…</h2>
-//           <small class="muted settings-saved"></small>   a page's "Saved ✓"
-//         </div>
-//         <div class="tabs" role="tablist">        optional
-//           <button type="button" role="tab" data-tab="general">…
-//       </header>
-//       <div data-panel="general">…</div>          shown with its tab
-//       <p class="error settings-error" hidden></p>
-//       (fields' labels say what changed, or data-label="message-id" where they don't read well)
-//       <div class="row end">                     a dialog's (a page has Back instead)
-//         <small class="muted settings-saved"></small>   flashes "Saved ✓" on each save
-//         <button type="button" value="cancel">Close</button>
-//
-// A page (Settings, a game's settings) is shown over the rest of the
-// window rather than as a box in the middle; see page.js.
+// A dialog can be given in place of a part, with tabs of its own (buttons
+// with role="tab" data-tab="general") and a value=cancel Close button.
+// The page's nav picks a part's section with `selectTab()`, and hears of
+// it picking one itself (to show what's undone) by a "tab" event.
 //
 // Whoever saves a setting does it through `change()`, which runs saves (and
 // undoing them) one at a time, in order, shows what goes wrong under the
 // form, and records how to undo it. The Undo and Redo buttons, or Ctrl+Z
-// and Ctrl+Shift+Z (or Ctrl+Y), step through those. A dialog about one of
-// several things (a game, a profile) keeps a history for each, picked with
-// `use(key)`, so undo only takes back changes to what's shown. Histories
-// last until Patchwork closes.
+// and Ctrl+Shift+Z (or Ctrl+Y), step through those, for the part showing.
+// A part about one of several things (a game, a profile) keeps a history
+// for each, picked with `use(key)`, so undo only takes back changes to
+// what's shown. Histories last until Patchwork closes.
 
 import { h } from "./dom.js";
 import { errorText, status } from "./state.js";
-import { openPage } from "./page.js";
 import { t } from "./i18n.js";
 
 /** How many changes each history keeps to undo. */
@@ -45,12 +39,13 @@ const KEPT = 100;
 
 const controllers = new WeakMap();
 
-/** The autosave controller for `dialog`, the same one each time. */
-export function autosave(dialog) {
-  let controller = controllers.get(dialog);
+/** The autosave controller for `root` (a part of Settings, or a dialog),
+ *  the same one each time. */
+export function autosave(root) {
+  let controller = controllers.get(root);
   if (!controller) {
-    controller = new Autosave(dialog);
-    controllers.set(dialog, controller);
+    controller = new Autosave(root);
+    controllers.set(root, controller);
   }
   return controller;
 }
@@ -79,16 +74,20 @@ const isText = (el) =>
 const unsaved = (el) => isText(el) && el.value !== el.defaultValue;
 
 class Autosave {
-  constructor(dialog) {
-    this.dialog = dialog;
-    this.form = dialog.querySelector("form");
-    this.error = dialog.querySelector(".settings-error");
-    this.saved = dialog.querySelector(".settings-saved");
+  constructor(root) {
+    this.root = root;
+    /** The dialog it's in (or is), whose closing saves any typing left. */
+    this.dialog = root.closest("dialog") ?? root;
+    this.form = root.querySelector("form");
+    this.error = root.querySelector(".settings-error");
+    this.saved = root.querySelector(".settings-saved");
     this.saved?.setAttribute("aria-live", "polite");
     this.savedTimer = null;
     /** Each thing's history, as `{ done, undone }`, the latest of each last. */
     this.histories = new Map();
     this.key = null;
+    /** The section showing (see selectTab()). */
+    this.tab = null;
     /** The save or undo running now, which the next waits for. */
     this.running = Promise.resolve();
 
@@ -102,28 +101,29 @@ class Autosave {
       { type: "button", class: "icon-action", "aria-label": t("autosave-redo"), onclick: () => this.step(true) },
       icon("M15 14l5-5-5-5", "M20 9H9.5a5.5 5.5 0 0 0 0 11H13"),
     );
-    dialog
+    root
       .querySelector(".settings-title")
       ?.append(h("div", { class: "row settings-undo" }, this.undoButton, this.redoButton));
     this.showButtons();
 
-    this.tabs = [...dialog.querySelectorAll("[role=tab][data-tab]")];
+    this.tabs = [...root.querySelectorAll("[role=tab][data-tab]")];
     for (const tab of this.tabs) tab.addEventListener("click", () => this.selectTab(tab.dataset.tab));
     const first = this.tabs.find((t) => t.getAttribute("aria-selected") === "true") ?? this.tabs[0];
     if (first) this.selectTab(first.dataset.tab);
 
-    this.form.querySelector("[value=cancel]")?.addEventListener("click", () => dialog.close());
-    this.page = dialog.classList.contains("page");
+    this.form.querySelector("[value=cancel]")?.addEventListener("click", () => this.dialog.close());
     // nothing's submitted; each part saves as it changes
     this.form.addEventListener("submit", (e) => e.preventDefault());
 
     // Ctrl+Z and Ctrl+Shift+Z (or Ctrl+Y), except in a box with typing in it
     // that isn't saved yet, where they undo the typing instead.
-    // A page's on the document, as focus may be on the body (see Escape in page.js).
-    const keys = dialog.classList.contains("page") ? document : dialog;
+    // A page's on the document, as focus may be on the body (see Escape in
+    // page.js), for whichever part of it is showing.
+    const page = this.dialog.classList.contains("page");
+    const keys = page ? document : this.dialog;
     keys.addEventListener("keydown", (e) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || !dialog.open) return;
-      if (keys === document && document.querySelector("dialog[open]:not(.page)")) return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || !this.dialog.open || root.closest("[hidden]")) return;
+      if (page && document.querySelector("dialog[open]:not(.page)")) return;
       const key = e.key.toLowerCase();
       const redo = (key === "z" && e.shiftKey) || (key === "y" && !e.shiftKey);
       if (!redo && !(key === "z" && !e.shiftKey)) return;
@@ -149,27 +149,21 @@ class Autosave {
     this.showButtons();
   }
 
-  /** Opens the dialog, on `tab` if given, for what `key` names if given. */
-  open({ key, tab } = {}) {
-    if (key !== undefined) this.use(key);
-    this.hideError();
-    if (tab) this.selectTab(tab);
-    if (this.page) openPage(this.dialog);
-    else if (!this.dialog.open) this.dialog.showModal();
-  }
-
-  /** Shows tab `key`, and the parts marked data-panel="<key>". */
+  /** Shows section (or tab) `key`: the parts marked data-panel="<key>",
+   *  telling the page's nav with a "tab" event. */
   selectTab(key) {
+    this.tab = key;
     for (const tab of this.tabs) tab.setAttribute("aria-selected", String(tab.dataset.tab === key));
     for (const panel of this.form.querySelectorAll("[data-panel]")) {
       // a class rather than hidden, so parts with nothing to show stay hidden
       panel.classList.toggle("other-tab", panel.dataset.panel !== key);
     }
+    this.root.dispatchEvent(new CustomEvent("tab", { detail: key }));
   }
 
-  /** The tab showing, if there are tabs. */
+  /** The section (or tab) showing, if any. */
   shownTab() {
-    return this.tabs.find((t) => t.getAttribute("aria-selected") === "true")?.dataset.tab ?? null;
+    return this.tab;
   }
 
   showError(err) {
@@ -335,7 +329,7 @@ class Autosave {
    */
   async refill(fill) {
     const name = (el) => el.id || el.name;
-    const focused = this.dialog.contains(document.activeElement) ? name(document.activeElement) : null;
+    const focused = this.root.contains(document.activeElement) ? name(document.activeElement) : null;
     const typed = [...this.form.querySelectorAll("input, textarea")].filter(unsaved).map((el) => [name(el), el.value]);
     await fill();
     const find = (key) =>

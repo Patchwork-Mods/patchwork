@@ -39,9 +39,11 @@ page-back-label = Back
 back-to-games =
     .title = All games
 back-to-games-label = All games
+# The gears by the game's name and on the game picker, which open Settings
+# where you are: on the open profile, the game or Patchwork's own.
 game-settings-button =
-    .title = Game settings
-    .aria-label = Game settings
+    .title = Settings (Ctrl+,)
+    .aria-label = Settings
 
 ## Games: the first screen, every game
 
@@ -50,8 +52,9 @@ games-install-cli = Install command-line tool
     .title = Put the patchwork command on your PATH, to use Patchwork from a terminal
 games-find = Find games
     .title = Look for games in Steam, GOG and Epic, and check the ones set up are still there
-games-settings = Settings
-    .title = Accounts, linked computers, background syncing, folders and appearance (Ctrl+,)
+games-settings =
+    .title = Settings (Ctrl+,)
+    .aria-label = Settings
 games-self-update-button =
     .title = Check for a newer version of Patchwork
 games-self-update = Check for updates
@@ -1102,7 +1105,6 @@ mods-add-kind = Add { LOWER($kind) }
 browse-paste-link = Paste a link to a mod
 tab-config = Config
 tab-add = Add mods
-tab-settings = Settings
 browse-source-off = Leave { $source } out of searches
 browse-source-only = { $source } is the only source being searched
 browse-source-on = Search { $source } too
@@ -1216,8 +1218,9 @@ source-search-none = Nothing on { $sources } matches “{ $query }”.
 
 ## A profile's settings, and its menu in the sidebar
 
-profile-settings-autosave = Changes save as they're made.
 profile-settings-profile = Profile
+# The open profile's one section in the Settings page's list.
+profile-settings-tab-general = General
 profile-settings-updates = Updates
 profile-settings-channel = Channel
 profile-settings-channel-release = Release: only full releases
@@ -1564,7 +1567,6 @@ link-mode-symlink = Symlinking
 
 ## Game settings
 
-game-settings-title = Game settings
 game-settings-tab-general = General
 game-settings-install = Install folder
 game-settings-open-install = Open
@@ -1589,7 +1591,6 @@ game-settings-open-prefix = Open
     .title = Open the Wine prefix
 game-settings-theme = Theme
 game-settings-accounts-hint = Accounts for sources like Nexus Mods are in <button data-l10n-name="settings">Settings</button>.
-game-settings-title-game = { $game } settings
 game-settings-env = Installed: { $summary }
 game-settings-path-empty = The install folder can't be empty.
 # The first choice of how files go in the game folder, with what that is.
@@ -1658,7 +1659,11 @@ accounts-no-group = Patchwork has no accounts for { $game }
 ## Settings
 
 settings-tab-appearance = Appearance
-settings-title = Settings
+settings-nav =
+    .aria-label = Settings
+# The heading over Patchwork's own settings in the Settings page's list,
+# above the game's (its name) and the open profile's (its name).
+settings-scope-app = Patchwork
 settings-tab-accounts = Accounts
 settings-tab-computers = My computers
 settings-tab-daemon = Background

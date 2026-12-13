@@ -482,12 +482,6 @@ button.danger:hover:not(:disabled) {
   padding-bottom: 8px;
 }
 
-#settings-tabs,
-#game-settings-tabs {
-  border-bottom: none;
-  flex-wrap: wrap;
-}
-
 .tabs button {
   padding: 4px 14px;
 }
@@ -520,6 +514,7 @@ button.danger:hover:not(:disabled) {
 #profiles button:hover,
 #new-profile-button:hover,
 #game-title .game-title-link[aria-current="true"],
+.settings-nav-group button[aria-current="page"],
 #profiles button[aria-current="true"] {
   background-color: var(--mc-button-face-hover);
   border-color: #fff;
@@ -851,17 +846,13 @@ dialog.settings.page .settings-title h2 {
   color: #fff;
 }
 
-#settings-dialog fieldset,
-#game-settings-dialog fieldset,
-#tab-settings fieldset {
+#settings-dialog fieldset {
   background: rgb(0 0 0 / 0.35);
   border: 2px solid #000;
   box-shadow: inset 2px 2px 0 rgb(0 0 0 / 0.4);
 }
 
-#settings-dialog legend,
-#game-settings-dialog legend,
-#tab-settings legend {
+#settings-dialog legend {
   color: #fff;
   text-shadow: 2px 2px 0 #3f3f3f;
 }

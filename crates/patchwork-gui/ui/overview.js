@@ -56,8 +56,6 @@ export function leaveOverview() {
 }
 
 $("#overview-back").addEventListener("click", () => go(showGames));
-// the sidebar's, which is hidden meanwhile
-$("#overview-settings").addEventListener("click", () => $("#game-settings").click());
 
 /** "Played 3 days ago", from Unix seconds, or that it hasn't been. */
 const playedText = (at) =>

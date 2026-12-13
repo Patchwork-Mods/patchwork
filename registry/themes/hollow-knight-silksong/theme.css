@@ -531,6 +531,7 @@ select {
 }
 
 .tabs button[aria-selected="true"],
+.settings-nav-group button[aria-current="page"],
 #profiles button[aria-current="true"],
 .segmented button[aria-pressed="true"] {
   background: none;
@@ -540,6 +541,7 @@ select {
 
 .tabs button[aria-selected="true"]::before,
 .tabs button[aria-selected="true"]::after,
+.settings-nav-group button[aria-current="page"]::before,
 #profiles button[aria-current="true"]::before {
   content: "";
   position: absolute;
@@ -560,6 +562,7 @@ select {
   background-image: url("img/fleur-right.svg");
 }
 
+.settings-nav-group button[aria-current="page"]::before,
 #profiles button[aria-current="true"]::before {
   left: -2px;
 }
@@ -599,12 +602,9 @@ body[data-sidebar="collapsed"] #sidebar[data-open] #profiles :is(.profile-name, 
 }
 
 .tabs button[aria-selected="true"]:hover,
+.settings-nav-group button[aria-current="page"]:hover,
 #profiles button[aria-current="true"]:hover {
   background: none;
-}
-
-#settings-tabs {
-  border-bottom: none;
 }
 
 /* ---- Mods: the game's save slots ---- */

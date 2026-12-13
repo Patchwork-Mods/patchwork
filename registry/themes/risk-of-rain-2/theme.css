@@ -241,6 +241,7 @@ button.danger:hover:not(:disabled) {
    with a black line and a yellow line inside it. */
 .segmented button[aria-pressed="true"],
 .tabs button[aria-selected="true"],
+.settings-nav-group button[aria-current="page"],
 #profiles button[aria-current="true"] {
   background: var(--ror-plate);
   border-color: var(--ror-edge-chosen);
@@ -252,6 +253,7 @@ button.danger:hover:not(:disabled) {
 
 .segmented button[aria-pressed="true"]:hover,
 .tabs button[aria-selected="true"]:hover,
+.settings-nav-group button[aria-current="page"]:hover,
 #profiles button[aria-current="true"]:hover {
   background: var(--ror-plate-hover);
   border-color: var(--ror-edge-chosen);
@@ -280,11 +282,6 @@ textarea:focus-visible,
 .tabs {
   display: flex;
   gap: 4px;
-}
-
-#settings-tabs {
-  border-bottom: none;
-  flex-wrap: wrap;
 }
 
 .tabs button {

@@ -605,7 +605,7 @@ function renderModeNote() {
 
 /** Settings → Appearance, as where a change to [theme] is undone: the
  *  dialog it's recorded in, and how to show it again once it is. */
-const inSettings = { dialog: () => $("#settings-dialog"), show: () => renderAppearance() };
+const inSettings = { dialog: () => $("#settings-app"), show: () => renderAppearance() };
 
 /** Saves `change` to gui.toml's [theme]. With `label` (what it changes),
  *  records it to be undone `where` it was made (see inSettings). */
@@ -665,7 +665,11 @@ reduceMotion.addEventListener("change", () =>
 
 const gameThemeSelect = $("#game-settings-theme");
 const gameThemeOptions = $("#game-theme-options");
+/** The game's part of Settings, and the page it's in. */
+const gameScope = gameThemeSelect.closest(".settings-scope");
 const gameDialog = gameThemeSelect.closest("dialog");
+/** Whether the game's part of Settings is showing. */
+const gameShowing = () => gameDialog.open && !gameScope.hidden;
 let gameThemeFor = null;
 /** theme() for the game with the Theme picked there. */
 let gamePreview = null;
@@ -673,9 +677,9 @@ let gamePreview = null;
 /** A game's settings, as where a change to [theme] is undone (see
  *  inSettings): shown again there if they're still open on `game`. */
 const inGame = (game) => ({
-  dialog: () => gameDialog,
+  dialog: () => gameScope,
   show: async () => {
-    if (gameThemeFor !== game || !gameDialog.open) return;
+    if (gameThemeFor !== game || !gameShowing()) return;
     await renderGameTheme(game);
     if (gamePreview) paint(gamePreview);
   },
@@ -761,7 +765,7 @@ async function showGameOptions(show = false) {
     ),
   );
   gameThemeOptions.hidden = !own.length;
-  if (show && gameDialog.open) paint(preview);
+  if (show && gameShowing()) paint(preview);
 }
 
 gameThemeSelect.addEventListener("change", () => {
@@ -774,7 +778,12 @@ gameThemeSelect.addEventListener("change", () => {
     .catch(() => {});
 });
 
-// Back to the theme in use, after showing the game's in its settings.
+// Back to the theme in use, after showing the game's in its settings,
+// once they're closed or another part of Settings is shown (see show() in
+// settingspage.js).
 gameDialog.addEventListener("close", () => {
   if (current) paint(current);
+});
+gameDialog.addEventListener("scope", (e) => {
+  if (e.detail !== "game" && current) paint(current);
 });

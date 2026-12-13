@@ -1176,6 +1176,28 @@ body[data-screen="game"][data-view="overview"] #sidebar {
   font-size: 16px;
 }
 
+#app-settings {
+  display: inline-flex;
+  padding: 4px;
+  border: none;
+  background: none;
+  color: var(--pw-muted);
+}
+
+#app-settings:hover {
+  color: var(--pw-text);
+}
+
+#app-settings svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 #overview-settings {
   display: inline-flex;
   margin-left: auto;
@@ -5051,14 +5073,6 @@ textarea {
   font-family: ui-monospace, monospace;
 }
 
-/* The game settings' tabs; see games.js. A panel of the other tab is
-   hidden with a class, since some hide themselves when they've nothing
-   to show. */
-#game-settings-tabs {
-  display: flex;
-  border-bottom: 1px solid var(--pw-border);
-}
-
 /* A folder input with "Browse…" beside it. */
 .field .row input:not([type="checkbox"]) {
   flex: 1;
@@ -5369,9 +5383,7 @@ legend {
 }
 
 /* The settings dialogs' sections, titled so each stands out from the next. */
-#settings-dialog fieldset,
-#game-settings-dialog fieldset,
-#tab-settings fieldset {
+#settings-dialog fieldset {
   padding: 12px var(--pw-gap) var(--pw-gap);
   background: var(--pw-bg);
 }
@@ -5379,20 +5391,16 @@ legend {
 /* Sections are as wide as the page, not as their widest dropdown (a
    fieldset's default minimum): a long option, like a Java's path,
    is cut off in the dropdown rather than pushing it off the screen. */
-#settings-dialog fieldset,
-#game-settings-dialog fieldset,
-#tab-settings fieldset {
+#settings-dialog fieldset {
   min-inline-size: 0;
 }
 
-:is(#settings-dialog, #game-settings-dialog, #tab-settings) fieldset select {
+#settings-dialog fieldset select {
   max-width: 100%;
   text-overflow: ellipsis;
 }
 
-#settings-dialog legend,
-#game-settings-dialog legend,
-#tab-settings legend {
+#settings-dialog legend {
   padding: 0 6px;
   font-size: 16px;
   font-weight: 700;
@@ -5401,11 +5409,6 @@ legend {
 #settings-sources:empty::before {
   content: "No sources here need setting up.";
   color: var(--pw-muted);
-}
-
-#settings-tabs {
-  display: flex;
-  border-bottom: 1px solid var(--pw-border);
 }
 
 /* Settings dialogs (see autosave.js): the title, undo buttons and tabs
@@ -5473,6 +5476,96 @@ dialog.settings.page > form {
   margin: 0 auto;
 }
 
+/* Settings (see settingspage.js): the list of each place's sections on the
+   left, staying put while the part showing scrolls beside it. */
+.settings-layout {
+  display: grid;
+  grid-template-columns: 13rem minmax(0, 48rem);
+  justify-content: center;
+  gap: 32px;
+}
+
+.settings-nav {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-height: 100vh;
+  padding-top: 1em;
+  overflow-y: auto;
+}
+
+.settings-nav .back {
+  align-self: flex-start;
+}
+
+.settings-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings-nav-title {
+  margin: 0 0 4px;
+  padding: 0 10px;
+  overflow: hidden;
+  color: var(--pw-muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.settings-nav-group button {
+  width: 100%;
+  border: none;
+  background: none;
+  text-align: left;
+}
+
+.settings-nav-group button:hover {
+  background: var(--pw-surface);
+}
+
+.settings-nav-group button[aria-current="page"] {
+  background: var(--pw-surface);
+  color: var(--pw-text);
+  font-weight: 600;
+  box-shadow: inset 3px 0 0 var(--pw-accent);
+}
+
+/* The part's name over the section's, in its header. */
+.settings-heading {
+  display: flex;
+  flex-direction: column;
+}
+
+.settings-scope-name:empty {
+  display: none;
+}
+
+/* Narrow windows: the list goes across the top, wrapping. */
+@media (max-width: 720px) {
+  .settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .settings-nav {
+    position: static;
+    max-height: none;
+  }
+
+  #settings-nav-groups {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+}
+
 dialog.settings.page .settings-header {
   background: var(--pw-bg);
 }
@@ -5489,20 +5582,6 @@ dialog.settings.page .settings-title h2 {
 /* "Saved ✓" sits by the undo buttons, at the end of the title row. */
 dialog.settings.page .settings-saved {
   margin: 0 0 0 auto;
-}
-
-/* A profile's Settings tab (see setup.js): a settings dialog's form, as a
-   tab of the profile. Its header scrolls with it, as the tab's own
-   header is above it already. */
-#tab-settings > form {
-  width: 100%;
-  max-width: 44rem;
-}
-
-#tab-settings .settings-header {
-  position: static;
-  padding-top: 0;
-  background: none;
 }
 
 #profile-settings-profile .row {

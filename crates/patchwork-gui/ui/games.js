@@ -17,7 +17,8 @@ import { $, copyString, h, initials, pickFile, pickFolder } from "./dom.js";
 import { onContext } from "./menu.js";
 import { refresh, renderProfile, renderSidebar, switchProfile } from "./profile.js";
 import { selectTab } from "./browse.js";
-import { go, reopens } from "./nav.js";
+import { go } from "./nav.js";
+import { defineScope, openSettingsPage } from "./settingspage.js";
 import { openSettings, readSetting, settingField } from "./settings.js";
 import { applyTheme, renderGameTheme } from "./theme.js";
 import { renderGameAppearance, saveGameAppearance, setGameAppearance } from "./editgame.js";
@@ -938,9 +939,9 @@ document.addEventListener("click", (e) => {
 // folders are. Appearance is editgame.js's and theme.js's. Each change is
 // saved as it's made, and can be undone (see autosave.js).
 
-const settingsDialog = $("#game-settings-dialog");
+const settingsDialog = $("#settings-dialog");
 const settingsForm = $("#game-settings-form");
-const saving = autosave(settingsDialog);
+const saving = autosave($("#settings-game"));
 /** The deployer's settings as last shown. */
 let deployerSettings = [];
 /** The game's other roots as last shown. */
@@ -1105,8 +1106,6 @@ function rootField(root, set) {
   );
 }
 
-$("#game-settings").addEventListener("click", () => openGameSettings(state.game, "general"));
-
 // "Open" next to a folder opens it as saved, wherever patchwork finds it.
 settingsForm.addEventListener("click", (e) => {
   const button = e.target.closest("button[data-open-folder]");
@@ -1149,29 +1148,30 @@ async function fillGeneral(id) {
   $("#game-settings-root-list").replaceChildren(
     ...rootSettings.map((r) => rootField(r, install.roots?.[r.id])),
   );
-  $("#game-settings-title").textContent = t("game-settings-title-game", { game: game.name });
   $("#game-settings-env").textContent = env?.summary ? t("game-settings-env", { summary: env.summary }) : "";
   $("#game-settings-env").hidden = !env?.summary;
   savedGeneral = readGeneral();
 }
 
+defineScope("game", {
+  title: ({ game }) => gameInfo(game).name,
+  sections: () => [
+    ["general", "game-settings-tab-general"],
+    ["appearance", "settings-tab-appearance"],
+  ],
+  load: async ({ game }) => {
+    await Promise.all([fillGeneral(game), renderGameAppearance(game), renderGameTheme(game)]);
+    saving.use(game);
+    saving.hideError();
+  },
+});
+
 /** Opens game `id`'s settings on `tab`: "general" or "appearance". */
-async function openGameSettings(id, tab) {
-  try {
-    await Promise.all([fillGeneral(id), renderGameAppearance(id), renderGameTheme(id)]);
-  } catch (err) {
-    status(String(err), true);
-    return;
-  }
-  gameChanged = false;
-  saving.open({ key: id, tab });
-  reopens(settingsDialog, () => openGameSettings(id).catch(() => {}));
+export function openGameSettings(id, tab) {
+  return openSettingsPage({ scope: "game", tab, game: id }).catch((err) => status(errorText(err), true));
 }
 
-$("#game-settings-app").addEventListener("click", () => {
-  settingsDialog.close();
-  openSettings("accounts").catch(() => {});
-});
+$("#game-settings-app").addEventListener("click", () => openSettings("accounts").catch(() => {}));
 
 /**
  * General as the form has it, as set_game_settings takes it, or null for a

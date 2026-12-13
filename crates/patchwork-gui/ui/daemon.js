@@ -13,7 +13,7 @@ import { autosave } from "./autosave.js";
 import { lang, t } from "./i18n.js";
 
 /** Settings, where the Background tab is, for undoing its changes. */
-const saving = () => autosave($("#settings-dialog"));
+const saving = () => autosave($("#settings-app"));
 
 /** Remembers "Not now", so sharing again doesn't ask again. */
 const OFFER_DISMISSED = "daemon-offer-dismissed";

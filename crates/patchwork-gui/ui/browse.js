@@ -19,7 +19,7 @@ import { refreshDetails } from "./details.js";
 import { go } from "./nav.js";
 import { listOf, listTab, openList } from "./list.js";
 import { CONFIG_TAB, openConfig } from "./config.js";
-import { SETTINGS_TAB, leaveSetup, showSetup } from "./setup.js";
+import { profileChanged } from "./settingspage.js";
 import { SYNC_TAB, showSyncTab } from "./sync.js";
 import { MODS_TAB, isKindTab, kindTabs, searchKinds, shownKindTab } from "./kinds.js";
 import { asLink } from "./addlink.js";
@@ -105,9 +105,7 @@ export function selectTab(key) {
   const list = listOf(key);
   const config = key === CONFIG_TAB;
   const add = key === ADD_TAB;
-  const settings = key === SETTINGS_TAB && !!state.profile;
   const sync = key === SYNC_TAB && !!state.profile?.synced;
-  if (state.tab === SETTINGS_TAB && !settings) leaveSetup();
   const otherKind = kind && key !== state.kindTab;
   state.tab = key;
   if (kind) state.kindTab = key;
@@ -119,13 +117,11 @@ export function selectTab(key) {
   $("#tab-list").hidden = !list;
   $("#tab-config").hidden = !config;
   $("#tab-browse").hidden = !add;
-  $("#tab-settings").hidden = !settings;
   $("#tab-sync").hidden = !sync;
   clearTimeout(typing);
   if (list) openList(list);
   if (config) openConfig();
   if (add) showSearch();
-  if (settings) showSetup().catch(() => {});
   if (sync) showSyncTab();
   if (otherKind && state.profile) {
     renderKindTab();
@@ -255,7 +251,6 @@ export function renderTabs() {
     ...(config ? [tab(CONFIG_TAB, t("tab-config"))] : []),
     ...(!p && add ? [tab(ADD_TAB, t("tab-add"))] : []),
     ...(p?.synced ? [tab(SYNC_TAB, t("tab-sync"))] : []),
-    ...(p ? [tab(SETTINGS_TAB, t("tab-settings"))] : []),
   );
   $("#browse-back").hidden = !p;
   if (!kinds.some((k) => k.key === state.kindTab)) state.kindTab = MODS_TAB;
@@ -267,12 +262,11 @@ export function renderTabs() {
       ? lists.some((l) => l.id === open)
       : state.tab === CONFIG_TAB
         ? config
-        : state.tab === SETTINGS_TAB
-          ? !!p
-          : state.tab === SYNC_TAB
-            ? !!p?.synced
-            : state.tab === ADD_TAB && add;
+        : state.tab === SYNC_TAB
+          ? !!p?.synced
+          : state.tab === ADD_TAB && add;
   selectTab(still ? state.tab : MODS_TAB);
+  profileChanged();
 }
 
 // A search of several sources: `{ text, sort, sources, parts, items }`,

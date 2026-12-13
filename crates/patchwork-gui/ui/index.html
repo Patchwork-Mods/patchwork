@@ -34,10 +34,13 @@
 					<button id="detect-games" data-l10n-id="games-find" type="button" title="Look for games in Steam, GOG and Epic, and check the ones set up are still there">
 						Find games
 					</button>
-					<!-- Sources' settings, such as API keys, and linking this computer
-               to the user's others; see settings.js and sync.js. -->
-					<button id="app-settings" data-l10n-id="games-settings" type="button" title="Accounts, linked computers, background syncing, folders and appearance (Ctrl+,)">
-						Settings
+					<!-- Settings, on Patchwork's own (see settingspage.js), as the
+					     game's and profile's gears open it on theirs. -->
+					<button id="app-settings" data-l10n-id="games-settings" type="button" title="Settings (Ctrl+,)" aria-label="Settings">
+						<svg viewBox="0 0 24 24" aria-hidden="true">
+							<circle cx="12" cy="12" r="3"/>
+							<path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>
+						</svg>
 					</button>
 					<!-- Marked with a "!" while a newer patchwork is out; see
                selfupdate.js. -->
@@ -92,7 +95,7 @@
 				<!-- The game's picture, in place of its name while collapsed. -->
 				<button id="game-art-link" type="button"><div id="game-art" class="game-art" aria-hidden="true"></div></button>
 				<h1 id="game-title" class="brand"></h1>
-				<button id="game-settings" data-l10n-id="game-settings-button" title="Game settings" aria-label="Game settings">
+				<button id="game-settings" data-l10n-id="game-settings-button" title="Settings (Ctrl+,)" aria-label="Settings">
 					<svg viewBox="0 0 24 24" aria-hidden="true">
 						<circle cx="12" cy="12" r="3"/>
 						<path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>
@@ -119,7 +122,7 @@
 						<h2 id="overview-title"></h2>
 						<p id="overview-meta" class="muted"></p>
 					</div>
-					<button id="overview-settings" data-l10n-id="game-settings-button" title="Game settings" aria-label="Game settings">
+					<button id="overview-settings" data-l10n-id="game-settings-button" title="Settings (Ctrl+,)" aria-label="Settings">
 					<svg viewBox="0 0 24 24" aria-hidden="true">
 						<circle cx="12" cy="12" r="3"/>
 						<path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>
@@ -466,99 +469,6 @@
 					</div>
 				</div>
 			</section>
-			<!-- The open profile's settings, for every game: renaming and the like,
-			     then what it picks about the game it runs and whether it has an
-			     instance of its own on this machine, for games with any; see
-			     setup.js. Changes save as they're made, and can be undone (see
-			     autosave.js). -->
-			<section id="tab-settings" class="tab" hidden>
-				<form id="profile-settings-form" class="stack">
-					<header class="settings-header">
-						<div class="row settings-title">
-							<p class="muted" data-l10n-id="profile-settings-autosave">Changes save as they're made.</p>
-						</div>
-					</header>
-					<fieldset id="profile-settings-profile" class="stack">
-						<legend data-l10n-id="profile-settings-profile">Profile</legend>
-						<div class="row">
-							<button type="button" data-profile-action="#rename-profile" data-l10n-id="profile-rename">Rename…</button>
-							<button type="button" data-profile-action="#duplicate-profile" data-l10n-id="profile-duplicate">Duplicate…</button>
-							<button type="button" data-profile-action="#export-profile" data-l10n-id="profile-export">Export…</button>
-							<button type="button" data-profile-action="#share-profile" data-l10n-id="profile-share">Share…</button>
-							<button type="button" data-profile-action="#delete-profile" class="danger-text" data-l10n-id="profile-delete-ellipsis">Delete…</button>
-						</div>
-					</fieldset>
-					<fieldset id="profile-settings-updates" class="stack">
-						<legend data-l10n-id="profile-settings-updates">Updates</legend>
-						<label class="field">
-							<span data-l10n-id="profile-settings-channel">Channel</span>
-							<select name="channel" data-label="autosave-label-channel">
-								<option value="release" data-l10n-id="profile-settings-channel-release">Release: only full releases</option>
-								<option value="beta" data-l10n-id="profile-settings-channel-beta">Beta: betas and full releases</option>
-								<option value="alpha" data-l10n-id="profile-settings-channel-alpha">Alpha: alphas, betas and full releases</option>
-							</select>
-							<small class="muted" data-l10n-id="profile-settings-channel-note">What mods move to when they're added or updated, unless a mod's own
-								Edit dialog says otherwise. Only some sites, like Modrinth and GitHub, say which
-								versions are betas.</small>
-						</label>
-					</fieldset>
-					<fieldset id="profile-settings-keep" class="stack">
-						<legend data-l10n-id="profile-settings-keep">Keep up to date</legend>
-						<label class="field">
-							<span data-l10n-id="profile-settings-keep-label">In the background</span>
-							<select name="keep" data-label="autosave-label-keep">
-								<option value="off" data-l10n-id="profile-settings-keep-off">Off: deploy it yourself</option>
-								<option value="deploy" data-l10n-id="profile-settings-keep-deploy">Keep deployed: deploy it again when it falls behind</option>
-								<option value="update" data-l10n-id="profile-settings-keep-update">Update and keep deployed: update its mods too</option>
-							</select>
-							<small class="muted" data-l10n-id="profile-settings-keep-note">Only on this computer. It's deployed again when what's deployed falls
-								behind (a sync from another computer, the game updating), never while the game's running,
-								and only while it's the profile deployed. Anything that needs a decision stops it and shows
-								in the warnings. The background service does it while patchwork's closed.</small>
-						</label>
-					</fieldset>
-					<fieldset id="profile-settings-env" class="stack" hidden>
-						<legend data-l10n-id="profile-settings-game">Game</legend>
-						<div id="profile-settings-axes" class="stack"></div>
-						<small class="muted" data-l10n-id="profile-settings-game-note">Changing these shows first what it does to the profile's mods, then finds the version of each that suits them, which can mean downloading.</small>
-					</fieldset>
-					<fieldset id="profile-settings-instance" class="stack" hidden>
-						<legend data-l10n-id="profile-settings-instance">Deploy location</legend>
-						<label class="field">
-							<span data-l10n-id="profile-settings-instance-label">Deploy to</span>
-							<select name="instance" data-label="autosave-label-instance">
-								<option value="" data-l10n-id="option-default">Default</option>
-								<option value="on" data-l10n-id="profile-settings-instance-on">A folder of its own</option>
-								<option value="off" data-l10n-id="profile-settings-instance-off">The game's folder</option>
-							</select>
-							<span class="row">
-								<small id="profile-settings-dir" class="muted grow"></small>
-								<button type="button" id="profile-settings-open" data-l10n-id="profile-settings-open" title="Open the profile's own folder">Open</button>
-							</span>
-							<small class="muted" data-l10n-id="profile-settings-instance-note">Only on this computer. Undeploy first to change this while it's deployed.</small>
-						</label>
-					</fieldset>
-					<fieldset id="profile-settings-starting" class="stack" hidden>
-						<legend data-l10n-id="profile-settings-starting">Starting files</legend>
-						<span class="row">
-							<span id="profile-settings-starting-summary" class="grow"></span>
-							<button type="button" id="profile-settings-starting-copy" data-l10n-id="profile-settings-starting-copy" title="Copy the ones that aren't in its own folder back in">Copy in again</button>
-							<button type="button" id="profile-settings-starting-forget" class="danger-text" data-l10n-id="profile-settings-starting-forget" title="Stop copying them into new instances. What's in its own folder stays.">Forget</button>
-						</span>
-						<small class="muted" data-l10n-id="profile-settings-starting-note">What the modpack it came from brings besides its mods, like its settings. They're
-							copied into its own folder when that's new (on another computer too), only where there isn't a file already.
-							After that they're the game's and yours: deploying never puts them back or takes them out.</small>
-					</fieldset>
-					<fieldset id="profile-settings-runner" class="stack" hidden>
-						<legend id="profile-settings-runner-name" data-l10n-id="profile-settings-runner">Starting it</legend>
-						<div id="profile-settings-runner-fields" class="stack"></div>
-						<small class="muted" data-l10n-id="profile-settings-runner-note">Only on this computer, and only for this profile. Left empty, it's what the
-							game's settings say.</small>
-					</fieldset>
-					<p id="profile-settings-error" class="error settings-error" hidden></p>
-					<small class="muted settings-saved"></small>
-				</form>
-			</section>
 		</main>
 
 		<footer id="statusbar">
@@ -707,309 +617,413 @@
 			</form>
 		</dialog>
 
-		<!-- A game's settings, in tabs, as a page: shown over the game (or
-         the game picker) with Back to return, not as a modal dialog; see
-         autosave.js. General is this machine's settings for
-         it, sent as a GameInstall (see patchwork-core; games.js).
-         Appearance is how it's shown: its name, picture and color (see
-         editgame.js) and its theme (see theme.js). Changes save as they're
-         made, and can be undone (see autosave.js). -->
-		<dialog id="game-settings-dialog" class="settings page">
-			<form id="game-settings-form" method="dialog" class="stack">
-				<header class="settings-header">
-					<div class="row settings-title">
-						<button type="button" value="cancel" class="back" title="Back (Esc)" data-l10n-id="page-back"><span aria-hidden="true">←</span> <span data-l10n-id="page-back-label">Back</span></button>
-						<h2 id="game-settings-title" data-l10n-id="game-settings-title">Game settings</h2>
-						<small class="muted settings-saved"></small>
-					</div>
-					<div id="game-settings-tabs" class="tabs" role="tablist">
-						<button type="button" role="tab" data-tab="general" aria-selected="true" data-l10n-id="game-settings-tab-general">General</button>
-						<button type="button" role="tab" data-tab="appearance" data-l10n-id="settings-tab-appearance">Appearance</button>
-					</div>
-				</header>
-				<div class="field" data-panel="general">
-					<label for="game-settings-path" data-l10n-id="game-settings-install">Install folder</label>
-					<div class="row">
-						<input id="game-settings-path" name="path" placeholder="/path/to/game" data-l10n-id="path-placeholder" autocomplete="off">
-						<button type="button" data-browse="path" data-l10n-id="browse">Browse…</button>
-						<button type="button" data-open-folder="install" data-l10n-id="game-settings-open-install" title="Open the install folder">Open</button>
-					</div>
-				</div>
-				<p id="game-settings-env" class="muted" data-panel="general" hidden></p>
-				<!-- Filled in from what the game's deployer takes; see
-             settingField() in settings.js. -->
-				<fieldset class="stack" data-panel="general">
-					<legend data-l10n-id="game-settings-deploying">Deploying</legend>
-					<label class="field">
-						<span data-l10n-id="link-mode">Put files in the game folder by</span>
-						<select name="link" data-label="autosave-label-link">
-							<option value="" data-l10n-id="option-default">Default</option>
-							<option value="copy" data-l10n-id="link-mode-copy">Copying (safest)</option>
-							<option value="hardlink" data-l10n-id="link-mode-hardlink">Hard linking (saves space)</option>
-							<option value="symlink" data-l10n-id="link-mode-symlink">Symlinking</option>
-						</select>
-					</label>
-					<div id="game-settings-deployer" class="stack"></div>
-				</fieldset>
-				<!-- Filled in from the ways to start the game and what can run it;
-             see games.js. -->
-				<fieldset id="game-settings-launching" class="stack" data-panel="general" hidden>
-					<legend data-l10n-id="game-settings-launching">Launching</legend>
-					<label id="game-settings-launch" class="field" hidden>
-						<span data-l10n-id="game-settings-launch">Start</span>
-						<select name="launch" data-label="autosave-label-launch"></select>
-						<small class="muted" data-l10n-id="game-settings-launch-note">What Play starts. Its menu can start the others.</small>
-					</label>
-					<div id="game-settings-exe" class="field">
-						<label for="game-settings-exe-input" data-l10n-id="game-settings-exe">Executable</label>
-						<div class="row">
-							<input id="game-settings-exe-input" name="exe" autocomplete="off" data-label="autosave-label-exe">
-							<button type="button" data-browse-file="exe" data-l10n-id="browse">Browse…</button>
-						</div>
-						<small id="game-settings-exe-note" class="muted"></small>
-					</div>
-					<label class="field">
-						<span data-l10n-id="game-settings-runner">Run with</span>
-						<select name="runner" data-label="autosave-label-runner"></select>
-						<small id="game-settings-runner-note" class="muted"></small>
-					</label>
-					<div id="game-settings-runner-fields" class="stack"></div>
-					<div id="game-settings-dll-overrides" class="field" hidden>
-						<label for="game-settings-dll-overrides-input" data-l10n-id="game-settings-dll-overrides">Wine DLL overrides</label>
-						<input id="game-settings-dll-overrides-input" name="dllOverrides" autocomplete="off" spellcheck="false" placeholder="dxgi=n,b;mscoree=" data-label="autosave-label-dll-overrides">
-						<small class="muted" data-l10n-id="game-settings-dll-overrides-note">Which copy of each DLL Wine loads, as WINEDLLOVERRIDES takes them: n is the game's own, b is Wine's, n,b tries the game's first, and nothing turns the DLL off. They win over the ones Patchwork adds for mods. Started through Steam, they're written into the game's Wine prefix and stay there if you take them out here.</small>
-					</div>
-				</fieldset>
-				<!-- Filled in from the game's other roots; see games.js. -->
-				<fieldset id="game-settings-roots" class="stack" data-panel="general" hidden>
-					<legend data-l10n-id="game-settings-roots" title="Folders outside the game's own that Patchwork puts a few files in">Other folders</legend>
-					<div id="game-settings-prefix" class="field" hidden>
-						<label for="game-settings-prefix-input" data-l10n-id="game-settings-prefix" title="Where a Windows game keeps its files when it runs through Proton or Wine">Wine prefix</label>
-						<div class="row">
-							<input id="game-settings-prefix-input" name="prefix" autocomplete="off">
-							<button type="button" data-browse="prefix" data-l10n-id="browse">Browse…</button>
-							<button type="button" data-open-folder="prefix" data-l10n-id="game-settings-open-prefix" title="Open the Wine prefix">Open</button>
-						</div>
-					</div>
-					<div id="game-settings-root-list" class="stack"></div>
-				</fieldset>
-				<div id="game-settings-appearance" class="stack" data-panel="appearance">
-					<!-- Filled in from the backend's game_fields; see editgame.js. -->
-					<div id="game-appearance-fields" class="stack"></div>
-					<!-- Theme and its options save themselves; see theme.js. -->
-					<label class="field" data-autosave="off">
-						<span data-l10n-id="game-settings-theme">Theme</span>
-						<!-- Filled in by renderGameTheme() in theme.js. -->
-						<select id="game-settings-theme"></select>
-					</label>
-					<!-- The picked theme's options, if it has any; see theme.js. -->
-					<div id="game-theme-options" class="stack" data-autosave="off" hidden></div>
-				</div>
-				<p class="muted hint" data-panel="general" data-l10n-id="game-settings-accounts-hint">
-					Accounts for sources like Nexus Mods are in
-					<button type="button" id="game-settings-app" class="link" data-l10n-name="settings">Settings</button>.
-				</p>
-				<p id="game-settings-error" class="error settings-error" hidden></p>
-			</form>
-		</dialog>
-
-		<!-- Settings for every game, in tabs: one section per source that takes
-         any (see settings.js), linking the user's own computers (see
-         sync.js) and the sync daemon (see daemon.js), plus which program
-         opens nxm:// links (see links.js), and the app's look (see theme.js). Every
-         change saves as it's made, and can be undone (see autosave.js). A
-         page over the rest of the window, like game settings. -->
+		<!-- Settings, as one page over the rest of the window, for each
+		     place they apply to: Patchwork's own (sources' accounts, linking
+		     the user's computers, background syncing, folders, the app's
+		     look; see settings.js), a game's (this machine's install of it,
+		     its look; see games.js) and the open profile's (see setup.js).
+		     The nav on the left lists each place's sections (filled in by
+		     settingspage.js), only the game's and the profile's in view.
+		     Each place is a .settings-scope with a form of its own, saved as
+		     it changes and undone apart from the others (see autosave.js). -->
 		<dialog id="settings-dialog" class="settings page">
-			<form id="settings-form" method="dialog" class="stack">
-				<header class="settings-header">
-					<div class="row settings-title">
-						<button type="button" value="cancel" class="back" title="Back (Esc)" data-l10n-id="page-back"><span aria-hidden="true">←</span> <span data-l10n-id="page-back-label">Back</span></button>
-						<h2 data-l10n-id="settings-title">Settings</h2>
-						<small class="muted settings-saved"></small>
-					</div>
-					<div id="settings-tabs" class="tabs" role="tablist">
-						<button type="button" role="tab" data-tab="accounts" aria-selected="true" data-l10n-id="settings-tab-accounts">Accounts</button>
-						<button type="button" role="tab" data-tab="computers" data-l10n-id="settings-tab-computers">My computers</button>
-						<button type="button" role="tab" data-tab="daemon" data-l10n-id="settings-tab-daemon">Background</button>
-						<button type="button" role="tab" data-tab="folders" data-l10n-id="settings-tab-folders">Folders</button>
-						<button type="button" role="tab" data-tab="appearance" data-l10n-id="settings-tab-appearance">Appearance</button>
-					</div>
-				</header>
-				<!-- Games' accounts, which patchwork starts them signed in to;
-				     see accounts.js. -->
-				<div id="settings-accounts" class="stack" data-panel="accounts" hidden></div>
-				<div id="settings-sources" class="stack" data-panel="accounts"></div>
-				<fieldset id="links" class="stack" data-panel="accounts">
-					<legend data-l10n-id="settings-links">Links from the browser</legend>
-					<p class="muted" data-l10n-id="settings-links-intro">So Nexus Mods' <b>Mod Manager Download</b>
-						buttons send their downloads to Patchwork, it has to
-						be the program your system opens <code>nxm://</code>
-						links with.</p>
-					<p id="links-state"></p>
-					<p id="links-error" class="error" hidden></p>
-					<div class="row end">
-						<button type="button" id="links-handle" data-l10n-id="settings-links-handle" hidden>Use Patchwork for these links</button>
-					</div>
-				</fieldset>
-				<fieldset id="computers" class="stack" data-panel="computers">
-					<legend data-l10n-id="settings-computers">My computers</legend>
-					<!-- "Learn more" shows the details on hover, focus or click;
-					     see the .learn-more handler in dom.js. -->
-					<div class="row computers-intro">
-						<p class="muted" data-l10n-id="settings-computers-intro">Link the computers you play on so they all have the same profiles.</p>
-						<span class="learn-more">
-							<button type="button" class="link" aria-expanded="false" aria-controls="computers-about" data-l10n-id="learn-more">Learn more</button>
-							<ul id="computers-about" class="learn-more-panel computers-about" role="tooltip">
-								<li data-l10n-id="settings-computers-about-everywhere">Every profile on a linked computer shows up on the others, including ones you make later.</li>
-								<li data-l10n-id="settings-computers-about-changes">When you change a profile on one computer, the others get the change the next time Patchwork (or
-									background sync) is running on both.</li>
-								<li data-l10n-id="settings-computers-about-shared">Profiles you've shared with friends, or joined from them, are included.</li>
-							</ul>
-						</span>
-					</div>
-					<p id="computers-state" data-l10n-id="settings-computers-linked" class="muted" hidden>This computer is linked to your others.</p>
-					<!-- What the people this user syncs with see them as. Saved
-					     as it's changed; see sync.js. -->
-					<label class="field" id="my-name-field">
-						<span data-l10n-id="settings-my-name">Your name</span>
-						<input type="text" id="my-name" maxlength="64" autocomplete="nickname" data-label="settings-my-name">
-						<small class="muted" data-l10n-id="settings-my-name-note">Shown to the people you sync profiles with when you send them settings.</small>
-					</label>
-					<div id="computers-peers" class="field" hidden>
-						<span data-l10n-id="settings-computers-others">Your other computers</span>
-						<ul id="computers-peer-list" class="peer-list"></ul>
-						<small id="computers-me" class="muted"></small>
-					</div>
-					<!-- The two halves of linking: making a ticket here, and
-					     pasting one made on the other computer. -->
-					<div class="computers-steps">
-						<section id="computers-make" class="computers-step stack">
-							<h3><span class="step-number" aria-hidden="true">1</span> <span data-l10n-id="settings-computers-here">On this computer</span></h3>
-							<button type="button" id="computers-create" data-l10n-id="settings-computers-create">Create ticket</button>
-							<div id="computers-ticket" class="field" hidden>
-								<textarea id="computers-text" data-l10n-id="settings-computers-ticket" readonly rows="4" aria-label="Ticket to paste on your other computer"></textarea>
+			<div class="settings-layout">
+				<nav id="settings-nav" class="settings-nav" data-l10n-id="settings-nav" aria-label="Settings">
+					<button type="button" class="back" title="Back (Esc)" data-l10n-id="page-back"><span aria-hidden="true">←</span> <span data-l10n-id="page-back-label">Back</span></button>
+					<div id="settings-nav-groups" class="stack"></div>
+				</nav>
+				<div class="settings-scopes">
+					<!-- Patchwork's own: in sections, one source's settings each
+					     (see settings.js), linking the user's own computers (see
+					     sync.js), the sync daemon (see daemon.js), which program
+					     opens nxm:// links (see links.js), and the app's look (see
+					     theme.js). -->
+					<section id="settings-app" class="settings-scope" data-scope="app" hidden>
+						<form id="settings-form" method="dialog" class="stack">
+							<header class="settings-header">
+								<div class="row settings-title">
+									<div class="settings-heading">
+										<small class="muted settings-scope-name"></small>
+										<h2></h2>
+									</div>
+									<small class="muted settings-saved"></small>
+								</div>
+							</header>
+							<!-- Games' accounts, which patchwork starts them signed in to;
+							     see accounts.js. -->
+							<div id="settings-accounts" class="stack" data-panel="accounts" hidden></div>
+							<div id="settings-sources" class="stack" data-panel="accounts"></div>
+							<fieldset id="links" class="stack" data-panel="accounts">
+								<legend data-l10n-id="settings-links">Links from the browser</legend>
+								<p class="muted" data-l10n-id="settings-links-intro">So Nexus Mods' <b>Mod Manager Download</b>
+									buttons send their downloads to Patchwork, it has to
+									be the program your system opens <code>nxm://</code>
+									links with.</p>
+								<p id="links-state"></p>
+								<p id="links-error" class="error" hidden></p>
+								<div class="row end">
+									<button type="button" id="links-handle" data-l10n-id="settings-links-handle" hidden>Use Patchwork for these links</button>
+								</div>
+							</fieldset>
+							<fieldset id="computers" class="stack" data-panel="computers">
+								<legend data-l10n-id="settings-computers">My computers</legend>
+								<!-- "Learn more" shows the details on hover, focus or click;
+								     see the .learn-more handler in dom.js. -->
+								<div class="row computers-intro">
+									<p class="muted" data-l10n-id="settings-computers-intro">Link the computers you play on so they all have the same profiles.</p>
+									<span class="learn-more">
+										<button type="button" class="link" aria-expanded="false" aria-controls="computers-about" data-l10n-id="learn-more">Learn more</button>
+										<ul id="computers-about" class="learn-more-panel computers-about" role="tooltip">
+											<li data-l10n-id="settings-computers-about-everywhere">Every profile on a linked computer shows up on the others, including ones you make later.</li>
+											<li data-l10n-id="settings-computers-about-changes">When you change a profile on one computer, the others get the change the next time Patchwork (or
+												background sync) is running on both.</li>
+											<li data-l10n-id="settings-computers-about-shared">Profiles you've shared with friends, or joined from them, are included.</li>
+										</ul>
+									</span>
+								</div>
+								<p id="computers-state" data-l10n-id="settings-computers-linked" class="muted" hidden>This computer is linked to your others.</p>
+								<!-- What the people this user syncs with see them as. Saved
+								     as it's changed; see sync.js. -->
+								<label class="field" id="my-name-field">
+									<span data-l10n-id="settings-my-name">Your name</span>
+									<input type="text" id="my-name" maxlength="64" autocomplete="nickname" data-label="settings-my-name">
+									<small class="muted" data-l10n-id="settings-my-name-note">Shown to the people you sync profiles with when you send them settings.</small>
+								</label>
+								<div id="computers-peers" class="field" hidden>
+									<span data-l10n-id="settings-computers-others">Your other computers</span>
+									<ul id="computers-peer-list" class="peer-list"></ul>
+									<small id="computers-me" class="muted"></small>
+								</div>
+								<!-- The two halves of linking: making a ticket here, and
+								     pasting one made on the other computer. -->
+								<div class="computers-steps">
+									<section id="computers-make" class="computers-step stack">
+										<h3><span class="step-number" aria-hidden="true">1</span> <span data-l10n-id="settings-computers-here">On this computer</span></h3>
+										<button type="button" id="computers-create" data-l10n-id="settings-computers-create">Create ticket</button>
+										<div id="computers-ticket" class="field" hidden>
+											<textarea id="computers-text" data-l10n-id="settings-computers-ticket" readonly rows="4" aria-label="Ticket to paste on your other computer"></textarea>
+											<div class="row">
+												<button type="button" id="computers-copy" data-l10n-id="copy">Copy</button>
+												<small class="muted" data-l10n-id="settings-computers-ticket-warning">Anyone with it can change all your profiles.</small>
+											</div>
+										</div>
+									</section>
+									<section id="computers-join" class="computers-step stack">
+										<h3><span class="step-number" aria-hidden="true">2</span> <span data-l10n-id="settings-computers-there">On the other one</span></h3>
+										<textarea id="computers-paste" data-l10n-id="settings-computers-paste" rows="3" autocomplete="off" spellcheck="false"
+											aria-label="Ticket from your other computer" placeholder="Paste the ticket"></textarea>
+										<button type="button" id="computers-submit" data-l10n-id="settings-computers-link">Link</button>
+									</section>
+								</div>
+								<div id="computers-offer"></div>
+								<p id="computers-error" class="error" hidden></p>
+								<div class="row end">
+									<button type="button" id="computers-unlink" data-l10n-id="settings-computers-unlink" class="danger-text" hidden>Unlink</button>
+								</div>
+							</fieldset>
+							<!-- How this computer may reach others, for every profile it
+							     syncs. Saved as it's changed, which starts syncing again;
+							     see sync.js. -->
+							<fieldset id="sync-connect" class="stack" data-panel="computers">
+								<legend data-l10n-id="settings-connect">Connecting to other computers</legend>
+								<p class="muted" data-l10n-id="settings-connect-intro">Force connections to your other computers to be direct or go through a relay, or let them use whatever works. Applies to every profile.</p>
+								<div class="option-cards">
+									<label class="option-card">
+										<input type="radio" name="connect" value="any">
+										<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="12" r="2.5"/><path d="M7.5 12h9M12 5v3M12 16v3"/></svg>
+										<b data-l10n-id="settings-connect-any">Whatever works</b>
+										<small class="muted" data-l10n-id="settings-connect-any-note">Directly where it can, through a relay where it can't.</small>
+									</label>
+									<label class="option-card">
+										<input type="radio" name="connect" value="direct">
+										<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="12" r="2.5"/><path d="M7.5 12h9"/></svg>
+										<b data-l10n-id="settings-connect-direct">Direct only</b>
+										<small class="muted" data-l10n-id="settings-connect-direct-note">No relays. Computers behind some routers can't be reached.</small>
+									</label>
+									<label class="option-card">
+										<input type="radio" name="connect" value="relay">
+										<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="4" cy="17" r="2.5"/><circle cx="20" cy="17" r="2.5"/><rect x="9" y="3" width="6" height="6" rx="1"/><path d="M6 15.5 10 9M18 15.5 14 9"/></svg>
+										<b data-l10n-id="settings-connect-relay">Relay only</b>
+										<small class="muted" data-l10n-id="settings-connect-relay-note">Others never see your IP address. Slower.</small>
+									</label>
+								</div>
+							</fieldset>
+							<fieldset id="daemon" class="stack" data-panel="daemon">
+								<legend data-l10n-id="settings-daemon">Background</legend>
+								<p class="muted" data-l10n-id="settings-daemon-intro">Keeps syncing and checking for updates after Patchwork closes.</p>
+								<div class="section-rule" data-l10n-id="settings-daemon-settings">Settings</div>
+								<label class="daemon-enabled"><input type="checkbox" id="daemon-enabled" name="daemon-enabled">
+									<span data-l10n-id="settings-daemon-enabled">Work in the background</span></label>
+								<div id="daemon-tasks" class="daemon-tasks"></div>
+								<hr>
+								<p id="daemon-state"></p>
+								<p id="daemon-version" class="hint" hidden></p>
+								<div id="daemon-recent" class="field" hidden>
+									<div class="section-rule" data-l10n-id="settings-daemon-lately">Lately</div>
+									<ul id="daemon-activity" class="daemon-activity"></ul>
+									<small id="daemon-log" class="muted"></small>
+								</div>
+								<p id="daemon-error" class="error" hidden></p>
+								<div class="row end">
+									<button type="button" id="daemon-uninstall" data-l10n-id="settings-daemon-uninstall" class="danger-text" hidden>Uninstall</button>
+									<button type="button" id="daemon-restart" data-l10n-id="settings-daemon-restart" hidden>Restart</button>
+									<button type="button" id="daemon-install" data-l10n-id="settings-daemon-install" class="primary">Install</button>
+								</div>
+							</fieldset>
+							<!-- Where patchwork keeps its own files, and moving its data
+							     folder or mods' files somewhere else; see locations.js. -->
+							<fieldset id="app-folders" class="stack" data-panel="folders">
+								<legend data-l10n-id="settings-folders">Folders</legend>
+								<p class="muted hint" data-l10n-id="settings-folders-intro">Where Patchwork keeps its own files. Each game's folders are in its own settings.</p>
+								<p id="app-folders-home" class="muted hint" hidden></p>
+								<ul id="app-folders-list" class="app-folders"></ul>
+								<p id="app-folders-error" class="error" hidden></p>
+							</fieldset>
+							<fieldset id="appearance" class="stack" data-panel="appearance">
+								<legend data-l10n-id="settings-appearance">Appearance</legend>
+								<!-- Filled in by settings.js; picking one reloads the window. -->
+								<div class="field">
+									<label for="app-language" data-l10n-id="settings-language">Language</label>
+									<select id="app-language"></select>
+									<small class="muted" data-l10n-id="settings-language-note">Changing it reloads the window.</small>
+								</div>
+								<!-- One button per theme for every game, filled in by theme.js.
+								     Hovering or focusing one shows it on the whole window
+								     until the pointer or focus leaves; clicking picks it. -->
+								<div class="field">
+									<span id="theme-picker-label" data-l10n-id="settings-theme">Theme</span>
+									<div id="theme-picker" role="radiogroup" aria-labelledby="theme-picker-label"></div>
+									<small id="theme-picker-description" class="muted"></small>
+									<small id="theme-picker-note" class="muted" hidden></small>
+								</div>
+								<!-- The options of the themes in use, if they have any; see theme.js. -->
+								<div id="theme-options" class="stack" hidden></div>
+								<div class="field">
+									<label for="appearance-mode" data-l10n-id="settings-mode">Mode</label>
+									<select id="appearance-mode">
+										<option value="system" data-l10n-id="settings-mode-system">System</option>
+										<option value="light" data-l10n-id="settings-mode-light">Light</option>
+										<option value="dark" data-l10n-id="settings-mode-dark">Dark</option>
+									</select>
+									<small id="appearance-mode-note" class="muted" hidden></small>
+								</div>
+								<div class="field">
+									<label class="row checkbox-after"><span data-l10n-id="settings-reduce-motion">Reduce motion</span>
+										<input type="checkbox" id="appearance-reduce-motion"></label>
+									<small class="muted" data-l10n-id="settings-reduce-motion-note">Also on when your system asks for it.</small>
+								</div>
+								<div class="field">
+									<label for="appearance-game-themes" data-l10n-id="settings-game-themes">Game themes</label>
+									<select id="appearance-game-themes">
+										<option value="on" data-l10n-id="settings-game-themes-on">Full: the game's own theme replaces yours</option>
+										<option value="accent" data-l10n-id="settings-game-themes-accent">Accent only: yours, in the game's color</option>
+										<option value="off" data-l10n-id="settings-game-themes-off">Off: always yours</option>
+									</select>
+								</div>
+								<p id="appearance-problems" class="error" hidden></p>
+							</fieldset>
+							<p id="settings-error" class="error settings-error" hidden></p>
+						</form>
+					</section>
+					<!-- A game's: General is this machine's settings for it, sent
+					     as a GameInstall (see patchwork-core; games.js).
+					     Appearance is how it's shown: its name, picture and color
+					     (see editgame.js) and its theme (see theme.js). It needn't
+					     be the open game: a game's card opens it too. -->
+					<section id="settings-game" class="settings-scope" data-scope="game" hidden>
+						<form id="game-settings-form" method="dialog" class="stack">
+							<header class="settings-header">
+								<div class="row settings-title">
+									<div class="settings-heading">
+										<small class="muted settings-scope-name"></small>
+										<h2></h2>
+									</div>
+									<small class="muted settings-saved"></small>
+								</div>
+							</header>
+							<div class="field" data-panel="general">
+								<label for="game-settings-path" data-l10n-id="game-settings-install">Install folder</label>
 								<div class="row">
-									<button type="button" id="computers-copy" data-l10n-id="copy">Copy</button>
-									<small class="muted" data-l10n-id="settings-computers-ticket-warning">Anyone with it can change all your profiles.</small>
+									<input id="game-settings-path" name="path" placeholder="/path/to/game" data-l10n-id="path-placeholder" autocomplete="off">
+									<button type="button" data-browse="path" data-l10n-id="browse">Browse…</button>
+									<button type="button" data-open-folder="install" data-l10n-id="game-settings-open-install" title="Open the install folder">Open</button>
 								</div>
 							</div>
-						</section>
-						<section id="computers-join" class="computers-step stack">
-							<h3><span class="step-number" aria-hidden="true">2</span> <span data-l10n-id="settings-computers-there">On the other one</span></h3>
-							<textarea id="computers-paste" data-l10n-id="settings-computers-paste" rows="3" autocomplete="off" spellcheck="false"
-								aria-label="Ticket from your other computer" placeholder="Paste the ticket"></textarea>
-							<button type="button" id="computers-submit" data-l10n-id="settings-computers-link">Link</button>
-						</section>
-					</div>
-					<div id="computers-offer"></div>
-					<p id="computers-error" class="error" hidden></p>
-					<div class="row end">
-						<button type="button" id="computers-unlink" data-l10n-id="settings-computers-unlink" class="danger-text" hidden>Unlink</button>
-					</div>
-				</fieldset>
-				<!-- How this computer may reach others, for every profile it
-				     syncs. Saved as it's changed, which starts syncing again;
-				     see sync.js. -->
-				<fieldset id="sync-connect" class="stack" data-panel="computers">
-					<legend data-l10n-id="settings-connect">Connecting to other computers</legend>
-					<p class="muted" data-l10n-id="settings-connect-intro">Force connections to your other computers to be direct or go through a relay, or let them use whatever works. Applies to every profile.</p>
-					<div class="option-cards">
-						<label class="option-card">
-							<input type="radio" name="connect" value="any">
-							<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="12" r="2.5"/><path d="M7.5 12h9M12 5v3M12 16v3"/></svg>
-							<b data-l10n-id="settings-connect-any">Whatever works</b>
-							<small class="muted" data-l10n-id="settings-connect-any-note">Directly where it can, through a relay where it can't.</small>
-						</label>
-						<label class="option-card">
-							<input type="radio" name="connect" value="direct">
-							<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="12" r="2.5"/><path d="M7.5 12h9"/></svg>
-							<b data-l10n-id="settings-connect-direct">Direct only</b>
-							<small class="muted" data-l10n-id="settings-connect-direct-note">No relays. Computers behind some routers can't be reached.</small>
-						</label>
-						<label class="option-card">
-							<input type="radio" name="connect" value="relay">
-							<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="4" cy="17" r="2.5"/><circle cx="20" cy="17" r="2.5"/><rect x="9" y="3" width="6" height="6" rx="1"/><path d="M6 15.5 10 9M18 15.5 14 9"/></svg>
-							<b data-l10n-id="settings-connect-relay">Relay only</b>
-							<small class="muted" data-l10n-id="settings-connect-relay-note">Others never see your IP address. Slower.</small>
-						</label>
-					</div>
-				</fieldset>
-				<fieldset id="daemon" class="stack" data-panel="daemon">
-					<legend data-l10n-id="settings-daemon">Background</legend>
-					<p class="muted" data-l10n-id="settings-daemon-intro">Keeps syncing and checking for updates after Patchwork closes.</p>
-					<div class="section-rule" data-l10n-id="settings-daemon-settings">Settings</div>
-					<label class="daemon-enabled"><input type="checkbox" id="daemon-enabled" name="daemon-enabled">
-						<span data-l10n-id="settings-daemon-enabled">Work in the background</span></label>
-					<div id="daemon-tasks" class="daemon-tasks"></div>
-					<hr>
-					<p id="daemon-state"></p>
-					<p id="daemon-version" class="hint" hidden></p>
-					<div id="daemon-recent" class="field" hidden>
-						<div class="section-rule" data-l10n-id="settings-daemon-lately">Lately</div>
-						<ul id="daemon-activity" class="daemon-activity"></ul>
-						<small id="daemon-log" class="muted"></small>
-					</div>
-					<p id="daemon-error" class="error" hidden></p>
-					<div class="row end">
-						<button type="button" id="daemon-uninstall" data-l10n-id="settings-daemon-uninstall" class="danger-text" hidden>Uninstall</button>
-						<button type="button" id="daemon-restart" data-l10n-id="settings-daemon-restart" hidden>Restart</button>
-						<button type="button" id="daemon-install" data-l10n-id="settings-daemon-install" class="primary">Install</button>
-					</div>
-				</fieldset>
-				<!-- Where patchwork keeps its own files, and moving its data
-				     folder or mods' files somewhere else; see locations.js. -->
-				<fieldset id="app-folders" class="stack" data-panel="folders">
-					<legend data-l10n-id="settings-folders">Folders</legend>
-					<p class="muted hint" data-l10n-id="settings-folders-intro">Where Patchwork keeps its own files. Each game's folders are in its own settings.</p>
-					<p id="app-folders-home" class="muted hint" hidden></p>
-					<ul id="app-folders-list" class="app-folders"></ul>
-					<p id="app-folders-error" class="error" hidden></p>
-				</fieldset>
-				<fieldset id="appearance" class="stack" data-panel="appearance">
-					<legend data-l10n-id="settings-appearance">Appearance</legend>
-					<!-- Filled in by settings.js; picking one reloads the window. -->
-					<div class="field">
-						<label for="app-language" data-l10n-id="settings-language">Language</label>
-						<select id="app-language"></select>
-						<small class="muted" data-l10n-id="settings-language-note">Changing it reloads the window.</small>
-					</div>
-					<!-- One button per theme for every game, filled in by theme.js.
-					     Hovering or focusing one shows it on the whole window
-					     until the pointer or focus leaves; clicking picks it. -->
-					<div class="field">
-						<span id="theme-picker-label" data-l10n-id="settings-theme">Theme</span>
-						<div id="theme-picker" role="radiogroup" aria-labelledby="theme-picker-label"></div>
-						<small id="theme-picker-description" class="muted"></small>
-						<small id="theme-picker-note" class="muted" hidden></small>
-					</div>
-					<!-- The options of the themes in use, if they have any; see theme.js. -->
-					<div id="theme-options" class="stack" hidden></div>
-					<div class="field">
-						<label for="appearance-mode" data-l10n-id="settings-mode">Mode</label>
-						<select id="appearance-mode">
-							<option value="system" data-l10n-id="settings-mode-system">System</option>
-							<option value="light" data-l10n-id="settings-mode-light">Light</option>
-							<option value="dark" data-l10n-id="settings-mode-dark">Dark</option>
-						</select>
-						<small id="appearance-mode-note" class="muted" hidden></small>
-					</div>
-					<div class="field">
-						<label class="row checkbox-after"><span data-l10n-id="settings-reduce-motion">Reduce motion</span>
-							<input type="checkbox" id="appearance-reduce-motion"></label>
-						<small class="muted" data-l10n-id="settings-reduce-motion-note">Also on when your system asks for it.</small>
-					</div>
-					<div class="field">
-						<label for="appearance-game-themes" data-l10n-id="settings-game-themes">Game themes</label>
-						<select id="appearance-game-themes">
-							<option value="on" data-l10n-id="settings-game-themes-on">Full: the game's own theme replaces yours</option>
-							<option value="accent" data-l10n-id="settings-game-themes-accent">Accent only: yours, in the game's color</option>
-							<option value="off" data-l10n-id="settings-game-themes-off">Off: always yours</option>
-						</select>
-					</div>
-					<p id="appearance-problems" class="error" hidden></p>
-				</fieldset>
-				<p id="settings-error" class="error settings-error" hidden></p>
-			</form>
+							<p id="game-settings-env" class="muted" data-panel="general" hidden></p>
+							<!-- Filled in from what the game's deployer takes; see
+			             settingField() in settings.js. -->
+							<fieldset class="stack" data-panel="general">
+								<legend data-l10n-id="game-settings-deploying">Deploying</legend>
+								<label class="field">
+									<span data-l10n-id="link-mode">Put files in the game folder by</span>
+									<select name="link" data-label="autosave-label-link">
+										<option value="" data-l10n-id="option-default">Default</option>
+										<option value="copy" data-l10n-id="link-mode-copy">Copying (safest)</option>
+										<option value="hardlink" data-l10n-id="link-mode-hardlink">Hard linking (saves space)</option>
+										<option value="symlink" data-l10n-id="link-mode-symlink">Symlinking</option>
+									</select>
+								</label>
+								<div id="game-settings-deployer" class="stack"></div>
+							</fieldset>
+							<!-- Filled in from the ways to start the game and what can run it;
+			             see games.js. -->
+							<fieldset id="game-settings-launching" class="stack" data-panel="general" hidden>
+								<legend data-l10n-id="game-settings-launching">Launching</legend>
+								<label id="game-settings-launch" class="field" hidden>
+									<span data-l10n-id="game-settings-launch">Start</span>
+									<select name="launch" data-label="autosave-label-launch"></select>
+									<small class="muted" data-l10n-id="game-settings-launch-note">What Play starts. Its menu can start the others.</small>
+								</label>
+								<div id="game-settings-exe" class="field">
+									<label for="game-settings-exe-input" data-l10n-id="game-settings-exe">Executable</label>
+									<div class="row">
+										<input id="game-settings-exe-input" name="exe" autocomplete="off" data-label="autosave-label-exe">
+										<button type="button" data-browse-file="exe" data-l10n-id="browse">Browse…</button>
+									</div>
+									<small id="game-settings-exe-note" class="muted"></small>
+								</div>
+								<label class="field">
+									<span data-l10n-id="game-settings-runner">Run with</span>
+									<select name="runner" data-label="autosave-label-runner"></select>
+									<small id="game-settings-runner-note" class="muted"></small>
+								</label>
+								<div id="game-settings-runner-fields" class="stack"></div>
+								<div id="game-settings-dll-overrides" class="field" hidden>
+									<label for="game-settings-dll-overrides-input" data-l10n-id="game-settings-dll-overrides">Wine DLL overrides</label>
+									<input id="game-settings-dll-overrides-input" name="dllOverrides" autocomplete="off" spellcheck="false" placeholder="dxgi=n,b;mscoree=" data-label="autosave-label-dll-overrides">
+									<small class="muted" data-l10n-id="game-settings-dll-overrides-note">Which copy of each DLL Wine loads, as WINEDLLOVERRIDES takes them: n is the game's own, b is Wine's, n,b tries the game's first, and nothing turns the DLL off. They win over the ones Patchwork adds for mods. Started through Steam, they're written into the game's Wine prefix and stay there if you take them out here.</small>
+								</div>
+							</fieldset>
+							<!-- Filled in from the game's other roots; see games.js. -->
+							<fieldset id="game-settings-roots" class="stack" data-panel="general" hidden>
+								<legend data-l10n-id="game-settings-roots" title="Folders outside the game's own that Patchwork puts a few files in">Other folders</legend>
+								<div id="game-settings-prefix" class="field" hidden>
+									<label for="game-settings-prefix-input" data-l10n-id="game-settings-prefix" title="Where a Windows game keeps its files when it runs through Proton or Wine">Wine prefix</label>
+									<div class="row">
+										<input id="game-settings-prefix-input" name="prefix" autocomplete="off">
+										<button type="button" data-browse="prefix" data-l10n-id="browse">Browse…</button>
+										<button type="button" data-open-folder="prefix" data-l10n-id="game-settings-open-prefix" title="Open the Wine prefix">Open</button>
+									</div>
+								</div>
+								<div id="game-settings-root-list" class="stack"></div>
+							</fieldset>
+							<div id="game-settings-appearance" class="stack" data-panel="appearance">
+								<!-- Filled in from the backend's game_fields; see editgame.js. -->
+								<div id="game-appearance-fields" class="stack"></div>
+								<!-- Theme and its options save themselves; see theme.js. -->
+								<label class="field" data-autosave="off">
+									<span data-l10n-id="game-settings-theme">Theme</span>
+									<!-- Filled in by renderGameTheme() in theme.js. -->
+									<select id="game-settings-theme"></select>
+								</label>
+								<!-- The picked theme's options, if it has any; see theme.js. -->
+								<div id="game-theme-options" class="stack" data-autosave="off" hidden></div>
+							</div>
+							<p class="muted hint" data-panel="general" data-l10n-id="game-settings-accounts-hint">
+								Accounts for sources like Nexus Mods are in
+								<button type="button" id="game-settings-app" class="link" data-l10n-name="settings">Settings</button>.
+							</p>
+							<p id="game-settings-error" class="error settings-error" hidden></p>
+						</form>
+					</section>
+					<!-- The open profile's, for every game: renaming and the like,
+					     then what it picks about the game it runs and whether it
+					     has an instance of its own on this machine, for games with
+					     any; see setup.js. -->
+					<section id="settings-profile" class="settings-scope" data-scope="profile" hidden>
+						<form id="profile-settings-form" class="stack">
+							<header class="settings-header">
+								<div class="row settings-title">
+									<div class="settings-heading">
+										<small class="muted settings-scope-name"></small>
+										<h2></h2>
+									</div>
+									<small class="muted settings-saved"></small>
+								</div>
+							</header>
+							<fieldset id="profile-settings-profile" class="stack">
+								<legend data-l10n-id="profile-settings-profile">Profile</legend>
+								<div class="row">
+									<button type="button" data-profile-action="#rename-profile" data-l10n-id="profile-rename">Rename…</button>
+									<button type="button" data-profile-action="#duplicate-profile" data-l10n-id="profile-duplicate">Duplicate…</button>
+									<button type="button" data-profile-action="#export-profile" data-l10n-id="profile-export">Export…</button>
+									<button type="button" data-profile-action="#share-profile" data-l10n-id="profile-share">Share…</button>
+									<button type="button" data-profile-action="#delete-profile" class="danger-text" data-l10n-id="profile-delete-ellipsis">Delete…</button>
+								</div>
+							</fieldset>
+							<fieldset id="profile-settings-updates" class="stack">
+								<legend data-l10n-id="profile-settings-updates">Updates</legend>
+								<label class="field">
+									<span data-l10n-id="profile-settings-channel">Channel</span>
+									<select name="channel" data-label="autosave-label-channel">
+										<option value="release" data-l10n-id="profile-settings-channel-release">Release: only full releases</option>
+										<option value="beta" data-l10n-id="profile-settings-channel-beta">Beta: betas and full releases</option>
+										<option value="alpha" data-l10n-id="profile-settings-channel-alpha">Alpha: alphas, betas and full releases</option>
+									</select>
+									<small class="muted" data-l10n-id="profile-settings-channel-note">What mods move to when they're added or updated, unless a mod's own
+										Edit dialog says otherwise. Only some sites, like Modrinth and GitHub, say which
+										versions are betas.</small>
+								</label>
+							</fieldset>
+							<fieldset id="profile-settings-keep" class="stack">
+								<legend data-l10n-id="profile-settings-keep">Keep up to date</legend>
+								<label class="field">
+									<span data-l10n-id="profile-settings-keep-label">In the background</span>
+									<select name="keep" data-label="autosave-label-keep">
+										<option value="off" data-l10n-id="profile-settings-keep-off">Off: deploy it yourself</option>
+										<option value="deploy" data-l10n-id="profile-settings-keep-deploy">Keep deployed: deploy it again when it falls behind</option>
+										<option value="update" data-l10n-id="profile-settings-keep-update">Update and keep deployed: update its mods too</option>
+									</select>
+									<small class="muted" data-l10n-id="profile-settings-keep-note">Only on this computer. It's deployed again when what's deployed falls
+										behind (a sync from another computer, the game updating), never while the game's running,
+										and only while it's the profile deployed. Anything that needs a decision stops it and shows
+										in the warnings. The background service does it while patchwork's closed.</small>
+								</label>
+							</fieldset>
+							<fieldset id="profile-settings-env" class="stack" hidden>
+								<legend data-l10n-id="profile-settings-game">Game</legend>
+								<div id="profile-settings-axes" class="stack"></div>
+								<small class="muted" data-l10n-id="profile-settings-game-note">Changing these shows first what it does to the profile's mods, then finds the version of each that suits them, which can mean downloading.</small>
+							</fieldset>
+							<fieldset id="profile-settings-instance" class="stack" hidden>
+								<legend data-l10n-id="profile-settings-instance">Deploy location</legend>
+								<label class="field">
+									<span data-l10n-id="profile-settings-instance-label">Deploy to</span>
+									<select name="instance" data-label="autosave-label-instance">
+										<option value="" data-l10n-id="option-default">Default</option>
+										<option value="on" data-l10n-id="profile-settings-instance-on">A folder of its own</option>
+										<option value="off" data-l10n-id="profile-settings-instance-off">The game's folder</option>
+									</select>
+									<span class="row">
+										<small id="profile-settings-dir" class="muted grow"></small>
+										<button type="button" id="profile-settings-open" data-l10n-id="profile-settings-open" title="Open the profile's own folder">Open</button>
+									</span>
+									<small class="muted" data-l10n-id="profile-settings-instance-note">Only on this computer. Undeploy first to change this while it's deployed.</small>
+								</label>
+							</fieldset>
+							<fieldset id="profile-settings-starting" class="stack" hidden>
+								<legend data-l10n-id="profile-settings-starting">Starting files</legend>
+								<span class="row">
+									<span id="profile-settings-starting-summary" class="grow"></span>
+									<button type="button" id="profile-settings-starting-copy" data-l10n-id="profile-settings-starting-copy" title="Copy the ones that aren't in its own folder back in">Copy in again</button>
+									<button type="button" id="profile-settings-starting-forget" class="danger-text" data-l10n-id="profile-settings-starting-forget" title="Stop copying them into new instances. What's in its own folder stays.">Forget</button>
+								</span>
+								<small class="muted" data-l10n-id="profile-settings-starting-note">What the modpack it came from brings besides its mods, like its settings. They're
+									copied into its own folder when that's new (on another computer too), only where there isn't a file already.
+									After that they're the game's and yours: deploying never puts them back or takes them out.</small>
+							</fieldset>
+							<fieldset id="profile-settings-runner" class="stack" hidden>
+								<legend id="profile-settings-runner-name" data-l10n-id="profile-settings-runner">Starting it</legend>
+								<div id="profile-settings-runner-fields" class="stack"></div>
+								<small class="muted" data-l10n-id="profile-settings-runner-note">Only on this computer, and only for this profile. Left empty, it's what the
+									game's settings say.</small>
+							</fieldset>
+							<p id="profile-settings-error" class="error settings-error" hidden></p>
+							<small class="muted settings-saved"></small>
+						</form>
+					</section>
+				</div>
+			</div>
 		</dialog>
 
 		<!-- Keeping what tools wrote into the game's folder as a mod; see

@@ -1,4 +1,5 @@
-// Settings: the app-wide dialog, in tabs, for games' accounts (accounts.js),
+// Settings: Patchwork's own part of the Settings page (see settingspage.js),
+// in sections, for games' accounts (accounts.js),
 // sources' settings (a Nexus API key, say), which program opens nxm:// links (links.js), linking computers (sync.js), background sync (daemon.js), patchwork's own folders (locations.js) and
 // who the user plays as (setup.js), and the app's look (theme.js), each
 // saved as it's changed and undone with the buttons by the title
@@ -16,7 +17,7 @@ import { renderLinks } from "./links.js";
 import { renderAppearance } from "./theme.js";
 import { renderAccounts } from "./accounts.js";
 import { autosave } from "./autosave.js";
-import { reopens } from "./nav.js";
+import { defineScope, openSettingsPage } from "./settingspage.js";
 import { lang, t } from "./i18n.js";
 
 /** What to say under a field about where its value came from. */
@@ -181,9 +182,9 @@ function readInput(input, setting) {
 
 const dialog = $("#settings-dialog");
 const form = $("#settings-form");
-/** Saving, undo and tabs for Settings. The other tabs' modules record
- * their changes in it too, with autosave(#settings-dialog). */
-const saving = autosave(dialog);
+/** Saving, undo and sections for Patchwork's settings. The other sections'
+ * modules record their changes in it too, with autosave(#settings-app). */
+const saving = autosave($("#settings-app"));
 /** The sources as last shown, to tell what's been changed on saving. */
 let shown = [];
 
@@ -324,18 +325,20 @@ languageSelect.addEventListener("change", () =>
     .catch(() => {}),
 );
 
-/** Opens the dialog, on `tab` if given ("accounts", "computers", "daemon",
- * "folders" or "appearance"), otherwise where it was last left. It opens straight
- * away and each part fills in as it loads, since some are slow (asking
- * xdg-mime about nxm:// links can take a second or more). */
-export async function openSettings(tab) {
+/** The sources' settings being filled in, since the page last opened. */
+let sourcesShown = Promise.resolve();
+
+/** Fills Patchwork's settings in. Its part shows straight away and each
+ * section fills in as it loads, since some are slow (asking xdg-mime about
+ * nxm:// links can take a second or more). */
+function load() {
+  sourcesShown = render();
   $("#links-state").textContent = t("settings-checking");
   $("#links-handle").hidden = true;
-  saving.open({ tab });
-  reopens($("#settings-dialog"), () => openSettings());
+  saving.hideError();
   const loads = [
     renderAccounts(),
-    render(),
+    sourcesShown,
     renderComputers(),
     renderDaemon(),
     renderFolders(),
@@ -343,19 +346,30 @@ export async function openSettings(tab) {
     renderLanguage(),
     renderAppearance(),
   ];
-  const failed = (await Promise.allSettled(loads)).find((r) => r.status === "rejected");
-  if (failed) saving.showError(failed.reason);
+  Promise.allSettled(loads).then((results) => {
+    const failed = results.find((r) => r.status === "rejected");
+    if (failed) saving.showError(failed.reason);
+  });
 }
 
-$("#app-settings").addEventListener("click", () => openSettings().catch(() => {}));
-
-// Ctrl+, opens Settings from anywhere but another dialog, as in most apps.
-document.addEventListener("keydown", (e) => {
-  if (e.key !== "," || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.defaultPrevented) return;
-  if (document.querySelector("dialog[open]:not(.page)")) return;
-  e.preventDefault();
-  openSettings().catch(() => {});
+defineScope("app", {
+  title: () => t("settings-scope-app"),
+  sections: () => [
+    ["accounts", "settings-tab-accounts"],
+    ["computers", "settings-tab-computers"],
+    ["daemon", "settings-tab-daemon"],
+    ["folders", "settings-tab-folders"],
+    ["appearance", "settings-tab-appearance"],
+  ],
+  load,
 });
+
+/** Opens Settings on Patchwork's own, on `tab` if given ("accounts",
+ * "computers", "daemon", "folders" or "appearance"), otherwise where it
+ * was last left. */
+export function openSettings(tab) {
+  return openSettingsPage({ scope: "app", tab });
+}
 
 // back where it was after the language changed
 const reopen = sessionStorage.getItem(REOPEN);
@@ -374,6 +388,7 @@ windowFixes.sourceSettings = async (fix) => {
     dialog.addEventListener("close", () => resolve(saving.settled()), { once: true }),
   );
   await openSettings("accounts");
+  await sourcesShown.catch(() => {});
   const field = form.querySelector(`[id^="setting-${CSS.escape(fix.source)}-"]`);
   field?.scrollIntoView({ block: "center" });
   field?.focus();
