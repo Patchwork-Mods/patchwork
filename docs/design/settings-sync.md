@@ -3,8 +3,9 @@
 Status (2026-12-12): steps 1 (core rules, precedence, pinning, schema,
 CLI), 2 (saving by state, the dialog's rows and menus, the Sync tab
 read-out), 3 (in game), 4 (profile defaults), 5 (mods' defaults
-from first sight) and 6 (sending as a code) of the order of work are
-built; step 7 (sending over sync) isn't.
+from first sight), 6 (sending as a code) and 7 (sending over sync) of
+the order of work are built; step 7 hasn't been tried in the running GUI
+yet.
 
 ## The problem
 
@@ -372,7 +373,41 @@ entries, outside the profile's file.
    `settings --mod NAME --send`, `--note`, `settings --take CODE
    [--dry-run]`. The sender's name (`from`) isn't filled in yet: nothing
    knows the person's name until step 7.
-7. **Sending over sync**, and followers' suggestions.
+7. ✅ **Sending over sync**, and followers' suggestions. Done
+   (2026-12-12), as decided under *Sending over sync* below:
+   a. core (`patchwork/config/inbox.rs`): `receive_sent` keeps a
+      `Received` (id, suggestion, when, the `SentSettings`) in
+      `inbox.json`; each is an issue (`IssueKind::SentSettings`, the new
+      `Severity::Notice`) with `Fix::LookAtSent` (the window's) and
+      `Fix::DismissSent`; `sent_done` puts one away and remembers its id
+      for 60 days, so it isn't taken again. `take_sent(.., everyone)`
+      syncs what it takes for everyone, pinned, including settings synced
+      already with another value; refused for followers.
+   b. who (`patchwork-sync/src/me.rs`): `me.toml` keeps the name and
+      person id; the devices document's `person` gives linked computers
+      one; `announce` writes `who/<endpoint>` beside `peer/`.
+   c. sending (`patchwork-sync/src/sending.rs`): `send` adds to
+      `outbox.json` (refusing an unsynced profile, a follower sending to
+      everyone or one person, and a writer suggesting); the running node
+      sends it at once (`Node::send`) and tries again every minute:
+      `sent/<id>` for everyone, cleared after 30 days, or
+      `patchwork/sent/0` to each machine, worked out once from `who/`.
+      Each step reads `sent/` entries not from this person. Done ids go
+      between linked computers as `sent-done/<profile>/<id>`.
+   d. the window: #send-dialog's *Send to* (everyone, each person,
+      *Whoever shares it, as a suggestion* for a follower, or a code),
+      with a note when the user has no name; *Your name* in Settings → My
+      computers; the issue's *Look* opens #take-dialog with *Dismiss*,
+      and for a suggestion *Keep in sync for everyone*; Activity says when
+      settings arrive (`Outcome::received_sent`). The daemon notifies once
+      per run for each.
+   e. CLI: `settings ... --send-to everyone|owners|NAME`, `settings
+      --inbox`, `--take-sent ID [--for-everyone] [--dry-run]`,
+      `--dismiss-sent ID`, `sync me [NAME] [--clear]`.
+   Not done: undoing a take doesn't bring its notice back; a new name
+   reaches each profile's document when that profile next syncs; the
+   CLI's `--send-to NAME` starts a node to look the name up, which may
+   not work while the window's running.
 
 ## Decisions since
 
@@ -389,12 +424,35 @@ entries, outside the profile's file.
   profile that isn't synced they still go to the mod's folder by
   default, as before.
 
+- **Sending over sync** (decided 2026-12-12, step 7):
+  - *Who.* Sync knew only machines, named by each person for themselves.
+    Now each person sets *Your name* (Settings → Sync) and has a random
+    person id, kept in `<sync>/me.toml`; linked computers share one (the
+    devices document's `person`). A machine that can write to a profile
+    puts both in its document as `who/<endpoint id>`. Followers can't
+    write there, so their name goes with what they send.
+  - *Everyone* goes in the profile's document as `sent/<id>`, so whoever
+    is offline gets it later; anyone on the profile could read it anyway.
+    Its sender clears it after 30 days.
+  - *One person*, and a follower's *suggestion* (to everyone who can
+    change the profile), go straight to their machines over
+    `patchwork/sent/0`, kept in an outbox (`<sync>/outbox.json`) and
+    tried again until each has it, or for 30 days, like word of a move.
+    Only they see it; both machines have to be online at once
+    sometime. A suggestion is taken from anyone syncing the profile (a
+    follower can't be checked); one person's from a machine in the
+    document's `peer/` keys.
+  - Sending, from the window or the CLI, only adds to the outbox; the
+    running node (window or daemon) sends it.
+  - Received bundles go in the profile's state (`inbox.json`, this
+    computer only) as one issue each. Taking or dismissing one marks it
+    done, which goes to the person's other computers through the devices
+    document (`sent-done/<profile>/<id>`), so it goes from all of them.
+
 ## Open questions
 
 - **A profile-wide state.** States could be inherited from the profile
   (all settings synced by default, with some kept yours, for a
   competitive pack). Left for later; the rules above can take a
   profile-level rule without changing their format.
-- **Sent bundles over sync** (to decide at step 7): whether entries addressed to one person
-  should be kept from the others (they're in the same document), or
-  whether that doesn't matter for settings.
+- **Sent bundles over sync**: decided at step 7, see below.

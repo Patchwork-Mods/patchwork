@@ -14,6 +14,9 @@ sync-not-synced = that profile isn't synced
 sync-not-linked = this computer isn't linked to any others
 sync-name-too-long = a name can be at most { $max } characters
 sync-name-control = a name can't have control characters
+send-nothing = there are no settings to send
+send-follower = you follow this profile, so settings you send go to whoever shares it, as a suggestion
+send-suggest-writable = you can change this profile, so send settings to everyone on it or to one person rather than suggesting them
 
 ## Keeping profiles in step
 

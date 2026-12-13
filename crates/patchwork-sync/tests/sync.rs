@@ -769,3 +769,187 @@ fn the_connect_setting_starts_out_any() {
     let tmp = tempfile::tempdir().unwrap();
     assert_eq!(patchwork_sync::connect(tmp.path()).unwrap(), Connect::Any);
 }
+
+fn some_settings() -> patchwork_core::sent::SentSettings {
+    use patchwork_core::options::Value;
+    let mut sent = patchwork_core::sent::SentSettings::new("my-game");
+    sent.add(patchwork_core::sent::SentFile {
+        path: "config/fast.cfg".parse().unwrap(),
+        from: Some("Fast".into()),
+        version: None,
+        settings: patchwork_core::config::Edits::from([(
+            "speed".into(),
+            [("level".to_owned(), Value::Int(4))].into(),
+        )]),
+    });
+    sent
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn settings_reach_everyone_one_person_or_the_owners() {
+    use patchwork_sync::To;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let a = patchwork(&tmp.path().join("a"));
+    let profile = a.create_profile("my-game", "default").unwrap();
+    let a_node = node(&a).await;
+    patchwork_sync::set_my_name(&a.paths().sync(), "Alex").unwrap();
+    let ticket = a_node
+        .share(&a, &profile, true, Addresses::Included)
+        .await
+        .unwrap();
+    let follow = a_node
+        .share(&a, &profile, false, Addresses::Included)
+        .await
+        .unwrap();
+    let b = patchwork(&tmp.path().join("b"));
+    let b_node = node(&b).await;
+    b_node.join(&b, &ticket, TIMEOUT).await.unwrap();
+    let c = patchwork(&tmp.path().join("c"));
+    let c_node = node(&c).await;
+    c_node.join(&c, &follow, TIMEOUT).await.unwrap();
+    let b_person = b_node.me().unwrap().person;
+
+    let received = |pw: &Patchwork| pw.received_sent(&profile).unwrap();
+    let steps = async {
+        // a sees b, by b's person, but not c, which only follows
+        let a_sees_b = async {
+            loop {
+                let people = a_node.people(&profile).await.unwrap();
+                if people.iter().any(|p| p.person == b_person) {
+                    assert_eq!(people.len(), 1);
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        };
+        tokio::time::timeout(TIMEOUT, a_sees_b)
+            .await
+            .expect("timed out");
+        // and b sees a by name
+        let a_named = async {
+            while !b_node
+                .people(&profile)
+                .await
+                .unwrap()
+                .iter()
+                .any(|p| p.name.as_deref() == Some("Alex"))
+            {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        };
+        tokio::time::timeout(TIMEOUT, a_named)
+            .await
+            .expect("timed out");
+
+        // to everyone: b and c, from Alex, but not a itself
+        let everyone = a_node
+            .send(&profile, To::Everyone, some_settings())
+            .unwrap();
+        until(|| received(&b).len() == 1 && received(&c).len() == 1).await;
+        assert_eq!(received(&b)[0].id, everyone);
+        assert_eq!(received(&c)[0].sent.from.as_deref(), Some("Alex"));
+        assert!(received(&a).is_empty());
+
+        // to b alone
+        let to_b = a_node
+            .send(&profile, To::Person { person: b_person }, some_settings())
+            .unwrap();
+        until(|| received(&b).len() == 2).await;
+        assert_eq!(received(&b)[1].id, to_b);
+        assert!(!received(&b)[1].suggestion);
+
+        // a follower's suggestion goes to a and b
+        c_node.send(&profile, To::Owners, some_settings()).unwrap();
+        until(|| received(&a).len() == 1 && received(&b).len() == 3).await;
+        assert!(received(&a)[0].suggestion);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(received(&c).len(), 1);
+        assert_eq!(
+            patchwork_sync::waiting(&c.paths().sync(), &profile).unwrap(),
+            0
+        );
+
+        // dismissed, it isn't taken again when it next syncs
+        b.sent_done(&profile, everyone).unwrap();
+        b.set_hidden_tags(&profile, &["x".to_owned()]).unwrap();
+        until(|| {
+            a.load_profile(&profile)
+                .is_ok_and(|p| p.hidden_tags == ["x"])
+        })
+        .await;
+        assert_eq!(received(&b).len(), 2);
+    };
+    tokio::select! {
+        result = a_node.run(&a, |_| {}) => panic!("stopped running: {result:?}"),
+        result = b_node.run(&b, |_| {}) => panic!("stopped running: {result:?}"),
+        result = c_node.run(&c, |_| {}) => panic!("stopped running: {result:?}"),
+        () = steps => {}
+    }
+    a_node.shutdown().await.unwrap();
+    b_node.shutdown().await.unwrap();
+    c_node.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn linked_computers_share_a_person_and_put_away_what_ones_done_with() {
+    use patchwork_sync::To;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let a = patchwork(&tmp.path().join("a"));
+    let profile = a.create_profile("my-game", "default").unwrap();
+    let a_node = node(&a).await;
+    let b = patchwork(&tmp.path().join("b"));
+    let b_node = node(&b).await;
+    let ticket = a_node.link_devices(&a).await.unwrap();
+    b_node.join(&b, &ticket, TIMEOUT).await.unwrap();
+    // a friend, f, who can change it too
+    let f = patchwork(&tmp.path().join("f"));
+    let f_node = node(&f).await;
+    let share = a_node
+        .share(&a, &profile, true, Addresses::Included)
+        .await
+        .unwrap();
+    f_node.join(&f, &share, TIMEOUT).await.unwrap();
+
+    let received = |pw: &Patchwork| pw.received_sent(&profile).unwrap_or_default();
+    let steps = async {
+        until(|| b_node.me().unwrap().person == a_node.me().unwrap().person).await;
+        until(|| b.load_profile(&profile).is_ok()).await;
+        let person = a_node.me().unwrap().person;
+        // f sees one person, with two computers
+        let both = async {
+            loop {
+                let people = f_node.people(&profile).await.unwrap();
+                if people.len() == 1 && people[0].person == person && people[0].machines.len() == 2
+                {
+                    break;
+                }
+                f_node.sync_once(&f, Duration::from_secs(1)).await.unwrap();
+            }
+        };
+        tokio::time::timeout(TIMEOUT, both)
+            .await
+            .expect("timed out");
+        let id = f_node
+            .send(&profile, To::Person { person }, some_settings())
+            .unwrap();
+        let sent = async {
+            while patchwork_sync::waiting(&f.paths().sync(), &profile).unwrap() > 0 {
+                f_node.sync_once(&f, Duration::from_secs(1)).await.unwrap();
+            }
+        };
+        tokio::time::timeout(TIMEOUT, sent)
+            .await
+            .expect("timed out");
+        until(|| received(&a).len() == 1 && received(&b).len() == 1).await;
+
+        // dismissed on a, it goes from b
+        a.sent_done(&profile, id).unwrap();
+        until(|| received(&b).is_empty()).await;
+    };
+    both_running((&a_node, &a), (&b_node, &b), steps).await;
+    a_node.shutdown().await.unwrap();
+    b_node.shutdown().await.unwrap();
+    f_node.shutdown().await.unwrap();
+}

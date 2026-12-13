@@ -66,7 +66,7 @@ use patchwork_core::source::{FileChoice, ModSpec, SourceFile};
 use patchwork_core::versions::Channel;
 use patchwork_core::{
     ConfigFileInfo, ConfigView, DeployStatus, GameInstall, HistoryEntry, ImportOptions, ListInfo,
-    ModOptionsInfo, ModOptionsView, Patchwork, SentView,
+    ModOptionsInfo, ModOptionsView, Patchwork, Received, SentView,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -2230,7 +2230,7 @@ fn settle_config_in_game(
 
 /// Files' settings as the window sends them: only the path and settings of
 /// a [`SentFile`] are its, the rest is core's to fill in.
-fn to_send(files: Vec<SentFile>) -> Vec<(Dest, patchwork_core::config::Edits)> {
+pub(crate) fn to_send(files: Vec<SentFile>) -> Vec<(Dest, patchwork_core::config::Edits)> {
     files.into_iter().map(|f| (f.path, f.settings)).collect()
 }
 
@@ -2277,6 +2277,12 @@ fn read_settings_code(text: String) -> CmdResult<SentSettings> {
     SentSettings::decode(&text).map_err(msg)
 }
 
+/// The settings received as `received` over sync, for profile `id`.
+#[tauri::command]
+fn received_sent(app: State<'_, App>, id: String, received: uuid::Uuid) -> CmdResult<Received> {
+    app.pw.received(&profile_ref(&id)?, received).map_err(msg)
+}
+
 /// What taking `sent` into profile `id` would change.
 #[tauri::command]
 async fn look_at_sent(app: State<'_, App>, id: String, sent: SentSettings) -> CmdResult<SentView> {
@@ -2292,10 +2298,24 @@ struct TakenSent {
 }
 
 /// Takes the settings in `sent` that can be taken into profile `id` as the
-/// user's own (see `Patchwork::take_sent`).
+/// user's own, or synced for `everyone` (see `Patchwork::take_sent`). If
+/// they were sent over sync, received as `received`, they're done with.
 #[tauri::command]
-fn take_sent(app: State<'_, App>, id: String, sent: SentSettings) -> CmdResult<TakenSent> {
-    let count = app.pw.take_sent(&profile_ref(&id)?, &sent).map_err(msg)?;
+fn take_sent(
+    app: State<'_, App>,
+    id: String,
+    sent: SentSettings,
+    received: Option<uuid::Uuid>,
+    everyone: Option<bool>,
+) -> CmdResult<TakenSent> {
+    let profile = profile_ref(&id)?;
+    let count = app
+        .pw
+        .take_sent(&profile, &sent, everyone.unwrap_or(false))
+        .map_err(msg)?;
+    if let Some(received) = received {
+        app.pw.sent_done(&profile, received).map_err(msg)?;
+    }
     Ok(TakenSent {
         count,
         profile: profile_detail(&app.pw, id)?,
@@ -3958,6 +3978,7 @@ fn main() {
             settings_code,
             read_settings_code,
             look_at_sent,
+            received_sent,
             take_sent,
             conflicts,
             refresh_details,
@@ -4033,6 +4054,10 @@ fn main() {
             sync::sync_name_peer,
             sync::sync_connect,
             sync::sync_set_connect,
+            sync::sync_me,
+            sync::sync_set_my_name,
+            sync::sync_people,
+            sync::sync_send_settings,
             sync::sync_overview,
             sync::sync_remove_peers,
         ])

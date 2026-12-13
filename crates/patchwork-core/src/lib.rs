@@ -86,9 +86,9 @@ pub use patchwork::{
     HistoryEntry, ImportOptions, Imported, InstanceContents, KnownSummary, KnownVersions,
     LaunchedAt, ListInfo, Lookup, MigrationOutcome, MigrationPlan, ModAction, ModMigration,
     ModOptionsInfo, ModOptionsView, ModSettings, Movable, MoveProgress, OptionalFolder, Patchwork,
-    ProfileChange, ProfileRunner, Provisioned, Readiness, Replacement, ReplacementCheck, SaveTo,
-    SentFileView, SentSettingView, SentState, SentView, SetUp, SharedSetting, StartingFiles,
-    StoreCleanup, SyncApplied, SyncOverview, SyncedFile, ToolRan, UpdateFailure,
+    ProfileChange, ProfileRunner, Provisioned, Readiness, Received, Replacement, ReplacementCheck,
+    SaveTo, SentFileView, SentSettingView, SentState, SentView, SetUp, SharedSetting,
+    StartingFiles, StoreCleanup, SyncApplied, SyncOverview, SyncedFile, ToolRan, UpdateFailure,
 };
 
 /// The HTTP client every request shares, so connections to a host are kept

@@ -537,7 +537,7 @@ async fn run(cli: Cli) -> Result<()> {
             options::runner(&pw, &cli.profile, key, value, reset)?
         }
         Command::Options(args) => options::options(&pw, &cli.profile, args)?,
-        Command::Settings(args) => options::settings(&pw, &cli.profile, args)?,
+        Command::Settings(args) => options::settings(&pw, &cli.profile, args).await?,
         Command::Versions { name } => mods::versions(&pw, &cli.profile, name).await?,
         Command::Changelog { name, new } => mods::changelog(&pw, &cli.profile, name, new).await?,
         Command::List { query, load_order } => mods::list(&pw, &cli.profile, query, load_order)?,

@@ -32,9 +32,17 @@ listen("patchwork://synced", ({ payload: e }) => {
       unseen: true,
     });
   }
-  if (e.changed) {
+  if (e.received) {
+    activity.event({
+      kind: "sync",
+      profile: e.profile,
+      message: t("sync-received-settings", { count: e.received }),
+      unseen: true,
+    });
+  }
+  if (e.changed || e.received) {
     if (e.profile && e.profile === state.profile?.id) {
-      status(t("sync-updated"));
+      status(t(e.changed ? "sync-updated" : "sync-received-settings", { count: e.received }));
     }
     refresh().catch(() => {});
   }
@@ -454,6 +462,43 @@ autosave(settingsDialog).watch(connectBox, (input) => {
   );
 });
 
+// The user's name, in Settings → My computers, which the people they sync
+// with see on settings they send (sync_set_my_name). Saved as it's
+// changed.
+
+const myName = $("#my-name");
+
+async function renderMyName() {
+  const me = await run("sync_me");
+  myName.value = me.name ?? "";
+  myName.defaultValue = myName.value;
+}
+
+/** Goes by `name`, showing it. */
+async function setMyName(name) {
+  await invoke("sync_set_my_name", { name });
+  myName.value = name;
+  myName.defaultValue = name;
+}
+
+autosave(settingsDialog).watch($("#my-name-field"), () => {
+  return autosave(settingsDialog).change(
+    t("settings-my-name"),
+    async () => {
+      const before = myName.defaultValue;
+      const after = myName.value.trim();
+      if (after === before) return null;
+      await setMyName(after);
+      return {
+        message: t(after ? "sync-my-name-saved" : "sync-my-name-cleared"),
+        undo: () => setMyName(before),
+        redo: () => setMyName(after),
+      };
+    },
+    { tab: "computers" },
+  );
+});
+
 // Sharing, from the profile's menu in the sidebar.
 
 const shareForm = $("#share-form");
@@ -604,6 +649,7 @@ export async function renderComputers() {
   const isLinked = await run("sync_linked");
   showComputers(isLinked, null);
   await renderConnect();
+  await renderMyName();
   await renderInGame();
   if (isLinked) pollComputers();
 }

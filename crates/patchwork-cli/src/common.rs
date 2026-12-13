@@ -84,6 +84,7 @@ pub(crate) fn print_setting(setting: &SettingState) {
 
 pub(crate) fn severity(severity: Severity) -> &'static str {
     match severity {
+        Severity::Notice => "notice",
         Severity::Warning => "warning",
         Severity::Error => "error",
     }

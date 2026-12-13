@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use futures_util::future::BoxFuture;
 use jiff::Timestamp;
-use patchwork_core::issue::Severity;
+use patchwork_core::issue::{IssueKind, Severity};
 use patchwork_core::paths::Paths;
 use patchwork_core::profile::ProfileRef;
 use patchwork_core::{Patchwork, tr};
@@ -77,8 +77,9 @@ impl Task for Sync {
 
 /// Tells the user about what a sync left in the way of using `profile`:
 /// its issues that stop it deploying and have a fix, like a mod whose file
-/// changed. They stay among the profile's issues for when the app opens,
-/// with the fix. `told` is what's been told already, so each is told once.
+/// changed, and settings someone sent. They stay among the profile's
+/// issues for when the app opens, with the fix. `told` is what's been told
+/// already, so each is told once.
 async fn notify_blockers(
     pw: &Patchwork,
     cx: &Cx,
@@ -93,6 +94,16 @@ async fn notify_blockers(
         .map(|p| p.label())
         .unwrap_or_else(|_| profile.to_string());
     for issue in issues {
+        if let IssueKind::SentSettings { id, .. } = &issue.kind {
+            if told.insert((profile.clone(), id.to_string())) {
+                cx.notify(
+                    &tr!("sent-notify-title", profile = label.as_str()),
+                    &tr!("open-to-look", why = issue.message.as_str()),
+                )
+                .await;
+            }
+            continue;
+        }
         if issue.severity != Severity::Error || issue.fix.is_none() {
             continue;
         }

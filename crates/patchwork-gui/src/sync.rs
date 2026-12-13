@@ -39,6 +39,8 @@ struct Synced {
     profile: Option<String>,
     changed: bool,
     warnings: Vec<String>,
+    /// How many lots of settings someone sent arrived.
+    received: usize,
 }
 
 #[derive(Serialize)]
@@ -125,12 +127,14 @@ fn emit(handle: &AppHandle, outcome: Result<Outcome, impl std::fmt::Display>) {
                 profile: Some(o.profile.to_string()),
                 changed: o.applied.is_some_and(|a| a.changed),
                 warnings: o.warnings,
+                received: o.received_sent,
             }
         }
         Err(e) => Synced {
             profile: None,
             changed: false,
             warnings: vec![tr!("sync-failed", error = e.to_string())],
+            received: 0,
         },
     };
     let _ = handle.emit("patchwork://synced", synced);
@@ -382,4 +386,47 @@ pub async fn sync_set_connect(handle: AppHandle, connect: Connect) -> CmdResult<
 #[tauri::command]
 pub fn sync_overview(app: State<'_, App>, id: String) -> CmdResult<patchwork_core::SyncOverview> {
     app.pw.sync_overview(&profile_ref(&id)?).map_err(msg)
+}
+
+// Sending settings over sync (see patchwork_sync::sending and send.js).
+
+/// Who's at this computer, as the people they sync with see them.
+#[tauri::command]
+pub fn sync_me(app: State<'_, App>) -> CmdResult<patchwork_sync::Who> {
+    patchwork_sync::me(&app.pw.paths().sync()).map_err(msg)
+}
+
+/// Goes by `name` from now on (none if it's blank).
+#[tauri::command]
+pub fn sync_set_my_name(app: State<'_, App>, name: String) -> CmdResult<()> {
+    patchwork_sync::set_my_name(&app.pw.paths().sync(), &name).map_err(msg)
+}
+
+/// The people who can change profile `id`, other than the user, to send
+/// settings to.
+#[tauri::command]
+pub async fn sync_people(handle: AppHandle, id: String) -> CmdResult<Vec<patchwork_sync::Person>> {
+    let node = node(&handle).await?;
+    node.people(&profile_ref(&id)?).await.map_err(msg)
+}
+
+/// Sends `files`' settings from profile `id`, with `note`, to `to` over
+/// sync. They go as soon as whoever they're for is online.
+#[tauri::command]
+pub async fn sync_send_settings(
+    handle: AppHandle,
+    id: String,
+    files: Vec<patchwork_core::sent::SentFile>,
+    note: Option<String>,
+    to: patchwork_sync::To,
+) -> CmdResult<()> {
+    let node = node(&handle).await?;
+    let app = handle.state::<App>();
+    let profile = profile_ref(&id)?;
+    let sent = app
+        .pw
+        .sent_from(&profile, crate::to_send(files), note)
+        .map_err(msg)?;
+    node.send(&profile, to, sent).map_err(msg)?;
+    Ok(())
 }

@@ -14,6 +14,7 @@ use patchwork_core::{
 };
 
 use patchwork_core::synced::Spot;
+use patchwork_sync::{Node, To};
 
 use crate::common::{print_setting, selected};
 
@@ -580,6 +581,30 @@ pub(crate) struct Settings {
     /// A note to send with --send's settings.
     #[arg(long, value_name = "TEXT", requires = "send")]
     note: Option<String>,
+    /// Send --send's settings over sync rather than printing a code: to
+    /// `everyone` on the profile, to one person who can change it, by the
+    /// name they go by, or, on a profile you follow, to `owners`, whoever
+    /// shares it, as a suggestion for everyone. They go the next time
+    /// patchwork, `patchwork sync` or background sync runs, and reach each
+    /// computer when it's online.
+    #[arg(long, value_name = "WHO", requires = "send")]
+    send_to: Option<String>,
+    /// List the settings people sent you over sync that you haven't taken
+    /// or dismissed yet.
+    #[arg(long, conflicts_with_all = ["file", "of", "sets", "reset", "sync", "stop_syncing", "make_default", "share_in_game", "send", "take"])]
+    inbox: bool,
+    /// Take settings sent over sync, by the id --inbox lists, as your own,
+    /// like --take.
+    #[arg(long, value_name = "ID", conflicts_with_all = ["file", "of", "sets", "reset", "sync", "stop_syncing", "make_default", "share_in_game", "send", "take", "inbox"])]
+    take_sent: Option<uuid::Uuid>,
+    /// With --take-sent, for a suggestion from someone who follows the
+    /// profile: keep the settings in sync for everyone instead.
+    #[arg(long, requires = "take_sent")]
+    for_everyone: bool,
+    /// Put away settings sent over sync, by the id --inbox lists, without
+    /// taking them.
+    #[arg(long, value_name = "ID", conflicts_with_all = ["file", "of", "sets", "reset", "sync", "stop_syncing", "make_default", "share_in_game", "send", "take", "inbox", "take_sent"])]
+    dismiss_sent: Option<uuid::Uuid>,
     /// Take the settings in a code someone sent (from --send, or Copy as
     /// code in the window) as your own: on a synced profile, only on your
     /// computers. Settings that are synced, or that the profile's mods
@@ -590,13 +615,17 @@ pub(crate) struct Settings {
         conflicts_with_all = ["file", "of", "sets", "reset", "sync", "stop_syncing", "make_default", "share_in_game", "send"]
     )]
     take: Option<String>,
-    /// With --take, only show what would be taken.
-    #[arg(long, requires = "take")]
+    /// With --take or --take-sent, only show what would be taken.
+    #[arg(long)]
     dry_run: bool,
 }
 
 /// `patchwork settings`.
-pub(crate) fn settings(pw: &Patchwork, explicit: &Option<String>, args: Settings) -> Result<()> {
+pub(crate) async fn settings(
+    pw: &Patchwork,
+    explicit: &Option<String>,
+    args: Settings,
+) -> Result<()> {
     let Settings {
         file,
         of,
@@ -609,12 +638,38 @@ pub(crate) fn settings(pw: &Patchwork, explicit: &Option<String>, args: Settings
         share_in_game,
         send,
         note,
+        send_to,
+        inbox,
+        take_sent,
+        for_everyone,
+        dismiss_sent,
         take,
         dry_run,
     } = args;
     let (profile, _) = selected(pw, explicit)?;
+    if dry_run && take.is_none() && take_sent.is_none() {
+        bail!("--dry-run is for --take and --take-sent");
+    }
     if let Some(code) = take {
-        return take_settings(pw, &profile, &code, dry_run);
+        let sent = SentSettings::decode(&code)?;
+        return take_settings(pw, &profile, &sent, dry_run, false);
+    }
+    if inbox {
+        return print_inbox(pw, &profile);
+    }
+    if let Some(id) = take_sent {
+        let received = pw.received(&profile, id)?;
+        take_settings(pw, &profile, &received.sent, dry_run, for_everyone)?;
+        if !dry_run {
+            pw.sent_done(&profile, id)?;
+        }
+        return Ok(());
+    }
+    if let Some(id) = dismiss_sent {
+        pw.received(&profile, id)?;
+        pw.sent_done(&profile, id)?;
+        println!("Put the settings away.");
+        return Ok(());
     }
     if !send.is_empty() && file.is_none() {
         let Some(name) = &of else {
@@ -627,8 +682,7 @@ pub(crate) fn settings(pw: &Patchwork, explicit: &Option<String>, args: Settings
             bail!("you haven't changed any of {name}'s settings, so there's nothing to send");
         }
         sent.note = note.filter(|n| !n.trim().is_empty());
-        println!("{}", sent.encode());
-        return Ok(());
+        return send_or_print(pw, &profile, send_to.as_deref(), sent).await;
     }
     if share_in_game && file.is_none() {
         pw.share_in_game(&profile, None)?;
@@ -705,8 +759,7 @@ pub(crate) fn settings(pw: &Patchwork, explicit: &Option<String>, args: Settings
             .collect::<Result<Vec<_>>>()?;
         let mut sent = pw.send_settings(&profile, &picks)?;
         sent.note = note.filter(|n| !n.trim().is_empty());
-        println!("{}", sent.encode());
-        return Ok(());
+        return send_or_print(pw, &profile, send_to.as_deref(), sent).await;
     }
     print_config(&pw.config_form(&profile, &path, None)?, &profile);
     Ok(())
@@ -714,9 +767,101 @@ pub(crate) fn settings(pw: &Patchwork, explicit: &Option<String>, args: Settings
 
 /// `settings --take`: takes the settings in `code` into `profile` (or
 /// with `dry_run`, only says what it would).
-fn take_settings(pw: &Patchwork, profile: &ProfileRef, code: &str, dry_run: bool) -> Result<()> {
-    let sent = SentSettings::decode(code)?;
-    let view = pw.look_at_sent(profile, &sent)?;
+/// Sends `sent` from `profile` over sync to `to` (see `--send-to`), or
+/// without `to`, prints its code.
+async fn send_or_print(
+    pw: &Patchwork,
+    profile: &ProfileRef,
+    to: Option<&str>,
+    sent: SentSettings,
+) -> Result<()> {
+    let Some(to) = to else {
+        println!("{}", sent.encode());
+        return Ok(());
+    };
+    let dir = pw.paths().sync();
+    let to = match to {
+        _ if to.eq_ignore_ascii_case("everyone") => To::Everyone,
+        _ if to.eq_ignore_ascii_case("owners") => To::Owners,
+        name => {
+            let node = Node::spawn(&dir).await?;
+            let people = node.people(profile).await;
+            node.shutdown().await?;
+            let people = people?;
+            let found: Vec<_> = people
+                .iter()
+                .filter(|p| {
+                    p.name
+                        .as_deref()
+                        .is_some_and(|n| n.eq_ignore_ascii_case(name))
+                })
+                .collect();
+            match found.as_slice() {
+                [one] => To::Person { person: one.person },
+                [] => {
+                    let named: Vec<_> = people.iter().filter_map(|p| p.name.as_deref()).collect();
+                    match named.is_empty() {
+                        true => bail!("no one who can change the profile goes by {name}"),
+                        false => bail!(
+                            "no one who can change the profile goes by {name}; there's {}",
+                            named.join(", ")
+                        ),
+                    }
+                }
+                _ => bail!("more than one person goes by {name}"),
+            }
+        }
+    };
+    let count = sent.count();
+    patchwork_sync::send(&dir, profile, to, sent)?;
+    println!(
+        "Sending {count} setting(s); they go the next time patchwork or sync runs, to each computer when it's online."
+    );
+    Ok(())
+}
+
+/// `settings --inbox`: the settings sent to `profile` over sync.
+fn print_inbox(pw: &Patchwork, profile: &ProfileRef) -> Result<()> {
+    let received = pw.received_sent(profile)?;
+    if received.is_empty() {
+        println!("No one's sent you settings.");
+    }
+    for r in received {
+        let from = r.sent.from.as_deref().unwrap_or("someone");
+        let what = match r.suggestion {
+            true => "suggests for everyone",
+            false => "sent",
+        };
+        let files: Vec<_> = r
+            .sent
+            .files
+            .iter()
+            .map(|f| f.from.clone().unwrap_or_else(|| f.path.to_string()))
+            .collect();
+        println!(
+            "{}  {from} {what} {} setting(s) for {} ({})",
+            r.id,
+            r.sent.count(),
+            files.join(", "),
+            r.at.strftime("%Y-%m-%d %H:%M")
+        );
+        if let Some(note) = &r.sent.note {
+            println!("    \"{note}\"");
+        }
+    }
+    Ok(())
+}
+
+/// Takes `sent`'s settings into `profile` as the user's own, or synced for
+/// `everyone` (or with `dry_run`, only says what it would).
+fn take_settings(
+    pw: &Patchwork,
+    profile: &ProfileRef,
+    sent: &SentSettings,
+    dry_run: bool,
+    everyone: bool,
+) -> Result<()> {
+    let view = pw.look_at_sent(profile, sent)?;
     if let Some(from) = &view.from {
         println!("From {from}");
     }
@@ -773,8 +918,11 @@ fn take_settings(pw: &Patchwork, profile: &ProfileRef, code: &str, dry_run: bool
         println!("Would take {new} setting(s).");
         return Ok(());
     }
-    let taken = pw.take_sent(profile, &sent)?;
-    println!("Took {taken} setting(s); deploy to use them.");
+    let taken = pw.take_sent(profile, sent, everyone)?;
+    match everyone {
+        true => println!("Synced {taken} setting(s) for everyone; deploy to use them."),
+        false => println!("Took {taken} setting(s); deploy to use them."),
+    }
     Ok(())
 }
 

@@ -199,6 +199,7 @@ pub async fn apply_fix(
             }
         }
         Fix::ShareInGame => app.pw.share_in_game(&profile()?, None)?,
+        Fix::DismissSent { id } => app.pw.sent_done(&profile()?, id)?,
         // the window deploys after, for an issue's
         Fix::PutBack { .. } => app.pw.put_back_in_game(&profile()?, None)?,
         Fix::KeepInBackground {
@@ -213,7 +214,8 @@ pub async fn apply_fix(
         | Fix::UpdatePatchwork
         | Fix::ProfileSettings
         | Fix::SourceSettings { .. }
-        | Fix::SignIn { .. } => {
+        | Fix::SignIn { .. }
+        | Fix::LookAtSent { .. } => {
             return Err(format!("`{}` is done by the window", fix.label()).into());
         }
     }

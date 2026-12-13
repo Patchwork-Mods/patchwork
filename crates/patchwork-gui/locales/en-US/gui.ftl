@@ -1682,6 +1682,10 @@ settings-computers-about-changes = When you change a profile on one computer, th
 settings-computers-about-shared = Profiles you've shared with friends, or joined from them, are included.
 settings-computers-linked = This computer is linked to your others.
 settings-computers-others = Your other computers
+settings-my-name = Your name
+settings-my-name-note = Shown to the people you sync profiles with when you send them settings.
+sync-my-name-saved = Saved your name.
+sync-my-name-cleared = You go by no name now.
 settings-computers-here = On this computer
 settings-computers-create = Create ticket
 settings-computers-ticket =
@@ -1932,6 +1936,12 @@ share-ticket-label = Send this ticket; they choose <b>New profile</b>, then <b>J
 share-leave = Stop syncing
 share-submit = Create ticket
 sync-updated = Updated by another computer; deploy to apply the changes
+# Settings someone sent over sync arrived; Look at them in the profile's
+# issues.
+sync-received-settings = { $count ->
+    [one] Someone sent you settings. Look at them in the profile's notices.
+   *[other] Someone sent you settings, { $count } times. Look at them in the profile's notices.
+}
 sync-synced = Synced
 # $id is the start of this computer's id.
 sync-me = This computer is { $id }
@@ -2554,6 +2564,23 @@ send-count = { $count ->
 }
 send-clear = Send none
 send-copy = Copy as code
+send-submit = Send
+send-to-label = Send to
+# Over sync, to everyone syncing the profile.
+send-to-everyone = Everyone on { $profile }
+# A follower's: to whoever can change the profile, to sync for everyone.
+send-to-owners = Whoever shares { $profile }, as a suggestion
+# Someone who hasn't given a name, by how many computers they have.
+send-to-someone = { $count ->
+    [one] Someone
+   *[other] Someone ({ $count } computers)
+}
+send-to-code = Anyone else: copy as code
+send-nameless = You haven't given your name, so they'll see "Someone". You can give it in Settings → My computers.
+send-sent = { $count ->
+    [one] Sent 1 setting. It reaches them when they're online.
+   *[other] Sent { $count } settings. They reach them when they're online.
+}
 send-copied = { $count ->
     [one] Copied a code for 1 setting. Send it to whoever you like; pasting it into Patchwork takes it.
    *[other] Copied a code for { $count } settings. Send it to whoever you like; pasting it into Patchwork takes them.
@@ -2568,6 +2595,12 @@ take-code =
     .aria-label = Settings code
 take-no-profile = Open the profile to take the settings into, then paste the code again.
 take-from = From { $from }
+take-from-someone = From someone you sync { $profile } with
+take-suggestion = { $from } suggests these for everyone on { $profile }.
+take-suggestion-someone = Someone who follows { $profile } suggests these for everyone on it.
+take-everyone = Keep in sync for everyone
+take-dismiss = Dismiss
+take-dismissed = Put the settings away.
 take-intro = Tick the settings to take into { $profile }.
 # When the sender had another version of the mod.
 take-version = Sent from { $mod } { $theirs }; you have { $here }
@@ -2584,6 +2617,11 @@ take-submit = { $count ->
     [0] Take
     [one] Take 1 setting
    *[other] Take { $count } settings
+}
+take-done-everyone = { $count ->
+    [0] None of the settings were different from the profile's.
+    [one] Synced 1 setting for everyone. Deploy to use it.
+   *[other] Synced { $count } settings for everyone. Deploy to use them.
 }
 take-done = { $count ->
     [0] None of the settings were different from yours.

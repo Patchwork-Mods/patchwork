@@ -868,6 +868,13 @@
 						</span>
 					</div>
 					<p id="computers-state" data-l10n-id="settings-computers-linked" class="muted" hidden>This computer is linked to your others.</p>
+					<!-- What the people this user syncs with see them as. Saved
+					     as it's changed; see sync.js. -->
+					<label class="field" id="my-name-field">
+						<span data-l10n-id="settings-my-name">Your name</span>
+						<input type="text" id="my-name" maxlength="64" autocomplete="nickname" data-label="settings-my-name">
+						<small class="muted" data-l10n-id="settings-my-name-note">Shown to the people you sync profiles with when you send them settings.</small>
+					</label>
 					<div id="computers-peers" class="field" hidden>
 						<span data-l10n-id="settings-computers-others">Your other computers</span>
 						<ul id="computers-peer-list" class="peer-list"></ul>
@@ -1569,11 +1576,18 @@
 					<span data-l10n-id="send-note-label">Note (optional)</span>
 					<textarea id="send-note" rows="2"></textarea>
 				</label>
+				<!-- On a synced profile: who to send them to over sync. -->
+				<div id="send-over-sync" class="field" hidden>
+					<label for="send-to" data-l10n-id="send-to-label">Send to</label>
+					<select id="send-to"></select>
+					<small id="send-nameless" class="muted" data-l10n-id="send-nameless" hidden>You haven't given your name, so they'll see "Someone". You can give it in Settings → My computers.</small>
+				</div>
 				<p id="send-count" class="muted"></p>
 				<div class="row end">
 					<button type="button" id="send-clear" data-l10n-id="send-clear" hidden>Send none</button>
 					<button value="cancel" data-l10n-id="cancel">Cancel</button>
 					<button type="button" id="send-copy" data-l10n-id="send-copy" class="primary">Copy as code</button>
+					<button type="button" id="send-submit" data-l10n-id="send-submit" class="primary" hidden>Send</button>
 				</div>
 			</form>
 		</dialog>
@@ -1593,7 +1607,14 @@
 				<p id="take-intro" class="muted" hidden></p>
 				<div id="take-files" class="sent-files"></div>
 				<p id="take-nothing" class="muted" data-l10n-id="take-nothing" hidden>None of these settings can be taken here.</p>
+				<!-- A follower's suggestion, to someone who can change the
+				     profile: taken for everyone, synced, or as their own. -->
+				<label id="take-everyone" class="row" hidden>
+					<input type="checkbox" id="take-everyone-box">
+					<span data-l10n-id="take-everyone">Keep in sync for everyone</span>
+				</label>
 				<div class="row end">
+					<button type="button" id="take-dismiss" data-l10n-id="take-dismiss" hidden>Dismiss</button>
 					<button value="cancel" data-l10n-id="cancel">Cancel</button>
 					<button type="button" id="take-submit" class="primary" disabled>Take</button>
 				</div>

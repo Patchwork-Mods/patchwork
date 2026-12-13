@@ -5941,7 +5941,7 @@ async fn settings_sent_as_a_code_are_taken_as_the_takers_own() {
     assert!(matches!(state("name"), crate::SentState::Unfit { .. }));
 
     // taken, it's b's person's own; the rest are left
-    assert_eq!(pw.take_sent(&b, &sent).unwrap(), 1);
+    assert_eq!(pw.take_sent(&b, &sent, false).unwrap(), 1);
     let now = values(&b);
     assert_eq!(now["level"], Value::Int(4));
     assert_eq!(now["max"], Value::Int(1));
@@ -5952,11 +5952,104 @@ async fn settings_sent_as_a_code_are_taken_as_the_takers_own() {
         (Some(Value::Int(4)), None)
     );
     // taken again, it's the same already
-    assert_eq!(pw.take_sent(&b, &sent).unwrap(), 0);
+    assert_eq!(pw.take_sent(&b, &sent, false).unwrap(), 0);
 
     // another game's settings aren't taken
     assert!(pw.look_at_sent(&other, &sent).is_err());
-    assert!(pw.take_sent(&other, &sent).is_err());
+    assert!(pw.take_sent(&other, &sent, false).is_err());
+
+    // a suggestion, taken for everyone: synced, pinned to what was sent,
+    // including max, which was synced already
+    let mut suggested = sent.clone();
+    let speed = suggested.files[0].settings.get_mut("speed").unwrap();
+    speed.insert("level".into(), Value::Int(2));
+    speed.insert("max".into(), Value::Int(3));
+    assert_eq!(pw.take_sent(&b, &suggested, true).unwrap(), 2);
+    let view = pw.config_form(&b, &fast, None).unwrap();
+    let synced_now =
+        |id: &str| crate::synced::is_setting_synced(&view.synced, &view.path, "speed", id);
+    assert!(synced_now("level") && synced_now("max"));
+    let now = values(&b);
+    assert_eq!(
+        (now["level"].clone(), now["max"].clone()),
+        (Value::Int(2), Value::Int(3))
+    );
+}
+
+#[tokio::test]
+async fn settings_sent_over_sync_wait_until_done_with() {
+    use crate::fix::Fix;
+    use crate::issue::IssueKind;
+    use crate::options::Value;
+    use crate::sent::{SentFile, SentSettings};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let pw = Patchwork::builder(Paths::rooted(&tmp.path().join("pw")))
+        .source(LocalFiles)
+        .deployer(AsPacked)
+        .open()
+        .unwrap();
+    pw.add_game(new_game("my-game", "as-packed")).unwrap();
+    let p = pw.create_profile("my-game", "a").unwrap();
+    let mut sent = SentSettings::new("my-game");
+    sent.from = Some("Alex".into());
+    sent.add(SentFile {
+        path: "config/fast.toml".parse().unwrap(),
+        from: Some("Fast".into()),
+        version: None,
+        settings: crate::config::Edits::from([(
+            "speed".into(),
+            [("level".to_owned(), Value::Int(4))].into(),
+        )]),
+    });
+    let received = crate::Received {
+        id: uuid::Uuid::new_v4(),
+        suggestion: false,
+        at: jiff::Timestamp::now(),
+        sent: sent.clone(),
+    };
+    assert!(pw.receive_sent(&p, received.clone()).unwrap());
+    // the same one again (the next sync reading it) isn't
+    assert!(!pw.receive_sent(&p, received.clone()).unwrap());
+    // nor another game's
+    let mut other = received.clone();
+    other.id = uuid::Uuid::new_v4();
+    other.sent.game = "other-game".into();
+    assert!(!pw.receive_sent(&p, other).unwrap());
+
+    let issue = pw
+        .issues(&p)
+        .unwrap()
+        .into_iter()
+        .find(|i| matches!(i.kind, IssueKind::SentSettings { .. }))
+        .unwrap();
+    assert_eq!(issue.message, "Alex sent you a setting for Fast");
+    assert_eq!(issue.fix, Some(Fix::LookAtSent { id: received.id }));
+    assert_eq!(
+        issue.other_fixes,
+        vec![Fix::DismissSent { id: received.id }]
+    );
+    assert_eq!(pw.received(&p, received.id).unwrap().sent, sent);
+
+    // dismissed, it's gone, and doesn't come back
+    pw.sent_done(&p, received.id).unwrap();
+    assert!(pw.received_sent(&p).unwrap().is_empty());
+    assert!(!pw.receive_sent(&p, received.clone()).unwrap());
+    assert_eq!(pw.done_sent(&p).unwrap(), vec![received.id]);
+    assert!(pw.received(&p, received.id).is_err());
+    // done with on another computer before it arrived here
+    let later = uuid::Uuid::new_v4();
+    pw.sent_done(&p, later).unwrap();
+    assert!(
+        !pw.receive_sent(
+            &p,
+            crate::Received {
+                id: later,
+                ..received
+            }
+        )
+        .unwrap()
+    );
 }
 
 #[tokio::test]

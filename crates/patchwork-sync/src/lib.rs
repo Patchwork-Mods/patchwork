@@ -83,14 +83,18 @@ use uuid::Uuid;
 pub mod files;
 mod follows;
 pub mod links;
+mod me;
 pub mod moves;
 pub mod names;
 mod personal;
+pub mod sending;
 mod sets;
 
 pub use links::{Connect, Link, PeerLink, Role, Route, connect, set_connect};
+pub use me::{Who, me, set_my_name};
 pub use moves::Removed;
 pub use names::{peer_names, set_peer_name};
+pub use sending::{Person, To, send, waiting};
 
 /// How long a one-off sync waits to hear from other machines.
 pub const SYNC_TIMEOUT: Duration = Duration::from_secs(20);
@@ -106,6 +110,16 @@ const FETCH_TIMEOUT: Duration = Duration::from_secs(120);
 /// How often a running [`Node`] checks synced profiles for changes made by
 /// hand, which [`Patchwork::watch_profiles`] can't see.
 const HAND_EDITS_EVERY: Duration = Duration::from_secs(2);
+
+/// Whether `key`, in a profile's document, is the sync layer's rather than
+/// one of [`patchwork_core::sync`]'s.
+fn sync_layer_key(key: &str) -> bool {
+    key.starts_with(FILE)
+        || key.starts_with(PEER)
+        || key == MOVED
+        || key.starts_with(me::WHO)
+        || key.starts_with(sending::SENT)
+}
 
 /// Marks the devices document (see the [crate docs](crate)), so that
 /// joining can tell it from a profile's.
@@ -230,6 +244,8 @@ pub struct Outcome {
     /// unless this machine was removed, or only follows the profile, in
     /// which case it needs a new ticket.
     pub moved: bool,
+    /// How many lots of settings someone sent arrived (see [`sending`]).
+    pub received_sent: usize,
 }
 
 impl Outcome {
@@ -241,6 +257,7 @@ impl Outcome {
             sent_files: 0,
             warnings: Vec::new(),
             moved: false,
+            received_sent: 0,
         }
     }
 }
@@ -296,6 +313,15 @@ pub struct Node {
     seen: std::sync::Arc<links::Seen>,
     /// Set to stop [`Node::run`].
     stopping: tokio::sync::watch::Sender<bool>,
+    /// Settings sent from other machines, for [`Node::run`] or
+    /// [`Node::sync_once`] to take (see [`sending`]).
+    sent_rx: Mutex<Option<mpsc::UnboundedReceiver<sending::Incoming>>>,
+    /// The settings being sent right now, and to which machine.
+    delivering: Mutex<HashSet<(Uuid, PublicKey)>>,
+    /// Something was added to the outbox.
+    outbox_changed: std::sync::Arc<tokio::sync::Notify>,
+    /// The settings done with that the devices document has, by profile.
+    sent_done_seen: Mutex<HashSet<(Uuid, Uuid)>>,
 }
 
 impl Node {
@@ -336,11 +362,13 @@ impl Node {
             .await
             .context("opening the document store")?;
         let (moves_tx, moves_rx) = mpsc::unbounded_channel();
+        let (sent_tx, sent_rx) = mpsc::unbounded_channel();
         let router = Router::builder(endpoint)
             .accept(iroh_blobs::ALPN, BlobsProtocol::new(&blobs, None))
             .accept(iroh_gossip::ALPN, gossip)
             .accept(iroh_docs::ALPN, docs.clone())
             .accept(moves::ALPN, moves::Handler::new(moves_tx))
+            .accept(sending::ALPN, sending::Handler::new(sent_tx))
             .spawn();
         let author = docs.author_default().await?;
         let downloader = blobs.downloader(router.endpoint());
@@ -363,6 +391,10 @@ impl Node {
             neighbours: Default::default(),
             seen: std::sync::Arc::new(links::Seen::load(dir)),
             stopping: tokio::sync::watch::channel(false).0,
+            sent_rx: Mutex::new(Some(sent_rx)),
+            delivering: Mutex::default(),
+            outbox_changed: Default::default(),
+            sent_done_seen: Mutex::default(),
         })
     }
 
@@ -745,6 +777,7 @@ impl Node {
     /// personal layers in step, returning what that did for each profile
     /// it did anything for.
     async fn sync_devices(&self, pw: &Patchwork, doc: &Doc) -> Result<Vec<Outcome>> {
+        self.sync_person(doc).await?;
         let entries = self.read_entries(doc).await?;
         let keys = self.keys(doc).await?;
         let synced = self.synced()?;
@@ -782,6 +815,7 @@ impl Node {
                 .await?;
         }
         self.sync_follows(pw, doc).await?;
+        self.sync_sent_done(pw, doc).await?;
         // first, so the sets included personally are here
         let mut outcomes = self.sync_sets(pw, doc).await?;
         outcomes.extend(self.sync_personal(pw, doc).await?);
@@ -836,6 +870,8 @@ impl Node {
         }
         // others were told while this was syncing
         outcomes.append(&mut self.take_moves(pw).await);
+        outcomes.append(&mut self.take_all_incoming_sent(pw).await);
+        self.deliver_now().await?;
         for synced in self.synced()? {
             if !synced.to_tell.is_empty() {
                 self.tell_now(&synced).await?;
@@ -865,6 +901,14 @@ impl Node {
         let mut hand_edits = tokio::time::interval(HAND_EDITS_EVERY);
         let mut tell_moves = tokio::time::interval(moves::TELL_EVERY);
         let mut telling = FuturesUnordered::new();
+        let mut sent_rx = self
+            .sent_rx
+            .lock()
+            .unwrap()
+            .take()
+            .ok_or_else(|| anyhow!("the node is already running"))?;
+        let mut delivering = FuturesUnordered::new();
+        let outbox_changed = self.outbox_changed.clone();
         if let Some(doc) = self.devices_doc().await? {
             self.announce(&doc).await?;
             self.watch(Watched::Devices, &doc).await?;
@@ -901,7 +945,30 @@ impl Node {
                     }
                     continue;
                 }
+                Some(incoming) = sent_rx.recv() => {
+                    if let Some(outcome) = self.take_incoming_sent(pw, incoming).await {
+                        on_sync(outcome);
+                    }
+                    continue;
+                }
+                () = outbox_changed.notified() => {
+                    match self.deliveries().await {
+                        Ok(sends) => delivering.extend(sends),
+                        Err(e) => on_sync(Err(e)),
+                    }
+                    continue;
+                }
+                Some(delivered) = delivering.next(), if !delivering.is_empty() => {
+                    if let Err(e) = self.delivered(delivered) {
+                        on_sync(Err(e));
+                    }
+                    continue;
+                }
                 _ = tell_moves.tick() => {
+                    match self.deliveries().await {
+                        Ok(sends) => delivering.extend(sends),
+                        Err(e) => on_sync(Err(e)),
+                    }
                     match self.synced() {
                         Ok(synced) => {
                             for synced in synced.iter().filter(|s| !s.to_tell.is_empty()) {
@@ -943,6 +1010,13 @@ impl Node {
                             Ok(outcomes) => outcomes.into_iter().for_each(|o| on_sync(Ok(o))),
                             Err(e) => on_sync(Err(e)),
                         }
+                    }
+                    if self.devices_linked().unwrap_or(false)
+                        && self.sent_done_changed(pw)
+                        && let Some(doc) = self.devices_doc().await?
+                        && let Err(e) = self.sync_sent_done(pw, &doc).await
+                    {
+                        on_sync(Err(e));
                     }
                     if self.devices_linked().unwrap_or(false)
                         && self.personal_changed(pw)
@@ -1134,6 +1208,7 @@ impl Node {
         };
         let received_files =
             files::receive(self, pw, doc, &profile, &shared, &mut warnings).await?;
+        let received_sent = self.receive_posted(pw, doc, &profile).await?;
         match pw.download_locked(&profile).await {
             Ok(()) => {}
             Err(Error::NeedsDownload(pending)) => {
@@ -1154,6 +1229,7 @@ impl Node {
             sent_files,
             warnings,
             moved: false,
+            received_sent,
         })
     }
 
@@ -1175,7 +1251,7 @@ impl Node {
             let Some(key) = entry_key(entry.key()) else {
                 continue;
             };
-            if key.starts_with(FILE) || key.starts_with(PEER) || key == MOVED {
+            if sync_layer_key(key) {
                 continue;
             }
             match self.blobs.get_bytes(entry.content_hash()).await {
@@ -1219,10 +1295,11 @@ impl Node {
     /// [`Node::read_entries`] would read, but whose content isn't in
     /// `entries`, which it read.
     async fn still_arriving(&self, doc: &Doc, entries: &Entries) -> Result<bool> {
-        Ok(self.keys(doc).await?.iter().any(|key| {
-            !(key.starts_with(FILE) || key.starts_with(PEER) || key == MOVED)
-                && !entries.contains_key(key)
-        }))
+        Ok(self
+            .keys(doc)
+            .await?
+            .iter()
+            .any(|key| !sync_layer_key(key) && !entries.contains_key(key)))
     }
 
     /// Every key in `doc`, including ones whose content hasn't arrived.
@@ -1302,18 +1379,27 @@ impl Node {
     /// again when that changes.
     async fn announce(&self, doc: &Doc) -> Result<()> {
         let addr = self.router.endpoint().addr();
-        let key = format!("{PEER}{}", addr.id);
-        let value = serde_json::to_vec(&addr)?;
-        if let Some(entry) = doc.get_one(Query::key_exact(doc_key(&key))).await?
-            && self
-                .blobs
-                .get_bytes(entry.content_hash())
-                .await
-                .is_ok_and(|v| *v == value)
-        {
-            return Ok(());
+        let mut changes = vec![
+            (format!("{PEER}{}", addr.id), serde_json::to_vec(&addr)?),
+            (
+                format!("{}{}", me::WHO, addr.id),
+                serde_json::to_vec(&self.me()?)?,
+            ),
+        ];
+        let mut unchanged = Vec::new();
+        for (key, value) in &changes {
+            unchanged.push(match doc.get_one(Query::key_exact(doc_key(key))).await? {
+                Some(entry) => self
+                    .blobs
+                    .get_bytes(entry.content_hash())
+                    .await
+                    .is_ok_and(|v| *v == *value),
+                None => false,
+            });
         }
-        self.write(doc, vec![(key, value)]).await
+        let mut unchanged = unchanged.into_iter();
+        changes.retain(|_| !unchanged.next().unwrap_or(false));
+        self.write(doc, changes).await
     }
 
     /// Passes on `doc`'s events for [`Node::run`], once.

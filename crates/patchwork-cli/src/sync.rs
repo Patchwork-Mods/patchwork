@@ -84,6 +84,14 @@ pub(crate) enum SyncCommand {
     /// Give another computer a name to know it by here (see `peers`), or
     /// forget its name if none is given. Names aren't synced.
     Name { id: String, name: Vec<String> },
+    /// Show or set the name you go by, which the people you sync profiles
+    /// with see on settings you send them (see `settings --send-to`), or
+    /// go by none with `--clear`.
+    Me {
+        name: Vec<String>,
+        #[arg(long, conflicts_with = "name")]
+        clear: bool,
+    },
     /// Stop the computers with these ids (see `peers`) syncing the profile
     /// with anyone else. Everyone else moves to a new document, which
     /// they're told about when they're next online; whoever follows the
@@ -119,6 +127,23 @@ pub(crate) async fn run(
             println!("forgot the name of {id}");
         } else {
             println!("{id} is now called {}", name.trim());
+        }
+        return Ok(());
+    }
+    if let Some(SyncCommand::Me { name, clear }) = &command {
+        let dir = pw.paths().sync();
+        let name = name.join(" ");
+        if name.trim().is_empty() && !clear {
+            match patchwork_sync::me(&dir)?.name {
+                Some(name) => println!("{name}"),
+                None => println!("you haven't given a name; others see \"someone\""),
+            }
+            return Ok(());
+        }
+        patchwork_sync::set_my_name(&dir, &name)?;
+        match name.trim() {
+            "" => println!("you go by no name now"),
+            name => println!("you go by {name} now"),
         }
         return Ok(());
     }
@@ -325,7 +350,10 @@ async fn sync_with(
         }
         SyncCommand::Run => run_sync(pw, node).await?,
         SyncCommand::Id => println!("{}", node.id()),
-        SyncCommand::ResetId | SyncCommand::Name { .. } | SyncCommand::Connect { .. } => {
+        SyncCommand::ResetId
+        | SyncCommand::Name { .. }
+        | SyncCommand::Me { .. }
+        | SyncCommand::Connect { .. } => {
             unreachable!("handled by `sync`")
         }
     }

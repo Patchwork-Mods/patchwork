@@ -97,6 +97,10 @@ fix-share-in-game = Change for everyone
 fix-share-in-game-doing = Changing the synced settings for everyone…
 fix-put-back = Use the profile's
 fix-put-back-doing = Putting the profile's settings back…
+fix-look-at-sent = Look
+fix-look-at-sent-doing = Opening the settings sent…
+fix-dismiss-sent = Dismiss
+fix-dismiss-sent-doing = Putting the settings away…
 
 ## Issues: problems with a profile, shown in its warnings (issue.rs and
 ## where they're found). Names of mods and the like are in `backticks`.
@@ -115,6 +119,24 @@ issue-synced-in-game = { $count ->
 issue-synced-in-game-followed = { $count ->
     [one] { $names } was changed in game, but it's synced, so it goes back to the profile's value when it's next deployed
    *[other] { $names } were changed in game, but they're synced, so they go back to the profile's values when it's next deployed
+}
+# $from is who sent them, as they call themselves; $mods names the mods
+# they're for, like "Sodium and Iris"
+issue-sent-settings = { $count ->
+    [one] { $from } sent you a setting for { $mods }
+   *[other] { $from } sent you { $count } settings for { $mods }
+}
+issue-sent-settings-someone = { $count ->
+    [one] Someone sent you a setting for { $mods }
+   *[other] Someone sent you { $count } settings for { $mods }
+}
+issue-sent-suggestion = { $count ->
+    [one] { $from } suggests a setting for { $mods } for everyone
+   *[other] { $from } suggests { $count } settings for { $mods } for everyone
+}
+issue-sent-suggestion-someone = { $count ->
+    [one] Someone suggests a setting for { $mods } for everyone
+   *[other] Someone suggests { $count } settings for { $mods } for everyone
 }
 issue-incompatible-mod = `{ $name }` says it doesn't work with `{ $with }`; the game may crash or misbehave with both
 issue-incompatible-mod-version = `{ $name }` says it doesn't work with `{ $with }` { $version }; the game may crash or misbehave with both
@@ -367,6 +389,8 @@ keep-updated = { $profile } is up to date
 keep-updated-detail = Updated { $names } and deployed it.
 # after a sentence saying what's wrong, $why, which has no full stop
 open-to-fix = { $why }. Open Patchwork to fix it.
+# $why is what was sent, like "Alex sent you 4 settings for Sodium"
+open-to-look = { $why }. Open Patchwork to look at them.
 
 ## The background daemon's tasks, as settings (patchwork-daemon), and
 ## what they say they did.
@@ -389,6 +413,7 @@ updates-out-detail = It can be updated in { $profiles }.
 updates-out-many = { $count } mods you follow have updates
 updates-out-many-detail = { $names }.
 needs-attention = { $profile } needs attention
+sent-notify-title = Settings for { $profile }
 sync-moved = { $profile }: moved to a new document this computer hasn't been told about
 sync-added = { $profile }: added
 sync-updated = { $profile }: updated
@@ -1049,4 +1074,6 @@ sent-bad-code = that isn't a settings code, or not all of it was copied
 # $found and $supported are format numbers
 sent-newer = these settings were sent from a newer version of patchwork (format { $found }, and this version reads up to { $supported }); update patchwork to take them
 sent-newer-detail = These settings were sent from a newer version of Patchwork than this one. Update Patchwork to take them.
+sent-not-received = no settings sent were received as { $id }
+sent-take-followed = you follow { $profile }, so only whoever shares it can sync settings for everyone
 sent-other-game = these settings are for { $game }, not { $profile }'s game

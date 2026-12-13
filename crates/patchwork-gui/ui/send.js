@@ -7,17 +7,23 @@
 // same profile. A mod's menu has Send my settings, which sends every
 // setting of the mod's the user has changed (my_settings). Either opens
 // #send-dialog, where each can be unticked, then Copy as code puts a
-// `pw-settings:` code on the clipboard.
+// `pw-settings:` code on the clipboard. On a synced profile they can also
+// go over sync (patchwork_sync's sending.rs): to everyone on it, to one
+// person who can change it, or, from a follower, to whoever shares it as a
+// suggestion for everyone.
 //
 // Taking: pasting a code anywhere in the window, or the Config tab's
 // Settings from a code, opens #take-dialog on the open profile, which shows
 // each setting beside what the user has, ticked where it can be taken.
 // Taking them is one change to undo (take_sent in undo.js), and makes them
-// the user's own, as if they'd changed them themselves.
+// the user's own, as if they'd changed them themselves. Settings that came
+// over sync are an issue on the profile (core's inbox.rs) whose Look opens
+// the same dialog (the lookAtSent window fix), with Dismiss, and for a
+// suggestion, Keep in sync for everyone.
 
 import { $, copyString, h } from "./dom.js";
-import { errorText, invoke, run, state, status } from "./state.js";
-import { showProfile } from "./profile.js";
+import { errorText, invoke, run, state, status, windowFixes } from "./state.js";
+import { openProfile, showProfile } from "./profile.js";
 import { shown } from "./form.js";
 import { t } from "./i18n.js";
 
@@ -144,6 +150,7 @@ async function openSend(files, fromTray) {
   sending = { id, fromTray, view };
   $("#send-note").value = "";
   $("#send-clear").hidden = !fromTray;
+  await fillSendTo(id);
   $("#send-files").replaceChildren(
     ...view.files.map((file, i) =>
       h(
@@ -166,11 +173,70 @@ async function openSend(files, fromTray) {
   $("#send-dialog").showModal();
 }
 
+/** Fills in who settings from profile `id` can go to over sync, if it's
+ * synced: everyone on it and each person who can change it, or for a
+ * follower, whoever shares it. Anyone else gets a code. */
+async function fillSendTo(id) {
+  const synced = await invoke("sync_status", { id }).catch(() => null);
+  const select = $("#send-to");
+  const profile = state.profile?.label ?? "";
+  const options = [];
+  if (synced?.writable) {
+    options.push(h("option", { value: "everyone" }, t("send-to-everyone", { profile })));
+    const people = await invoke("sync_people", { id }).catch(() => []);
+    for (const p of people) {
+      const name = p.name ?? t("send-to-someone", { count: p.machines.length });
+      options.push(h("option", { value: `person:${p.person}` }, name));
+    }
+  } else if (synced) {
+    options.push(h("option", { value: "owners" }, t("send-to-owners", { profile })));
+  }
+  if (options.length) options.push(h("option", { value: "code" }, t("send-to-code")));
+  select.replaceChildren(...options);
+  $("#send-over-sync").hidden = !options.length;
+  const me = options.length ? await invoke("sync_me").catch(() => null) : null;
+  $("#send-nameless").hidden = !me || Boolean(me.name);
+  renderSend();
+}
+
+/** Who #send-to picks, as patchwork_sync's `To`, or null for a code. */
+function sendTo() {
+  const value = $("#send-over-sync").hidden ? "code" : $("#send-to").value;
+  if (value === "everyone") return { kind: "everyone" };
+  if (value === "owners") return { kind: "owners" };
+  if (value.startsWith("person:")) return { kind: "person", person: value.slice("person:".length) };
+  return null;
+}
+
 function renderSend() {
   const n = $("#send-files").querySelectorAll("input:checked").length;
+  const overSync = sendTo() !== null;
+  $("#send-copy").hidden = overSync;
+  $("#send-submit").hidden = !overSync;
   $("#send-copy").disabled = n === 0;
+  $("#send-submit").disabled = n === 0;
   $("#send-count").textContent = t("send-count", { count: n });
 }
+
+$("#send-to").addEventListener("change", renderSend);
+
+$("#send-submit").addEventListener("click", async () => {
+  const cur = sending;
+  const to = sendTo();
+  if (!cur || !to) return;
+  const files = ticked($("#send-files"), cur.view);
+  const note = $("#send-note").value.trim() || null;
+  $("#send-submit").disabled = true;
+  try {
+    await run("sync_send_settings", { id: cur.id, files, note, to });
+  } catch {
+    renderSend();
+    return;
+  }
+  $("#send-dialog").close();
+  if (cur.fromTray) clearTray();
+  status(t("send-sent", { count: count(files) }));
+});
 
 $("#send-copy").addEventListener("click", async () => {
   const cur = sending;
@@ -210,7 +276,7 @@ export async function openTake(text = "") {
     status(t("take-no-profile"), true);
     return;
   }
-  taking = { id: state.profile.id, sent: null, view: null };
+  taking = { id: state.profile.id, label: state.profile.label, sent: null, view: null };
   $("#take-code").value = text;
   $("#take-paste").hidden = text.includes(PREFIX);
   showTaking(null);
@@ -218,6 +284,36 @@ export async function openTake(text = "") {
   if (text.includes(PREFIX)) await readCode(text);
   else $("#take-code").focus();
 }
+
+/** Opens #take-dialog on the settings received over sync as `received`
+ * for profile `id`. */
+async function openReceived(id, received) {
+  const label = state.profile?.id === id ? state.profile.label : "";
+  const r = await run("received_sent", { id, received });
+  const view = await run("look_at_sent", { id, sent: r.sent });
+  const synced = await invoke("sync_status", { id }).catch(() => null);
+  taking = {
+    id,
+    label,
+    sent: r.sent,
+    view,
+    received: r.id,
+    suggestion: r.suggestion,
+    // a suggestion, to someone who can change the profile
+    everyone: r.suggestion && Boolean(synced?.writable),
+  };
+  $("#take-code").value = "";
+  $("#take-paste").hidden = true;
+  $("#take-everyone-box").checked = taking.everyone;
+  showTaking(view);
+  if (!$("#take-dialog").open) $("#take-dialog").showModal();
+}
+
+// An issue's Look, for settings that came over sync (see core's inbox.rs).
+windowFixes.lookAtSent = async (fix, id) => {
+  await openReceived(id, fix.id);
+  return false;
+};
 
 /** Reads the code in `text` and shows what it'd change. */
 async function readCode(text) {
@@ -239,8 +335,21 @@ async function readCode(text) {
   showTaking(view);
 }
 
+/** Whether `s` (a SentSettingView) can be taken: one that's new, or, taken
+ * for everyone, one that's synced with another value. */
+function canTake(s) {
+  if (s.state.type === "new") return true;
+  return (
+    s.state.type === "synced" &&
+    Boolean(taking?.everyone && $("#take-everyone-box").checked) &&
+    s.field != null &&
+    JSON.stringify(s.field.value) !== JSON.stringify(s.value)
+  );
+}
+
 /** The note on a setting that can't be taken, and why. */
 function leftOut(s) {
+  if (canTake(s)) return null;
   switch (s.state.type) {
     case "same":
       return t("take-same");
@@ -260,14 +369,24 @@ function leftOut(s) {
 function showTaking(view, error = null) {
   $("#take-error").hidden = !error;
   $("#take-error").textContent = error ?? "";
-  $("#take-from").hidden = !view?.from;
-  $("#take-from").textContent = view?.from ? t("take-from", { from: view.from }) : "";
+  const profile = taking?.label ?? "";
+  const from = view?.from;
+  let fromText = "";
+  if (view && taking?.suggestion) {
+    fromText = from ? t("take-suggestion", { from, profile }) : t("take-suggestion-someone", { profile });
+  } else if (from) {
+    fromText = t("take-from", { from });
+  } else if (view && taking?.received) {
+    fromText = t("take-from-someone", { profile });
+  }
+  $("#take-from").hidden = !fromText;
+  $("#take-from").textContent = fromText;
+  $("#take-everyone").hidden = !view || !taking?.everyone;
+  $("#take-dismiss").hidden = !view || !taking?.received;
   $("#take-note").hidden = !view?.note;
   $("#take-note").textContent = view?.note ?? "";
   $("#take-intro").hidden = !view;
-  $("#take-intro").textContent = view
-    ? t("take-intro", { profile: state.profile?.label ?? "" })
-    : "";
+  $("#take-intro").textContent = view ? t("take-intro", { profile }) : "";
   $("#take-files").replaceChildren(
     ...(view?.files ?? []).map((file, i) => {
       const version =
@@ -280,7 +399,7 @@ function showTaking(view, error = null) {
         fileHeading(file, version),
         file.missing && h("p", { class: "muted" }, t("take-missing-file")),
         ...file.settings.map((s, j) => {
-          const can = s.state.type === "new";
+          const can = canTake(s);
           const note = leftOut(s);
           return h(
             "label",
@@ -312,7 +431,7 @@ function showTaking(view, error = null) {
 function renderTake() {
   const n = $("#take-files").querySelectorAll("input:checked:not(:disabled)").length;
   const settings = taking?.view?.files.flatMap((f) => f.settings) ?? [];
-  const any = settings.some((s) => s.state.type === "new");
+  const any = settings.some(canTake);
   $("#take-submit").disabled = n === 0;
   $("#take-submit").textContent = t("take-submit", { count: n });
   $("#take-nothing").hidden = !taking?.view || any;
@@ -328,15 +447,39 @@ $("#take-submit").addEventListener("click", async () => {
   const cur = taking;
   if (!cur?.view) return;
   const files = ticked($("#take-files"), cur.view, cur.sent);
+  const everyone = Boolean(cur.everyone && $("#take-everyone-box").checked);
   $("#take-submit").disabled = true;
   try {
-    const taken = await run("take_sent", { id: cur.id, sent: { ...cur.sent, files } });
+    const taken = await run("take_sent", {
+      id: cur.id,
+      sent: { ...cur.sent, files },
+      received: cur.received ?? null,
+      everyone,
+    });
     $("#take-dialog").close();
     if (state.profile?.id === cur.id) showProfile(taken.profile);
-    status(t("take-done", { count: taken.count }));
+    status(t(everyone ? "take-done-everyone" : "take-done", { count: taken.count }));
   } catch {
     renderTake();
   }
+});
+
+// Taken for everyone, settings synced with another value can be taken too.
+$("#take-everyone-box").addEventListener("change", () => {
+  if (taking?.view) showTaking(taking.view);
+});
+
+$("#take-dismiss").addEventListener("click", async () => {
+  const cur = taking;
+  if (!cur?.received) return;
+  try {
+    await run("apply_fix", { id: cur.id, fix: { type: "dismissSent", id: cur.received } });
+  } catch {
+    return;
+  }
+  $("#take-dialog").close();
+  if (state.profile?.id === cur.id) await openProfile(cur.id).catch(() => {});
+  status(t("take-dismissed"));
 });
 
 $("#take-dialog").addEventListener("close", () => {

@@ -303,6 +303,13 @@ pub enum Fix {
     /// With `deploy`, frontends deploy the profile once it's applied;
     /// without, what it was for is a deploy, which does it.
     PutBack { deploy: bool },
+    /// Look at settings someone sent over sync, received as `id`, and take
+    /// the ones wanted; see
+    /// [`Patchwork::received_sent`](crate::Patchwork::received_sent).
+    LookAtSent { id: uuid::Uuid },
+    /// Put away settings someone sent over sync, received as `id`, without
+    /// taking any; see [`Patchwork::sent_done`](crate::Patchwork::sent_done).
+    DismissSent { id: uuid::Uuid },
 }
 
 impl Fix {
@@ -351,6 +358,8 @@ impl Fix {
             Fix::GoWithout { left_out, .. } => tr!("fix-go-without", count = left_out.len()),
             Fix::ShareInGame => tr!("fix-share-in-game"),
             Fix::PutBack { .. } => tr!("fix-put-back"),
+            Fix::LookAtSent { .. } => tr!("fix-look-at-sent"),
+            Fix::DismissSent { .. } => tr!("fix-dismiss-sent"),
         }
     }
 
@@ -399,6 +408,8 @@ impl Fix {
             Fix::GoWithout { mods, .. } => tr!("fix-go-without-doing", mods = and_list(mods)),
             Fix::ShareInGame => tr!("fix-share-in-game-doing"),
             Fix::PutBack { .. } => tr!("fix-put-back-doing"),
+            Fix::LookAtSent { .. } => tr!("fix-look-at-sent-doing"),
+            Fix::DismissSent { .. } => tr!("fix-dismiss-sent-doing"),
         }
     }
 
@@ -493,6 +504,8 @@ impl Fix {
                 .join(" && "),
             Fix::ShareInGame => on("settings --share-in-game".to_owned()),
             Fix::PutBack { .. } => on("deploy --put-back".to_owned()),
+            Fix::LookAtSent { id } => on(format!("settings --take-sent {id} --dry-run")),
+            Fix::DismissSent { id } => on(format!("settings --dismiss-sent {id}")),
             Fix::KeepInBackground {
                 install,
                 turn_on,

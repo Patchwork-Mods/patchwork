@@ -301,14 +301,41 @@ impl Patchwork {
     /// [`SentState::New`]) into `profile` as its own, as if they'd been
     /// changed in its options dialog: on a synced profile, the person's
     /// own. Returns how many were taken.
-    pub fn take_sent(&self, profile: &ProfileRef, sent: &SentSettings) -> Result<usize> {
+    ///
+    /// With `everyone` (a follower's suggestion, taken by someone who can
+    /// change the profile), they're synced for everyone instead, pinned to
+    /// what was sent, and so are those that were synced already, with
+    /// another value.
+    pub fn take_sent(
+        &self,
+        profile: &ProfileRef,
+        sent: &SentSettings,
+        everyone: bool,
+    ) -> Result<usize> {
+        let everyone = everyone && self.is_synced(profile);
+        if everyone && self.is_followed(profile)? {
+            let loaded = self.load_profile(profile)?;
+            return Err(Error::invalid(tr!(
+                "sent-take-followed",
+                profile = loaded.label()
+            )));
+        }
         let view = self.look_at_sent(profile, sent)?;
         let mut taken = 0;
         for file in view.files.iter().filter(|f| !f.missing) {
             let new: Vec<_> = file
                 .settings
                 .iter()
-                .filter(|s| s.state == SentState::New)
+                .filter(|s| match &s.state {
+                    SentState::New => true,
+                    SentState::Synced => {
+                        everyone
+                            && s.field
+                                .as_ref()
+                                .is_some_and(|f| f.check(&s.value).is_ok_and(|v| v != f.value))
+                    }
+                    _ => false,
+                })
                 .collect();
             if new.is_empty() {
                 continue;
@@ -326,6 +353,17 @@ impl Patchwork {
                 }
             }
             self.set_config(profile, &file.path, Some(&answers), None)?;
+            // the person's own now, so syncing pins them as they are
+            if everyone {
+                for s in new.iter().filter(|s| s.state == SentState::New) {
+                    self.sync_settings(
+                        profile,
+                        &file.path,
+                        &Spot::setting(s.group.clone(), s.setting.clone()),
+                        true,
+                    )?;
+                }
+            }
             taken += new.len();
         }
         Ok(taken)

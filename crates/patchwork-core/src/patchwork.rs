@@ -2789,6 +2789,7 @@ impl Patchwork {
         }
         issues.extend(self.changed_folder_issues(profile, &loaded)?);
         issues.extend(self.keep_issues(profile)?);
+        issues.extend(self.inbox_issues(profile)?);
         {
             let registry = self.registry();
             let def = &registry.game(&loaded.game)?.value;
@@ -4995,8 +4996,8 @@ pub use capture::{Captured, ToolRan};
 pub use checkpoint::{Checkpoint, Edit};
 pub use cleanup::StoreCleanup;
 pub use config::{
-    ConfigFileInfo, ConfigSet, ConfigView, SaveTo, SentFileView, SentSettingView, SentState,
-    SentView, SharedSetting,
+    ConfigFileInfo, ConfigSet, ConfigView, Received, SaveTo, SentFileView, SentSettingView,
+    SentState, SentView, SharedSetting,
 };
 pub use copying::Copied;
 pub use history::{Change, HISTORY_LIMIT, HistoryEntry};

@@ -44,6 +44,9 @@ pub struct Issue {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Severity {
+    /// Something to look at when there's time, which changes nothing about
+    /// deploying, like settings someone sent.
+    Notice,
     /// Deploying still works, but something might not.
     Warning,
     /// Deploying won't work until it's dealt with.
@@ -157,6 +160,16 @@ pub enum IssueKind {
     ///
     /// [`Patchwork::changed_in_game`]: crate::Patchwork::changed_in_game
     SyncedInGame { count: usize },
+    /// Someone sent `count` settings over sync (see
+    /// [`Patchwork::received_sent`]), received as `id`; `suggestion` if
+    /// it's a follower suggesting them for everyone.
+    ///
+    /// [`Patchwork::received_sent`]: crate::Patchwork::received_sent
+    SentSettings {
+        id: uuid::Uuid,
+        count: usize,
+        suggestion: bool,
+    },
     /// What an extension's [`Check`](crate::check::Check) found.
     Check {
         /// The check's id, `<extension>.<check>`.

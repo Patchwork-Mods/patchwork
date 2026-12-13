@@ -38,6 +38,7 @@ clap.workspace = true
 jiff.workspace = true
 tokio = { workspace = true, features = ["signal"] }
 toml.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 patchwork-core = { workspace = true, features = ["testing"] }
