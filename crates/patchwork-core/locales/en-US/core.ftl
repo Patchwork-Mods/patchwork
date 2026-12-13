@@ -47,6 +47,14 @@ fix-migrate = Update mods for it
 fix-migrate-doing = Updating mods for the new version of the game…
 fix-set-game-path = Use this folder
 fix-choose-game-path = Choose folder…
+fix-make-prefix = Make one for this game
+fix-make-prefix-there = Make a new prefix there
+# $game is the game's name
+fix-make-prefix-doing = Making a Wine prefix for { $game }…
+# $path is a folder, like ~/.wine
+fix-set-prefix = Use { $path }
+fix-choose-prefix = Choose a prefix…
+fix-set-prefix-doing = Setting the game's Wine prefix…
 # $name is what's installed, like Everest (a name, so not translated), and
 # $version the version a profile picked for it, or "none" for its newest
 fix-set-up-game = { $version ->
@@ -869,8 +877,22 @@ steam-once-detail = { $named ->
 
 run-no-exe = patchwork doesn't know which file starts { $game }; its definition needs `exe` in `[launch.{ $option }]` or `[detect]`
 run-not-windows = { $runner } is for running Windows programs on other systems, which { $path } isn't
-run-needs-prefix-not-steam = { $game } is a Windows game that isn't from Steam, so patchwork needs to know which Wine prefix it runs in: `patchwork game set { $id } prefix <path>`
-run-needs-prefix = patchwork needs to know which Wine prefix { $game } runs in: `patchwork game set { $id } prefix <path>`
+run-needs-prefix-not-steam = { $game } is a Windows game that isn't from Steam, so it needs a Wine prefix to run in
+run-needs-prefix = patchwork doesn't know which Wine prefix { $game } runs in
+
+## A Windows game with no Wine prefix (launch.rs, patchwork.rs). $game is its name.
+
+prefix-needed-title = { $game } needs a Wine prefix
+prefix-needed-detail = A Windows game runs on Linux inside a Wine prefix: a folder Wine makes look like a Windows drive, where the game also keeps its settings and saves. patchwork can make one just for { $game }, or use one you already have.
+# $program is the Wine program, like `wine`
+prefix-no-wine = patchwork couldn't find { $program }, which it needs to make a Wine prefix
+# $output is the last lines Wine printed
+prefix-failed = Wine couldn't make a prefix in { $path }:
+    { $output }
+prefix-missing = { $path } doesn't exist
+prefix-missing-title = There's no Wine prefix there yet
+prefix-missing-detail = { $path } doesn't exist. patchwork can have Wine make a new prefix there for { $game }.
+prefix-not-made = Wine finished, but { $path } doesn't look like a Wine prefix (it has no `drive_c/users`)
 run-not-steam = { $game } wasn't installed by Steam
 run-steam-custom = Steam can only start a game's usual exe, without changing its environment
 # $dlls is a list of files

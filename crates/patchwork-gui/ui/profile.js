@@ -665,6 +665,16 @@ windowFixes.chooseGamePath = async (fix) => {
   return true;
 };
 
+// A blocker's Choose a prefix… (see state.js): asks which Wine prefix the
+// game runs in, and uses that. One that isn't there yet comes back as a
+// blocker offering to make it.
+windowFixes.choosePrefix = async (fix) => {
+  const path = await window.__TAURI__.dialog.open({ directory: true, multiple: false });
+  if (!path) return false;
+  await invokeResolving("apply_fix", { fix: { type: "setPrefix", game: fix.game, path } });
+  return true;
+};
+
 $("#game-path").addEventListener("submit", async (e) => {
   e.preventDefault();
   const path = new FormData(e.target).get("path");

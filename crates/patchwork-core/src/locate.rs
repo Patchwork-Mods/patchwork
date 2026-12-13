@@ -310,6 +310,12 @@ pub fn steam_app_path(client: &Path, app: u32) -> Option<PathBuf> {
         .map(|a| a.path)
 }
 
+/// Whether `install` is a game folder in a Steam library, where Proton
+/// makes the game's Wine prefix (see [`proton_prefix`]).
+pub fn in_steam_library(install: &Path) -> bool {
+    steamapps_of(install).is_some()
+}
+
 /// The `steamapps` folder `install` is in, if it's laid out like a game
 /// folder in a Steam library: `steamapps/common/<game>`.
 fn steamapps_of(install: &Path) -> Option<&Path> {

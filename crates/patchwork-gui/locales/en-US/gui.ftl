@@ -1600,6 +1600,8 @@ game-settings-roots = Other folders
 game-settings-prefix = Wine prefix
     .title = Where a Windows game keeps its files when it runs through Proton or Wine
 game-settings-open-prefix = Open
+game-settings-make-prefix = Make one
+    .title = Have Wine make a new prefix just for this game
     .title = Open the Wine prefix
 game-settings-theme = Theme
 game-settings-accounts-hint = Accounts for sources like Nexus Mods are in <button data-l10n-name="settings">Settings</button>.
@@ -1620,6 +1622,7 @@ game-settings-dll-overrides-note = Which copy of each DLL Wine loads, as WINEDLL
 game-settings-root-for = for { $kinds }
 game-settings-found = Found automatically: { $path }
 game-settings-not-found = Not found
+game-settings-making-prefix = Making a Wine prefix… Wine may show a window of its own while it sets up.
 game-settings-root-found =
     { $prefix ->
         [yes] Found in the Wine prefix: { $path }

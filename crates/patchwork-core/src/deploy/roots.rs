@@ -10,6 +10,7 @@ use std::str::FromStr;
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use serde::{Deserialize, Serialize};
 
+use crate::fix::Blocker;
 use crate::game::{FilePattern, Folder, RootDef, RootDefs, RootPath};
 use crate::i18n::and_list;
 use crate::relpath::RelPath;
@@ -335,6 +336,9 @@ pub struct ResolvedRoots {
     game: PathBuf,
     prefix: Option<PathBuf>,
     others: BTreeMap<RootId, ResolvedRoot>,
+    /// What to do about there being no Wine prefix, when the game needs
+    /// one and roots in it couldn't be found because of that.
+    no_prefix: Option<Box<Blocker>>,
 }
 
 impl ResolvedRoots {
@@ -356,7 +360,23 @@ impl ResolvedRoots {
             game: setup.game.to_owned(),
             prefix: setup.prefix.map(Path::to_owned),
             others,
+            no_prefix: None,
         }
+    }
+
+    /// Says to put a file in a root that's in the game's Wine prefix, which
+    /// it hasn't got, is blocked by `blocker`.
+    pub fn when_no_prefix(mut self, blocker: Option<Blocker>) -> Self {
+        self.no_prefix = blocker.map(Box::new);
+        self
+    }
+
+    /// What's in the way of putting a file at `dest`, if that's that the
+    /// game has no Wine prefix for it to go in.
+    pub(crate) fn no_prefix_for(&self, dest: &Dest) -> Option<&Blocker> {
+        let root = self.others.get(&dest.root)?;
+        let lost = root.origin == RootOrigin::Prefix && root.path.is_err() && self.prefix.is_none();
+        self.no_prefix.as_deref().filter(|_| lost)
     }
 
     /// Just the game's own folder.
@@ -365,6 +385,7 @@ impl ResolvedRoots {
             game: path.to_owned(),
             prefix: None,
             others: BTreeMap::new(),
+            no_prefix: None,
         }
     }
 

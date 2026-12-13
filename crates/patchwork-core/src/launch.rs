@@ -26,7 +26,7 @@ use serde::Serialize;
 
 use crate::deploy::{DeployState, Os};
 use crate::error::IoContext;
-use crate::fix::Blocker;
+use crate::fix::{Blocker, Fix};
 use crate::game::{GameDef, LaunchDef, LaunchDefs};
 use crate::i18n::or_list;
 use crate::locate::{self, SteamInstall};
@@ -841,7 +841,44 @@ pub struct Started {
 /// game") through Proton until it's been started from Steam once, which
 /// sets up what `what` says (see `steam-once-detail`). Only the user can do
 /// that, so it's cleared by trying again afterwards.
-fn start_from_steam(game: Option<&str>, what: &str) -> Blocker {
+/// What to do about `game`, which isn't from Steam, having no Wine prefix
+/// (a Steam game's is made by Proton; see [`start_from_steam`]): make one of patchwork's
+/// own (see [`crate::Patchwork::make_prefix`]), use Wine's default one if
+/// there is one, or choose another.
+pub fn no_prefix(game: &GameDef) -> Blocker {
+    let name = game.name.as_str();
+    let mut fixes = vec![Fix::MakePrefix {
+        game: game.id.clone(),
+        name: game.name.clone(),
+        path: None,
+    }];
+    if let Some(path) = wine_default_prefix() {
+        fixes.push(Fix::SetPrefix {
+            game: game.id.clone(),
+            path,
+        });
+    }
+    fixes.push(Fix::ChoosePrefix {
+        game: game.id.clone(),
+    });
+    Blocker::with_fixes(
+        tr!("prefix-needed-title", game = name),
+        tr!("prefix-needed-detail", game = name),
+        fixes,
+    )
+}
+
+/// The prefix Wine uses when it isn't told one, if Wine has made it:
+/// `$WINEPREFIX`, or else `~/.wine`.
+fn wine_default_prefix() -> Option<PathBuf> {
+    let path = match std::env::var_os("WINEPREFIX") {
+        Some(p) if !p.is_empty() => PathBuf::from(p),
+        _ => directories::BaseDirs::new()?.home_dir().join(".wine"),
+    };
+    path.join("drive_c").is_dir().then_some(path)
+}
+
+pub(crate) fn start_from_steam(game: Option<&str>, what: &str) -> Blocker {
     let named = if game.is_some() { "yes" } else { "no" };
     let game = game.unwrap_or_default();
     Blocker::try_again(

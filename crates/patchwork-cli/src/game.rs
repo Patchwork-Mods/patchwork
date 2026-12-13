@@ -75,6 +75,10 @@ pub(crate) enum GameCommand {
     },
     /// Go back to what the game's definition says for a setting.
     Unset { id: String, key: String },
+    /// Make a new Wine prefix for a Windows game and run it there from now
+    /// on. It goes in patchwork's data folder unless you give a folder; a
+    /// prefix that's there already is used as it is.
+    MakePrefix { id: String, path: Option<PathBuf> },
     /// Change how a game is shown: its name, picture or color. Changes go
     /// in your own file for it, `<config>/games/<id>.toml`. With no
     /// changes, lists what can be changed.
@@ -296,6 +300,13 @@ pub(crate) async fn run(pw: &Patchwork, command: GameCommand) -> Result<()> {
                     }
                     Err(why) => println!("# root.{root} isn't set: {why}"),
                 }
+            }
+        }
+        GameCommand::MakePrefix { id, path } => {
+            println!("making a Wine prefix for {id}…");
+            let install = pw.make_prefix(&id, path.as_deref())?;
+            if let Some(prefix) = &install.prefix {
+                println!("{id} runs in {}", prefix.display());
             }
         }
         GameCommand::Runners { id } => {

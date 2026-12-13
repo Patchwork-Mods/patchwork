@@ -20,6 +20,7 @@ use serde::Deserialize;
 
 use super::{Launch, PrefixOverrides, Setup, Via, is_proton_prefix, steam_command};
 use crate::deploy::Os;
+use crate::error::IoContext;
 use crate::fix::Blocker;
 use crate::game::GameDef;
 use crate::i18n::and_list;
@@ -173,17 +174,13 @@ impl RunContext<'_> {
     }
 
     fn needs_prefix(&self) -> Fit {
-        let game = &self.game.name;
-        let id = &self.game.id;
-        Fit::Missing(if self.setup.steam.is_none() {
-            tr!(
-                "run-needs-prefix-not-steam",
-                game = game.as_str(),
-                id = id.as_str()
-            )
-        } else {
-            tr!("run-needs-prefix", game = game.as_str(), id = id.as_str())
-        })
+        let game = self.game.name.as_str();
+        // Proton makes a Steam game's the first time Steam starts it
+        if self.setup.steam.is_some() {
+            return Fit::start_from_steam(tr!("run-needs-prefix", game = game), game, "prefix");
+        }
+        let why = tr!("run-needs-prefix-not-steam", game = game);
+        Fit::Blocked(why, Box::new(super::no_prefix(self.game)))
     }
 
     /// `env`, with its DLL overrides added to `WINEDLLOVERRIDES`.
@@ -683,6 +680,65 @@ impl Runner for Wine {
             stop: Some(stop),
         })
     }
+}
+
+/// Makes a new 64-bit Wine prefix at `path` with the Wine program the
+/// user's settings for runners (`runners`) say, or `wine`, and waits for
+/// Wine to finish writing it.
+pub fn make_prefix(runners: &BTreeMap<String, toml::Table>, path: &Path) -> Result<()> {
+    let program = super::setting(runners, WINE, WINE_PROGRAM).unwrap_or("wine");
+    if !installed(program) {
+        return Err(Error::invalid(tr!(
+            "prefix-no-wine",
+            program = program.to_owned()
+        )));
+    }
+    let shown = path.display().to_string();
+    let parent = path.parent().unwrap_or(path);
+    std::fs::create_dir_all(parent).at(parent)?;
+    let env = [
+        ("WINEPREFIX", path.as_os_str()),
+        ("WINEARCH", "win64".as_ref()),
+        // no menu entries or file associations for what runs in it
+        ("WINEDLLOVERRIDES", "winemenubuilder.exe=d".as_ref()),
+        ("WINEDEBUG", "-all".as_ref()),
+    ];
+    let output = std::process::Command::new(program)
+        .args(["wineboot", "--init"])
+        .envs(env)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| {
+            Error::invalid(tr!(
+                "prefix-failed",
+                path = shown.as_str(),
+                output = e.to_string()
+            ))
+        })?;
+    if !output.status.success() {
+        let text = String::from_utf8_lossy(&output.stderr);
+        let lines: Vec<_> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+        let tail = lines[lines.len().saturating_sub(5)..].join("\n");
+        return Err(Error::invalid(tr!(
+            "prefix-failed",
+            path = shown.as_str(),
+            output = if tail.is_empty() {
+                output.status.to_string()
+            } else {
+                tail
+            }
+        )));
+    }
+    // wineboot can return before Wine has written the registry out
+    let _ = std::process::Command::new(wineserver(Path::new(program)))
+        .arg("-w")
+        .envs(env)
+        .stdin(std::process::Stdio::null())
+        .status();
+    if !path.join("drive_c/users").is_dir() {
+        return Err(Error::invalid(tr!("prefix-not-made", path = shown)));
+    }
+    Ok(())
 }
 
 /// `wineserver -k` for the prefix `prefix`, with the Proton at `proton`:

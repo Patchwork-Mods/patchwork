@@ -753,6 +753,39 @@ impl Patchwork {
         self.set_game_install(game, install)
     }
 
+    /// Where [`Patchwork::make_prefix`] makes `game`'s Wine prefix when it
+    /// isn't told where.
+    pub fn own_prefix(&self, game: &str) -> PathBuf {
+        self.paths.data.join("prefixes").join(game)
+    }
+
+    /// Makes a Wine prefix for `game` at `path`, or in patchwork's own
+    /// folder for it ([`Patchwork::own_prefix`]), and has the game run in
+    /// it from now on. One that's there already is used as it is. Runs Wine
+    /// (`wineboot`), which can take a while, and may show a window of its
+    /// own.
+    pub fn make_prefix(&self, game: &str, path: Option<&Path>) -> Result<GameInstall> {
+        let registry = self.registry();
+        let def = &registry.game(game)?.value;
+        let Some(install) = self.game_install(game)? else {
+            return Err(not_installed(def));
+        };
+        let path = match path {
+            Some(path) => std::path::absolute(path).at(path)?,
+            None => self.own_prefix(game),
+        };
+        if !path.join("drive_c").is_dir() {
+            launch::runner::make_prefix(&install.runners, &path)?;
+        }
+        self.set_game_install(
+            game,
+            GameInstall {
+                prefix: Some(path),
+                ..install
+            },
+        )
+    }
+
     /// Replaces a game's settings, after checking them. Returns them as
     /// saved, with the path made absolute.
     ///
@@ -775,6 +808,7 @@ impl Patchwork {
             dll_overrides,
         } = install;
         let path = existing_dir(&path)?;
+        let saved = self.game_install(game)?;
         // kept relative to the game's folder when it's in it, so it
         // follows the game if that moves
         let exe = exe
@@ -809,6 +843,27 @@ impl Patchwork {
                 Ok((id, existing_dir(&dir)?))
             })
             .collect::<Result<_>>()?;
+        // Wine makes a prefix where it's told, but only with the right
+        // settings (a 64-bit one, say), so patchwork offers to.
+        if let Some(p) = &prefix
+            && !p.exists()
+        {
+            let shown = p.display().to_string();
+            return Err(Error::blocked(
+                tr!("prefix-missing", path = shown.as_str()),
+                tr!("prefix-missing-title"),
+                tr!(
+                    "prefix-missing-detail",
+                    path = shown,
+                    game = def.name.as_str()
+                ),
+                Fix::MakePrefix {
+                    game: game.to_owned(),
+                    name: def.name.clone(),
+                    path: Some(std::path::absolute(p).at(p)?),
+                },
+            ));
+        }
         // Steam's compatdata folders have the prefix in `pfx`.
         let prefix = prefix
             .map(|p| existing_dir(&p))
@@ -821,7 +876,6 @@ impl Patchwork {
         for (key, value) in &deployer {
             SettingSpec::find(&specs, &format!("{}'s deployer", def.name), key)?.check(value)?;
         }
-        let saved = self.game_install(game)?;
         // What's already saved isn't checked: a definition changing shouldn't
         // stop anything else being changed, and it's ignored or explained
         // when it comes to launching.
@@ -4734,6 +4788,14 @@ fn resolve_roots(def: &GameDef, install: &GameInstall) -> ResolvedRoots {
     // A prefix the user set says it runs in Wine, even if it doesn't look
     // like a Windows build.
     let wine = os != Os::Windows && (install.prefix.is_some() || windows_build(def, &install.path));
+    // what to do about roots in a prefix it hasn't got
+    let no_prefix = (os != Os::Windows && prefix.is_none()).then(|| {
+        if locate::in_steam_library(&install.path) {
+            launch::start_from_steam(Some(&def.name), "prefix")
+        } else {
+            launch::no_prefix(def)
+        }
+    });
     ResolvedRoots::new(
         &def.id,
         &def.roots,
@@ -4746,6 +4808,7 @@ fn resolve_roots(def: &GameDef, install: &GameInstall) -> ResolvedRoots {
             set: &install.roots,
         },
     )
+    .when_no_prefix(no_prefix)
 }
 
 /// Whether the build of `def` in `install` is the Windows one: one of the

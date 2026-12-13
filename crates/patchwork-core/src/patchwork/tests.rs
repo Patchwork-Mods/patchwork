@@ -2553,6 +2553,9 @@ async fn games_deploy_to_their_other_roots() {
     {
         let err = pw.plan_deploy(&profile).await.unwrap_err();
         assert!(err.to_string().contains("Wine prefix"), "{err}");
+        // which Proton makes once Steam starts it
+        let blocker = err.blocker().expect("a blocker");
+        assert!(blocker.fixes.is_empty(), "{blocker:?}");
 
         // a Steam compatdata folder is taken to mean the prefix in it
         let compatdata = tmp.path().join("steamapps/compatdata/1");
@@ -8475,4 +8478,99 @@ format = "test.beside""#,
     let missing = files.iter().find(|f| f.path == path).unwrap();
     assert!(missing.missing && missing.edited);
     assert!(fs::read_to_string(game.join("shaderpacks/old.zip.txt")).unwrap() == "speed=2\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn patchwork_makes_wine_prefixes() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let pw = Patchwork::builder(Paths::rooted(tmp.path()))
+        .deployer(LoadOrder)
+        .open()
+        .unwrap();
+    let mut def = new_game("my-game", "load-order");
+    def.roots = toml::from_str(
+        r#"
+        [appdata]
+        path = "{localappdata}/My Game"
+        allow = ["plugins.txt"]
+        "#,
+    )
+    .unwrap();
+    pw.add_game(def).unwrap();
+    let game = tmp.path().join("games/My Game");
+    fs::create_dir_all(&game).unwrap();
+    pw.set_game_path("my-game", &game).unwrap();
+
+    // a game that isn't from Steam is offered a prefix of its own
+    #[cfg(target_os = "linux")]
+    {
+        let profile = pw.create_profile("my-game", "default").unwrap();
+        let err = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(pw.plan_deploy(&profile))
+            .unwrap_err();
+        assert!(
+            matches!(err.fix(), Some(Fix::MakePrefix { game, path: None, .. }) if game == "my-game"),
+            "{err:?}"
+        );
+    }
+
+    // a stand-in for Wine, which makes a 64-bit prefix as it's told
+    let bin = tmp.path().join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let script = |name: &str, text: &str| {
+        let path = bin.join(name);
+        fs::write(&path, text).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    };
+    let wine = script(
+        "wine",
+        "#!/bin/sh\n[ \"$1\" = wineboot ] && [ \"$WINEARCH\" = win64 ] && mkdir -p \"$WINEPREFIX/drive_c/users/me\"\n",
+    );
+    script("wineserver", "#!/bin/sh\n");
+    let mut install = pw.game_install("my-game").unwrap().unwrap();
+    install.runners.insert(
+        "wine".to_owned(),
+        toml::Table::from_iter([(
+            "program".to_owned(),
+            toml::Value::from(wine.display().to_string()),
+        )]),
+    );
+    let install = pw.set_game_install("my-game", install).unwrap();
+
+    // a prefix that isn't there yet is offered to be made
+    let elsewhere = tmp.path().join("prefixes/elsewhere");
+    let err = pw
+        .set_game_install(
+            "my-game",
+            GameInstall {
+                prefix: Some(elsewhere.clone()),
+                ..install
+            },
+        )
+        .unwrap_err();
+    assert!(
+        matches!(err.fix(), Some(Fix::MakePrefix { path: Some(p), .. }) if p == elsewhere),
+        "{err:?}"
+    );
+    let made = pw.make_prefix("my-game", Some(&elsewhere)).unwrap();
+    assert_eq!(made.prefix, Some(elsewhere.canonicalize().unwrap()));
+    assert!(elsewhere.join("drive_c/users/me").is_dir());
+
+    // or made in patchwork's own folder
+    let made = pw.make_prefix("my-game", None).unwrap();
+    let own = pw.own_prefix("my-game");
+    assert!(own.join("drive_c/users").is_dir());
+    assert_eq!(made.prefix, Some(own.canonicalize().unwrap()));
+
+    // and a Wine that can't, says so
+    script("wine", "#!/bin/sh\necho 'it went wrong' >&2\nexit 1\n");
+    let err = pw
+        .make_prefix("my-game", Some(&tmp.path().join("prefixes/bad")))
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("it went wrong"), "{err}");
 }

@@ -216,6 +216,21 @@ pub enum Fix {
     /// Ask the user where `game` is installed. Only a frontend can do this;
     /// it ends in [`Fix::SetGamePath`].
     ChooseGamePath { game: String },
+    /// Make a Wine prefix for `game` (named `name`) at `path`, or in
+    /// patchwork's own folder for it, and run it there; see
+    /// [`Patchwork::make_prefix`](crate::Patchwork::make_prefix).
+    MakePrefix {
+        game: String,
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<PathBuf>,
+    },
+    /// Run `game` in the Wine prefix at `path`, which is there already
+    /// (Wine's own, `~/.wine`, say).
+    SetPrefix { game: String, path: PathBuf },
+    /// Ask the user which Wine prefix `game` runs in. Only a frontend can
+    /// do this; it ends in [`Fix::SetPrefix`].
+    ChoosePrefix { game: String },
     /// Lock the profile, downloading what it needs.
     Lock,
     /// Get local mods' files from another of the user's machines, which
@@ -331,6 +346,12 @@ impl Fix {
             Fix::Migrate => tr!("fix-migrate"),
             Fix::SetGamePath { .. } => tr!("fix-set-game-path"),
             Fix::ChooseGamePath { .. } => tr!("fix-choose-game-path"),
+            Fix::MakePrefix { path: None, .. } => tr!("fix-make-prefix"),
+            Fix::MakePrefix { path: Some(_), .. } => tr!("fix-make-prefix-there"),
+            Fix::SetPrefix { path, .. } => {
+                tr!("fix-set-prefix", path = path.display().to_string())
+            }
+            Fix::ChoosePrefix { .. } => tr!("fix-choose-prefix"),
             Fix::SetUpGame { name, version, .. } => tr!(
                 "fix-set-up-game",
                 name = name.as_str(),
@@ -378,6 +399,8 @@ impl Fix {
             Fix::SetGamePath { .. } | Fix::ChooseGamePath { .. } => {
                 tr!("fix-set-game-path-doing")
             }
+            Fix::MakePrefix { name, .. } => tr!("fix-make-prefix-doing", game = name.as_str()),
+            Fix::SetPrefix { .. } | Fix::ChoosePrefix { .. } => tr!("fix-set-prefix-doing"),
             Fix::SetUpGame { name, version, .. } => tr!(
                 "fix-set-up-game-doing",
                 name = name.as_str(),
@@ -461,6 +484,18 @@ impl Fix {
                 format!("patchwork game set-path {game} {}", path.display())
             }
             Fix::ChooseGamePath { game } => format!("patchwork game set-path {game} <dir>"),
+            Fix::MakePrefix { game, path, .. } => match path {
+                Some(path) => format!(
+                    "patchwork game make-prefix {game} {}",
+                    quoted(&path.display().to_string())
+                ),
+                None => format!("patchwork game make-prefix {game}"),
+            },
+            Fix::SetPrefix { game, path } => format!(
+                "patchwork game set {game} prefix {}",
+                quoted(&path.display().to_string())
+            ),
+            Fix::ChoosePrefix { game } => format!("patchwork game set {game} prefix <dir>"),
             Fix::SetUpGame {
                 game,
                 setup,

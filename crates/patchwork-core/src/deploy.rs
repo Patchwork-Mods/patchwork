@@ -138,7 +138,13 @@ pub fn resolve(
             let rewritten = match roots.check(&p.dst) {
                 Ok(rewritten) => rewritten,
                 Err((true, message)) => return Err(error(message)),
-                Err((false, message)) => return Err(Error::invalid(message)),
+                Err((false, message)) => {
+                    return Err(match roots.no_prefix_for(&p.dst) {
+                        // raised while planning, before anything's changed
+                        Some(blocker) => Error::blocked_by(message, blocker.clone()),
+                        None => Error::invalid(message),
+                    });
+                }
             };
             let src = match &p.src {
                 Src::Mod { hash, rel } => files

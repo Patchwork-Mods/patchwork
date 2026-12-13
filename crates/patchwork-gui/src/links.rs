@@ -481,7 +481,20 @@ mod linux {
     /// whole path.
     fn program(file: &Path) -> Option<PathBuf> {
         let text = std::fs::read_to_string(file).ok()?;
-        let exec = text.lines().find_map(|l| l.strip_prefix("Exec="))?.trim();
+        let mut exec = text.lines().find_map(|l| l.strip_prefix("Exec="))?.trim();
+        // `env VAR=value ... program` (how home-manager entries often set
+        // variables) runs `program`, not `env`
+        if let Some((first, rest)) = exec.split_once(char::is_whitespace)
+            && Path::new(first).file_name().is_some_and(|n| n == "env")
+        {
+            exec = rest.trim_start();
+            while !exec.starts_with('"')
+                && let Some((word, rest)) = exec.split_once(char::is_whitespace)
+                && word.contains('=')
+            {
+                exec = rest.trim_start();
+            }
+        }
         let first = match exec.strip_prefix('"') {
             Some(rest) => rest.split('"').next()?,
             None => exec.split_whitespace().next()?,
@@ -563,6 +576,21 @@ mod linux {
             assert_eq!(
                 program(&file),
                 Some(PathBuf::from("/usr/bin/patchwork-gui"))
+            );
+            std::fs::write(
+                &file,
+                "[Desktop Entry]\nExec=env A=/x:/y B=1 /opt/patchwork-gui %u\n",
+            )
+            .unwrap();
+            assert_eq!(program(&file), Some(PathBuf::from("/opt/patchwork-gui")));
+            std::fs::write(
+                &file,
+                "[Desktop Entry]\nExec=/usr/bin/env A=1 \"/opt/my apps/patchwork-gui\" %u\n",
+            )
+            .unwrap();
+            assert_eq!(
+                program(&file),
+                Some(PathBuf::from("/opt/my apps/patchwork-gui"))
             );
             std::fs::remove_dir_all(dir).unwrap();
         }

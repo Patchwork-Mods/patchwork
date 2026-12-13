@@ -1597,19 +1597,34 @@ fn game_settings(app: State<'_, App>, game: String) -> CmdResult<GameSettings> {
         .as_ref()
         .and_then(GameInstall::exe_path)
         .map(|p| p.display().to_string());
+    // its folders are in one, or it's started through Wine
+    let uses_prefix = !cfg!(windows)
+        && (!def.roots.is_empty()
+            || install.as_ref().is_some_and(|i| i.prefix.is_some())
+            || usual_exe.as_deref().is_some_and(|p| {
+                std::path::Path::new(p)
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("exe"))
+            }));
     Ok(GameSettings {
-        install,
         default_launch,
         usual_exe,
         exe,
         default_link: def.link,
         deployer: app.pw.deployer_settings(&game).map_err(msg)?,
         roots,
-        uses_prefix: !cfg!(windows) && !def.roots.is_empty(),
+        uses_prefix,
         uses_wine: !cfg!(windows),
         prefix: resolved
             .as_ref()
-            .and_then(|r| r.prefix())
+            .and_then(|r| r.prefix().map(std::path::Path::to_owned))
+            .or_else(|| {
+                let install = install.as_ref()?;
+                install
+                    .prefix
+                    .clone()
+                    .or_else(|| patchwork_core::locate::wine_prefix(def, &install.path))
+            })
             .map(|p| p.display().to_string()),
         launch_options: app
             .pw
@@ -1617,6 +1632,7 @@ fn game_settings(app: State<'_, App>, game: String) -> CmdResult<GameSettings> {
             .map_err(msg)?
             .unwrap_or_default(),
         runners: app.pw.runner_choices(&game).map_err(msg)?,
+        install,
     })
 }
 

@@ -501,8 +501,25 @@ fn windows_games_from_elsewhere_need_a_prefix() {
     setup.steam_client = None;
     setup.prefix = None;
     setup.proton = None;
-    let err = plan(&game(""), None, &setup).unwrap_err().to_string();
-    assert!(err.contains("patchwork game set g prefix <path>"), "{err}");
+    let err = plan(&game(""), None, &setup).unwrap_err();
+    assert!(err.to_string().contains("needs a Wine prefix"), "{err}");
+    // patchwork offers to make one, or to choose one
+    let blocker = err.blocker().expect("a blocker");
+    let fixes = &blocker.fixes;
+    assert_eq!(
+        fixes.first(),
+        Some(&Fix::MakePrefix {
+            game: "g".to_owned(),
+            name: "G".to_owned(),
+            path: None
+        })
+    );
+    assert_eq!(
+        fixes.last(),
+        Some(&Fix::ChoosePrefix {
+            game: "g".to_owned()
+        })
+    );
 
     setup.prefix = Some(tmp.path().join("wine"));
     let launch = plan(&game(""), None, &setup).unwrap();
@@ -725,7 +742,7 @@ fn runners_from_data_say_when_they_cant_run_something() {
     setup.steam = None;
     setup.prefix = None;
     let err = err_with(format!("command = [\"{prog}\", \"${{prefix}}\"]"), &setup);
-    assert!(err.contains("patchwork game set g prefix"), "{err}");
+    assert!(err.contains("needs a Wine prefix"), "{err}");
     let err = err_with(
         format!("command = [\"{prog}\", \"${{steam_app}}\"]"),
         &setup,

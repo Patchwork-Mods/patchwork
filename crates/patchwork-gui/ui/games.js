@@ -1106,6 +1106,27 @@ function rootField(root, set) {
   );
 }
 
+// "Make one" next to the Wine prefix has Wine make one in patchwork's own
+// folder for the game (see Patchwork::make_prefix), and uses it.
+$("#game-settings-make-prefix").addEventListener("click", () => {
+  const id = settingsGame;
+  saving.change(
+    saving.labelOf(settingsForm.elements.prefix),
+    async () => {
+      const before = savedGeneral;
+      const fix = { type: "makePrefix", game: id, name: gameInfo(id)?.name ?? id };
+      status(t("game-settings-making-prefix"));
+      await invokeResolving("apply_fix", { fix });
+      gameChanged = true;
+      await saving.refill(() => fillGeneral(id));
+      const after = savedGeneral;
+      if (!before) return {};
+      return { undo: () => setGeneral(id, before), redo: () => setGeneral(id, after) };
+    },
+    { tab: "general" },
+  );
+});
+
 // "Open" next to a folder opens it as saved, wherever patchwork finds it.
 settingsForm.addEventListener("click", (e) => {
   const button = e.target.closest("button[data-open-folder]");
@@ -1145,6 +1166,8 @@ async function fillGeneral(id) {
   settingsForm.elements.prefix.placeholder = settings.prefix
     ? t("game-settings-found", { path: settings.prefix })
     : t("game-settings-not-found");
+  // nothing set or found: patchwork can make one of its own
+  $("#game-settings-make-prefix").hidden = !!(install.prefix || settings.prefix);
   $("#game-settings-root-list").replaceChildren(
     ...rootSettings.map((r) => rootField(r, install.roots?.[r.id])),
   );

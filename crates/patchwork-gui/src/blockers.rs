@@ -154,6 +154,24 @@ pub async fn apply_fix(
         Fix::SetGamePath { game, path } => {
             app.pw.set_game_path(&game, Path::new(&path))?;
         }
+        Fix::MakePrefix { game, path, .. } => {
+            let _work = app.work.start()?;
+            // Wine takes a while to make one
+            tokio::task::block_in_place(|| app.pw.make_prefix(&game, path.as_deref()))?;
+        }
+        Fix::SetPrefix { game, path } => {
+            let install = app
+                .pw
+                .game_install(&game)?
+                .ok_or_else(|| format!("{game} isn't set up"))?;
+            app.pw.set_game_install(
+                &game,
+                patchwork_core::GameInstall {
+                    prefix: Some(path),
+                    ..install
+                },
+            )?;
+        }
         Fix::SetUpGame {
             game,
             setup,
@@ -211,6 +229,7 @@ pub async fn apply_fix(
         | Fix::Migrate
         | Fix::GoBack { .. }
         | Fix::ChooseGamePath { .. }
+        | Fix::ChoosePrefix { .. }
         | Fix::UpdatePatchwork
         | Fix::ProfileSettings
         | Fix::SourceSettings { .. }
