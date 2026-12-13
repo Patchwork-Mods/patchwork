@@ -56,6 +56,10 @@ pub struct ProfileRunner {
     /// Each setting with the profile's value, if it has one, and as its
     /// default the game's, or else the runner's own.
     pub settings: Vec<SettingState>,
+    /// The game's own values for these settings (its settings for this
+    /// runner), which the profile's replace: what tells a default that's
+    /// the game's from the runner's.
+    pub game: toml::Table,
 }
 
 impl Patchwork {
@@ -365,7 +369,7 @@ impl Patchwork {
         let local = self.local_settings(profile)?;
         let own = local.runners.get(id);
         let vars = BTreeMap::new();
-        let settings =
+        let settings: Vec<SettingState> =
             runner
                 .settings_for(provisioned.as_ref().map(|(setup, runtime)| {
                     launch::java::Provisioned {
@@ -391,10 +395,19 @@ impl Patchwork {
                     }
                 })
                 .collect();
+        let game = game_set
+            .map(|set| {
+                set.iter()
+                    .filter(|(key, _)| settings.iter().any(|s| s.spec.key == key.as_str()))
+                    .map(|(key, value)| (key.clone(), value.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
         Ok(Some(ProfileRunner {
             id: id.to_owned(),
             name: runner.name().to_owned(),
             settings,
+            game,
         }))
     }
 

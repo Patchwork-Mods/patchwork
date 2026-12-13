@@ -139,7 +139,7 @@ document.addEventListener("keydown", (e) => {
 
 // Typing while no field has focus types into the one box the page has: the
 // game picker's search, the Mods tab's search (or, with no profile yet, the
-// box that starts one), the Add mods tab's search or the Config tab's filter.
+// box that starts one), the Add mods tab's search or the Mod config tab's filter.
 // Nothing happens while the game path form is also asking for input, as then
 // there are two. Space is left alone (it presses buttons) until the box holds
 // something, and keys another handler already took (e.g. digits on a priority

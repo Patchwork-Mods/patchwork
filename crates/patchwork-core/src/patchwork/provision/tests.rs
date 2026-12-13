@@ -333,6 +333,27 @@ async fn profiles_in_instances_are_set_up_and_started_with_java() {
     assert!(launch.args.contains(&"-Xmx4G".to_owned()));
     pw.set_profile_runner_setting(&profile, "args", None)
         .unwrap();
+    assert!(runner.game.is_empty());
+
+    // with the game set up, its own value is the default, and said to be
+    // the game's
+    let mut install = crate::GameInstall::new(tmp.path().to_owned());
+    install.runners.insert(
+        "java".to_owned(),
+        toml::Table::from_iter([("memory".to_owned(), toml::Value::from("5G"))]),
+    );
+    pw.set_game_install("blocks", install).unwrap();
+    let runner = pw.profile_runner(&profile).unwrap().unwrap();
+    let memory = runner
+        .settings
+        .iter()
+        .find(|s| s.spec.key == "memory")
+        .unwrap();
+    assert_eq!(memory.default, Some(toml::Value::from("5G")));
+    assert_eq!(
+        runner.game,
+        toml::Table::from_iter([("memory".to_owned(), toml::Value::from("5G"))])
+    );
 
     let err = pw
         .plan_profile_launch(&profile, None, Some("native"))

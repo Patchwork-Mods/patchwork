@@ -95,8 +95,7 @@ export function sourceNames(list) {
 
 /**
  * Opens a kind's tab ("mods" or another; see kinds.js), a list's tab (see
- * listTab), the Config tab, the Add mods tab or the profile's Settings
- * tab; kind tabs all share #tab-mods, and list tabs #tab-list. While a
+ * listTab), the Mod config tab, the Add mods tab or the Sync tab; kind tabs all share #tab-mods, and list tabs #tab-list. While a
  * profile's open, Add mods has no tab of its own: it's opened from a kind
  * tab, which stays picked.
  */

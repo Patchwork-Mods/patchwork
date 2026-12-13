@@ -1,6 +1,6 @@
 // A mod's choices, from the button on its card or row for them (Installer,
 // for a FOMOD installer): a page at a time, like the installers mods were
-// made for. Also a config file's settings, from the Config tab (config.js),
+// made for. Also a config file's settings, from the Mod config tab (config.js),
 // which are one page of fields. Each change is worked out again by main.rs (the extension in
 // core), since picks can show or hide later pages and change what can be
 // picked. Nothing's saved until the last page's Save. Nothing here knows
@@ -1174,7 +1174,7 @@ async function save(answers, message) {
       : await run("set_mod_options", { id, name, options, answers });
     $("#options-dialog").close();
     if (state.profile?.id === id) {
-      // Showing the profile loads the open list or Config tab again.
+      // Showing the profile loads the open list or Mod config tab again.
       showProfile(profile);
       if (!path) refreshList();
     }

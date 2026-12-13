@@ -9,7 +9,7 @@ archive-bad-entry = bad entry: { $entry }
 ## Modrinth modpacks (.mrpack)
 
 mrpack-not-locked = the profile has to be locked to export it
-mrpack-config-left-out = the settings the profile changes on the Config tab aren't in the pack; deploy it and copy the instance's config folder in to keep them
+mrpack-config-left-out = the settings the profile changes on the Mod config tab aren't in the pack; deploy it and copy the instance's config folder in to keep them
 mrpack-outside = left out { $path }, which goes outside the instance
 mrpack-not-a-pack = not a modpack (no { $file })
 mrpack-format = { $file } is format { $format }, and only format 1 can be read

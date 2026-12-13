@@ -13,7 +13,7 @@
 // person who can change it, or, from a follower, to whoever shares it as a
 // suggestion for everyone.
 //
-// Taking: pasting a code anywhere in the window, or the Config tab's
+// Taking: pasting a code anywhere in the window, or the Mod config tab's
 // Settings from a code, opens #take-dialog on the open profile, which shows
 // each setting beside what the user has, ticked where it can be taken.
 // Taking them is one change to undo (take_sent in undo.js), and makes them

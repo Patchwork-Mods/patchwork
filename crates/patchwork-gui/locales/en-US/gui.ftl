@@ -1103,7 +1103,7 @@ mods-search-kind = Search { LOWER($kind) } or paste a link
 mods-add-kind = Add { LOWER($kind) }
 # The search box on Add mods, with nowhere to search.
 browse-paste-link = Paste a link to a mod
-tab-config = Config
+tab-config = Mod config
 tab-add = Add mods
 browse-source-off = Leave { $source } out of searches
 browse-source-only = { $source } is the only source being searched
@@ -1245,7 +1245,19 @@ profile-settings-open = Open
 profile-settings-instance-note = Only on this computer. Undeploy first to change this while it's deployed.
 # Replaced by what runs the game, like Proton.
 profile-settings-runner = Starting it
-profile-settings-runner-note = Only on this computer, and only for this profile. Left empty, it's what the game's settings say.
+profile-settings-runner-note = Only on this computer, and only for this profile. Left empty, it's what the <button data-l10n-name="game">game's settings</button> say.
+# Under one of the profile's settings for starting it, left empty, so it's
+# what the game's settings say
+profile-settings-runner-game = From the game's settings.
+# Under one the profile has its own value for; $value is the game's
+profile-settings-runner-replaces = Instead of the game's { $value }.
+# Under one the profile has its own value for, which the game doesn't set
+profile-settings-runner-replaces-default = Instead of the default.
+# The same, where the default is known; $value is it
+profile-settings-runner-replaces-default-value = Instead of the default, { $value }.
+# Takes the profile's own value away, so it's the game's again
+profile-settings-runner-use-game = Use the game's
+profile-settings-runner-reset = Reset
 # The first entry in the list of an env axis (the game's version, the mod
 # loader, its version), for leaving it to patchwork, as a mod's version
 # list has Auto: what it's on now ($value), and where it'd move the next

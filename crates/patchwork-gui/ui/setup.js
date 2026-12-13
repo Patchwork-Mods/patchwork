@@ -25,7 +25,7 @@ import { go } from "./nav.js";
 import { defineScope, openSettingsPage } from "./settingspage.js";
 import { deployProfile } from "./deploy.js";
 import { autosave } from "./autosave.js";
-import { readSetting, settingField } from "./settings.js";
+import { describe, readSetting, settingField } from "./settings.js";
 import { t } from "./i18n.js";
 import { size } from "./locations.js";
 
@@ -265,10 +265,58 @@ function fill(p) {
   const runner = p.setup.runner;
   $("#profile-settings-runner").hidden = !runner?.settings.length;
   $("#profile-settings-runner-name").textContent = runner ? runner.name : t("profile-settings-runner");
-  $("#profile-settings-runner-fields").replaceChildren(
-    ...(runner?.settings ?? []).map((s) => settingField(runnerSetting(s), { idPrefix: "profile-runner" })),
-  );
+  $("#profile-settings-runner-fields").replaceChildren(...(runner?.settings ?? []).map((s) => runnerField(runner, s)));
 }
+
+/**
+ * The field for the profile's own runner `setting`, saying what of the
+ * game's it replaces, or that what's showing is the game's, with a button
+ * to go back to the game's when it has a value of its own.
+ */
+function runnerField(runner, setting) {
+  const field = settingField(runnerSetting(setting), { idPrefix: "profile-runner" });
+  const game = runner.game?.[setting.key];
+  const own = setting.value != null;
+  if (!own && game == null) return field;
+  const note = !own
+    ? t("profile-settings-runner-game")
+    : game != null
+      ? t("profile-settings-runner-replaces", { value: describe(setting, game) })
+      : setting.default != null
+        ? t("profile-settings-runner-replaces-default-value", { value: describe(setting, setting.default) })
+        : t("profile-settings-runner-replaces-default");
+  const reset =
+    own &&
+    h(
+      "button",
+      { type: "button", class: "link", onclick: () => resetRunnerSetting(setting.key).catch(() => {}) },
+      t(game != null ? "profile-settings-runner-use-game" : "profile-settings-runner-reset"),
+    );
+  field.append(h("small", { class: "muted" }, note, reset && " ", reset));
+  return field;
+}
+
+/** Takes the open profile's own value for runner setting `key` away, so
+ *  it's the game's again. */
+function resetRunnerSetting(key) {
+  const id = state.profile.id;
+  const input = form.elements[runnerSetting({ key }).key];
+  return saving.change(saving.labelOf(input), async () => {
+    const before = state.profile.setup.runner?.settings.find((s) => s.key === key)?.value ?? null;
+    if (before == null) return null;
+    await setRunnerSetting(id, key, null);
+    return { undo: () => setRunnerSetting(id, key, before), redo: () => setRunnerSetting(id, key, null) };
+  });
+}
+
+$("#profile-settings-game").addEventListener("click", async () => {
+  try {
+    await openSettingsPage({ scope: "game", tab: "general" });
+    $("#game-settings-launching").scrollIntoView({ block: "start" });
+  } catch (err) {
+    status(errorText(err), true);
+  }
+});
 
 /** The Starting files line, for profile `p`'s starting files, if it has any. */
 function fillStarting(p) {

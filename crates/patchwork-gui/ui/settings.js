@@ -32,8 +32,8 @@ function originNote(setting) {
   }
 }
 
-/** How to show a value, for "Default (…)". */
-function describe(setting, value) {
+/** How to show `setting`'s `value`, for "Default (…)", say. */
+export function describe(setting, value) {
   if (setting.kind === "choice") {
     return setting.choices.find((c) => c.value === value)?.label ?? value;
   }

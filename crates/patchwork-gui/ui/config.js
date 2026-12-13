@@ -1,4 +1,4 @@
-// The Config tab, for games with config files (like the ones BepInEx makes
+// The Mod config tab, for games with config files (like the ones BepInEx makes
 // for each mod): every config file the profile could deploy, each opening
 // the options dialog (form.js) on its settings. The profile only keeps the
 // settings changed, and deploying applies them; settings changed in game
@@ -12,7 +12,7 @@ import { showProfile } from "./profile.js";
 import { andList, t } from "./i18n.js";
 import { openTake } from "./send.js";
 
-/** The tab key for the Config tab. */
+/** The tab key for the Mod config tab. */
 export const CONFIG_TAB = "config";
 
 /** The latest load, so an older one finishing late is ignored. */
@@ -142,7 +142,7 @@ export async function loadModConfigs() {
     try {
       list = await run("config_files", { id: p.id });
     } catch {
-      // the game isn't set up, say; the Config tab tells why
+      // the game isn't set up, say; the Mod config tab tells why
     }
   }
   if (seq !== ownerLoads || state.profile?.id !== p.id) return;

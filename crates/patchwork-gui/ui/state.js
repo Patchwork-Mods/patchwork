@@ -79,7 +79,7 @@ export const state = {
   game: null,
   profile: null,
   /** The open tab: "mods" or another kind's (see kinds.js), a list's (see
-   * listTab in list.js), "config", "add" or "settings". */
+   * listTab in list.js), "config", "add" or "sync". */
   tab: "mods",
   /** The kind tab last shown, which adding mods is for; see kinds.js. */
   kindTab: "mods",
