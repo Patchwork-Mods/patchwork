@@ -650,7 +650,6 @@ export async function renderComputers() {
   showComputers(isLinked, null);
   await renderConnect();
   await renderMyName();
-  await renderInGame();
   if (isLinked) pollComputers();
 }
 
