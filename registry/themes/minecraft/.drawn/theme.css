@@ -214,6 +214,13 @@ legend,
   letter-spacing: 0.02em;
 }
 
+/* Monocraft in capitals reads as shouting: the settings nav's section
+   titles keep their own case here. */
+.settings-nav-title {
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
+
 .brand {
   color: #ffff55;
   text-shadow: 2px 2px 0 #3f3f15;
@@ -686,6 +693,20 @@ dialog form > h2:first-child {
 fieldset {
   border: 2px solid #8b8b8b;
   border-radius: 0;
+}
+
+/* A game's log is the game's chat: light text on see-through black, not
+   the page's dark ground under the panel's dark text. */
+dialog .game-log {
+  background: rgb(0 0 0 / 0.75);
+  border: 2px solid #000;
+  border-radius: 0;
+  color: #ffffff;
+  text-shadow: var(--mc-shadow);
+}
+
+dialog #game-log-excerpt {
+  border-color: #ff5555;
 }
 
 /* The options dialog's groups (a mod's choices, a config file's or shader
