@@ -23,11 +23,18 @@
 // A synced profile's own folder can be made optional: everyone it's shared
 // with gets its mods, but off, and each person turns them on for
 // themselves. Its switch is then this person's alone.
+//
+// Mods can be dragged into a folder: by their handles, onto an open
+// folder's mods (or, from another folder, anywhere on it), taking the rest
+// of the selection with them; or as files from outside the window, which
+// are added and put in the folder they're dropped on (see addfile.js).
 
 import { $, chevronIcon, folderIcon, folderMoveIcon, h } from "./dom.js";
 import { errorText, invoke, run, state, status } from "./state.js";
 import { showProfile } from "./profile.js";
 import { dragHandle, saveOrder } from "./reorder.js";
+import { inSelection, selectedMods } from "./select.js";
+import { change } from "./undo.js";
 import { onContext, popupMenu } from "./menu.js";
 import { andList, t } from "./i18n.js";
 
@@ -315,6 +322,216 @@ async function setEnabled(folder, input) {
   } catch {
     input.checked = !enabled;
   }
+}
+
+/** The folder whose section `el` is, if it's one mods can be put in. */
+export function sectionFolder(el) {
+  const folder = state.profile?.folders.find((f) => TOKEN + f.id === el.dataset.name);
+  return folder?.personal ? null : folder;
+}
+
+/** The section of a folder files dropped at `x`, `y` in the window would go in, if any. */
+export function folderAt(x, y) {
+  const section = document.elementFromPoint(x, y)?.closest("#mods > .mod-folder");
+  return section && sectionFolder(section) ? section : null;
+}
+
+/**
+ * Puts the mods named `names` in the folder `section` is: at its end, or
+ * given `next`, before that mod of it (null for the end again), as one
+ * change.
+ */
+export async function putInFolder(section, names, next) {
+  const folder = sectionFolder(section);
+  if (!folder || !names.length) return;
+  const id = state.profile.id;
+  const profile = next === undefined
+    ? await run("set_mods_folder", { id, names, folder: folder.id })
+    : await change(
+        names.length === 1
+          ? t("undo-change-move-mod", { mod: names[0] })
+          : t("undo-change-move-mods", { count: names.length }),
+        id,
+        async () => {
+          // which puts them at its end
+          let profile = await run("set_mods_folder", { id, names, folder: folder.id });
+          const moving = new Set(names);
+          const rest = profile.mods.map((m) => m.name).filter((n) => !moving.has(n));
+          const i = next == null ? -1 : rest.indexOf(next);
+          if (i >= 0 && !moving.has(next)) {
+            const order = [...rest.slice(0, i), ...profile.mods.map((m) => m.name).filter((n) => moving.has(n)), ...rest.slice(i)];
+            if (order.some((n, k) => n !== profile.mods[k].name)) {
+              await run("reorder_mods", { id, names: order });
+              profile = await run("profile", { id });
+            }
+          }
+          return profile;
+        },
+      );
+  if (state.profile?.id !== id) return;
+  setCollapsed(folder.id, false);
+  showProfile(profile);
+  status(
+    names.length === 1
+      ? t("folder-moved", { mod: names[0], folder: folder.name })
+      : t("folder-moved-many", { count: names.length, folder: folder.name }),
+  );
+}
+
+const inside = (el, x, y) => {
+  if (!el || el.hidden) return false;
+  const r = el.getBoundingClientRect();
+  return x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+};
+
+/** The mods a dragged mod's handle carries: the whole selection, if it's in it. */
+const carried = (name) => (inSelection(name) ? selectedMods().map((m) => m.name) : [name]);
+
+/**
+ * The folders of the mods a dragged mod's handle carries, if they can be
+ * moved by dragging: `own`, the dragged one's (null at the top level), and
+ * `owns`, each carried mod's.
+ */
+function folders(item) {
+  if (item.parentElement?.closest("#mods") == null || item.classList.contains("mod-folder")) return null;
+  const mods = state.profile?.mods ?? [];
+  const names = new Set(carried(item.dataset.name));
+  const owns = mods.filter((m) => names.has(m.name)).map(folderOf);
+  if (!owns.length || owns.some((f) => f?.personal)) return null;
+  return { own: folderOf(mods.find((m) => m.name === item.dataset.name) ?? {}) ?? null, owns };
+}
+
+/** How far `x`, `y` is from `el`'s box, 0 inside it. */
+const distance = (el, x, y) => {
+  const r = el.getBoundingClientRect();
+  return Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
+};
+
+/**
+ * Where a mod's handle can drop it, for dragHandle()'s `into`: in a folder
+ * (marked `drop-target`), or out of its own, before or after one of the
+ * mods or folders at the top level (marked `drop-before` or `drop-after`).
+ */
+export const intoFolder = {
+  // A mod dragged among the rest goes into an open folder over its mods (its
+  // header still moves past it); one in a folder already, anywhere over
+  // another, or out of it anywhere else in the tab. Personal mods are moved
+  // from their own menus.
+  find(item, x, y) {
+    const from = folders(item);
+    if (!from) return null;
+    const { own, owns } = from;
+    const top = [...$("#mods").children];
+    for (const section of top) {
+      const folder = section.classList.contains("mod-folder") && sectionFolder(section);
+      if (!folder || (folder === own && owns.every((f) => f === folder))) continue;
+      const hit = own
+        ? inside(section, x, y)
+        : inside(section.querySelector(".folder-mods"), x, y) || inside(section.querySelector(".folder-empty"), x, y);
+      if (hit) return { el: section, mark: "drop-target", folder, ...spotIn(section, item, x, y) };
+    }
+    if (!own) return null;
+    // out of its folder, next to whatever's nearest at the top level
+    const ownSection = top.find((el) => sectionFolder(el) === own);
+    if (inside(ownSection, x, y) || !inside(item.closest(".tab"), x, y)) return null;
+    let near = null;
+    let best = Infinity;
+    for (const el of top) {
+      const d = distance(el, x, y);
+      if (d < best) [near, best] = [el, d];
+    }
+    if (!near) return null;
+    const r = near.getBoundingClientRect();
+    // rows and folders go above and below each other, cards side by side
+    const across = $("#mods").classList.contains("result-grid") && !near.classList.contains("mod-folder");
+    const before = across ? x < (r.left + r.right) / 2 : y < (r.top + r.bottom) / 2;
+    return { el: near, mark: before ? "drop-before" : "drop-after", before };
+  },
+  // A mod among the rest doesn't move past an open folder it can go into
+  // while the pointer's on its header or padding, only once it's past the
+  // folder: otherwise the folder would jump a row just as the pointer
+  // reached it.
+  holds(item, el) {
+    if (!el.classList.contains("mod-folder") || !sectionFolder(el)) return false;
+    if (folders(item)?.own !== null) return false;
+    return [".folder-mods", ".folder-empty"].some((s) => {
+      const part = el.querySelector(s);
+      return part && !part.hidden;
+    });
+  },
+  drop: (item, target) =>
+    target.folder
+      ? putInFolder(target.el, carried(item.dataset.name), target.next ?? null)
+      : takeOut(carried(item.dataset.name), target.el.dataset.name, target.before),
+};
+
+/** The last spot `spotIn` found, kept while the pointer's over the gap it opened. */
+let lastSpot = null;
+
+/**
+ * Where among an open folder's mods one dragged at `x`, `y` lands: before
+ * the one the pointer's on the first half of, after the one it's on the
+ * second half of, or by the nearest. Gives the gap to open there (see
+ * dragHandle()'s `into`) and `next`, the mod it goes before (null for the
+ * folder's end).
+ */
+function spotIn(section, item, x, y) {
+  const list = section.querySelector(".folder-mods");
+  if (!list || list.hidden) return {};
+  const gap = list.querySelector(":scope > .drop-gap");
+  // over the gap, it's where it was: the mods it moved aside would move it on
+  if (gap && inside(gap, x, y) && lastSpot?.gap.list === list) return lastSpot;
+  const mods = [...list.children].filter((el) => el !== gap && el !== item);
+  if (!mods.length) return {};
+  let near = mods.find((el) => inside(el, x, y));
+  if (!near) {
+    let best = Infinity;
+    for (const el of mods) {
+      const d = distance(el, x, y);
+      if (d < best) [near, best] = [el, d];
+    }
+  }
+  const r = near.getBoundingClientRect();
+  // rows go above and below each other, cards side by side
+  const across = list.classList.contains("result-grid");
+  const before = across ? x < (r.left + r.right) / 2 : y < (r.top + r.bottom) / 2;
+  const at = before ? near : mods[mods.indexOf(near) + 1] ?? null;
+  lastSpot = { gap: { list, before: at }, next: at?.dataset.name ?? null };
+  return lastSpot;
+}
+
+/**
+ * Takes the mods named `names` out of their folders, putting them before
+ * (or after) `next`, the `data-name` of one of the Mods tab's top-level
+ * mods or folders, as one change.
+ */
+async function takeOut(names, next, before) {
+  const id = state.profile.id;
+  const label = names.length === 1
+    ? t("undo-change-move-mod", { mod: names[0] })
+    : t("undo-change-move-mods", { count: names.length });
+  const profile = await change(label, id, async () => {
+    let profile = await run("set_mods_folder", { id, names, folder: null });
+    const moving = new Set(names);
+    const rest = profile.mods.map((m) => m.name).filter((n) => !moving.has(n));
+    // the mods `next` stands for: a folder's, or the one mod
+    const at = next.startsWith(TOKEN)
+      ? profile.mods.filter((m) => TOKEN + m.folder === next).map((m) => m.name)
+      : [next];
+    const i = before ? rest.indexOf(at[0]) : rest.indexOf(at.at(-1)) + 1;
+    // an empty folder has no place among them, and they're next to it already
+    if (at.length && !moving.has(at[0]) && i >= 0 && rest.includes(at[0])) {
+      const order = [...rest.slice(0, i), ...profile.mods.map((m) => m.name).filter((n) => moving.has(n)), ...rest.slice(i)];
+      if (order.some((n, k) => n !== profile.mods[k].name)) {
+        await run("reorder_mods", { id, names: order });
+        profile = await run("profile", { id });
+      }
+    }
+    return profile;
+  });
+  if (state.profile?.id !== id) return;
+  showProfile(profile);
+  status(names.length === 1 ? t("folder-took-out", { mod: names[0] }) : t("folder-took-out-many", { count: names.length }));
 }
 
 /**

@@ -23,12 +23,23 @@ const SCROLL_SPEED = 16;
  * The handle that moves a mod's card or row, or with `save`, some other
  * item in a list. `save(after, before, name)` is given the list's
  * `data-name`s once `name` has moved, and what they were before.
+ *
+ * `into` is where else it can be dropped than among the rest (into a folder
+ * of mods, or out of one; see folders.js): `into.find(item, x, y)` gives
+ * where the pointer has it, if anywhere, as `{ el, mark }` and whatever
+ * else `into.drop(item, target)` needs to put it there once it's let go.
+ * Items `into.holds(item, el)` aren't moved past while the pointer's on
+ * them, only once it's beyond them.
+ * `el` gets the class `mark` meanwhile, and with `gap: { list, before }`
+ * a space opens in `list` before `before` (at its end for null) to show
+ * where it'll land.
  */
 export function dragHandle(
   m,
   {
     save = saveMods,
     title = t("drag-title"),
+    into = null,
   } = {},
 ) {
   return h(
@@ -38,7 +49,7 @@ export function dragHandle(
       class: "drag-handle",
       title,
       "aria-label": t("drag-label", { mod: m.name }),
-      onpointerdown: (e) => startDrag(e, save),
+      onpointerdown: (e) => startDrag(e, save, into),
       onkeydown: (e) => moveByKey(e, save),
     },
     gripIcon(),
@@ -68,7 +79,7 @@ const names = (list) => [...list.children].map((el) => el.dataset.name);
 // drawn wherever the pointer has it, so the gap it leaves shows where it'll
 // land. Hovering it over another mod moves it there in the page.
 
-function startDrag(e, save) {
+function startDrag(e, save, into) {
   if (e.button !== 0 || drag || saving) return;
   e.preventDefault();
   const handle = e.currentTarget;
@@ -80,6 +91,7 @@ function startDrag(e, save) {
     item,
     list,
     save,
+    into,
     // the tab that scrolls when it's dragged near an edge
     scroller: item.closest(".tab"),
     before: names(list),
@@ -92,6 +104,8 @@ function startDrag(e, save) {
     grabY: e.clientY - rect.top,
     /** The mod it was last moved past, ignored until the pointer leaves it. */
     passed: null,
+    /** Where it would be dropped if let go now; see `into`. */
+    target: null,
     slots: null,
     frame: requestAnimationFrame(frame),
   };
@@ -114,14 +128,31 @@ function startDrag(e, save) {
  * rather than every frame.
  */
 function measure() {
+  const [x, y] = origin(drag.list);
   drag.slots = [...drag.list.children].map((el) => ({
     el,
-    left: el.offsetLeft,
-    top: el.offsetTop,
-    right: el.offsetLeft + el.offsetWidth,
-    bottom: el.offsetTop + el.offsetHeight,
+    left: el.offsetLeft - x,
+    top: el.offsetTop - y,
+    right: el.offsetLeft - x + el.offsetWidth,
+    bottom: el.offsetTop - y + el.offsetHeight,
   }));
   drag.home = drag.slots.find((s) => s.el === drag.item);
+}
+
+/**
+ * Where the inside of `list` is from where its items' offsetLeft and
+ * offsetTop are measured. That's the list itself only if it's positioned;
+ * a folder's isn't, so its mods are measured from the Mods tab's list.
+ */
+function origin(list) {
+  const parent = list.firstElementChild?.offsetParent;
+  let x = 0;
+  let y = 0;
+  for (let el = list; el && el !== parent; el = el.offsetParent) {
+    x += el.offsetLeft + el.clientLeft;
+    y += el.offsetTop + el.clientTop;
+  }
+  return [x, y];
 }
 
 function onMove(e) {
@@ -142,13 +173,33 @@ function frame() {
   const box = list.getBoundingClientRect();
   const x = drag.x - box.left - list.clientLeft;
   const y = drag.y - box.top - list.clientTop;
-  const over = drag.slots.find(
-    (s) =>
-      s.el !== item &&
-      (vertical || (x >= s.left && x < s.right)) &&
-      y >= s.top &&
-      y < s.bottom,
-  )?.el;
+  const target = drag.into?.find(item, drag.x, drag.y) ?? null;
+  if (target?.el !== drag.target?.el || target?.mark !== drag.target?.mark) {
+    unmark(drag.target);
+    target?.el.classList.add(target.mark);
+  }
+  if (target?.gap?.list !== drag.target?.gap?.list || target?.gap?.before !== drag.target?.gap?.before) {
+    openGap(item, target?.gap);
+    // the gap can move it, and the rest of the list, in the page
+    measure();
+  }
+  drag.target = target;
+  // over something it'd go into, it stays where it is among the rest; one
+  // that `into.holds` is only passed once the pointer's past it (beyond the
+  // list's end, if it's at one)
+  const holds = (s) => s && s.el !== item && drag.into?.holds?.(item, s.el);
+  const [first, last] = [drag.slots[0], drag.slots.at(-1)];
+  const over = target
+    ? null
+    : drag.slots.find(
+        (s) =>
+          s.el !== item &&
+          !holds(s) &&
+          (vertical || (x >= s.left && x < s.right)) &&
+          y >= s.top &&
+          y < s.bottom,
+      )?.el ??
+      (holds(last) && y >= last.bottom ? last.el : holds(first) && y < first.top ? first.el : null);
   // Moving past a bigger mod can leave the pointer still over it, which
   // would move it straight back, so it has to leave first.
   if (over !== drag.passed) {
@@ -224,7 +275,7 @@ function tick(now) {
 }
 
 function endDrag() {
-  const { item, list, before, dx, dy, save } = drag;
+  const { item, list, before, dx, dy, save, into, target } = drag;
   cancelAnimationFrame(drag.frame);
   drag = null;
   removeEventListener("pointermove", onMove);
@@ -234,7 +285,55 @@ function endDrag() {
   // glides into the gap it left
   item.classList.remove("dragging");
   slide(item, dx ?? 0, dy ?? 0);
-  finish(save, list, before, item.dataset.name);
+  if (target) {
+    unmark(target);
+    openGap(item, null);
+    dropped(into, item, target);
+  } else finish(save, list, before, item.dataset.name);
+}
+
+const unmark = (target) => target?.el.classList.remove(target.mark);
+
+/** The space opened among a list's items where a dragged one would drop; see `openGap`. */
+let gap = null;
+
+/**
+ * Opens a space the size of `item` in `at.list`, before `at.before` (or at
+ * its end, for null), sliding the items it moves aside; or with no `at`,
+ * closes it.
+ */
+function openGap(item, at) {
+  const lists = [gap?.parentElement, at?.list].filter(Boolean);
+  const kids = [...new Set(lists.flatMap((l) => [...l.children]))].filter((el) => el !== gap && el !== item);
+  const was = kids.map((el) => el.getBoundingClientRect());
+  if (at) {
+    gap ??= h("li", { class: "drop-gap", "aria-hidden": "true" });
+    gap.style.width = `${item.offsetWidth}px`;
+    gap.style.height = `${item.offsetHeight}px`;
+    at.list.insertBefore(gap, at.before);
+  } else {
+    gap?.remove();
+    gap = null;
+  }
+  // from where they're drawn, partway through sliding if they already were
+  for (const el of kids) el.style.transform = "";
+  kids.forEach((el, i) => {
+    const now = el.getBoundingClientRect();
+    slide(el, was[i].left - now.left, was[i].top - now.top);
+  });
+}
+
+/** Puts `item` into `target`, or if that fails shows the profile as it was. */
+async function dropped(into, item, target) {
+  saving = true;
+  try {
+    await into.drop(item, target);
+  } catch {
+    // run() has said what went wrong; it may have been moved in the page
+    if (state.profile) await openProfile(state.profile.id);
+  } finally {
+    saving = false;
+  }
 }
 
 /** Arrow keys on a handle move its mod one place. */

@@ -5081,9 +5081,11 @@ textarea {
 }
 
 /* While files are dragged over the window with a game open, which adds
-   them as mods when dropped; see addfile.js. */
+   them as mods when dropped; see addfile.js. The message is the
+   attribute's. Over a folder it's only a strip along the bottom, so the
+   folder shows. */
 :root[data-dropping]::after {
-  content: "Drop to add as mods";
+  content: attr(data-dropping);
   position: fixed;
   inset: var(--pw-gap);
   z-index: 1000;
@@ -5095,6 +5097,48 @@ textarea {
   color: var(--pw-text);
   font-size: 1.3em;
   pointer-events: none;
+}
+
+:root[data-dropping-folder]::after {
+  inset: auto var(--pw-gap) var(--pw-gap);
+  padding: 10px;
+  background: var(--pw-bg);
+  font-size: 1em;
+}
+
+/* A folder that mods dragged by their handles, or files from outside the
+   window, will go into if let go; see folders.js. */
+.mod-folder.drop-target {
+  outline: 2px dashed var(--pw-accent);
+  outline-offset: -2px;
+  background: color-mix(in srgb, var(--pw-accent) 10%, transparent);
+}
+
+/* The space opened among a folder's mods where one dragged into it will
+   land, the size of the dragged one; see openGap in reorder.js. */
+.drop-gap {
+  box-sizing: border-box;
+  list-style: none;
+  border: 2px dashed color-mix(in srgb, var(--pw-accent) 60%, transparent);
+  border-radius: var(--pw-radius);
+}
+
+/* Where a mod dragged out of its folder will land: a line before or after
+   the mod or folder there, across the list or, between cards, down. */
+#mods>.drop-before {
+  box-shadow: inset 0 3px var(--pw-accent);
+}
+
+#mods>.drop-after {
+  box-shadow: inset 0 -3px var(--pw-accent);
+}
+
+#mods.result-grid>li:not(.mod-folder).drop-before {
+  box-shadow: inset 3px 0 var(--pw-accent);
+}
+
+#mods.result-grid>li:not(.mod-folder).drop-after {
+  box-shadow: inset -3px 0 var(--pw-accent);
 }
 
 /* What the Mods tab's search box found on a source, under the mods; see

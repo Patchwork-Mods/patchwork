@@ -2705,6 +2705,8 @@ add-file-failed = Couldn't add { $files }
 add-file-added = Added { $mod }
 add-file-added-many = Added { $count } mods
 add-file-title = Add mods from files
+add-file-drop = Drop to add as mods
+add-file-drop-folder = Drop to add to { $folder }
 # A right-click menu on a link, or on text that's picked.
 menu-open-link = Open link in your browser
 menu-copy-link = Copy link
