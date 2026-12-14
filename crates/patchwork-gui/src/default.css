@@ -705,7 +705,8 @@ body[data-sidebar="collapsed"]:not([data-screen="games"]) {
 /* Only in the collapsed sidebar. */
 #game-art-link,
 #game-banner,
-.profile-short {
+.profile-short,
+.profile-short-version {
   display: none;
 }
 
@@ -842,6 +843,21 @@ body[data-sidebar="collapsed"] #sidebar {
     grid-row: 2;
   }
 
+  /* The game version, in the summary's row (which stays, hidden, for its
+     height). Shrunk to fit the rail when it's long or the theme's font is
+     wide, taking the button's padding too: --chars is its length, and a
+     letter is taken as 0.6em, a monospace font's width. */
+  .profile-short-version {
+    grid-area: 2 / 1;
+    margin-inline: -4px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-align: center;
+    color: var(--pw-muted);
+    font-size: min(12px, calc((var(--rail) - 8px) / (var(--chars) * 0.6)));
+    font-weight: 400;
+  }
+
   #profiles .synced {
     grid-area: 1 / 2;
     margin: 0;
@@ -918,7 +934,8 @@ body[data-sidebar="collapsed"] #sidebar:not([data-open]) {
     display: none;
   }
 
-  .profile-short {
+  .profile-short,
+  .profile-short-version {
     display: block;
   }
 }
@@ -1387,6 +1404,23 @@ body[data-screen="game"][data-view="overview"] #sidebar {
 
 .profile-start-hint.error {
   color: var(--pw-danger);
+}
+
+/* A new profile's version and mod loader, say, side by side; see
+   newenv.js. */
+.new-profile-env.row,
+.profile-start .new-profile-env.row {
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+
+.new-profile-env .field {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+.new-profile-env select {
+  width: 100%;
 }
 
 /* In place of the mods, for a game with no profiles yet. */

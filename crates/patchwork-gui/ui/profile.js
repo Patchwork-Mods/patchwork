@@ -92,6 +92,14 @@ export function renderSidebar() {
         summaries && p.summary && h("span", { class: "profile-summary muted" }, p.summary),
         // in the compact sidebar (see sidebar.js)
         h("span", { class: "profile-short", "aria-hidden": "true" }, shortName(p.name)),
+        // under it, in the room the summary takes when it's open
+        summaries &&
+          p.version &&
+          h(
+            "span",
+            { class: "profile-short-version", "aria-hidden": "true", style: `--chars: ${[...p.version].length}` },
+            p.version,
+          ),
         p.sync &&
           h(
             "span",

@@ -5287,7 +5287,7 @@ pub use instances::{InstanceContents, ProfileRunner};
 pub use keep::{AvailableUpdate, FoundUpdates, UpdateFailure};
 pub use lists::ListInfo;
 pub use options::{ModOptionsInfo, ModOptionsView};
-pub use provision::{EnvMove, Provisioned};
+pub use provision::{EnvMove, NewProfileAxis, NewProfileValues, Provisioned};
 pub use relocate::{DataMove, Movable, MoveProgress};
 pub use running::{GameStatus, GameStopped, LaunchedAt};
 pub use starting::StartingFiles;

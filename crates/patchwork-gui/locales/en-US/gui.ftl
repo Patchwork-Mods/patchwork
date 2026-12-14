@@ -1964,6 +1964,12 @@ new-profile-submit-import = Import
 new-profile-submit-join = Join
 new-profile-joining = Joining…
 new-profile-import-failed = Couldn't import the profile
+# The version list in New profile while it's being looked up.
+new-profile-env-looking = Looking up…
+# In New profile's version list when it couldn't be looked up (offline):
+# the profile picks one as it's made if it can, or its settings ask.
+new-profile-env-later = Pick later
+new-profile-env-other-placeholder = Type one
 
 ## Adding a mod from a link (addlink.js)
 

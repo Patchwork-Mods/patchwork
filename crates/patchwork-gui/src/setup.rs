@@ -53,6 +53,32 @@ pub async fn profile_env_auto(
     app.pw.env_auto(&profile_ref(&id)?).await.map_err(msg)
 }
 
+/// The `[env]` axes a new profile of `game` is asked to pick as it's made,
+/// like Minecraft's version and mod loader (see `Patchwork::new_profile_axes`).
+#[tauri::command]
+pub fn new_profile_axes(
+    app: State<'_, App>,
+    game: String,
+) -> CmdResult<Vec<patchwork_core::NewProfileAxis>> {
+    app.pw.new_profile_axes(&game).map_err(msg)
+}
+
+/// What a new profile of `game` can pick for `axis`, given `picks` for the
+/// others, and what to start on (see `Patchwork::new_profile_values`). It
+/// may ask the internet.
+#[tauri::command]
+pub async fn new_profile_values(
+    app: State<'_, App>,
+    game: String,
+    axis: String,
+    picks: BTreeMap<String, String>,
+) -> CmdResult<patchwork_core::NewProfileValues> {
+    app.pw
+        .new_profile_values(&game, &picks, &axis)
+        .await
+        .map_err(msg)
+}
+
 /// What the profile's game can be set up with for its `[env]` axis
 /// `axis` (one without choices, like `version`), newest first, for the
 /// field to suggest; `None` if patchwork can't say.

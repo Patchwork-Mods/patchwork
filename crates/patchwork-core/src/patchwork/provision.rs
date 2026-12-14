@@ -46,6 +46,32 @@ pub struct Provisioned {
     pub moved: Vec<EnvMove>,
 }
 
+/// An `[env]` axis a new profile is asked to pick as it's made (see
+/// [`Patchwork::new_profile_axes`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewProfileAxis {
+    pub id: String,
+    /// What it's called, in the language in use.
+    pub name: String,
+    /// What can be picked; empty if it's anything (a version), whose
+    /// values [`Patchwork::new_profile_values`] looks up.
+    pub choices: Vec<String>,
+    /// What it starts on, for one with choices.
+    pub default: Option<String>,
+}
+
+/// What a new profile can pick for an axis without choices, from
+/// [`Patchwork::new_profile_values`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewProfileValues {
+    /// Newest first; `None` if patchwork can't say.
+    pub values: Option<Vec<EnvValue>>,
+    /// What it starts on, if there's something to suggest.
+    pub initial: Option<String>,
+}
+
 /// An axis left to Auto that [`Patchwork::provision`] set up with another
 /// value than last time.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -429,6 +455,75 @@ impl Patchwork {
             self.save_profile(profile, &loaded)?;
         }
         Ok(())
+    }
+
+    /// The `[env]` axes a new profile of `game` is asked to pick as it's
+    /// made, like Minecraft's version and mod loader: the ones shown under
+    /// a profile's name by themselves (not after another), that have
+    /// choices and a default to start on, or that patchwork looks values
+    /// up for because it sets new profiles up in instances of their own.
+    /// The rest are left to Auto, or to the profile's settings.
+    pub fn new_profile_axes(&self, game: &str) -> Result<Vec<NewProfileAxis>> {
+        let registry = self.registry();
+        let def = &registry.game(game)?.value;
+        let set_up_here =
+            self.can_provision(def) && def.instances.as_ref().is_some_and(|i| i.default);
+        Ok(def
+            .env
+            .iter()
+            .filter(|(_, axis)| axis.summary && axis.with.is_none())
+            .filter(|(_, axis)| {
+                if axis.choices.is_empty() {
+                    set_up_here
+                } else {
+                    axis.default.is_some()
+                }
+            })
+            .map(|(id, axis)| NewProfileAxis {
+                id: id.to_owned(),
+                name: def.env_name(id).unwrap_or_else(|| axis.name.clone()),
+                choices: axis.choices.clone(),
+                default: axis.default.clone(),
+            })
+            .collect())
+    }
+
+    /// What a new profile of `game` can pick for its `[env]` axis `axis`
+    /// (one without choices, from [`Self::new_profile_axes`]), given
+    /// `picks` for the others, and what to start on: what
+    /// [`Self::start_env`] would pick, like Minecraft's latest release. It
+    /// asks the internet.
+    pub async fn new_profile_values(
+        &self,
+        game: &str,
+        picks: &BTreeMap<String, String>,
+        axis: &str,
+    ) -> Result<NewProfileValues> {
+        let registry = self.registry();
+        let def = &registry.game(game)?.value;
+        let Some((_, hook)) = self.provisioner_on(def) else {
+            return Ok(NewProfileValues::default());
+        };
+        let picks = def.env.picks(picks);
+        let env = GameEnv::from_picks(&picks);
+        let empty = toml::Table::new();
+        let ctx = ProvisionContext {
+            game: def,
+            config: def.hook_config(hook.ext, hook.name).unwrap_or(&empty),
+            env: &env,
+            os: crate::deploy::Os::current(),
+            arch: std::env::consts::ARCH,
+        };
+        let (values, initial) = futures_util::future::join(
+            hook.hook.env_values(&ctx, axis),
+            hook.hook.initial_value(&ctx, axis),
+        )
+        .await;
+        Ok(NewProfileValues {
+            values: values?,
+            // only a suggestion, so not worth failing over
+            initial: initial.unwrap_or(None),
+        })
     }
 
     /// How to start `profile`'s game in its instance, as it was last set

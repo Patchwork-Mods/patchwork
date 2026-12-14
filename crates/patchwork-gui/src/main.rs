@@ -295,6 +295,10 @@ struct ProfileInfo {
     /// What it runs with, like `fabric · 1.21.1`: its picks for the game's
     /// `[env]` axes that go in the summary (`setupSummary` in `setup.js`).
     summary: String,
+    /// The game version it's on, if the game has a `version` axis that goes
+    /// in the summary: what the collapsed sidebar shows under its short
+    /// name.
+    version: Option<String>,
     /// How many of its mods are of each kind, by kind id; `""` for mods of
     /// no kind. Kinds are as the mods list says (`kindOf` in `kinds.js`).
     kinds: BTreeMap<String, usize>,
@@ -877,16 +881,20 @@ fn profile_info(
         });
         *kinds.entry(kind.unwrap_or_default()).or_default() += 1;
     }
-    let summary = match pw.registry().game(&p.game) {
-        Ok(game) => game
-            .value
-            .env
-            .iter()
-            .filter(|(_, axis)| axis.summary)
-            .filter_map(|(id, _)| p.env.get(id).map(String::as_str))
-            .collect::<Vec<_>>()
-            .join(" · "),
-        Err(_) => String::new(),
+    let (summary, version) = match pw.registry().game(&p.game) {
+        Ok(game) => {
+            let shown = || game.value.env.iter().filter(|(_, axis)| axis.summary);
+            let summary = shown()
+                .filter_map(|(id, _)| p.env.get(id).map(String::as_str))
+                .collect::<Vec<_>>()
+                .join(" · ");
+            let version = shown()
+                .any(|(id, _)| id == "version")
+                .then(|| p.env.get("version").cloned())
+                .flatten();
+            (summary, version)
+        }
+        Err(_) => (String::new(), None),
     };
     // only shown, so what can't be read counts as off
     let keep = pw.keep_up_to_date(&r).unwrap_or_default();
@@ -904,6 +912,7 @@ fn profile_info(
         mods: p.mods.len(),
         sync,
         summary,
+        version,
         kinds,
         played,
         game: p.game,
@@ -1333,11 +1342,21 @@ fn create_game(app: State<'_, App>, game: NewGame) -> CmdResult<()> {
     Ok(())
 }
 
-/// Makes an empty profile, picking what it has to have picked to be set
-/// up (Minecraft's latest release, say; see `Patchwork::start_env`).
+/// Makes an empty profile with `env` picked for the game's `[env]` axes
+/// (what the New profile dialog asked for; see `new_profile_axes`), then
+/// picks what else it has to have picked to be set up (Minecraft's latest
+/// release, say; see `Patchwork::start_env`).
 #[tauri::command]
-async fn create_profile(app: State<'_, App>, game: String, name: String) -> CmdResult<String> {
-    let created = app.pw.create_profile(&game, &name).map_err(msg)?;
+async fn create_profile(
+    app: State<'_, App>,
+    game: String,
+    name: String,
+    env: Option<BTreeMap<String, String>>,
+) -> CmdResult<String> {
+    let created = app
+        .pw
+        .create_profile_with(&game, &name, &env.unwrap_or_default())
+        .map_err(msg)?;
     app.pw.start_env(&created).await.map_err(msg)?;
     app.pw.use_profile(&created).map_err(msg)?;
     Ok(created.to_string())
@@ -4048,6 +4067,8 @@ fn main() {
             profile,
             create_game,
             create_profile,
+            setup::new_profile_axes,
+            setup::new_profile_values,
             use_profile,
             remove_profile,
             instance_contents,

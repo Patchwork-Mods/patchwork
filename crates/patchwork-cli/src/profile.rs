@@ -15,7 +15,16 @@ use crate::common::selected;
 pub(crate) enum ProfileCommand {
     /// Create a profile (as <game>/<name>, quoted if the name has spaces) and
     /// switch to it.
-    New { profile: String },
+    New {
+        profile: String,
+        /// What it picks for one of the game's env axes, as `<axis>=<value>`
+        /// (`version=1.21.1`, `loader=neoforge`); may be given more than
+        /// once. What it has to have picked and isn't given is picked for
+        /// it (Minecraft's latest release); `patchwork env` changes them
+        /// later.
+        #[arg(long = "env", value_name = "AXIS=VALUE")]
+        env: Vec<String>,
+    },
     /// List profiles.
     List,
     /// Switch to a profile.
@@ -80,11 +89,18 @@ pub(crate) async fn run(
     explicit: &Option<String>,
 ) -> Result<()> {
     match command {
-        ProfileCommand::New { profile } => {
+        ProfileCommand::New { profile, env } => {
             let Some((game, name)) = profile.split_once('/') else {
                 bail!("`{profile}` isn't a valid profile; expected `<game>/<name>`");
             };
-            let created = pw.create_profile(game, name)?;
+            let mut picks = std::collections::BTreeMap::new();
+            for pick in &env {
+                let Some((axis, value)) = pick.split_once('=') else {
+                    bail!("`{pick}` isn't an env pick; expected `<axis>=<value>`");
+                };
+                picks.insert(axis.trim().to_owned(), value.trim().to_owned());
+            }
+            let created = pw.create_profile_with(game, name, &picks)?;
             pw.start_env(&created).await?;
             pw.use_profile(&created)?;
             let loaded = pw.load_profile(&created)?;

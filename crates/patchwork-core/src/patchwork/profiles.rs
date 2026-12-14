@@ -83,8 +83,28 @@ impl Patchwork {
 
     /// Creates `<game>/<name>`, which must not already exist.
     pub fn create_profile(&self, game: &str, name: &str) -> Result<ProfileRef> {
-        self.registry().game(game)?;
-        let profile = Profile::new(game, &profile_name(name)?);
+        self.create_profile_with(game, name, &BTreeMap::new())
+    }
+
+    /// Creates `<game>/<name>`, which must not already exist, picking
+    /// `env` for the game's `[env]` axes (as a new profile's are asked
+    /// for: see [`Self::new_profile_axes`]). The rest are left unpicked.
+    pub fn create_profile_with(
+        &self,
+        game: &str,
+        name: &str,
+        env: &BTreeMap<String, String>,
+    ) -> Result<ProfileRef> {
+        let mut profile = Profile::new(game, &profile_name(name)?);
+        {
+            let registry = self.registry();
+            let def = &registry.game(game)?.value;
+            for (axis, value) in env {
+                profile
+                    .env
+                    .insert(axis.clone(), def.env.check(axis, value)?);
+            }
+        }
         self.check_new_name(&profile)?;
         let profile_ref = profile.reference();
         self.save_profile(&profile_ref, &profile)?;

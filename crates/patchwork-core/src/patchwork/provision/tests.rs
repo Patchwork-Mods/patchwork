@@ -451,6 +451,20 @@ impl Provisioner for Builds {
     async fn initial_value(&self, _: &ProvisionContext<'_>, axis: &str) -> Result<Option<String>> {
         Ok((axis == EnvDefs::VERSION).then(|| "2.0".to_owned()))
     }
+
+    async fn env_values(
+        &self,
+        _: &ProvisionContext<'_>,
+        axis: &str,
+    ) -> Result<Option<Vec<EnvValue>>> {
+        Ok((axis == EnvDefs::VERSION).then(|| {
+            vec![
+                EnvValue::new("2.1").note("beta"),
+                EnvValue::new("2.0").note("latest"),
+                EnvValue::new("1.0"),
+            ]
+        }))
+    }
 }
 
 struct BuildsExt(std::sync::Arc<Mutex<String>>);
@@ -558,4 +572,67 @@ async fn what_auto_is_set_up_with_is_shown_and_follows_the_newest() {
             .map(String::as_str),
         Some("b2")
     );
+}
+
+#[tokio::test]
+async fn new_profiles_are_asked_for_what_they_run_on() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pw = Patchwork::builder(Paths::rooted(tmp.path()))
+        .deployer(NoDeployer)
+        .extension(BuildsExt(std::sync::Arc::new(Mutex::new("b1".to_owned()))))
+        .open()
+        .unwrap();
+    let mut def = builds_game();
+    // a choice with a default to start on is asked for; one without isn't
+    def.env = toml::from_str(
+        "[version]\nname = \"Version\"\n\
+         [build]\nname = \"Build\"\nwith = \"version\"\ndepends = [\"version\"]\n\
+         [flavour]\nname = \"Flavour\"\nchoices = [\"plain\", \"spicy\"]\ndefault = \"plain\"\n\
+         [platform]\nname = \"Platform\"\nchoices = [\"a\", \"b\"]",
+    )
+    .unwrap();
+    pw.add_game(def).unwrap();
+
+    let axes = pw.new_profile_axes("builds").unwrap();
+    let ids: Vec<&str> = axes.iter().map(|a| a.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        ["flavour", "version"],
+        "not build, which goes with version"
+    );
+    assert_eq!(axes[0].default.as_deref(), Some("plain"));
+
+    let found = pw
+        .new_profile_values("builds", &BTreeMap::new(), "version")
+        .await
+        .unwrap();
+    assert_eq!(found.initial.as_deref(), Some("2.0"));
+    assert_eq!(found.values.unwrap().len(), 3);
+
+    // what's picked is kept, spelled as the axis spells it
+    let picks = BTreeMap::from([
+        ("version".to_owned(), "1.0".to_owned()),
+        ("flavour".to_owned(), "Spicy".to_owned()),
+    ]);
+    let profile = pw.create_profile_with("builds", "a", &picks).unwrap();
+    pw.start_env(&profile).await.unwrap();
+    let loaded = pw.load_profile(&profile).unwrap();
+    assert_eq!(
+        loaded.env["version"], "1.0",
+        "start_env leaves a pick alone"
+    );
+    assert_eq!(loaded.env["flavour"], "spicy");
+
+    // and what can't be picked isn't made at all
+    let bad = BTreeMap::from([("flavour".to_owned(), "sweet".to_owned())]);
+    assert!(pw.create_profile_with("builds", "b", &bad).is_err());
+    let unknown = BTreeMap::from([("colour".to_owned(), "red".to_owned())]);
+    assert!(pw.create_profile_with("builds", "b", &unknown).is_err());
+    assert_eq!(pw.profiles().unwrap().len(), 1);
+
+    // a game patchwork doesn't set up is asked for nothing it'd look up
+    let mut plain = new_game("plain", "none");
+    plain.env = toml::from_str("[version]\nname = \"Version\"").unwrap();
+    pw.add_game(plain).unwrap();
+    assert!(pw.new_profile_axes("plain").unwrap().is_empty());
 }

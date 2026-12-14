@@ -1,7 +1,8 @@
 // Starting a profile. The New profile dialog (#new-profile-dialog), from
 // the sidebar and the game's overview, makes an empty one, imports one from
 // an r2modman code, a list of mod links or a file, or joins one shared with
-// a sync ticket. Pasting a code, links or a ticket anywhere in it picks the
+// a sync ticket. An empty one picks the game's version and mod loader, say,
+// as it's made (see newenv.js). Pasting a code, links or a ticket anywhere in it picks the
 // right one. A single link may be to a pack (a Minecraft modpack, say)
 // rather than a mod: Import asks first, and if it is, opens a dialog to pick
 // which of its versions to import (see packpick.js).
@@ -18,6 +19,7 @@ import { openProfile, renderSidebar } from "./profile.js";
 import { joinTicket, showJoined } from "./sync.js";
 import { go } from "./nav.js";
 import { t } from "./i18n.js";
+import { envPicker } from "./newenv.js";
 
 /** The longest a profile name can be; core's `MAX_NAME`. */
 const MAX_NAME = 64;
@@ -93,6 +95,8 @@ let dialogGame = null;
 let importFile = null;
 /** The name suggested, so it can make way for the shared one on import. */
 let suggested = "";
+/** What an empty one picks for the game's [env] axes (see newenv.js). */
+let dialogEnv = null;
 
 const from = () => form.elements.from.value;
 
@@ -110,6 +114,8 @@ function showFrom() {
   // a joined profile keeps the name it was shared with
   $("#new-profile-name").hidden = way === "join";
   $("#new-profile-name-hint").hidden = way !== "import";
+  // an import or a joined profile brings its own
+  $("#new-profile-env").hidden = way !== "empty";
   if (way === "import" && nameInput.value === suggested) nameInput.value = "";
   if (way === "empty" && !nameInput.value.trim()) nameInput.value = suggested;
   nameInput.placeholder = way === "import" ? t("new-profile-name-shared") : "";
@@ -143,6 +149,8 @@ export function openNewProfile(game, { from: way = "empty", text = "" } = {}) {
   showImportFile(null);
   suggested = suggestName(game);
   nameInput.value = suggested;
+  dialogEnv = envPicker(game);
+  $("#new-profile-env").replaceChildren(dialogEnv.el);
   $("#new-profile-title").textContent = t("new-profile-title-game", { game: gameInfo(game).name });
   form.elements.from.value = way;
   const what = text && classify(text);
@@ -202,7 +210,7 @@ async function startFromDialog(game) {
     case "empty": {
       const problem = nameProblem(name);
       if (problem) throw new Error(problem);
-      return invokeResolving("create_profile", { game, name });
+      return invokeResolving("create_profile", { game, name, env: dialogEnv.picks() });
     }
     case "import": {
       const text = form.elements.text.value.trim();
@@ -283,10 +291,14 @@ export function profileStarter(game, options = {}) {
   const submit = h("button", { type: "submit", class: "primary" }, t("new-profile-create"));
   const hint = h("small", { class: "muted profile-start-hint" });
   const error = h("p", { class: "error", hidden: true });
+  const env = envPicker(game);
+  // hidden for a code, links or a ticket, which bring their own
+  const envSlot = h("div", {}, env.el);
   const form = h(
     "form",
     { class: "profile-start stack", id },
     h("div", { class: "row" }, input, submit),
+    envSlot,
     hint,
     error,
   );
@@ -310,6 +322,7 @@ export function profileStarter(game, options = {}) {
     hint.textContent = what ? (what.error ?? what.hint) : "";
     hint.classList.toggle("error", !!what?.error);
     hint.hidden = !what;
+    envSlot.hidden = !!what?.kind;
   }
 
   input.addEventListener("input", () => {
@@ -345,7 +358,7 @@ export function profileStarter(game, options = {}) {
     error.hidden = true;
     let started;
     try {
-      started = await invokeResolving("create_profile", { game, name: input.value.trim() });
+      started = await invokeResolving("create_profile", { game, name: input.value.trim(), env: env.picks() });
     } catch (err) {
       error.textContent = errorText(err);
       error.hidden = false;
