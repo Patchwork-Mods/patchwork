@@ -9,8 +9,12 @@
 // add it there with what to call it. Something done with several commands
 // is one change with `change(label, id, work)` around them all.
 //
-// Changes run one at a time. Anything run while one is running (a fix for
-// what was in its way, say) is part of it.
+// Changes run one at a time: one started while another is running waits
+// for it (clicking Add on a second mod while the first is adding, say),
+// since what a change did is what changed between its start and end. Only
+// what the running change does itself is part of it: what a `change(label,
+// id, work)`'s `work` runs, and the fixes for what was in a command's way
+// (see `joined`), which would otherwise wait for themselves.
 //
 // Each profile has its own history, so undo only takes back changes to
 // the one that's open; histories last until Patchwork closes. A change
@@ -108,7 +112,7 @@ function forget(changes) {
 
 /** The change running now, which the next waits for. */
 let running = Promise.resolve();
-/** Whether one's running, so what's run from it is part of it. */
+/** Whether what's run now is part of the running change (see `joined`). */
 let inside = false;
 /** Whether a change was just made, for the next status to offer to undo. */
 let fresh = false;
@@ -118,13 +122,22 @@ let fresh = false;
  * history. Resolves to what `work` does.
  */
 export function change(label, id, work) {
-  if (inside || !id) return work();
+  return queued(label, id, work, true);
+}
+
+/**
+ * Runs `work` as change `label` once those before it are done, with what
+ * it runs part of it if `open`; otherwise only `joined` work is. `work` is
+ * given whether it's part of a change.
+ */
+function queued(label, id, work, open) {
+  if (inside || !id) return work(inside);
   const next = running.then(async () => {
-    inside = true;
+    inside = open;
     // without a checkpoint it's done all the same, just not undoably
     const n = await call("begin_change").catch(() => null);
     try {
-      return await work();
+      return await work(true);
     } finally {
       inside = false;
       if (n !== null && (await call("end_change", { n }).catch(() => false))) record(id, { n, label });
@@ -137,9 +150,25 @@ export function change(label, id, work) {
 /** Runs `work`, command `command` with `args`, as a change if it's one of UNDOABLE. */
 function tracked(command, args, work) {
   const label = UNDOABLE[command]?.(args);
-  if (!label) return work();
+  if (!label) return work(inside);
   const id = args?.id ?? state.profile?.id;
-  return change(label, id, work);
+  return queued(label, id, work, false);
+}
+
+/**
+ * Runs `work` as part of the running change, for a command run as one
+ * (`tracked` gave its work `true`) to apply a fix for what was in its way:
+ * what the fix runs can't wait for the change, which is waiting for it.
+ * Anything else started meanwhile is part of it too.
+ */
+async function joined(work) {
+  const was = inside;
+  inside = true;
+  try {
+    return await work();
+  } finally {
+    inside = was;
+  }
 }
 
 function record(id, c) {
@@ -194,6 +223,7 @@ function offerUndo(isError) {
 }
 
 undoHooks.tracked = tracked;
+undoHooks.joined = joined;
 undoHooks.offerUndo = offerUndo;
 
 $("#undo").addEventListener("click", () => {

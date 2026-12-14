@@ -44,12 +44,14 @@ export class Cancelled extends Error {
 
 /**
  * What undo.js does, which it puts here: `tracked(command, args, work)`
- * runs `work` as a change to undo if `command` is one, and
- * `offerUndo(isError)` shows or hides the status bar's Undo button with
- * each status.
+ * runs `work` as a change to undo if `command` is one, giving it whether
+ * it's part of one, `joined(work)` runs `work` as part of the running
+ * change, and `offerUndo(isError)` shows or hides the status bar's Undo
+ * button with each status.
  */
 export const undoHooks = {
-  tracked: (_command, _args, work) => work(),
+  tracked: (_command, _args, work) => work(false),
+  joined: (work) => work(),
   offerUndo: () => {
     $("#undo").hidden = true;
   },
@@ -61,15 +63,18 @@ export const undoHooks = {
  * having been called off as CommandCancelled.
  */
 export function invoke(command, args) {
-  return undoHooks.tracked(command, args, async () => {
-    try {
-      return await window.__TAURI__.core.invoke(command, args);
-    } catch (e) {
-      if (e?.blocker) throw new BlockedError(e);
-      if (e?.cancelled) throw new CommandCancelled(e.message);
-      throw e;
-    }
-  });
+  return undoHooks.tracked(command, args, () => invokeUntracked(command, args));
+}
+
+/** `invoke` without making it a change, for what's already in one. */
+async function invokeUntracked(command, args) {
+  try {
+    return await window.__TAURI__.core.invoke(command, args);
+  } catch (e) {
+    if (e?.blocker) throw new BlockedError(e);
+    if (e?.cancelled) throw new CommandCancelled(e.message);
+    throw e;
+  }
 }
 export const { listen } = window.__TAURI__.event;
 
@@ -207,17 +212,21 @@ export const errorText = (e) => (e instanceof Error ? e.message : String(e));
  */
 export function invokeResolving(command, args, options) {
   // one change, with the fixes it took
-  return undoHooks.tracked(command, args, () => resolving(command, args, options));
+  return undoHooks.tracked(command, args, (inChange) => resolving(command, args, options, inChange));
 }
 
-async function resolving(command, args, { after } = {}) {
+/** `invokeResolving`'s work; `inChange` says whether it's part of a change to undo. */
+async function resolving(command, args, { after } = {}, inChange = false) {
+  // What a change runs to clear its way is part of it (and mustn't wait
+  // for it, which is waiting for this).
+  const part = inChange ? undoHooks.joined : (work) => work();
   const tried = new Set();
   const key = (fix) => JSON.stringify(fix);
   const followUps = [];
   for (;;) {
     let result;
     try {
-      result = await invoke(command, args);
+      result = await invokeUntracked(command, args);
     } catch (e) {
       const blocker = e?.blocker;
       if (!blocker) throw e;
@@ -230,7 +239,7 @@ async function resolving(command, args, { after } = {}) {
       if (choice === TRY_AGAIN) continue;
       tried.add(key(choice));
       status(choice.doing);
-      const retry = await applyFix(choice, id);
+      const retry = await part(() => applyFix(choice, id));
       if (retry?.afterwards) {
         followUps.push(retry.afterwards);
         continue;
@@ -241,7 +250,7 @@ async function resolving(command, args, { after } = {}) {
       continue;
     }
     if (after) after.push(...followUps);
-    else for (const followUp of followUps) await followUp();
+    else for (const followUp of followUps) await part(followUp);
     return result;
   }
 }

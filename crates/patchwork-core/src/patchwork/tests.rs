@@ -7535,6 +7535,7 @@ async fn what_the_game_provides_is_left_out() {
     assert!(notices.0.lock().unwrap().is_empty(), "nothing to point out");
 }
 
+mod added_at_once;
 mod keep;
 mod relocate;
 mod search;

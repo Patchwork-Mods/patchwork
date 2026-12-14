@@ -1368,7 +1368,10 @@ impl Patchwork {
         name: Option<String>,
         enabled: bool,
     ) -> Result<ProfileMod> {
-        let mut loaded = self.load_profile(profile)?;
+        // Everything that waits (looking the mod up) comes before the
+        // profile is read to change: another change made meanwhile (adding
+        // another mod, say) would otherwise be saved over.
+        let loaded = self.load_profile(profile)?;
         let mut resolved = self.resolve(&loaded, &spec).await?;
         let mut spec = spec;
         if spec.source == LOCAL
@@ -1382,6 +1385,15 @@ impl Patchwork {
         } else {
             resolved.id.clone()
         };
+        let version = match spec.version {
+            Some(version) => Some(
+                self.version_number(&loaded.game, &spec.source, &id, &version)
+                    .await
+                    .unwrap_or(version),
+            ),
+            None => None,
+        };
+        let mut loaded = self.load_profile(profile)?;
         if loaded
             .mods
             .iter()
@@ -1409,14 +1421,6 @@ impl Patchwork {
                 name = name.to_string()
             )));
         }
-        let version = match spec.version {
-            Some(version) => Some(
-                self.version_number(&loaded.game, &spec.source, &id, &version)
-                    .await
-                    .unwrap_or(version),
-            ),
-            None => None,
-        };
         let added = ProfileMod {
             name,
             source: spec.source,

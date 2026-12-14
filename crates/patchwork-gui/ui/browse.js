@@ -661,9 +661,16 @@ function renderAddStates() {
   const added = addedMods();
   for (const card of $("#results").children) {
     const item = cardItems.get(card);
-    if (item && !card.querySelector(".result-files")) renderAddState(card, item, added);
+    if (item && !adding.has(card) && !card.querySelector(".result-files")) renderAddState(card, item, added);
   }
 }
+
+/**
+ * The cards whose Add is under way, or waiting for another mod's to finish
+ * (see undo.js): adding another mod redraws the rest, which mustn't turn
+ * their buttons back on.
+ */
+const adding = new WeakSet();
 
 /** Makes sure there's a profile to add to, asking for one in `card`; says whether there is. */
 async function haveProfile(card) {
@@ -695,6 +702,15 @@ async function addFile(item, modId, { version = null, enabled = true, channel = 
  * preloader, say) lists them in the card, where each can be added in turn.
  */
 async function addResult(item, card) {
+  adding.add(card);
+  try {
+    await addTo(item, card);
+  } finally {
+    adding.delete(card);
+  }
+}
+
+async function addTo(item, card) {
   const button = card.querySelector("button.add");
   button.disabled = true;
   if (!state.profile) {
