@@ -38,6 +38,9 @@ pub struct SharedProfile {
     /// or `None` if the format can't carry them, in which case an import
     /// leaves the existing profile's alone.
     pub hidden_tags: Option<Vec<String>>,
+    /// The profile's [`Profile::shown_tags`](crate::profile::Profile::shown_tags),
+    /// or `None` like `hidden_tags`.
+    pub shown_tags: Option<Vec<String>>,
     /// The profile's [`Profile::ext`](crate::profile::Profile::ext), or
     /// `None` like `hidden_tags`. What extensions keep for each mod is in
     /// `mods` whatever the format.

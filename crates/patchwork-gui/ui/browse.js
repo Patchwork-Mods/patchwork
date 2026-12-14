@@ -26,6 +26,7 @@ import { asLink } from "./addlink.js";
 import { sourcesChanged } from "./sourcesearch.js";
 import { askForProfile } from "./profilestart.js";
 import { andList, lang, t } from "./i18n.js";
+import { filterMenuLoading, renderFilterMenu, updateFilterMenu } from "./filtermenu.js";
 
 /** The Add mods tab's key in state.tab. */
 export const ADD_TAB = "add";
@@ -219,14 +220,40 @@ function toggleSource(source) {
   if (!asLink(box.value)) searchNow();
 }
 
+// The Sort menu: one item per order, the one in use ticked and named in the
+// button. What's picked is kept in the form's hidden `sort` field, which a
+// search reads.
+
+const sortMenu = $("#browse-sort");
+const sortItems = () => sortMenu.querySelectorAll("[data-sort]");
+
 /** Offers only the orders some ticked source can sort by. */
 function renderSorts() {
   const on = ticked();
-  const select = form.elements.sort;
-  for (const option of select.options) {
-    option.hidden = !!option.value && !on.some((s) => sortBy(s, option.value));
+  for (const item of sortItems()) {
+    item.hidden = !!item.dataset.sort && !on.some((s) => sortBy(s, item.dataset.sort));
   }
-  if (select.selectedOptions[0]?.hidden) select.value = "";
+  const picked = [...sortItems()].find((item) => item.dataset.sort === form.elements.sort.value);
+  if (!picked || picked.hidden) setSort("");
+}
+
+/** Picks the order `sort` ("" for the sources' own), without searching. */
+function setSort(sort) {
+  form.elements.sort.value = sort;
+  for (const item of sortItems()) item.setAttribute("aria-checked", String(item.dataset.sort === sort));
+  const picked = [...sortItems()].find((item) => item.dataset.sort === sort);
+  sortMenu.querySelector("summary").textContent = sort
+    ? t("browse-sort-summary", { sort: picked.querySelector("span").textContent })
+    : t("browse-sort");
+}
+
+for (const item of sortItems()) {
+  item.addEventListener("click", () => {
+    sortMenu.open = false;
+    if (item.dataset.sort === form.elements.sort.value) return;
+    setSort(item.dataset.sort);
+    searchNow();
+  });
 }
 
 /**
@@ -376,7 +403,7 @@ export async function searchAll(list, text, sort = null) {
 /** Opens the Add mods tab showing `found` (from searchAll()), to see more of it. */
 export function openSearch(found) {
   box.value = found.text;
-  form.elements.sort.value = found.sort ?? "";
+  setSort(found.sort ?? "");
   state.search = found;
   // what was in the box before, like a link's files, is forgotten
   box.dispatchEvent(new Event("input"));
@@ -950,17 +977,21 @@ async function filterOf(source) {
   return state.filters[source] ?? { only: [], hide };
 }
 
-/** How many categories the ticked sources' filters show alone or hide. */
-function filterCount() {
-  return ticked().reduce((n, s) => {
-    const filter = state.filters[s];
-    return n + (filter ? filter.only.length + filter.hide.length : 0);
-  }, 0);
-}
+/** Add mods' side of the Filter menu (see filtermenu.js): a section per source. */
+const sourceFilter = {
+  isOn: (source, id, kind) => !!state.filters[source]?.[kind].includes(id),
+  toggle: (source, id, kind) => setFilter(source, id, kind),
+  clear: () => clearFilter(),
+  // how many categories the ticked sources' filters show alone or hide
+  count: () =>
+    ticked().reduce((n, s) => {
+      const filter = state.filters[s];
+      return n + (filter ? filter.only.length + filter.hide.length : 0);
+    }, 0),
+};
 
 function renderFilterCount() {
-  const n = filterCount();
-  filterMenu.querySelector("summary").textContent = n ? t("browse-filter-count", { count: n }) : t("browse-filter");
+  updateFilterMenu(filterMenu, sourceFilter);
 }
 
 /**
@@ -970,8 +1001,7 @@ function renderFilterCount() {
  */
 async function renderSourceFilter() {
   const list = ticked();
-  const items = filterMenu.querySelector(".menu-items");
-  items.replaceChildren(h("p", { class: "muted menu-note" }, t("browse-loading-categories")));
+  filterMenuLoading(filterMenu);
   const loaded = await Promise.all(
     list.map(async (s) => {
       try {
@@ -986,61 +1016,12 @@ async function renderSourceFilter() {
   const named = list.length > 1;
   const sections = list.map((source, i) => {
     const categories = loaded[i];
-    const head = named && h("div", { class: "muted menu-note category-source" }, sourceName(source));
-    if (!categories) return [head, h("p", { class: "muted menu-note" }, t("browse-categories-failed"))];
-    if (!categories.length) {
-      return named ? [] : [h("p", { class: "muted menu-note" }, t("browse-no-categories"))];
-    }
-    const filter = state.filters[source];
-    // Buttons are updated in place rather than redrawn, since a click on one
-    // that's gone counts as a click outside, which closes the menu.
-    const rows = categories.map((c) => {
-      const toggle = (kind, label, title) =>
-        h(
-          "button",
-          {
-            type: "button",
-            class: `toggle ${kind}`,
-            title,
-            "aria-pressed": String(filter[kind].includes(c.id)),
-            onclick: () => setFilter(source, c.id, kind),
-          },
-          label,
-        );
-      return h(
-        "div",
-        { class: "category", "data-source": source, "data-id": c.id },
-        h("span", {}, c.name),
-        toggle("only", t("browse-category-only"), t("browse-category-only-title", { category: c.name })),
-        toggle("hide", t("browse-category-hide"), t("browse-category-hide-title", { category: c.name })),
-      );
-    });
-    return [head, ...rows];
+    const title = named ? sourceName(source) : null;
+    if (!categories) return { key: source, title, note: t("browse-categories-failed"), rows: [] };
+    if (!categories.length && !named) return { key: source, note: t("browse-no-categories"), rows: [] };
+    return { key: source, title, rows: categories.map((c) => ({ id: c.id, name: c.name })) };
   });
-  const clear = h("button", { type: "button", class: "clear", onclick: clearFilter }, t("browse-clear"));
-  const all = sections.flat().filter(Boolean);
-  items.replaceChildren(
-    h("div", { class: "menu-head" }, h("span", { class: "muted menu-note" }, t("browse-categories")), clear),
-    all.length
-      ? h("div", { class: "categories" }, all)
-      : h("p", { class: "muted menu-note" }, t("browse-no-categories-many")),
-  );
-  updateSourceFilter();
-}
-
-/** Brings the open menu's buttons and the summary's count up to date. */
-function updateSourceFilter() {
-  for (const row of filterMenu.querySelectorAll(".category")) {
-    const filter = state.filters[row.dataset.source];
-    if (!filter) continue;
-    for (const kind of ["only", "hide"]) {
-      const on = filter[kind].includes(row.dataset.id);
-      row.querySelector(`.${kind}`).setAttribute("aria-pressed", String(on));
-    }
-  }
-  const clear = filterMenu.querySelector(".clear");
-  if (clear) clear.disabled = !filterCount();
-  renderFilterCount();
+  renderFilterMenu(filterMenu, { ...sourceFilter, sections, empty: t("browse-no-categories-many") });
 }
 
 /** Turns `kind` ("only" or "hide") on or off for a category, and searches again. */
@@ -1052,13 +1033,13 @@ function setFilter(source, id, kind) {
   if (on) filter[kind].push(id);
   // a category can't be both shown alone and hidden
   filter[other] = filter[other].filter((c) => c !== id);
-  updateSourceFilter();
+  renderFilterCount();
   searchNow();
 }
 
 function clearFilter() {
   for (const s of ticked()) state.filters[s] = { only: [], hide: [] };
-  updateSourceFilter();
+  renderFilterCount();
   searchNow();
 }
 
@@ -1155,4 +1136,3 @@ form.addEventListener("submit", (e) => {
   e.preventDefault();
   searchNow();
 });
-form.elements.sort.addEventListener("change", searchNow);

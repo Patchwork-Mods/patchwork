@@ -285,10 +285,11 @@
 								</button>
 							</div>
 						</details>
-						<!-- Mods with a ticked tag move to #hidden-mods below. The tags
-                 are filled in each time it opens; see renderFilterMenu(). -->
+						<!-- Mods with a hidden tag, or without a tag shown only, move to
+                 #hidden-mods below. The tags are filled in each time it
+                 opens; see renderTagFilter() in toolbar.js. -->
 						<details id="filter-menu" class="menu">
-							<summary data-l10n-id="mods-filter" title="Move mods with some tags, like libraries, out of the way">Filter</summary>
+							<summary data-l10n-id="mods-filter" title="Only show mods with some tags, or move ones with others, like libraries, out of the way">Filter</summary>
 							<div class="menu-items"></div>
 						</details>
 						<!-- Folders group mods to show them together and turn them on or
@@ -407,16 +408,24 @@
 					<!-- A toggle per source the game can be searched on, only when
 					     there's more than one; see renderSourcePicker() in browse.js. -->
 					<div id="source-picker" data-l10n-id="browse-sources" class="source-toggles row" role="group" aria-label="Sources to search" hidden></div>
-					<select name="sort">
-						<option value="" data-l10n-id="browse-sort-default">Default order</option>
-						<option value="relevance" data-l10n-id="browse-sort-relevance">Relevance</option>
-						<option value="downloads" data-l10n-id="browse-sort-downloads">Downloads</option>
-						<option value="updated" data-l10n-id="browse-sort-updated">Updated</option>
-						<option value="newest" data-l10n-id="browse-sort-newest">Newest</option>
-						<option value="rating" data-l10n-id="browse-sort-rating">Rating</option>
-					</select>
+					<!-- The order to search in, kept in the hidden field; items a
+					     ticked source can't sort by are hidden, see renderSorts()
+					     in browse.js. -->
+					<input type="hidden" name="sort" value="">
+					<details id="browse-sort" class="menu">
+						<summary data-l10n-id="browse-sort" title="The order to show what's found in">Sort</summary>
+						<div class="menu-items" role="menu">
+							<button type="button" role="menuitemradio" data-sort="" aria-checked="true"><span data-l10n-id="browse-sort-default">Default order</span></button>
+							<button type="button" role="menuitemradio" data-sort="relevance" aria-checked="false"><span data-l10n-id="browse-sort-relevance">Relevance</span></button>
+							<button type="button" role="menuitemradio" data-sort="downloads" aria-checked="false"><span data-l10n-id="browse-sort-downloads">Downloads</span></button>
+							<button type="button" role="menuitemradio" data-sort="updated" aria-checked="false"><span data-l10n-id="browse-sort-updated">Updated</span></button>
+							<button type="button" role="menuitemradio" data-sort="newest" aria-checked="false"><span data-l10n-id="browse-sort-newest">Newest</span></button>
+							<button type="button" role="menuitemradio" data-sort="rating" aria-checked="false"><span data-l10n-id="browse-sort-rating">Rating</span></button>
+						</div>
+					</details>
 					<!-- Narrows the search down by each source's categories. Its rows
-					     are filled in each time it opens; see renderSourceFilter(). -->
+					     are filled in each time it opens; see renderSourceFilter()
+					     in browse.js and filtermenu.js. -->
 					<details id="source-filter" class="menu">
 						<summary data-l10n-id="browse-filter" title="Only show, or hide, mods in some categories, like libraries">Filter</summary>
 						<div class="menu-items"></div>

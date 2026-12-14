@@ -159,6 +159,8 @@ struct ProfileEntry {
     name: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     hidden_tags: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    shown_tags: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     env: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Channel::is_release")]
@@ -187,6 +189,7 @@ pub fn to_entries(profile: &Profile, lock: Option<&Lockfile>) -> Entries {
         game: profile.game.clone(),
         name: profile.name.clone(),
         hidden_tags: profile.hidden_tags.clone(),
+        shown_tags: profile.shown_tags.clone(),
         env: profile.env.clone(),
         channel: profile.channel,
     };
@@ -336,6 +339,7 @@ pub fn from_entries(entries: &Entries) -> Result<Synced> {
         game: meta.game.clone(),
         name: meta.name,
         hidden_tags: meta.hidden_tags,
+        shown_tags: meta.shown_tags,
         env: meta.env,
         channel: meta.channel,
         starting_files: decode(entries, STARTING_FILES)?,

@@ -1651,13 +1651,22 @@ impl Patchwork {
     /// [`Profile::hidden_tags`]. Blank and repeated tags are dropped.
     pub fn set_hidden_tags(&self, profile: &ProfileRef, tags: &[String]) -> Result<()> {
         let mut loaded = self.load_profile(profile)?;
-        let mut kept: Vec<String> = Vec::new();
-        for tag in tags.iter().map(|t| t.trim()) {
-            if !tag.is_empty() && !kept.iter().any(|k| k.to_lowercase() == tag.to_lowercase()) {
-                kept.push(tag.to_owned());
-            }
-        }
-        loaded.hidden_tags = kept;
+        loaded.hidden_tags = tidy_tags(tags, &[]);
+        self.save_profile(profile, &loaded)
+    }
+
+    /// Sets which tags keep a mod in the main list and which hide it; see
+    /// [`Profile::shown_tags`] and [`Profile::hidden_tags`]. Blank and
+    /// repeated tags are dropped, and a tag in both is only hidden.
+    pub fn set_tag_filter(
+        &self,
+        profile: &ProfileRef,
+        shown: &[String],
+        hidden: &[String],
+    ) -> Result<()> {
+        let mut loaded = self.load_profile(profile)?;
+        loaded.hidden_tags = tidy_tags(hidden, &[]);
+        loaded.shown_tags = tidy_tags(shown, &loaded.hidden_tags);
         self.save_profile(profile, &loaded)
     }
 
@@ -3784,6 +3793,7 @@ impl Patchwork {
             id: Some(loaded.id),
             mods: loaded.mods,
             hidden_tags: Some(loaded.hidden_tags),
+            shown_tags: Some(loaded.shown_tags),
             ext: Some(loaded.ext),
             config: Some(loaded.config),
             env: Some(loaded.env),
@@ -4218,6 +4228,9 @@ impl Patchwork {
         profile.mods = dedupe_names(shared.mods);
         if let Some(tags) = shared.hidden_tags {
             profile.hidden_tags = tags;
+        }
+        if let Some(tags) = shared.shown_tags {
+            profile.shown_tags = tags;
         }
         if let Some(folders) = shared.folders {
             profile.folders = folders;
@@ -5307,3 +5320,19 @@ fn not_downloaded(name: &str, profile: &str) -> Error {
 
 #[cfg(test)]
 mod tests;
+
+/// `tags` trimmed, without blanks, repeats or any in `except` (all ignoring
+/// case).
+fn tidy_tags(tags: &[String], except: &[String]) -> Vec<String> {
+    let same = |a: &str, b: &str| a.to_lowercase() == b.to_lowercase();
+    let mut kept: Vec<String> = Vec::new();
+    for tag in tags.iter().map(|t| t.trim()) {
+        if !tag.is_empty()
+            && !kept.iter().any(|k| same(k, tag))
+            && !except.iter().any(|e| same(e, tag))
+        {
+            kept.push(tag.to_owned());
+        }
+    }
+    kept
+}

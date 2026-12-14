@@ -8726,3 +8726,26 @@ fn patchwork_makes_wine_prefixes() {
         .to_string();
     assert!(err.contains("it went wrong"), "{err}");
 }
+
+#[test]
+fn a_tag_is_only_shown_or_hidden() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pw = with_local_files(tmp.path());
+    let profile = pw.create_profile("my-game", "default").unwrap();
+    let tags = |list: &[&str]| list.iter().map(|t| (*t).to_owned()).collect::<Vec<_>>();
+    pw.set_tag_filter(
+        &profile,
+        &tags(&["Magic", " magic ", "Library", ""]),
+        &tags(&["library", "Tech"]),
+    )
+    .unwrap();
+    let loaded = pw.load_profile(&profile).unwrap();
+    assert_eq!(loaded.shown_tags, ["Magic"]);
+    assert_eq!(loaded.hidden_tags, ["library", "Tech"]);
+
+    // setting only the hidden ones leaves the shown ones be
+    pw.set_hidden_tags(&profile, &[]).unwrap();
+    let loaded = pw.load_profile(&profile).unwrap();
+    assert_eq!(loaded.shown_tags, ["Magic"]);
+    assert!(loaded.hidden_tags.is_empty());
+}

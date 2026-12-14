@@ -1655,7 +1655,7 @@ dialog button.danger-text {
   border-top: 1px solid var(--pw-border);
 }
 
-/* The filter menu's tags: a checkbox, the tag, and how many mods have it. */
+/* A checkbox in a menu, then what it's for, and maybe a count. */
 .menu-items label {
   display: flex;
   align-items: center;
@@ -1685,8 +1685,9 @@ dialog button.danger-text {
   white-space: normal;
 }
 
-/* A source's category filter: a heading with Clear, then each category with
-   Only and Hide toggles, scrolling once there are more than fit. */
+/* The Filter menu (filtermenu.js): a heading with Clear, then each category
+   with how many mods have it (on the Mods tab) and Only and Hide toggles,
+   scrolling once there are more than fit. */
 .menu-head {
   display: flex;
   align-items: center;
@@ -1716,9 +1717,14 @@ dialog button.danger-text {
   background: var(--pw-hover);
 }
 
-.menu-items .category span {
+.menu-items .category .name {
   flex: 1;
   margin-right: 12px;
+}
+
+.menu-items .category .count {
+  font-size: 12px;
+  margin-right: 8px;
 }
 
 .menu-items .category .toggle {
@@ -5231,8 +5237,23 @@ textarea {
   border-bottom: 1px solid var(--pw-border);
 }
 
-#search select {
+#browse-sort {
   margin-left: auto;
+}
+
+/* The order in use, ticked. */
+#browse-sort button {
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+#browse-sort button::before {
+  content: "";
+  width: 1em;
+}
+
+#browse-sort button[aria-checked="true"]::before {
+  content: "✓";
 }
 
 .source-toggles {
@@ -5330,8 +5351,9 @@ textarea {
   pointer-events: none;
 }
 
-/* The Filter menu sits at the row's right end (the sort's margin pushes it
-   there), so it opens leftwards to stay in the window. */
+/* Sort and Filter sit at the row's right end (the sort's margin pushes them
+   there), so they open leftwards to stay in the window. */
+#browse-sort .menu-items,
 #source-filter .menu-items {
   left: auto;
   right: 0;

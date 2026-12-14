@@ -522,9 +522,8 @@ mods-sorted-already =
        *[other] Already sorted
     }
 mods-filter-no-tags = No tags yet. They show up once the mods' details have loaded.
-mods-filter-hide = Hide mods tagged:
 mods-filter = Filter
-    .title = Move mods with some tags, like libraries, out of the way
+    .title = Only show mods with some tags, or move ones with others, like libraries, out of the way
 mods-new-folder = Add folder
     .title = Group mods in a folder, to keep them together and turn them on or off at once; or use a folder from another of the game's profiles
 mods-selection-actions = Actions
@@ -554,11 +553,20 @@ kind-mods = Mods
 mods-no-match = No { LOWER($kind) } match “{ $query }”.
 mods-none-yet = No { LOWER($kind) } yet.
 mods-add-some = Add some
-mods-filter-summary =
+# The Filter button on the Mods and Add mods tabs; $count is how many
+# categories are shown only or hidden.
+filter-summary =
     { $count ->
         [0] Filter
        *[other] Filter ({ $count })
     }
+filter-loading = Loading categories…
+filter-categories = Categories
+filter-clear = Clear
+filter-only = Only
+filter-only-title = Only show mods in { $category }, or in other categories shown only
+filter-hide = Hide
+filter-hide-title = Leave out mods in { $category }
 mods-hidden-summary =
     { $off ->
         [0] Hidden ({ $count })
@@ -1113,6 +1121,10 @@ browse-search =
     .aria-label = Search for mods, or add one from a link
 browse-sources =
     .aria-label = Sources to search
+browse-sort = Sort
+    .title = The order to show what's found in
+# The Sort button once an order's picked, like "Sort: Downloads".
+browse-sort-summary = Sort: { $sort }
 browse-sort-default = Default order
 browse-sort-relevance = Relevance
 browse-sort-downloads = Downloads
@@ -1220,17 +1232,9 @@ browse-show-hidden-label = Show hidden mods
 browse-leave-hidden-label = Hide hidden mods
 browse-hid = Hid { $mod }
 browse-unhid = Unhid { $mod }
-browse-filter-count = Filter ({ $count })
-browse-loading-categories = Loading categories…
 browse-categories-failed = Couldn't load the categories.
 browse-no-categories = This source has no categories.
 browse-no-categories-many = These sources have no categories.
-browse-category-only = Only
-browse-category-only-title = Only show mods in { $category }, or in other categories shown only
-browse-category-hide = Hide
-browse-category-hide-title = Leave out mods in { $category }
-browse-categories = Categories
-browse-clear = Clear
 # Searching sources from the Mods tab's search box, under the profile's mods.
 source-search-found =
     { $count ->
@@ -1409,7 +1413,7 @@ undo-change-mod-channel = { $mod }'s channel
 undo-change-profile-channel = the profile's channel
 undo-change-config = the config
 undo-change-take-sent = taking settings sent to you
-undo-change-hidden-tags = the hidden tags
+undo-change-tag-filter = the filter
 undo-change-dismiss-update = dismissing an update to { $mod }
 undo-change-update = updating mods
 undo-change-reorder = moving mods

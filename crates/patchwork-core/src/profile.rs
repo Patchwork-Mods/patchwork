@@ -73,6 +73,13 @@ pub struct Profile {
     /// is shown: hidden mods are still installed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hidden_tags: Vec<String>,
+    /// When there are any, only mods with one of these tags (matched
+    /// ignoring case) stay in the main list, and the rest are tucked away
+    /// like hidden ones. A mod with a hidden tag is tucked away even if it
+    /// has one of these too. Only about how the list is shown, like
+    /// `hidden_tags`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shown_tags: Vec<String>,
     /// What the profile picks for the game's `[env]` axes (see
     /// [`crate::game::EnvDefs`]), like `loader = "fabric"`. Axes left out
     /// get the game's default.
@@ -156,6 +163,7 @@ impl Profile {
             game: game.to_owned(),
             name: name.to_owned(),
             hidden_tags: Vec::new(),
+            shown_tags: Vec::new(),
             env: BTreeMap::new(),
             channel: Channel::Release,
             starting_files: None,
@@ -363,6 +371,8 @@ struct ProfileFile {
     #[serde(default)]
     hidden_tags: Vec<String>,
     #[serde(default)]
+    shown_tags: Vec<String>,
+    #[serde(default)]
     env: BTreeMap<String, String>,
     #[serde(default)]
     channel: Channel,
@@ -401,6 +411,7 @@ impl From<ProfileFile> for Profile {
             game: file.game,
             name: file.name,
             hidden_tags: file.hidden_tags,
+            shown_tags: file.shown_tags,
             env: file.env,
             channel: file.channel,
             starting_files: file.starting_files,

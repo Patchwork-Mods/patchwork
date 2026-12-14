@@ -22,7 +22,7 @@ import {
   trashIcon,
 } from "./dom.js";
 import { openProfile, refresh, showProfile } from "./profile.js";
-import { isHidden, modQuery, modTags } from "./toolbar.js";
+import { isHidden, modQuery, modTags, renderTagFilterCount } from "./toolbar.js";
 import { updateMod, updateMods } from "./deploy.js";
 import { showChangelog } from "./changelog.js";
 import { dragHandle, dragging } from "./reorder.js";
@@ -1772,7 +1772,7 @@ export async function renderMods(all) {
           h("button", { type: "button", class: "link", onclick: () => go(() => selectTab(ADD_TAB)) }, t("mods-add-some")),
         ]),
   );
-  $("#filter-menu > summary").textContent = t("mods-filter-summary", { count: state.profile.hiddenTags.length });
+  renderTagFilterCount();
   renderDependencies(query);
   showSelection();
 }

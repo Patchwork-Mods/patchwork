@@ -64,6 +64,7 @@ impl ProfileFormat for Archive {
             game: shared.game.clone().unwrap_or_default(),
             name: shared.name.clone().unwrap_or_default(),
             hidden_tags: shared.hidden_tags.clone().unwrap_or_default(),
+            shown_tags: shared.shown_tags.clone().unwrap_or_default(),
             env: Default::default(),
             channel: shared.channel.unwrap_or_default(),
             // they're in the zip as files, which is all an import needs
@@ -158,6 +159,7 @@ impl ProfileFormat for Archive {
             id: Some(profile.id),
             mods: profile.mods,
             hidden_tags: Some(profile.hidden_tags),
+            shown_tags: Some(profile.shown_tags),
             ext: Some(profile.ext),
             config: Some(profile.config),
             channel: Some(profile.channel),

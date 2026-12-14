@@ -7,12 +7,13 @@ import { openProfile } from "./profile.js";
 import { renderMods } from "./mods.js";
 import { asLink } from "./addlink.js";
 import { lang, t } from "./i18n.js";
+import { renderFilterMenu, updateFilterMenu } from "./filtermenu.js";
 
-// Filtering. Mods with any of the profile's hiddenTags go in a collapsed
-// section under the rest, which keeps things like libraries out of the way
-// without changing the load order. Tags come from each mod's summary, so a
-// mod whose summary hasn't been fetched yet stays in the main list until it
-// has.
+// Filtering. Mods with any of the profile's hiddenTags, or, when it has
+// shownTags, with none of those, go in a collapsed section under the rest,
+// which keeps things like libraries out of the way without changing the
+// load order. Tags come from each mod's summary, so a mod whose summary
+// hasn't been fetched yet stays in the main list until it has.
 
 const filterMenu = $("#filter-menu");
 
@@ -20,70 +21,80 @@ const lower = (tags) => tags.map((tag) => tag.toLowerCase());
 export const modTags = (m) => m.summary?.categories?.map((c) => c.name) ?? [];
 
 export function isHidden(m) {
-  const hidden = lower(state.profile.hiddenTags);
-  return hidden.length > 0 && lower(modTags(m)).some((tag) => hidden.includes(tag));
+  const p = state.profile;
+  const hidden = lower(p.hiddenTags);
+  const shown = lower(p.shownTags);
+  if ((!hidden.length && !shown.length) || !m.summary) return false;
+  const tags = lower(modTags(m));
+  if (tags.some((tag) => hidden.includes(tag))) return true;
+  return shown.length > 0 && !tags.some((tag) => shown.includes(tag));
 }
+
+/** The Mods tab's side of the Filter menu (see filtermenu.js). */
+const tagFilter = {
+  isOn: (_, tag, kind) => lower(kind === "only" ? state.profile.shownTags : state.profile.hiddenTags).includes(tag),
+  toggle: (_, tag, kind) => toggleTag(tag, kind).catch(() => {}),
+  clear: () => setTagFilter([], []).catch(() => {}),
+  count: () => (state.profile ? state.profile.shownTags.length + state.profile.hiddenTags.length : 0),
+  empty: t("mods-filter-no-tags"),
+};
 
 /**
  * Lists every tag the profile's mods have, with how many have it, plus any
- * hidden tag none of them have any more so it can still be unticked.
+ * shown or hidden tag none of them have any more so it can still be turned
+ * off. Rows go by the tag in lower case, since different sources can spell
+ * the same one differently.
  */
-function renderFilterMenu() {
+function renderTagFilter() {
   const p = state.profile;
   const counts = new Map();
   for (const m of p.mods) {
-    // the same tag can be spelled differently by different sources
     for (const tag of new Set(lower(modTags(m)))) {
       const entry = counts.get(tag) ?? {
+        id: tag,
         name: modTags(m).find((name) => name.toLowerCase() === tag),
-        n: 0,
+        count: 0,
       };
-      entry.n++;
+      entry.count++;
       counts.set(tag, entry);
     }
   }
-  for (const tag of p.hiddenTags) {
-    if (!counts.has(tag.toLowerCase())) counts.set(tag.toLowerCase(), { name: tag, n: 0 });
+  for (const tag of [...p.shownTags, ...p.hiddenTags]) {
+    const id = tag.toLowerCase();
+    if (!counts.has(id)) counts.set(id, { id, name: tag, count: 0 });
   }
-  const tags = [...counts.values()].sort((a, b) => a.name.localeCompare(b.name, lang));
-  const hidden = lower(p.hiddenTags);
-  const items = filterMenu.querySelector(".menu-items");
-  if (!tags.length) {
-    items.replaceChildren(
-      h("p", { class: "muted menu-note" }, t("mods-filter-no-tags")),
-    );
-    return;
-  }
-  items.replaceChildren(
-    h("p", { class: "muted menu-note" }, t("mods-filter-hide")),
-    ...tags.map((tag) =>
-      h(
-        "label",
-        {},
-        h("input", {
-          type: "checkbox",
-          checked: hidden.includes(tag.name.toLowerCase()),
-          onchange: (e) => setHidden(tag.name, e.target.checked).catch(() => {}),
-        }),
-        h("span", {}, tag.name),
-        h("span", { class: "muted" }, String(tag.n)),
-      ),
-    ),
-  );
+  const rows = [...counts.values()].sort((a, b) => a.name.localeCompare(b.name, lang));
+  renderFilterMenu(filterMenu, { ...tagFilter, sections: [{ key: "tags", rows }] });
 }
 
-async function setHidden(tag, hide) {
+/** Turns `kind` ("only" or "hide") on or off for `tag` (in lower case). */
+function toggleTag(tag, kind) {
   const p = state.profile;
-  const tags = p.hiddenTags.filter((name) => name.toLowerCase() !== tag.toLowerCase());
-  if (hide) tags.push(tag);
-  await run("set_hidden_tags", { id: p.id, tags });
+  const name = filterMenu.querySelector(`.category[data-id="${CSS.escape(tag)}"] .name`)?.textContent ?? tag;
+  const without = (tags) => tags.filter((t) => t.toLowerCase() !== tag);
+  const shown = without(p.shownTags);
+  const hidden = without(p.hiddenTags);
+  const on = !tagFilter.isOn(null, tag, kind);
+  // a tag can't be both shown alone and hidden
+  if (on) (kind === "only" ? shown : hidden).push(name);
+  return setTagFilter(shown, hidden);
+}
+
+async function setTagFilter(shown, hidden) {
+  const p = state.profile;
+  await run("set_tag_filter", { id: p.id, shown, hidden });
   if (state.profile !== p) return;
-  p.hiddenTags = tags;
+  p.shownTags = shown;
+  p.hiddenTags = hidden;
+  updateFilterMenu(filterMenu, tagFilter);
   renderMods(p.mods);
 }
 
+/** Brings the Filter button's count up to date. */
+export const renderTagFilterCount = () => updateFilterMenu(filterMenu, tagFilter);
+
 filterMenu.addEventListener("toggle", () => {
-  if (filterMenu.open && state.profile) renderFilterMenu();
+  if (filterMenu.open && state.profile) renderTagFilter();
 });
 
 // The search box is also where links are pasted to add a mod (see

@@ -153,6 +153,7 @@ fn sync(a: &mut Machine, b: &mut Machine, clock: &mut u64) {
 fn a_profile_survives_the_trip() {
     let mut profile = Profile::new("my-game", "default");
     profile.hidden_tags = vec!["library".to_owned()];
+    profile.shown_tags = vec!["magic".to_owned()];
     profile.env = BTreeMap::from([("loader".to_owned(), "quilt".to_owned())]);
     profile.mods = vec![profile_mod("B"), profile_mod("A")];
     profile.mods[1].enabled = false;
@@ -182,6 +183,7 @@ fn a_profile_survives_the_trip() {
     assert_eq!(synced.profile.name, "default");
     assert_eq!(synced.profile.game, "my-game");
     assert_eq!(synced.profile.hidden_tags, profile.hidden_tags);
+    assert_eq!(synced.profile.shown_tags, profile.shown_tags);
     assert_eq!(synced.profile.mods, profile.mods);
     assert_eq!(synced.profile.env, profile.env);
     assert_eq!(synced.profile.ext, profile.ext);

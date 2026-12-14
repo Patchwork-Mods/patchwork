@@ -322,6 +322,8 @@ struct ProfileDetail {
     dependencies: Vec<UiDependency>,
     /// Mods with any of these tags go in the Mods tab's hidden section.
     hidden_tags: Vec<String>,
+    /// When there are any, mods with none of these go there too.
+    shown_tags: Vec<String>,
     /// The least stable versions its mods move to, unless a mod says
     /// otherwise; see [`patchwork_core::versions`].
     channel: Channel,
@@ -1120,6 +1122,7 @@ fn profile_detail(pw: &Patchwork, id: String) -> CmdResult<ProfileDetail> {
     let version_labels = VersionLabels::new(pw, &lookup);
     let name = loaded.name.clone();
     let hidden_tags = std::mem::take(&mut loaded.hidden_tags);
+    let shown_tags = std::mem::take(&mut loaded.shown_tags);
     let channel = loaded.channel;
     let mut includers = if loaded.includes.is_empty() {
         HashMap::new()
@@ -1227,6 +1230,7 @@ fn profile_detail(pw: &Patchwork, id: String) -> CmdResult<ProfileDetail> {
         mods,
         dependencies,
         hidden_tags,
+        shown_tags,
         channel,
         folders,
         lists,
@@ -2011,9 +2015,14 @@ fn unlink_set(
 }
 
 #[tauri::command]
-fn set_hidden_tags(app: State<'_, App>, id: String, tags: Vec<String>) -> CmdResult<()> {
+fn set_tag_filter(
+    app: State<'_, App>,
+    id: String,
+    shown: Vec<String>,
+    hidden: Vec<String>,
+) -> CmdResult<()> {
     app.pw
-        .set_hidden_tags(&profile_ref(&id)?, &tags)
+        .set_tag_filter(&profile_ref(&id)?, &shown, &hidden)
         .map_err(msg)
 }
 
@@ -4104,7 +4113,7 @@ fn main() {
             revert_profile,
             profile_history,
             rollback_profile,
-            set_hidden_tags,
+            set_tag_filter,
             add_folder,
             rename_folder,
             remove_folder,
