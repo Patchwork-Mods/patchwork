@@ -4265,6 +4265,7 @@ fn main() {
             sync::sync_send_settings,
             sync::sync_overview,
             sync::sync_remove_peers,
+            sync::sync_forget_peer,
         ])
         .run(context)
         .expect("error while running patchwork");

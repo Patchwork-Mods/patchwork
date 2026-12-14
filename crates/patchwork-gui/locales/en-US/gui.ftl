@@ -2151,6 +2151,10 @@ sync-removed =
         [0] Removed { $peer }; told { $told } of the others
        *[other] Removed { $peer }; told { $told } of the others; { $waiting } more are told when they're next online with a computer syncing it
     }
+sync-forget = Forget
+sync-forget-title = Stop listing this computer here, for one that's gone for good. It's listed again if it's ever back online.
+sync-forgot = Forgot { $peer }; it's listed again if it's back online
+sync-forget-failed = Couldn't forget { $peer }
 share-title-profile = Share { $profile }
 share-following = You follow this profile, so you can only pass it on read only.
 share-already = Already synced; a new ticket lets more people join.

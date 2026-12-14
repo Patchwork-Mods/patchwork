@@ -82,6 +82,7 @@ use uuid::Uuid;
 
 pub mod files;
 mod follows;
+mod leaving;
 pub mod links;
 mod me;
 pub mod moves;
@@ -384,12 +385,18 @@ impl Node {
             .context("opening the document store")?;
         let (moves_tx, moves_rx) = mpsc::unbounded_channel();
         let (sent_tx, sent_rx) = mpsc::unbounded_channel();
+        let neighbours = std::sync::Arc::new(links::Neighbours::default());
+        let seen = std::sync::Arc::new(links::Seen::load(dir));
         let router = Router::builder(endpoint)
             .accept(iroh_blobs::ALPN, BlobsProtocol::new(&blobs, None))
             .accept(iroh_gossip::ALPN, gossip)
             .accept(iroh_docs::ALPN, docs.clone())
             .accept(moves::ALPN, moves::Handler::new(moves_tx))
             .accept(sending::ALPN, sending::Handler::new(sent_tx))
+            .accept(
+                leaving::ALPN,
+                leaving::Handler::new(neighbours.clone(), seen.clone()),
+            )
             .spawn();
         let author = docs.author_default().await?;
         let downloader = blobs.downloader(router.endpoint());
@@ -409,8 +416,8 @@ impl Node {
             telling: Mutex::default(),
             tracker,
             observing: Mutex::default(),
-            neighbours: Default::default(),
-            seen: std::sync::Arc::new(links::Seen::load(dir)),
+            neighbours,
+            seen,
             stopping: tokio::sync::watch::channel(false).0,
             sent_rx: Mutex::new(Some(sent_rx)),
             delivering: Mutex::default(),
@@ -648,10 +655,18 @@ impl Node {
 
     /// Stops syncing `profile` here. It stays on this machine as it is, and
     /// on any others as they are, but linked computers no longer pick it up.
+    /// The others syncing it are told, so they stop listing this machine
+    /// (see [`leaving`]); that takes a few seconds at most.
     pub async fn leave(&self, pw: &Patchwork, profile: &ProfileRef) -> Result<()> {
         let Some(synced) = self.synced_profile(profile)? else {
             bail!(tr!("sync-not-synced"));
         };
+        // a document moved away from has been left already
+        if !synced.moved
+            && let Some(doc) = self.doc(synced.namespace()?).await?
+        {
+            self.say_goodbyes(&doc, synced.writable).await;
+        }
         self.drop_doc(Watched::Profile(profile.uuid), synced.namespace()?)
             .await?;
         pw.stop_sync(profile)?;
@@ -764,6 +779,7 @@ impl Node {
             Ok(LiveEvent::NeighborUp(peer)) => {
                 neighbours.up(id, *peer);
                 seen.saw(id, *peer, Timestamp::now());
+                seen.back(id, *peer);
             }
             Ok(LiveEvent::NeighborDown(peer)) => {
                 neighbours.down(id, peer);

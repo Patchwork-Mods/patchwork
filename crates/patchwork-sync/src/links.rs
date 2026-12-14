@@ -7,9 +7,10 @@
 //! that iroh-docs, gossip and blobs, which own them, still close them when
 //! they're done. Which machines are around for a document comes from its
 //! gossip neighbours, and when each was last seen from its events and
-//! connections (see [`Seen`]).
+//! connections (see [`Seen`]). A machine that's said it's left a document
+//! isn't listed until it's back (see [`crate::leaving`]).
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -261,6 +262,10 @@ struct SeenState {
 struct SeenFile {
     #[serde(default)]
     docs: BTreeMap<String, BTreeMap<String, Timestamp>>,
+    /// The machines that have said they've left each document, and not
+    /// been back in its swarm since.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    left: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl Seen {
@@ -325,10 +330,70 @@ impl Seen {
             .collect()
     }
 
+    /// Notes that `peer` has said it's left `doc`, if it's a document
+    /// machines have been seen in here.
+    pub(crate) fn left(&self, doc: NamespaceId, peer: PublicKey) {
+        let mut state = self.state.lock().unwrap();
+        let doc = doc.to_string();
+        if !state.times.docs.contains_key(&doc) {
+            return;
+        }
+        Self::mark_left(&mut state, doc, peer);
+        self.save(&mut state);
+    }
+
+    /// Stops listing `peer` for `doc` until it's back in its swarm, as if
+    /// it had said it left: for one that left without saying.
+    pub(crate) fn hide(&self, doc: NamespaceId, peer: PublicKey) {
+        let mut state = self.state.lock().unwrap();
+        Self::mark_left(&mut state, doc.to_string(), peer);
+        self.save(&mut state);
+    }
+
+    fn mark_left(state: &mut SeenState, doc: String, peer: PublicKey) {
+        state
+            .times
+            .left
+            .entry(doc)
+            .or_default()
+            .insert(peer.to_string());
+    }
+
+    /// Notes that `peer` is back in `doc`'s swarm, if it had left it.
+    pub(crate) fn back(&self, doc: NamespaceId, peer: PublicKey) {
+        let mut state = self.state.lock().unwrap();
+        let doc = doc.to_string();
+        let Some(left) = state.times.left.get_mut(&doc) else {
+            return;
+        };
+        if left.remove(&peer.to_string()) {
+            if left.is_empty() {
+                state.times.left.remove(&doc);
+            }
+            self.save(&mut state);
+        }
+    }
+
+    /// The machines that have left `doc`.
+    pub(crate) fn left_of(&self, doc: &NamespaceId) -> HashSet<PublicKey> {
+        let state = self.state.lock().unwrap();
+        state
+            .times
+            .left
+            .get(&doc.to_string())
+            .into_iter()
+            .flatten()
+            .filter_map(|id| id.parse().ok())
+            .collect()
+    }
+
     /// Forgets a document, once it's no longer synced.
     pub(crate) fn forget(&self, doc: &NamespaceId) {
         let mut state = self.state.lock().unwrap();
-        if state.times.docs.remove(&doc.to_string()).is_some() {
+        let doc = doc.to_string();
+        let times = state.times.docs.remove(&doc).is_some();
+        let left = state.times.left.remove(&doc).is_some();
+        if times || left {
             self.save(&mut state);
         }
     }
@@ -348,6 +413,9 @@ impl crate::Node {
         let id = doc.id();
         let online = self.neighbours.of(&id);
         let seen = self.seen.of(&id);
+        // until it's back in the swarm
+        let left = self.seen.left_of(&id);
+        let hidden = |id: &PublicKey| left.contains(id) && !online.contains(id);
         // the user's own computers are that in any document they're in
         let devices: HashSet<PublicKey> = match profile {
             Some(_) => self.device_peers().await?.into_iter().collect(),
@@ -399,18 +467,30 @@ impl crate::Node {
         };
         let listed = self.peers_in(&doc).await?;
         for peer in &listed {
-            if skip.insert(peer.id) && !peer.gone {
+            if skip.insert(peer.id) && !peer.gone && !hidden(&peer.id) {
                 peers.push(add(peer.id, listed_role));
             }
         }
         let mut others: Vec<_> = online.iter().chain(seen.keys()).copied().collect();
         others.sort();
         for other in others {
-            if skip.insert(other) {
+            if skip.insert(other) && !hidden(&other) {
                 peers.push(add(other, other_role));
             }
         }
         Ok(peers)
+    }
+
+    /// Stops listing `peer` among those syncing profile `profile`, or with
+    /// `None`, among the user's other computers, here: for one that's gone
+    /// for good without saying so (see [`crate::leaving`]). Nothing changes
+    /// anywhere else, and it's listed again if it's ever back.
+    pub async fn forget_peer(&self, profile: Option<&ProfileRef>, peer: &PublicKey) -> Result<()> {
+        let Some((doc, ..)) = self.doc_for(profile).await? else {
+            return Ok(());
+        };
+        self.seen.hide(doc.id(), *peer);
+        Ok(())
     }
 
     /// [`Node::connections`], for a node that's only just started: it
@@ -518,5 +598,27 @@ mod tests {
         seen.saw(doc, peer, Timestamp::from_second(1).unwrap());
         seen.flush();
         assert_eq!(Seen::load(tmp.path()).of(&doc).get(&peer), Some(&at));
+    }
+
+    #[test]
+    fn a_machine_that_left_is_kept_until_its_back() {
+        let tmp = tempfile::tempdir().unwrap();
+        let doc = NamespaceId::from(&[1; 32]);
+        let other = NamespaceId::from(&[3; 32]);
+        let peer = iroh::SecretKey::from_bytes(&[2; 32]).public();
+        let seen = Seen::load(tmp.path());
+        // only for a document something's been seen in
+        seen.left(other, peer);
+        assert!(seen.left_of(&other).is_empty());
+        seen.saw(doc, peer, Timestamp::now());
+        seen.left(doc, peer);
+        // its swarm saying it's gone doesn't bring it back
+        seen.saw(doc, peer, Timestamp::now());
+        assert!(Seen::load(tmp.path()).left_of(&doc).contains(&peer));
+        seen.back(doc, peer);
+        assert!(Seen::load(tmp.path()).left_of(&doc).is_empty());
+        // forgetting one doesn't need it to have been seen
+        seen.hide(other, peer);
+        assert!(Seen::load(tmp.path()).left_of(&other).contains(&peer));
     }
 }

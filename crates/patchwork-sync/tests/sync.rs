@@ -970,3 +970,71 @@ async fn linked_computers_share_a_person_and_put_away_what_ones_done_with() {
     b_node.shutdown().await.unwrap();
     f_node.shutdown().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn machines_that_leave_stop_being_listed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let a = patchwork(&tmp.path().join("a"));
+    let profile = a.create_profile("my-game", "default").unwrap();
+    let a_node = node(&a).await;
+    let writer = a_node
+        .share(&a, &profile, true, Addresses::Included)
+        .await
+        .unwrap();
+    let follower = a_node
+        .share(&a, &profile, false, Addresses::Included)
+        .await
+        .unwrap();
+    let b = patchwork(&tmp.path().join("b"));
+    let b_node = node(&b).await;
+    b_node.join(&b, &writer, TIMEOUT).await.unwrap();
+    let c = patchwork(&tmp.path().join("c"));
+    let c_node = node(&c).await;
+    c_node.join(&c, &follower, TIMEOUT).await.unwrap();
+
+    let (b_id, c_id) = (b_node.id(), c_node.id());
+    let listed = |found: &[patchwork_sync::PeerLink], id| found.iter().any(|p| p.id == id);
+    let steps = async {
+        // both are there, B able to change it and C following
+        sees(&a_node, &profile, b_id).await;
+        tokio::time::timeout(TIMEOUT, async {
+            loop {
+                let found = a_node.connections(Some(&profile)).await.unwrap();
+                if found.iter().any(|p| p.id == c_id && p.online) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        })
+        .await
+        .expect("A never saw C");
+        b_node.leave(&b, &profile).await.unwrap();
+        c_node.leave(&c, &profile).await.unwrap();
+        tokio::time::timeout(TIMEOUT, async {
+            loop {
+                let found = a_node.connections(Some(&profile)).await.unwrap();
+                if !listed(&found, b_id) && !listed(&found, c_id) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        })
+        .await
+        .expect("A still lists a machine that left");
+    };
+    tokio::select! {
+        result = a_node.run(&a, |_| {}) => panic!("stopped running: {result:?}"),
+        result = b_node.run(&b, |_| {}) => panic!("stopped running: {result:?}"),
+        result = c_node.run(&c, |_| {}) => panic!("stopped running: {result:?}"),
+        () = steps => {}
+    }
+    // and they stay gone once A's started again
+    a_node.shutdown().await.unwrap();
+    let a_node = node(&a).await;
+    let found = a_node.connections(Some(&profile)).await.unwrap();
+    assert!(!listed(&found, b_id) && !listed(&found, c_id), "{found:?}");
+
+    a_node.shutdown().await.unwrap();
+    b_node.shutdown().await.unwrap();
+    c_node.shutdown().await.unwrap();
+}

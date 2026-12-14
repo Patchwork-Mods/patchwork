@@ -171,6 +171,7 @@ async function renderPeers(prefix, profile) {
           h("div", { class: "peer-top" }, peerName(peer), goesBy(peer), peerId(peer.id)),
           peerStatus(peer),
         ),
+        !peer.online && forgetButton(prefix, profile, peer),
         removable && peer.role !== "follower" && removeButton(prefix, profile, peer),
       ),
     ),
@@ -385,6 +386,31 @@ function peerName(peer) {
     status(name ? t("sync-named", { id: shortId(peer.id), name }) : t("sync-unnamed", { id: shortId(peer.id) }));
   });
   return input;
+}
+
+/** A button that stops listing `peer`, offline, for profile `profile` (or
+ * the user's other computers with null) on this computer. It comes back if
+ * it's ever online again, so it needn't be asked twice. */
+function forgetButton(prefix, profile, peer) {
+  const who = peer.name || peer.goesBy || shortId(peer.id);
+  const attrs = { type: "button", class: "peer-forget", title: t("sync-forget-title") };
+  const button = h("button", attrs, t("sync-forget"));
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    try {
+      await invoke("sync_forget_peer", { id: profile, peer: peer.id });
+    } catch (err) {
+      status(t("sync-forget-failed", { peer: who }), true);
+      $(`#${prefix}-error`).textContent = errorText(err);
+      $(`#${prefix}-error`).hidden = false;
+      button.disabled = false;
+      return;
+    }
+    status(t("sync-forgot", { peer: who }));
+    button.blur();
+    renderPeers(prefix, profile).catch(() => {});
+  });
+  return button;
 }
 
 /** A button that removes `peer` from profile `profile`, once clicked twice. */

@@ -327,6 +327,23 @@ pub struct Removed {
     to_tell: usize,
 }
 
+/// Stops listing the computer `peer` (an id, as `sync_peers` gives it)
+/// among those syncing profile `id`, or the user's other computers without
+/// one, on this computer, until it's back online.
+#[tauri::command]
+pub async fn sync_forget_peer(
+    handle: AppHandle,
+    id: Option<String>,
+    peer: String,
+) -> CmdResult<()> {
+    let node = node(&handle).await?;
+    let profile = id.as_deref().map(profile_ref).transpose()?;
+    let peer = peer
+        .parse()
+        .map_err(|_| format!("`{peer}` isn't a computer's id"))?;
+    node.forget_peer(profile.as_ref(), &peer).await.map_err(msg)
+}
+
 /// Stops the computers `peers` (ids, as `sync_peers` gives them) syncing
 /// profile `id` with anyone else. Everyone else moves to a new document;
 /// whoever follows the profile needs a new ticket.
