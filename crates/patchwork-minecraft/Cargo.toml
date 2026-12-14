@@ -22,5 +22,6 @@ toml.workspace = true
 zip.workspace = true
 
 [dev-dependencies]
+patchwork-core = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
 tokio.workspace = true

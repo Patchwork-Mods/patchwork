@@ -362,6 +362,18 @@ pub(crate) async fn search(pw: &Patchwork, explicit: &Option<String>, args: Sear
 /// `patchwork remove`.
 pub(crate) fn remove(pw: &Patchwork, explicit: &Option<String>, name: String) -> Result<()> {
     let (profile, loaded) = selected(pw, explicit)?;
+    // a dependency is taken out by every mod that needs it going without it
+    if loaded.find(&name).is_none()
+        && let Some(dep) = pw.find_dependency(&profile, &name)?
+    {
+        let needers = pw.remove_dependency(&profile, &dep.key())?;
+        println!(
+            "{}: {} go without it now (see `patchwork soft-deps`); run `patchwork lock`",
+            dep.name,
+            needers.join(", ")
+        );
+        return Ok(());
+    }
     pw.remove_mod(&profile, &name)?;
     println!("removed {name} from {}", loaded.label());
     Ok(())
@@ -369,15 +381,25 @@ pub(crate) fn remove(pw: &Patchwork, explicit: &Option<String>, name: String) ->
 
 /// `patchwork enable`.
 pub(crate) fn enable(pw: &Patchwork, explicit: &Option<String>, name: String) -> Result<()> {
-    pw.set_enabled(&selected(pw, explicit)?.0, &name, true)?;
-    println!("enabled {name}");
-    Ok(())
+    set_enabled(pw, explicit, name, true)
 }
 
 /// `patchwork disable`.
 pub(crate) fn disable(pw: &Patchwork, explicit: &Option<String>, name: String) -> Result<()> {
-    pw.set_enabled(&selected(pw, explicit)?.0, &name, false)?;
-    println!("disabled {name}");
+    set_enabled(pw, explicit, name, false)
+}
+
+/// Turns mod `name` on or off: one of the profile's own, or a dependency
+/// (by its name or `source:id`).
+fn set_enabled(pw: &Patchwork, explicit: &Option<String>, name: String, on: bool) -> Result<()> {
+    let (profile, loaded) = selected(pw, explicit)?;
+    match loaded.find(&name) {
+        None if let Some(dep) = pw.find_dependency(&profile, &name)? => {
+            pw.set_dependency_enabled(&profile, &dep.key(), on)?;
+        }
+        _ => pw.set_enabled(&profile, &name, on)?,
+    }
+    println!("{} {name}", if on { "enabled" } else { "disabled" });
     Ok(())
 }
 

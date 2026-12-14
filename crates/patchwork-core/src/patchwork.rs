@@ -2795,6 +2795,100 @@ impl Patchwork {
         self.save_profile(profile, &loaded)
     }
 
+    /// The locked dependency of `profile` that `name` names, by its locked
+    /// name or `source:id`: one that's only there because its mods need
+    /// it, not one of the profile's own. `None` if there isn't one.
+    pub fn find_dependency(&self, profile: &ProfileRef, name: &str) -> Result<Option<LockedMod>> {
+        let loaded = self.load_profile(profile)?;
+        let Some(lock) = self.load_lock(profile)? else {
+            return Ok(None);
+        };
+        let own = |m: &LockedMod| {
+            loaded
+                .mods
+                .iter()
+                .any(|p| m.has_key(&mod_key(&p.source, &p.id)))
+        };
+        Ok(lock
+            .mods
+            .into_iter()
+            .filter(|m| !own(m))
+            .find(|m| m.name == name || m.has_key(name)))
+    }
+
+    /// Turns dependency `key` (`source:id`) off or on. One that's off is
+    /// still locked and downloaded, but it isn't deployed, nor is anything
+    /// only it needs. See [`Profile::disabled_dependencies`].
+    pub fn set_dependency_enabled(
+        &self,
+        profile: &ProfileRef,
+        key: &str,
+        enabled: bool,
+    ) -> Result<()> {
+        self.set_dependencies_enabled(profile, &[key.to_owned()], enabled)
+    }
+
+    /// Turns all of `keys` (`source:id`) on or off in one change, or none
+    /// of them if one being turned off isn't a dependency of the profile.
+    pub fn set_dependencies_enabled(
+        &self,
+        profile: &ProfileRef,
+        keys: &[String],
+        enabled: bool,
+    ) -> Result<()> {
+        let mut loaded = self.load_profile(profile)?;
+        let mut changed = false;
+        for key in keys {
+            if enabled {
+                changed |= loaded.disabled_dependencies.remove(key);
+            } else {
+                if self.find_dependency(profile, key)?.is_none() {
+                    return Err(Error::invalid(tr!(
+                        "no-such-dependency",
+                        profile = loaded.label(),
+                        name = key
+                    )));
+                }
+                changed |= loaded.disabled_dependencies.insert(key.to_owned());
+            }
+        }
+        if !changed {
+            return Ok(());
+        }
+        self.save_profile(profile, &loaded)
+    }
+
+    /// Takes dependency `key` (`source:id`) out of the profile: every mod
+    /// that needs it goes without it (see [`Patchwork::set_without`]), so
+    /// it's no longer locked, and it's listed with their soft dependencies
+    /// to put back. Returns the names of those mods. It takes locking again.
+    pub fn remove_dependency(&self, profile: &ProfileRef, key: &str) -> Result<Vec<String>> {
+        let mut loaded = self.load_profile(profile)?;
+        let lock = self.load_lock(profile)?;
+        let needers: Vec<&LockedMod> = lock
+            .iter()
+            .flat_map(|l| &l.mods)
+            .filter(|m| m.dependencies.iter().any(|d| d == key))
+            .collect();
+        if needers.is_empty() || self.find_dependency(profile, key)?.is_none() {
+            return Err(Error::invalid(tr!(
+                "no-such-dependency",
+                profile = loaded.label(),
+                name = key
+            )));
+        }
+        for m in &needers {
+            loaded
+                .without
+                .entry(m.key())
+                .or_default()
+                .insert(key.to_owned());
+        }
+        loaded.disabled_dependencies.remove(key);
+        self.save_profile(profile, &loaded)?;
+        Ok(needers.into_iter().map(|m| m.name.clone()).collect())
+    }
+
     /// Everything worth warning the user about in `profile`, from what's
     /// already known: it doesn't lock or go online.
     pub fn issues(&self, profile: &ProfileRef) -> Result<Vec<Issue>> {
@@ -2812,7 +2906,20 @@ impl Patchwork {
                     issues.extend(self.incompatible(&loaded, &lock, env)?);
                 }
                 issues.extend(self.incompatible_mods(&loaded, &lock));
-                issues.extend(self.known_found_issues(&loaded, &lock)?);
+                issues.extend(dependencies_off(&loaded, &lock));
+                let found = self.known_found_issues(&loaded, &lock)?;
+                // a clash a check found in the mods' own files (only those
+                // come with fixes) is said once, as the check says it
+                let clashes: Vec<std::collections::BTreeSet<&String>> = found
+                    .iter()
+                    .filter(|i| matches!(i.kind, IssueKind::Check { .. }) && i.fix.is_some())
+                    .map(|i| i.mods.iter().collect())
+                    .collect();
+                issues.retain(|i| {
+                    !matches!(i.kind, IssueKind::IncompatibleMod { .. })
+                        || !clashes.contains(&i.mods.iter().collect())
+                });
+                issues.extend(found);
                 // mods aren't downloaded for a game that isn't set up here
                 // (see `download_locked`), so there's nothing to say about
                 // them until it is
@@ -2947,6 +3054,7 @@ impl Patchwork {
     /// isn't taken for it.
     fn incompatible_mods(&self, loaded: &Profile, lock: &Lockfile) -> Vec<Issue> {
         let order = deploy_order(loaded, lock);
+        let brought_in = brought_in_by(loaded, lock);
         let by_key: HashMap<String, &LockedMod> = order.iter().map(|m| (m.key(), *m)).collect();
         let mut seen = HashSet::new();
         let mut issues = Vec::new();
@@ -2978,18 +3086,20 @@ impl Patchwork {
                 if !applies || !seen.insert(pair) {
                     continue;
                 }
-                let removable: Vec<Fix> = [&m.name, &other.name]
-                    .into_iter()
-                    .filter(|name| loaded.mods.iter().any(|p| &p.name == *name))
-                    .map(|name| Fix::RemoveMods {
-                        names: vec![name.clone()],
-                    })
-                    .collect();
+                let fixes = clash_fixes(loaded, &brought_in, &[*m, *other]);
+                let by = |side: &LockedMod| match loaded
+                    .mods
+                    .iter()
+                    .any(|p| side.has_key(&mod_key(&p.source, &p.id)))
+                {
+                    true => Vec::new(),
+                    false => brought_in.get(&side.key()).cloned().unwrap_or_default(),
+                };
                 issues.push(Issue::incompatible_mod(
-                    &m.name,
-                    &other.name,
+                    (&m.name, &by(m)),
+                    (&other.name, &by(other)),
                     other.version.as_deref().filter(|_| !req.is_any()),
-                    removable,
+                    fixes,
                 ));
             }
         }
@@ -4344,7 +4454,7 @@ impl Patchwork {
         }
         let files = GameFiles::new(&root, &prev);
         let lists = self.make_lists(&loaded, &ctx, &files, &mods)?;
-        for issue in self.found_issues(game, &files, &lists, &mods) {
+        for issue in self.found_issues(game, &files, &lists, &mods, &|_| Vec::new()) {
             warnings.push(issue.message);
         }
         if deployer.builds(&ctx) {
@@ -4735,8 +4845,15 @@ pub enum DeployStatus {
 }
 
 /// The locked mods deploying `loaded` places, in load order.
+/// Dependencies the profile turned off are left out, along with what only
+/// they need.
 fn deploy_order<'a>(loaded: &Profile, lock: &'a Lockfile) -> Vec<&'a LockedMod> {
-    let by_key: HashMap<String, &LockedMod> = lock.mods.iter().map(|m| (m.key(), m)).collect();
+    let by_key: HashMap<String, &LockedMod> = lock
+        .mods
+        .iter()
+        .map(|m| (m.key(), m))
+        .filter(|(key, _)| !loaded.dependency_disabled(key))
+        .collect();
     let mut order = Vec::new();
     let mut visited = HashSet::new();
     for m in order::load_order(&loaded.mods)
@@ -4751,6 +4868,94 @@ fn deploy_order<'a>(loaded: &Profile, lock: &'a Lockfile) -> Vec<&'a LockedMod> 
         );
     }
     order
+}
+
+/// For each mod in `loaded`'s lockfile, the names of the profile's enabled
+/// mods that bring it in, in load order: the mods that need it, directly
+/// or through other dependencies. A mod doesn't bring itself in, and
+/// dependencies the profile turned off bring nothing in.
+fn brought_in_by(loaded: &Profile, lock: &Lockfile) -> HashMap<String, Vec<String>> {
+    let by_key: HashMap<String, &LockedMod> = lock.mods.iter().map(|m| (m.key(), m)).collect();
+    let mut brought: HashMap<String, Vec<String>> = HashMap::new();
+    for m in order::load_order(&loaded.mods)
+        .into_iter()
+        .filter(|m| m.enabled)
+    {
+        let own = mod_key(&m.source, &m.id);
+        let mut seen = HashSet::from([own.clone()]);
+        let mut stack: Vec<String> = by_key
+            .get(&own)
+            .map(|l| l.dependencies.clone())
+            .unwrap_or_default();
+        while let Some(key) = stack.pop() {
+            if !seen.insert(key.clone()) || loaded.dependency_disabled(&key) {
+                continue;
+            }
+            if let Some(locked) = by_key.get(&key) {
+                stack.extend(locked.dependencies.iter().cloned());
+            }
+            brought.entry(key).or_default().push(m.name.clone());
+        }
+    }
+    brought
+}
+
+/// The ways out of `sides` (locked mods of `loaded`) not working together,
+/// first one first: taking out each that's one of the profile's own mods,
+/// or turning it off if it's a dependency, then taking out the mods that
+/// bring in the dependencies. `brought_in` is from [`brought_in_by`].
+fn clash_fixes(
+    loaded: &Profile,
+    brought_in: &HashMap<String, Vec<String>>,
+    sides: &[&LockedMod],
+) -> Vec<Fix> {
+    let mut fixes = Vec::new();
+    let mut parents = Vec::new();
+    for side in sides {
+        if loaded
+            .mods
+            .iter()
+            .any(|p| side.has_key(&mod_key(&p.source, &p.id)))
+        {
+            fixes.push(Fix::RemoveMods {
+                names: vec![side.name.clone()],
+            });
+            continue;
+        }
+        fixes.push(Fix::DisableDependency {
+            key: side.key(),
+            name: side.name.clone(),
+        });
+        if let Some(by) = brought_in.get(&side.key()) {
+            parents.push(Fix::RemoveMods { names: by.clone() });
+        }
+    }
+    for fix in parents {
+        if !fixes.contains(&fix) {
+            fixes.push(fix);
+        }
+    }
+    fixes
+}
+
+/// A notice for each dependency `loaded` turned off that its enabled mods
+/// still need, offering to turn it back on.
+fn dependencies_off(loaded: &Profile, lock: &Lockfile) -> Vec<Issue> {
+    if loaded.disabled_dependencies.is_empty() {
+        return Vec::new();
+    }
+    // who'd bring it in if it were on
+    let mut on = loaded.clone();
+    on.disabled_dependencies.clear();
+    let brought_in = brought_in_by(&on, lock);
+    lock.mods
+        .iter()
+        .filter(|m| loaded.dependency_disabled(&m.key()))
+        .filter_map(|m| {
+            let by = brought_in.get(&m.key())?;
+            Some(Issue::dependency_off(&m.key(), &m.name, by))
+        })
+        .collect()
 }
 
 /// The settings each source takes, by id.

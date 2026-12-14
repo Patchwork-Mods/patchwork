@@ -196,7 +196,9 @@ pub(crate) fn deps(pw: &Patchwork, explicit: &Option<String>, all: bool) -> Resu
         } else {
             format!("  needed by {}", i.needed_by.join(", "))
         };
-        let off = if i.needed_by.is_empty() || i.in_use {
+        let off = if i.disabled {
+            " (turned off)"
+        } else if i.needed_by.is_empty() || i.in_use {
             ""
         } else {
             " (disabled)"

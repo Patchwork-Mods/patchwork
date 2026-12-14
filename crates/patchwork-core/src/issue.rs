@@ -9,7 +9,7 @@ use crate::compat::GameVersions;
 use crate::deploy::{Dest, Drift};
 use crate::environment::GameEnv;
 use crate::fix::Fix;
-use crate::i18n::or_list;
+use crate::i18n::{and_list_more, or_list};
 use crate::lock::UnmetRequirement;
 use crate::source::VersionReq;
 use crate::tr;
@@ -88,6 +88,8 @@ pub enum IssueKind {
     /// One of `mods` says it doesn't work with the other, `with` (by
     /// name), or with the version of it the profile has.
     IncompatibleMod { with: String },
+    /// A dependency the user turned off, which the profile's mods need.
+    DependencyOff { dependency: String },
     /// The game turns on an extension (see [`crate::ext`]) this build of
     /// patchwork doesn't have, so whatever it adds is missing.
     MissingExtension { id: String },
@@ -260,14 +262,22 @@ impl Issue {
     }
 
     /// `name` says it doesn't work with `with`, or with its `version` if
-    /// it only names some. `fixes` are the ways out, first one first.
+    /// it only names some. Each comes with the profile mods that bring it
+    /// in, for a dependency (none for one of the profile's own). `fixes`
+    /// are the ways out, first one first.
     pub fn incompatible_mod(
-        name: &str,
-        with: &str,
+        (name, name_by): (&str, &[String]),
+        (with, with_by): (&str, &[String]),
         version: Option<&str>,
         mut fixes: Vec<Fix>,
     ) -> Self {
         let fix = (!fixes.is_empty()).then(|| fixes.remove(0));
+        // "none" picks the variant without "(needed by …)"
+        let by = |mods: &[String]| match mods {
+            [] => "none".to_owned(),
+            mods => and_list_more(mods, 3),
+        };
+        let (name_by, with_by) = (by(name_by), by(with_by));
         Issue {
             severity: Severity::Warning,
             mods: vec![name.to_owned(), with.to_owned()],
@@ -275,16 +285,47 @@ impl Issue {
                 Some(version) => tr!(
                     "issue-incompatible-mod-version",
                     name = name,
+                    name_by = name_by,
                     with = with,
+                    with_by = with_by,
                     version = version
                 ),
-                None => tr!("issue-incompatible-mod", name = name, with = with),
+                None => tr!(
+                    "issue-incompatible-mod",
+                    name = name,
+                    name_by = name_by,
+                    with = with,
+                    with_by = with_by
+                ),
             },
             kind: IssueKind::IncompatibleMod {
                 with: with.to_owned(),
             },
             fix,
             other_fixes: fixes,
+        }
+    }
+
+    /// Dependency `key` (named `name`) is turned off, though `by` (the
+    /// profile's mods that bring it in) need it.
+    pub fn dependency_off(key: &str, name: &str, by: &[String]) -> Self {
+        Issue {
+            severity: Severity::Notice,
+            mods: vec![name.to_owned()],
+            message: tr!(
+                "issue-dependency-off",
+                name = name,
+                mods = and_list_more(by, 3),
+                count = by.len()
+            ),
+            kind: IssueKind::DependencyOff {
+                dependency: name.to_owned(),
+            },
+            fix: Some(Fix::EnableDependency {
+                key: key.to_owned(),
+                name: name.to_owned(),
+            }),
+            other_fixes: Vec::new(),
         }
     }
 

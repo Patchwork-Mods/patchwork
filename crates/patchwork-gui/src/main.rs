@@ -2647,6 +2647,55 @@ async fn set_without(
     profile_detail(&app.pw, id)
 }
 
+/// Turns dependency `key` (`source:id`) off or on: one that's off stays
+/// locked, but isn't deployed. See
+/// [`patchwork_core::profile::Profile::disabled_dependencies`]. The window
+/// also passes the dependency's `name`, for undo's label.
+#[tauri::command]
+fn set_dependency_enabled(
+    app: State<'_, App>,
+    id: String,
+    key: String,
+    enabled: bool,
+) -> CmdResult<ProfileDetail> {
+    app.pw
+        .set_dependency_enabled(&profile_ref(&id)?, &key, enabled)
+        .map_err(msg)?;
+    profile_detail(&app.pw, id)
+}
+
+/// Turns several dependencies (`source:id`) on or off at once, as one
+/// change. The window also passes their `names`, for undo's label.
+#[tauri::command]
+fn set_dependencies_enabled(
+    app: State<'_, App>,
+    id: String,
+    keys: Vec<String>,
+    enabled: bool,
+) -> CmdResult<ProfileDetail> {
+    app.pw
+        .set_dependencies_enabled(&profile_ref(&id)?, &keys, enabled)
+        .map_err(msg)?;
+    profile_detail(&app.pw, id)
+}
+
+/// Takes dependency `key` (`source:id`) out: the mods that need it go
+/// without it, and the profile's locked again. The window also passes the
+/// dependency's `name`, for undo's label.
+#[tauri::command]
+async fn remove_dependency(
+    handle: AppHandle,
+    app: State<'_, App>,
+    id: String,
+    key: String,
+) -> CmdResult<ProfileDetail> {
+    let _work = app.work.start()?;
+    let r = profile_ref(&id)?;
+    app.pw.remove_dependency(&r, &key).map_err(msg)?;
+    app.pw.lock(&r, false).await.map_err(lock_msg(&handle))?;
+    profile_detail(&app.pw, id)
+}
+
 /// A mod whose locked version changed when the lock was updated.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -4101,6 +4150,9 @@ fn main() {
             set_mod_channel,
             set_ignored,
             set_without,
+            set_dependency_enabled,
+            set_dependencies_enabled,
+            remove_dependency,
             dismiss_update,
             set_ignore_updates,
             changelog::preview_updates,

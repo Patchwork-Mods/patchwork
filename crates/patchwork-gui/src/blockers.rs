@@ -137,6 +137,12 @@ pub async fn apply_fix(
                 app.pw.remove_mod(&r, &name)?;
             }
         }
+        Fix::DisableDependency { key, .. } => {
+            app.pw.set_dependency_enabled(&profile()?, &key, false)?
+        }
+        Fix::EnableDependency { key, .. } => {
+            app.pw.set_dependency_enabled(&profile()?, &key, true)?
+        }
         // the window tries again and deploys after a Redeploy
         Fix::Undeploy { game, instance } | Fix::Redeploy { game, instance, .. } => {
             let target = undeploy_target(game, instance)?;

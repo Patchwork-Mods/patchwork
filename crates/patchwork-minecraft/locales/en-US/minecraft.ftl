@@ -72,3 +72,10 @@ notes-older = Worlds last played in Minecraft { $from } can be damaged by openin
 notes-other-loader = Worlds played with { $from } lose the blocks and items of any mods that aren't on { $to } too. Back them up first.
 # $from is a mod loader, like "fabric"
 notes-no-loader = Worlds played with { $from } lose the blocks and items its mods added once they're opened without them. Back them up first.
+
+## Mods whose jars say they don't work together
+
+clashes-breaks = `{ $name }` says it doesn't work with `{ $with }`; the mod loader won't start the game with both
+clashes-breaks-version = `{ $name }` says it doesn't work with `{ $with }` { $version }; the mod loader won't start the game with both
+clashes-conflicts = `{ $name }` says it may not work well with `{ $with }`; the game may misbehave with both
+clashes-conflicts-version = `{ $name }` says it may not work well with `{ $with }` { $version }; the game may misbehave with both

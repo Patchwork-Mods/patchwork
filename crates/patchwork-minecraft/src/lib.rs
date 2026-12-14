@@ -6,7 +6,8 @@
 //! then starts; and shader packs' settings, as config files beside the
 //! packs (`minecraft.shaderpack`, see [`ShaderPackConfig`]); and what
 //! switching a profile's Minecraft version or mod loader means for its
-//! worlds (`minecraft.notes`, see [`Notes`]).
+//! worlds (`minecraft.notes`, see [`Notes`]); and the mods its jars say
+//! they don't work with (`minecraft.clashes`, see [`Clashes`]).
 
 use patchwork_core::i18n::{Catalog, DEFAULT};
 
@@ -18,12 +19,14 @@ macro_rules! tr {
     ($($t:tt)*) => { patchwork_core::tr!(in $crate::MESSAGES; $($t)*) };
 }
 
+mod clashes;
 mod microsoft;
 mod notes;
 mod offline;
 mod provision;
 mod shaderpack;
 
+pub use clashes::Clashes;
 pub use microsoft::{CLIENT_ID, Microsoft};
 pub use notes::Notes;
 pub use offline::Offline;
@@ -48,5 +51,6 @@ impl Extension for Minecraft {
         ext.provisioner("provision", Provision);
         ext.config_format("shaderpack", ShaderPackConfig::default());
         ext.migration_notes("notes", Notes);
+        ext.check("clashes", Clashes::default());
     }
 }

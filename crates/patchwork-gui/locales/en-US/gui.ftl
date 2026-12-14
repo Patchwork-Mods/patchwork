@@ -778,7 +778,28 @@ deps-summary =
        *[other] Dependencies ({ $count }) · { $replaced } replaced
     }
 deps-disabled = (Disabled)
+deps-turned-off = (Off)
+deps-switch-title = A dependency that's off stays downloaded, but is left out when deploying, along with what only it needs
+deps-remove-title = Remove dependency
+deps-remove-summary =
+    { $count ->
+        [one] Remove { $mod }? { $mods } goes without it from now on; you can put it back from its soft dependencies.
+       *[other] Remove { $mod }? { $mods } go without it from now on; you can put it back from their soft dependencies.
+    }
+deps-removing = Removing { $mod }…
+deps-removed = Removed { $mod }
 deps-needed-by = Needed by { $mods }
+deps-needed-by-mods =
+    { $count ->
+        [one] Needed by the mod <span data-l10n-name="mods">{ $mods }</span>
+       *[other] Needed by the mods <span data-l10n-name="mods">{ $mods }</span>
+    }
+deps-needed-by-dependencies =
+    { $count ->
+        [one] Needed by the dependency <span data-l10n-name="mods">{ $mods }</span>, for a mod in the list
+       *[other] Needed by the dependencies <span data-l10n-name="mods">{ $mods }</span>, for mods in the list
+    }
+deps-show-mod-title = Show { $mod }
 deps-unneeded = Nothing needs it any more
 deps-replaced-by = Replaced by { $mod }
 deps-stop-replacing = Stop replacing
@@ -793,6 +814,9 @@ deps-restoring = Bringing back { $dependency }…
 deps-restored = Mods that need { $dependency } use it again
 deps-adding = Adding { $mod }…
 deps-added = Added { $mod } to the list
+deps-bulk-selected = { $count } dependencies selected
+deps-bulk-enabled = Turned on { $count } dependencies
+deps-bulk-disabled = Turned off { $count } dependencies
 # Removing mods, in a dialog that asks first.
 remove-summary = Remove { $mod } from { $profile }? Its files leave the game on the next deploy.
 # $profiles are the profiles the folder's in; $synced how many people it's
@@ -1368,11 +1392,16 @@ undo-change-enable-many = { $enabled ->
         [yes] turning on { $count } mods
        *[no] turning off { $count } mods
     }
+undo-change-enable-dependencies = { $enabled ->
+        [yes] turning on { $count } dependencies
+       *[no] turning off { $count } dependencies
+    }
 undo-change-priority = the priority of { $mod }
 undo-change-version = the version of { $mod }
 undo-change-replaces = what { $mod } replaces
 undo-change-ignored = a requirement of { $mod }
 undo-change-without = a requirement of { $mod }
+undo-change-remove-dependency = removing { $mod }
 undo-change-options = the options of { $mod }
 undo-change-edits = the changes to { $mod }
 undo-change-kind = what kind of mod { $mod } is

@@ -125,6 +125,14 @@ pub struct Profile {
     /// can be put back. See [`crate::Patchwork::set_without`].
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub without: BTreeMap<String, BTreeSet<String>>,
+    /// Dependencies (as `source:id`, as they're locked) the user has
+    /// turned off: they're still locked and downloaded, so they can be
+    /// turned on again, but they aren't deployed, nor is anything only
+    /// they need. A profile mod is turned off with its own
+    /// [`ProfileMod::enabled`] instead. See
+    /// [`crate::Patchwork::set_dependency_enabled`].
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub disabled_dependencies: BTreeSet<String>,
     /// The settings changed in config files, by where the file is
     /// deployed; see [`crate::config`]. Only what was changed is kept, so
     /// everything else stays as the file has it.
@@ -157,10 +165,22 @@ impl Profile {
             ext: ExtTables::new(),
             accepts: BTreeMap::new(),
             without: BTreeMap::new(),
+            disabled_dependencies: BTreeSet::new(),
             config: BTreeMap::new(),
             synced: Vec::new(),
             personal_config: PersonalConfig::default(),
         }
+    }
+
+    /// Whether `key` (`source:id`) is a dependency the user turned off; see
+    /// [`Profile::disabled_dependencies`]. A profile mod never is, since
+    /// its own switch says whether it's on.
+    pub fn dependency_disabled(&self, key: &str) -> bool {
+        self.disabled_dependencies.contains(key)
+            && !self
+                .mods
+                .iter()
+                .any(|m| crate::lock::is_key(&m.source, &m.id, key))
     }
 
     pub fn reference(&self) -> ProfileRef {
@@ -361,6 +381,8 @@ struct ProfileFile {
     #[serde(default)]
     without: BTreeMap<String, BTreeSet<String>>,
     #[serde(default)]
+    disabled_dependencies: BTreeSet<String>,
+    #[serde(default)]
     config: BTreeMap<Dest, Edits>,
     #[serde(default)]
     synced: Vec<SyncRule>,
@@ -388,6 +410,7 @@ impl From<ProfileFile> for Profile {
             ext,
             accepts: file.accepts,
             without: file.without,
+            disabled_dependencies: file.disabled_dependencies,
             config: file.config,
             synced: file.synced,
             personal_config: PersonalConfig::default(),

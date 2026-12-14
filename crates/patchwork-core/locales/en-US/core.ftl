@@ -36,6 +36,10 @@ fix-update-mods-doing = Updating { $names }…
 fix-remove-mod = Remove { $name }
 fix-remove-mods = Remove them
 fix-remove-mods-doing = Removing { $names }…
+fix-disable-dependency = Turn off { $name }
+fix-disable-dependency-doing = Turning off { $name }…
+fix-enable-dependency = Turn { $name } back on
+fix-enable-dependency-doing = Turning { $name } back on…
 fix-undeploy = Undeploy and continue
 fix-redeploy = Undeploy and deploy again
 fix-undeploy-doing = Undeploying…
@@ -146,8 +150,27 @@ issue-sent-suggestion-someone = { $count ->
     [one] Someone suggests a setting for { $mods } for everyone
    *[other] Someone suggests { $count } settings for { $mods } for everyone
 }
-issue-incompatible-mod = `{ $name }` says it doesn't work with `{ $with }`; the game may crash or misbehave with both
-issue-incompatible-mod-version = `{ $name }` says it doesn't work with `{ $with }` { $version }; the game may crash or misbehave with both
+# $name_by and $with_by are the mods that need $name and $with, for a
+# dependency, or "none" for one of the profile's own mods
+issue-incompatible-mod = `{ $name }`{ $name_by ->
+        [none] {""}
+       *[other] {" "}(needed by { $name_by })
+    } says it doesn't work with `{ $with }`{ $with_by ->
+        [none] {""}
+       *[other] {" "}(needed by { $with_by })
+    }; the game may crash or misbehave with both
+issue-incompatible-mod-version = `{ $name }`{ $name_by ->
+        [none] {""}
+       *[other] {" "}(needed by { $name_by })
+    } says it doesn't work with `{ $with }` { $version }{ $with_by ->
+        [none] {""}
+       *[other] {" "}(needed by { $with_by })
+    }; the game may crash or misbehave with both
+issue-dependency-off =
+    { $count ->
+        [one] `{ $name }` is turned off, though { $mods } needs it
+       *[other] `{ $name }` is turned off, though { $mods } need it
+    }
 issue-missing-extension = { $game } uses the `{ $id }` extension, which this build of patchwork doesn't include, so some of what it does for { $game } is missing
 issue-unknown-hook = { $game } turns off `{ $name }` of the `{ $ext }` extension, which doesn't have one; check the `off` list in its `[ext.{ $ext }]`
 issue-artifact-changed = `{ $name }` downloads as a different file now than the one it was locked with, most likely because it was repackaged; use the new file to deploy it
@@ -649,6 +672,7 @@ profile-name-slash = `{ $name }` can't be a profile name, because it has a `/`
 profile-name-control = a profile name can't have control characters
 profile-name-long = a profile name can't be longer than { $max } characters
 no-such-mod = { $profile } has no mod named `{ $name }`
+no-such-dependency = { $profile } has no dependency `{ $name }`
 no-such-folder = { $profile } has no folder named `{ $name }`
 
 ## Accounts to sign in to (accounts.rs). $ext is the extension that has

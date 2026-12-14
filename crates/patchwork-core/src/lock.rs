@@ -213,9 +213,13 @@ pub struct DependencyInfo {
     /// replaced.
     pub replaced_by: Option<String>,
     /// Whether an enabled profile mod needs it, directly or through other
-    /// dependencies (or it's an enabled profile mod itself). One that isn't
-    /// in use isn't deployed.
+    /// dependencies (or it's an enabled profile mod itself), and it isn't
+    /// turned off. One that isn't in use isn't deployed.
     pub in_use: bool,
+    /// Whether the user has turned it off (see
+    /// [`crate::profile::Profile::disabled_dependencies`]); always false
+    /// for the profile's own mods.
+    pub disabled: bool,
 }
 
 impl Lockfile {
@@ -236,8 +240,10 @@ impl Lockfile {
             .iter()
             .map(|m| {
                 let key = m.key();
+                let in_profile = in_profile(&key);
                 DependencyInfo {
-                    in_profile: in_profile(&key),
+                    disabled: !in_profile && profile.disabled_dependencies.contains(&key),
+                    in_profile,
                     in_use: in_use.contains(&key),
                     needed_by: needers(&key),
                     source: m.source.clone(),
@@ -264,6 +270,7 @@ impl Lockfile {
                 version: None,
                 in_profile: false,
                 in_use: in_use.contains(key),
+                disabled: false,
                 needed_by: needers(key),
                 replaced_by: profile
                     .mods
@@ -277,9 +284,15 @@ impl Lockfile {
 
     /// The keys of every mod `profile`'s enabled mods bring in: themselves,
     /// their dependencies, theirs, and so on, along with the dependencies
-    /// they had replaced.
-    fn in_use(&self, profile: &crate::profile::Profile) -> HashSet<String> {
-        let by_key: HashMap<String, &LockedMod> = self.mods.iter().map(|m| (m.key(), m)).collect();
+    /// they had replaced. Dependencies the profile turned off aren't, nor
+    /// is what only they need.
+    pub fn in_use(&self, profile: &crate::profile::Profile) -> HashSet<String> {
+        let by_key: HashMap<String, &LockedMod> = self
+            .mods
+            .iter()
+            .map(|m| (m.key(), m))
+            .filter(|(key, _)| !profile.dependency_disabled(key))
+            .collect();
         let mut seen = HashSet::new();
         let mut stack: Vec<String> = profile
             .mods

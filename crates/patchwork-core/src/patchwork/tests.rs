@@ -7958,6 +7958,158 @@ async fn incompatible_mods_are_issues() {
     assert!(clashes(&pw).is_empty());
 }
 
+/// `a` needs `x`, `b` needs `y` and `x` says it doesn't work with `y`;
+/// `c` needs `x` too.
+struct ClashingDeps(std::sync::Arc<Versioned>);
+
+#[async_trait::async_trait]
+impl Source for ClashingDeps {
+    fn id(&self) -> &str {
+        "clashing"
+    }
+
+    async fn resolve(
+        &self,
+        ctx: &SourceContext<'_>,
+        id: &str,
+        requested: Option<&str>,
+    ) -> Result<crate::source::ResolvedMod> {
+        let mut resolved = self.0.resolve(ctx, id, requested).await?;
+        let on = |id: &str| crate::source::Dependency {
+            source: "clashing".to_owned(),
+            id: id.to_owned(),
+            req: crate::source::VersionReq::Any,
+        };
+        resolved.dependencies = match id {
+            "a" | "c" => vec![on("x")],
+            "b" => vec![on("y")],
+            _ => Vec::new(),
+        };
+        if id == "x" {
+            resolved.incompatible = vec![on("y")];
+        }
+        Ok(resolved)
+    }
+}
+
+#[tokio::test]
+async fn dependencies_can_be_turned_off_and_removed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("mods");
+    fs::create_dir_all(&dir).unwrap();
+    let source = std::sync::Arc::new(Versioned {
+        dir,
+        version: std::sync::Mutex::new("1.0".to_owned()),
+    });
+    let pw = Patchwork::builder(Paths::rooted(tmp.path()))
+        .source(ClashingDeps(source))
+        .deployer(NoDeployer)
+        .open()
+        .unwrap();
+    pw.add_game(new_game("my-game", "none")).unwrap();
+    let profile = pw.create_profile("my-game", "default").unwrap();
+    for id in ["a", "b", "c"] {
+        let spec = ModSpec {
+            source: "clashing".to_owned(),
+            id: id.to_owned(),
+            version: None,
+        };
+        pw.add_mod(&profile, spec, None, true).await.unwrap();
+    }
+    let lock = pw.lock(&profile, false).await.unwrap();
+    let order = |pw: &Patchwork| -> Vec<String> {
+        deploy_order(&pw.load_profile(&profile).unwrap(), &lock)
+            .iter()
+            .map(|m| m.id.clone())
+            .collect()
+    };
+    assert_eq!(order(&pw), ["x", "a", "y", "b", "c"]);
+
+    // two dependencies that clash are pointed out, with what needs them,
+    // and can be turned off
+    let issues = pw.issues(&profile).unwrap();
+    let clash: Vec<_> = issues
+        .iter()
+        .filter(|i| matches!(i.kind, IssueKind::IncompatibleMod { .. }))
+        .collect();
+    assert_eq!(clash.len(), 1, "{issues:?}");
+    assert_eq!(clash[0].mods, ["x", "y"]);
+    assert!(
+        clash[0].message.contains("`x` (needed by a and c)")
+            && clash[0].message.contains("`y` (needed by b)"),
+        "{}",
+        clash[0].message
+    );
+    assert_eq!(
+        clash[0].fix,
+        Some(Fix::DisableDependency {
+            key: "clashing:x".to_owned(),
+            name: "x".to_owned()
+        })
+    );
+    let others: Vec<String> = clash[0].other_fixes.iter().map(Fix::label).collect();
+    assert_eq!(
+        others,
+        ["Turn off y", "Remove them", "Remove b"],
+        "{:?}",
+        clash[0].other_fixes
+    );
+
+    // the profile's own mods can't be turned off as dependencies
+    assert!(
+        pw.set_dependency_enabled(&profile, "clashing:a", false)
+            .is_err()
+    );
+    assert!(pw.find_dependency(&profile, "a").unwrap().is_none());
+    assert_eq!(
+        pw.find_dependency(&profile, "y").unwrap().map(|m| m.key()),
+        Some("clashing:y".to_owned())
+    );
+
+    // turned off, y isn't deployed, so there's no clash, but a notice
+    // offers to turn it back on
+    pw.set_dependency_enabled(&profile, "clashing:y", false)
+        .unwrap();
+    assert_eq!(order(&pw), ["x", "a", "b", "c"]);
+    let issues = pw.issues(&profile).unwrap();
+    assert!(
+        !issues
+            .iter()
+            .any(|i| matches!(i.kind, IssueKind::IncompatibleMod { .. })),
+        "{issues:?}"
+    );
+    let off: Vec<_> = issues
+        .iter()
+        .filter(|i| matches!(i.kind, IssueKind::DependencyOff { .. }))
+        .collect();
+    assert_eq!(off.len(), 1, "{issues:?}");
+    assert_eq!(off[0].message, "`y` is turned off, though b needs it");
+    assert_eq!(
+        off[0].fix.as_ref().map(Fix::label).as_deref(),
+        Some("Turn y back on")
+    );
+    let info = lock.dependency_info(&pw.load_profile(&profile).unwrap());
+    let y = info.iter().find(|i| i.id == "y").unwrap();
+    assert!(y.disabled && !y.in_use);
+    pw.set_dependency_enabled(&profile, "clashing:y", true)
+        .unwrap();
+    assert_eq!(order(&pw), ["x", "a", "y", "b", "c"]);
+
+    // removed, x isn't locked any more: a and c go without it
+    let needers = pw.remove_dependency(&profile, "clashing:x").unwrap();
+    assert_eq!(needers, ["a", "c"]);
+    let lock = pw.lock(&profile, false).await.unwrap();
+    assert!(!lock.mods.iter().any(|m| m.id == "x"));
+    assert!(pw.remove_dependency(&profile, "clashing:x").is_err());
+    let issues = pw.issues(&profile).unwrap();
+    assert!(
+        !issues
+            .iter()
+            .any(|i| matches!(i.kind, IssueKind::IncompatibleMod { .. })),
+        "{issues:?}"
+    );
+}
+
 /// Places each mod's files in a folder named after its kind (`none` for
 /// mods with none).
 struct ByKind;

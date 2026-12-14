@@ -298,6 +298,31 @@ fn dependencies_gone_without_survive_the_trip_and_their_removal() {
 }
 
 #[test]
+fn dependencies_turned_off_survive_the_trip_and_being_turned_on() {
+    let (mut a, mut b, mut clock) = pair(&["One"]);
+    a.profile
+        .disabled_dependencies
+        .insert("test:lib".to_owned());
+    a.profile
+        .disabled_dependencies
+        .insert("test:other".to_owned());
+    sync(&mut a, &mut b, &mut clock);
+    assert_eq!(
+        b.profile.disabled_dependencies,
+        a.profile.disabled_dependencies
+    );
+
+    b.profile.disabled_dependencies.remove("test:lib");
+    sync(&mut a, &mut b, &mut clock);
+    for m in [&a, &b] {
+        assert_eq!(
+            m.profile.disabled_dependencies.iter().collect::<Vec<_>>(),
+            ["test:other"]
+        );
+    }
+}
+
+#[test]
 fn starting_files_survive_the_trip_and_their_removal() {
     let (mut a, mut b, mut clock) = pair(&["One"]);
     let files = ContentHash::of(b"files");

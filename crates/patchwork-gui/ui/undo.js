@@ -45,6 +45,10 @@ const UNDOABLE = {
   set_replaces: (a) => t("undo-change-replaces", { mod: a.name }),
   set_ignored: (a) => t("undo-change-ignored", { mod: a.name }),
   set_without: (a) => t("undo-change-without", { mod: a.name }),
+  set_dependency_enabled: (a) => t("undo-change-enable", { enabled: yes(a.enabled), mod: a.name }),
+  set_dependencies_enabled: (a) =>
+    t("undo-change-enable-dependencies", { enabled: yes(a.enabled), count: a.keys.length }),
+  remove_dependency: (a) => t("undo-change-remove-dependency", { mod: a.name }),
   set_mod_options: (a) => t("undo-change-options", { mod: a.name }),
   set_mod_edits: (a) => t("undo-change-edits", { mod: a.name }),
   set_mod_kind: (a) => t("undo-change-kind", { mod: a.name }),

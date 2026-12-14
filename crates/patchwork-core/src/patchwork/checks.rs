@@ -1,14 +1,16 @@
 //! The checks that are on for a profile's game, and the issues they and
 //! the game's lists find; see [`crate::check`].
 
-use super::{Patchwork, deploy_order};
+use super::{Patchwork, brought_in_by, deploy_order};
 use crate::Result;
 use crate::check::{Check, CheckContext, Problem};
 use crate::deploy::{DeployContext, GameFiles, InstalledMod};
 use crate::ext::{Hook, hook_id};
+use crate::fix::Fix;
 use crate::game::GameDef;
 use crate::issue::Issue;
 use crate::list::List;
+use crate::lock::LockedMod;
 use crate::lock::Lockfile;
 use crate::profile::Profile;
 use crate::source::ArtifactFormat;
@@ -33,12 +35,16 @@ impl Patchwork {
 
     /// What's wrong with installing `mods` for `game`: the problems with
     /// `lists` (the lists that are on for it), and what its checks find.
+    ///
+    /// `clash_fixes` gives the fixes for a problem that's a clash between
+    /// the mods named (see [`Problem::clash`]).
     pub(super) fn found_issues(
         &self,
         game: &GameDef,
         files: &GameFiles<'_>,
         lists: &[List],
         mods: &[InstalledMod],
+        clash_fixes: &dyn Fn(&[String]) -> Vec<Fix>,
     ) -> Vec<Issue> {
         let mut issues: Vec<Issue> = lists
             .iter()
@@ -52,12 +58,18 @@ impl Patchwork {
         for (id, hook) in self.checks_on(game) {
             let config = game.hook_config(hook.ext, hook.name).unwrap_or(&empty);
             let ctx = CheckContext::new(game, config, hook.ext, files, lists);
-            issues.extend(
-                hook.hook
-                    .check(&ctx, mods)
-                    .into_iter()
-                    .map(|p| Issue::check(hook.ext, id, p)),
-            );
+            issues.extend(hook.hook.check(&ctx, mods).into_iter().map(|p| {
+                let mut fixes = match p.clash {
+                    true => clash_fixes(&p.mods),
+                    false => Vec::new(),
+                };
+                let mut issue = Issue::check(hook.ext, id, p);
+                if !fixes.is_empty() {
+                    issue.fix = Some(fixes.remove(0));
+                    issue.other_fixes = fixes;
+                }
+                issue
+            }));
         }
         issues
     }
@@ -107,7 +119,15 @@ impl Patchwork {
                 )),
             }
         }
-        issues.extend(self.found_issues(game, &files, &made, &mods));
+        let brought_in = brought_in_by(loaded, lock);
+        let clash_fixes = |names: &[String]| {
+            let sides: Vec<&LockedMod> = names
+                .iter()
+                .filter_map(|name| order.iter().find(|m| m.name == *name).copied())
+                .collect();
+            super::clash_fixes(loaded, &brought_in, &sides)
+        };
+        issues.extend(self.found_issues(game, &files, &made, &mods, &clash_fixes));
         Ok(issues)
     }
 

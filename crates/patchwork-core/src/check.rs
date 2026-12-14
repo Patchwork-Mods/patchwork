@@ -91,6 +91,11 @@ pub struct Problem {
     pub list: Option<String>,
     /// A whole sentence.
     pub message: String,
+    /// Whether it's that the mods it's about don't work together, so core
+    /// offers to take one out (or turn off a dependency) as it does for
+    /// mods whose sources say so.
+    #[serde(skip)]
+    pub clash: bool,
 }
 
 impl Problem {
@@ -101,6 +106,7 @@ impl Problem {
             mods: Vec::new(),
             list: None,
             message: message.into(),
+            clash: false,
         }
     }
 
@@ -118,6 +124,13 @@ impl Problem {
         if !name.is_empty() && !self.mods.contains(&name) {
             self.mods.push(name);
         }
+        self
+    }
+
+    /// Says it's that the mods it's about don't work together; see
+    /// [`Problem::clash`].
+    pub fn as_clash(mut self) -> Self {
+        self.clash = true;
         self
     }
 

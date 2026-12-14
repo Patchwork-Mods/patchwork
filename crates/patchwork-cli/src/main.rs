@@ -70,11 +70,13 @@ enum Command {
     /// Search a source for mods for the profile's game. With no text, lists
     /// its most popular (or, with --sort, newest, ...) mods.
     Search(mods::Search),
-    /// Remove a mod from the profile.
+    /// Remove a mod from the profile. A dependency (see `patchwork deps`)
+    /// is removed by the mods that need it going without it.
     Remove { name: String },
-    /// Enable a mod.
+    /// Enable a mod, or a dependency that was turned off.
     Enable { name: String },
-    /// Disable a mod without removing it.
+    /// Disable a mod without removing it. A dependency (see `patchwork
+    /// deps`) can be turned off too: it stays locked, but isn't deployed.
     Disable { name: String },
     /// Freeze a mod at a version, so updates leave it alone.
     Pin { name: String, version: String },

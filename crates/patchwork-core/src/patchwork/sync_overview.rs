@@ -132,7 +132,7 @@ impl Patchwork {
             let info = found.iter().find(|f| same_dest(&f.path, &path));
             let owner = match info {
                 Some(f) => f.owner.clone(),
-                None => owner_by_name(&loaded, &path, None),
+                None => owner_by_name(&loaded, None, &path, None),
             };
             let mut file = SyncedFile {
                 title: info.and_then(|f| f.title.clone()),

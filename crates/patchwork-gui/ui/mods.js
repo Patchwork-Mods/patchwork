@@ -35,11 +35,15 @@ import { sendMine } from "./send.js";
 import { onContext } from "./menu.js";
 import {
   clearSelection,
+  dependencyInSelection,
+  dependencyIsSelected,
   inSelection,
   isSelected,
   selectAll,
+  selectedDependencies,
   selectedMods,
   setBulkMenu,
+  setDependencyHandlers,
   setRemover,
   setRowOpener,
   setToggler,
@@ -49,7 +53,7 @@ import { showEditMod } from "./editmod.js";
 import { ADD_TAB, selectTab } from "./browse.js";
 import { MODS_TAB, modsOnTab, shownKindTab, tabOf } from "./kinds.js";
 import { go } from "./nav.js";
-import { lang, t } from "./i18n.js";
+import { andList, andListParts, lang, t, translate } from "./i18n.js";
 
 // The Mods tab shows mods either as cards, like a source's search results,
 // or as a denser list of rows that each expand to show the rest.
@@ -855,6 +859,17 @@ setRemover(() => removeSelected().catch(() => {})); // run() showed what went wr
 setToggler(() => toggleSelected().catch(() => {})); // run() showed what went wrong
 
 /**
+ * A context menu's items for a mod's or dependency's `settings` (from
+ * settingsOf()): the one there is, or a submenu of them.
+ */
+function settingsItems(settings) {
+  const item = (s) => ({ label: t("mods-menu-opens", { label: s.label }), title: s.about, run: s.open });
+  if (settings.length === 1) return [item(settings[0])];
+  if (settings.length > 1) return [{ label: t("mods-menu-settings"), items: settings.map(item) }];
+  return [];
+}
+
+/**
  * What right-clicking a mod's row or card (`el`) offers: everything its
  * switch, buttons and menus do, in one place.
  */
@@ -900,15 +915,7 @@ function modMenu(m, el, { onRemove, onVersion }) {
     "-",
     { label: t("mods-menu-edit"), run: () => showEditMod(m) },
     { label: t("mods-menu-show-files"), run: () => showFiles(m) },
-    settings.length === 1 && {
-      label: t("mods-menu-opens", { label: settings[0].label }),
-      title: settings[0].about,
-      run: settings[0].open,
-    },
-    settings.length > 1 && {
-      label: t("mods-menu-settings"),
-      items: settings.map((s) => ({ label: t("mods-menu-opens", { label: s.label }), title: s.about, run: s.open })),
-    },
+    ...settingsItems(settings),
     settings.some((s) => s.path) && {
       label: t("mods-menu-send-mine"),
       title: t("mods-menu-send-mine-title"),
@@ -1542,6 +1549,61 @@ function versionSelect(m, onVersion) {
   return select;
 }
 
+/**
+ * Sizes the version column of the list rows under each of `lists` to the
+ * widest version they show, up to the usual 150px: so where versions are
+ * short (Thunderstore's 1.2.3) the switches and buttons sit further right,
+ * leaving more room for the names, rather than a gap after the version.
+ */
+function fitVersions(...lists) {
+  const fields = lists.flatMap((list) => [...list.querySelectorAll(".mod-row > .mod-version")]);
+  // how much a field adds around its text, and its font, by kind of field
+  const looks = new Map();
+  let widest = 0;
+  for (const el of fields) {
+    let look = looks.get(el.tagName);
+    if (!look) {
+      const s = getComputedStyle(el);
+      const sides = ["paddingLeft", "paddingRight", "borderLeftWidth", "borderRightWidth"];
+      look = {
+        font: `${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`,
+        around: sides.reduce((sum, side) => sum + (parseFloat(s[side]) || 0), 0),
+      };
+      looks.set(el.tagName, look);
+    }
+    const text = el.tagName === "SELECT" ? (el.selectedOptions[0]?.textContent ?? "") : el.textContent;
+    measurer.font = look.font;
+    widest = Math.max(widest, Math.ceil(measurer.measureText(text).width + look.around) + 2);
+  }
+  for (const list of lists) {
+    if (widest) list.style.setProperty("--pw-version-width", `${Math.min(widest, 150)}px`);
+    else list.style.removeProperty("--pw-version-width");
+  }
+}
+
+const measurer = document.createElement("canvas").getContext("2d");
+
+/** Fits every list's version column; see fitVersions(). */
+function fitAllVersions() {
+  fitVersions($("#mods"), $("#hidden-mods-list"));
+  fitVersions($("#dependencies-list"));
+}
+
+let fitQueued = false;
+/** Fits the version columns again before the next frame, once however
+ *  many versions change. */
+function fitVersionsSoon() {
+  if (fitQueued) return;
+  fitQueued = true;
+  requestAnimationFrame(() => {
+    fitQueued = false;
+    fitAllVersions();
+  });
+}
+
+// a theme's font measures differently once it's loaded
+document.fonts?.addEventListener("loadingdone", fitVersionsSoon);
+
 /** Version dropdowns with every version in; see versionSelect(). */
 const filledSelects = new WeakSet();
 
@@ -1581,6 +1643,8 @@ export function fillVersions(select, m) {
   }
   select.replaceChildren(...options);
   select.value = current;
+  // what it shows may be longer or shorter now
+  if (select.isConnected) fitVersionsSoon();
 }
 
 /** The mods in the Hidden section, as last rendered. */
@@ -1698,7 +1762,6 @@ export async function renderMods(all) {
   $("#hidden-mods-list").replaceChildren(...hiddenMods.map((m) => item(m)));
   $("#hidden-mods").hidden = !hiddenMods.length;
   renderHiddenCount();
-  showSelection();
   $("#mods-empty").hidden = shown.length > 0;
   $("#mods-empty").replaceChildren(
     ...(mods.length
@@ -1711,6 +1774,7 @@ export async function renderMods(all) {
   );
   $("#filter-menu > summary").textContent = t("mods-filter-summary", { count: state.profile.hiddenTags.length });
   renderDependencies(query);
+  showSelection();
 }
 
 // The Dependencies section: mods the profile's mods brought in, which are
@@ -1746,6 +1810,7 @@ function renderDependencies(query) {
   $("#dependencies").hidden = !shown.length;
   $("#dependencies > summary").textContent = t("deps-summary", { count: shown.length - replaced, replaced });
   $("#dependencies-list").replaceChildren(...shown.map(dependencyRow));
+  fitAllVersions();
 }
 
 function dependencyRow(d) {
@@ -1761,19 +1826,50 @@ function dependencyRow(d) {
           "span",
           { class: "mod-name", title: `${item.name} (${d.key})` },
           h("span", { class: "mod-title" }, item.name),
-          // only mods that are off need it, so it isn't deployed
-          d.neededBy.length > 0 && !d.inUse ? h("span", { class: "dependency-off" }, t("deps-disabled")) : null,
+          // turned off itself, or only mods that are off need it, so it isn't deployed
+          d.disabled
+            ? h("span", { class: "dependency-off" }, t("deps-turned-off"))
+            : d.neededBy.length > 0 && !d.inUse
+              ? h("span", { class: "dependency-off" }, t("deps-disabled"))
+              : null,
+          issueMark(d),
         ),
         h(
           "span",
           { class: "needed-by" },
-          d.neededBy.length ? t("deps-needed-by", { mods: d.neededBy.join(", ") }) : t("deps-unneeded"),
+          d.neededBy.length
+            ? t("deps-needed-by", { mods: andList(neededByGroups(d).flatMap((g) => g.names)) })
+            : t("deps-unneeded"),
         ),
       ),
     );
   };
   fill();
   summaryViews.set(d.key, fill);
+  // Clicking the row (or its arrow) opens it, to list what needs it in full.
+  const details = h("div", { class: "row-details dependency-details" });
+  const arrow = h(
+    "button",
+    {
+      type: "button",
+      class: "expand",
+      title: t("mods-expand-title"),
+      "aria-label": t("mods-expand-label", { mod: d.name }),
+      onclick: () => setExpanded(!expandedDependencies.has(d.key)),
+    },
+    chevronIcon(),
+  );
+  const setExpanded = (open) => {
+    if (open) expandedDependencies.add(d.key);
+    else expandedDependencies.delete(d.key);
+    row.classList.toggle("expanded", open);
+    arrow.setAttribute("aria-expanded", String(open));
+    details.replaceChildren(...(open ? neededByDetails(d) : []));
+    details.hidden = !open;
+  };
+  head.addEventListener("click", () => setExpanded(!expandedDependencies.has(d.key)));
+  const settings = !d.replacedBy && settingsButton(d);
+  settings?.classList.add("icon-action");
   const actions = d.replacedBy
     ? [
         h("span", { class: "muted" }, t("deps-replaced-by", { mod: d.replacedBy })),
@@ -1788,7 +1884,20 @@ function dependencyRow(d) {
         ),
       ]
     : [
-        h("span", { class: "mod-version muted" }, d.version ?? ""),
+        // its settings, as a mod's card has (see config.js); hidden while
+        // it has none
+        settings,
+        h(
+          "label",
+          { class: "switch", title: t("deps-switch-title") },
+          h("input", {
+            type: "checkbox",
+            role: "switch",
+            checked: !d.disabled,
+            "aria-label": t("mods-enable-label", { mod: d.name }),
+            onchange: (e) => toggleDependency(d, e.target),
+          }),
+        ),
         h(
           "button",
           {
@@ -1799,7 +1908,9 @@ function dependencyRow(d) {
           t("deps-add"),
         ),
         replaceMenu(d),
+        h("span", { class: "mod-version muted", title: d.version ?? "" }, d.version ?? ""),
       ];
+  actions.push(arrow, details);
   const row = h(
     "li",
     {
@@ -1810,7 +1921,10 @@ function dependencyRow(d) {
     head,
     ...actions,
   );
+  setExpanded(expandedDependencies.has(d.key));
   onContext(row, () => {
+    if (dependencyInSelection(d.key)) return dependencyBulkMenu();
+    if (!dependencyIsSelected(d.key)) clearSelection();
     const url = d.summary?.url;
     return [
       d.replacedBy
@@ -1820,12 +1934,161 @@ function dependencyRow(d) {
         label: t("deps-replace"),
         items: state.profile.mods.map((m) => ({ label: m.name, run: () => replaceWith(d, m) })),
       },
+      !d.replacedBy && {
+        label: d.disabled ? t("mods-menu-enable") : t("mods-menu-disable"),
+        run: () => {
+          const input = row.querySelector(".switch input");
+          input.checked = !input.checked;
+          toggleDependency(d, input);
+        },
+      },
+      ...(d.replacedBy ? [] : settingsItems(settingsOf(d))),
       "-",
       url && { label: t("mods-menu-view-on", { source: sourceName(d.source) }), title: url, run: () => openExternal(url) },
       { label: t("mods-menu-copy-id"), run: () => copyString(d.key, t("mods-copied-id", { id: d.key })) },
+      !d.replacedBy && d.neededBy.length > 0 && "-",
+      !d.replacedBy &&
+        d.neededBy.length > 0 && { label: t("mods-menu-remove"), danger: true, run: () => removeDependency(d) },
     ];
   });
   return row;
+}
+
+/** The dependency rows that are open, by key, kept as the list is redrawn. */
+const expandedDependencies = new Set();
+
+/**
+ * What needs dependency `d`, in groups: the profile's own mods, then other
+ * dependencies (which need it in turn for a mod of the profile's).
+ */
+function neededByGroups(d) {
+  const own = new Set(state.profile.mods.map((m) => m.name));
+  return [
+    { id: "deps-needed-by-mods", names: d.neededBy.filter((n) => own.has(n)) },
+    { id: "deps-needed-by-dependencies", names: d.neededBy.filter((n) => !own.has(n)) },
+  ].filter((g) => g.names.length);
+}
+
+/**
+ * What an open dependency row shows under it: each group of what needs it
+ * (see neededByGroups()), every name a link that brings it into view.
+ */
+function neededByDetails(d) {
+  if (!d.neededBy.length) return [h("p", { class: "muted" }, t("deps-unneeded"))];
+  return neededByGroups(d).map(({ id, names }) => {
+    const list = h("span", { "data-l10n-name": "mods" });
+    const line = h(
+      "p",
+      {
+        class: "needed-by-group",
+        "data-l10n-id": id,
+        "data-l10n-args": JSON.stringify({ mods: andList(names), count: names.length }),
+      },
+      list,
+    );
+    translate(line);
+    list.replaceChildren(
+      ...andListParts(names).map((part) =>
+        part.type === "element"
+          ? h(
+              "button",
+              {
+                type: "button",
+                class: "link needed-by-mod",
+                title: t("deps-show-mod-title", { mod: part.value }),
+                onclick: () => revealMod(part.value),
+              },
+              part.value,
+            )
+          : part.value,
+      ),
+    );
+    return line;
+  });
+}
+
+/**
+ * Turns dependency `d` on or off as its switch, `input`, now says, along
+ * with the other selected dependencies if it's one of them.
+ */
+async function toggleDependency(d, input) {
+  const { id } = state.profile;
+  const enabled = input.checked;
+  if (dependencyInSelection(d.key)) {
+    try {
+      await enableSelectedDependencies(enabled);
+    } catch {
+      input.checked = !enabled;
+    }
+    return;
+  }
+  try {
+    const profile = await run("set_dependency_enabled", { id, key: d.key, name: d.name, enabled });
+    if (state.profile?.id === id) showProfile(profile);
+  } catch {
+    input.checked = !enabled;
+  }
+}
+
+/** The selected dependencies that can be turned on or off (not replaced ones). */
+const switchableDependencies = () => selectedDependencies().filter((d) => !d.replacedBy);
+
+/** Turns the selected dependencies on or off, all at once. */
+async function enableSelectedDependencies(enabled) {
+  const deps = switchableDependencies();
+  if (!deps.length) return;
+  const { id } = state.profile;
+  const profile = await run("set_dependencies_enabled", { id, keys: deps.map((d) => d.key), enabled });
+  if (state.profile?.id === id) showProfile(profile);
+  status(t(enabled ? "deps-bulk-enabled" : "deps-bulk-disabled", { count: deps.length }));
+}
+
+/** What can be done with all the selected dependencies at once; see select.js. */
+function dependencyBulkMenu() {
+  const deps = switchableDependencies();
+  return [
+    { label: t("deps-bulk-selected", { count: selectedDependencies().length }), disabled: true },
+    "-",
+    deps.some((d) => d.disabled) && { label: t("mods-bulk-enable"), run: () => enableSelectedDependencies(true) },
+    deps.some((d) => !d.disabled) && { label: t("mods-bulk-disable"), run: () => enableSelectedDependencies(false) },
+    "-",
+    { label: t("mods-bulk-select-all"), run: selectAll },
+    { label: t("mods-bulk-clear"), run: clearSelection },
+  ];
+}
+
+setDependencyHandlers({
+  menu: dependencyBulkMenu,
+  // Space: on, or off if they all are
+  toggle: () =>
+    enableSelectedDependencies(!switchableDependencies().every((d) => !d.disabled)).catch(() => {}), // run() showed what went wrong
+});
+
+/**
+ * Takes dependency `d` out, once the user says so: the mods that need it
+ * go without it, and list it with their soft dependencies to put back.
+ */
+async function removeDependency(d) {
+  const dialog = $("#remove-dialog");
+  dialog.querySelector("h2").textContent = t("deps-remove-title");
+  $("#remove-summary").textContent = t("deps-remove-summary", {
+    mod: d.name,
+    mods: andList(d.neededBy),
+    count: d.neededBy.length,
+  });
+  dialog.returnValue = "";
+  dialog.showModal();
+  const sure = await new Promise((resolve) =>
+    dialog.addEventListener("close", () => resolve(dialog.returnValue === "remove"), { once: true }),
+  );
+  if (!sure) return;
+  const { id } = state.profile;
+  status(t("deps-removing", { mod: d.name }));
+  try {
+    const profile = await run("remove_dependency", { id, key: d.key, name: d.name });
+    status(t("deps-removed", { mod: d.name }));
+    if (state.profile?.id === id) showProfile(profile);
+  } catch {}
 }
 
 /** A menu of the profile's mods, to pick one to stand in for `d`. */

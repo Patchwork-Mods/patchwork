@@ -62,6 +62,10 @@ document.documentElement.lang = lang;
 const andFormat = new Intl.ListFormat(lang);
 /** `items` as a list in the language in use: "A, B and C". */
 export const andList = (items) => andFormat.format(items);
+/** `items` as andList() puts them, in parts: `{ type: "element", value }`
+ *  for each item and `{ type: "literal", value }` between them, for a list
+ *  whose items are links or buttons. */
+export const andListParts = (items) => andFormat.formatToParts(items);
 
 const orFormat = new Intl.ListFormat(lang, { type: "disjunction" });
 /** `items` as a list of choices in the language in use: "A, B or C". */

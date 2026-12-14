@@ -22,6 +22,7 @@ use crate::event::Event;
 use crate::ext::Hook;
 use crate::game::GameDef;
 use crate::hash::ContentHash;
+use crate::lock::{LockedMod, Lockfile};
 use crate::options::{Answer, FieldKind, Form, GroupKind, Page, Value};
 use crate::personal::{PERSONAL_NAME, Personal};
 use crate::profile::{Include, Profile, ProfileRef};
@@ -246,6 +247,7 @@ impl Patchwork {
             return Ok(Vec::new());
         }
         let bases = self.config_bases(&loaded, &setup)?;
+        let lock = self.load_lock(&loaded.reference())?;
         if let Err(e) = self.note_first_seen(&loaded, &setup, &bases) {
             eprintln!("couldn't note what config files first had: {e}");
         }
@@ -263,7 +265,7 @@ impl Patchwork {
             });
             let owner = base
                 .owner()
-                .or_else(|| owner_by_name(&loaded, path, title.as_deref()));
+                .or_else(|| owner_by_name(&loaded, lock.as_ref(), path, title.as_deref()));
             found.push(ConfigFileInfo {
                 path: path.clone(),
                 format: def.format.clone(),
@@ -287,7 +289,7 @@ impl Patchwork {
                         .unwrap_or_default(),
                     title: None,
                     from: None,
-                    owner: owner_by_name(&loaded, path, None),
+                    owner: owner_by_name(&loaded, lock.as_ref(), path, None),
                     edited: true,
                     sets: sets_editing(&loaded, path),
                     missing: true,
@@ -1586,7 +1588,7 @@ fn default_save_to(
 ) -> SaveTo {
     let owner = base
         .and_then(Base::owner)
-        .or_else(|| owner_by_name(loaded, path, title));
+        .or_else(|| owner_by_name(loaded, None, path, title));
     if let Some(m) = owner.as_deref().and_then(|name| loaded.find(name))
         && loaded.is_linked(m)
         && let Some(id) = m.folder
@@ -1624,8 +1626,15 @@ fn default_save_to(
 /// file's name, the last `.`-separated part of it (for a name like
 /// `com.author.name`), or its title. A mod goes by its name or the last
 /// `-`-separated part of its id (for a Thunderstore-style `Author-Name`).
-/// Names under three letters are too likely to match by chance.
-pub(super) fn owner_by_name(profile: &Profile, path: &Dest, title: Option<&str>) -> Option<String> {
+/// Names under three letters are too likely to match by chance. With no
+/// profile mod named like it, the one dependency in `lock` that is, so a
+/// dependency's settings can be offered from it too.
+pub(super) fn owner_by_name(
+    profile: &Profile,
+    lock: Option<&Lockfile>,
+    path: &Dest,
+    title: Option<&str>,
+) -> Option<String> {
     fn key(s: &str) -> Option<String> {
         let key: String = s
             .chars()
@@ -1642,15 +1651,37 @@ pub(super) fn owner_by_name(profile: &Profile, path: &Dest, title: Option<&str>)
         .flatten()
         .filter_map(key)
         .collect();
-    let mut matching = profile.mods.iter().filter(|m| {
-        let id = m.id.rsplit(['-', '/']).next().unwrap_or(&m.id);
-        [m.name.as_str(), id]
+    let named_like = |name: &str, id: &str| {
+        let id = id.rsplit(['-', '/']).next().unwrap_or(id);
+        [name, id]
             .into_iter()
             .filter_map(key)
             .any(|k| names.contains(&k))
-    });
-    let found = matching.next()?;
-    matching.next().is_none().then(|| found.name.clone())
+    };
+    let only =
+        |mut matching: Vec<&str>| (matching.len() == 1).then(|| matching.remove(0).to_owned());
+    let own: Vec<&str> = profile
+        .mods
+        .iter()
+        .filter(|m| named_like(&m.name, &m.id))
+        .map(|m| m.name.as_str())
+        .collect();
+    if !own.is_empty() {
+        return only(own);
+    }
+    let in_profile = |m: &LockedMod| {
+        profile
+            .mods
+            .iter()
+            .any(|p| p.source == m.source && p.id == m.id)
+    };
+    only(
+        lock.into_iter()
+            .flat_map(|l| &l.mods)
+            .filter(|m| !in_profile(m) && named_like(&m.name, &m.id))
+            .map(|m| m.name.as_str())
+            .collect(),
+    )
 }
 
 /// Splits settings changed in game in the file at `path` into those that
@@ -1805,7 +1836,7 @@ mod tests {
             ("Fast", "One-Fast"),
             ("Fast Two", "Two-Fast"),
         ]);
-        let owner = |path: &str, title| owner_by_name(&p, &path.parse().unwrap(), title);
+        let owner = |path: &str, title| owner_by_name(&p, None, &path.parse().unwrap(), title);
         // by the last part of a GUID-like name, by title, and by id
         assert_eq!(
             owner("BepInEx/config/com.bepis.r2api.cfg", None).as_deref(),
@@ -1823,5 +1854,61 @@ mod tests {
         assert_eq!(owner("BepInEx/config/ui.cfg", None), None);
         assert_eq!(owner("BepInEx/config/fast.cfg", None), None);
         assert_eq!(owner("BepInEx/config/BepInEx.cfg", None), None);
+    }
+
+    #[test]
+    fn config_files_go_to_a_dependency_named_like_them() {
+        use crate::hash::ContentHash;
+        use crate::lock::{LOCK_SCHEMA, LockedGame};
+        use crate::source::{ArtifactFormat, ArtifactLocation};
+        let locked = |name: &str, id: &str| LockedMod {
+            name: name.to_owned(),
+            source: "ts".to_owned(),
+            id: id.to_owned(),
+            requested: None,
+            version: None,
+            hash: ContentHash::of(id.as_bytes()),
+            format: ArtifactFormat::File,
+            artifact: ArtifactLocation::Url {
+                url: format!("https://example.com/{id}"),
+            },
+            dependencies: Vec::new(),
+            replaced: Default::default(),
+            without: Vec::new(),
+            requires: Default::default(),
+            soft_dependencies: Vec::new(),
+            incompatible: Default::default(),
+            game_versions: None,
+            env: Default::default(),
+            kind: None,
+        };
+        let p = profile(&[("Better UI", "XoXFaby-BetterUI")]);
+        let lock = Lockfile {
+            schema: LOCK_SCHEMA,
+            game: LockedGame {
+                id: "g".to_owned(),
+                env: Default::default(),
+            },
+            mods: vec![
+                locked("Better UI", "XoXFaby-BetterUI"),
+                locked("R2API", "RiskofThunder-R2API"),
+                locked("Hook Lib", "One-HookLib"),
+                locked("Hook Lib 2", "Two-HookLib"),
+                locked("BetterUI", "Someone-BetterUI"),
+            ],
+        };
+        let owner = |path: &str| owner_by_name(&p, Some(&lock), &path.parse().unwrap(), None);
+        // a dependency when no profile mod is named like it
+        assert_eq!(
+            owner("BepInEx/config/com.bepis.r2api.cfg").as_deref(),
+            Some("R2API")
+        );
+        // the profile's mod first, even with a dependency named like it too
+        assert_eq!(
+            owner("BepInEx/config/BetterUI.cfg").as_deref(),
+            Some("Better UI")
+        );
+        // two dependencies named like it
+        assert_eq!(owner("BepInEx/config/HookLib.cfg"), None);
     }
 }

@@ -74,6 +74,7 @@ impl ProfileFormat for Archive {
             ext: shared.ext.clone().unwrap_or_default(),
             accepts: Default::default(),
             without: Default::default(),
+            disabled_dependencies: Default::default(),
             config: shared.config.clone().unwrap_or_default(),
             // only a synced profile syncs settings, and an import isn't
             synced: Vec::new(),

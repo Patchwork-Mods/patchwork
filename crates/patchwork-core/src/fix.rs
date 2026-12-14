@@ -167,6 +167,12 @@ pub enum Fix {
     },
     /// Take the mods named `names` out of the profile.
     RemoveMods { names: Vec<String> },
+    /// Turn off dependency `key` (`source:id`, named `name`), so it isn't
+    /// deployed; see
+    /// [`Patchwork::set_dependency_enabled`](crate::Patchwork::set_dependency_enabled).
+    DisableDependency { key: String, name: String },
+    /// Turn dependency `key` (`source:id`, named `name`) back on.
+    EnableDependency { key: String, name: String },
     /// Take every file patchwork put in `game`'s folder back out, or in
     /// `instance`'s folder for a profile with an instance of its own.
     /// Frontends confirm it first, since it changes the game.
@@ -339,6 +345,12 @@ impl Fix {
                 [name] => tr!("fix-remove-mod", name = name.as_str()),
                 _ => tr!("fix-remove-mods", count = names.len()),
             },
+            Fix::DisableDependency { name, .. } => {
+                tr!("fix-disable-dependency", name = name.as_str())
+            }
+            Fix::EnableDependency { name, .. } => {
+                tr!("fix-enable-dependency", name = name.as_str())
+            }
             Fix::Undeploy { .. } => tr!("fix-undeploy"),
             Fix::StopGame { .. } => tr!("fix-stop-game"),
             Fix::Redeploy { .. } => tr!("fix-redeploy"),
@@ -392,6 +404,12 @@ impl Fix {
             }
             Fix::UpdateMods { names, .. } => tr!("fix-update-mods-doing", names = and_list(names)),
             Fix::RemoveMods { names } => tr!("fix-remove-mods-doing", names = and_list(names)),
+            Fix::DisableDependency { name, .. } => {
+                tr!("fix-disable-dependency-doing", name = name.as_str())
+            }
+            Fix::EnableDependency { name, .. } => {
+                tr!("fix-enable-dependency-doing", name = name.as_str())
+            }
             Fix::Undeploy { .. } | Fix::Redeploy { .. } => tr!("fix-undeploy-doing"),
             Fix::StopGame { .. } => tr!("fix-stop-game-doing"),
             Fix::Deploy => tr!("fix-deploy-doing"),
@@ -459,6 +477,8 @@ impl Fix {
                     .collect();
                 removes.join(" && ")
             }
+            Fix::DisableDependency { key, .. } => on(format!("disable {key}")),
+            Fix::EnableDependency { key, .. } => on(format!("enable {key}")),
             // the CLI doesn't try again for the user, so deploying after is
             // theirs to do, as with Undeploy
             Fix::Undeploy {
