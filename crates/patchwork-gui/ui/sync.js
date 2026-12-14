@@ -680,15 +680,32 @@ export async function showJoined(joined) {
     return;
   }
   state.overview = await run("overview");
-  const { id, warnings } = joined;
+  const { id } = joined;
   const profile = state.overview.profiles.find((p) => p.id === id);
   await go(() => (profile.game === state.game ? openProfile(id) : openGame(profile.game, id)));
   renderSidebar();
-  if (warnings.length) status(warnings.join("; "), true);
-  else status(t("join-done", { profile: profile.label }));
+  // its mods are still coming: patchwork://joined says when they're here
+  if (!fetched.has(id)) status(t("join-fetching", { profile: profile.label }));
   await askMyName("join");
   await offerDaemonAfterJoining(profile.label);
 }
+
+/** Joined profiles whose mods have been fetched already, in case that
+ * happens before showJoined() has opened them. */
+const fetched = new Set();
+
+// A profile sync_join returned straight away, once its files and mods are
+// here (or couldn't be fetched).
+listen("patchwork://joined", async ({ payload: e }) => {
+  fetched.add(e.profile);
+  if (e.warnings.length) {
+    activity.event({ kind: "sync", profile: e.profile, message: t("join-done-warnings", { profile: e.label }), details: e.warnings });
+    status(t("join-done-warnings", { profile: e.label }), true);
+  } else {
+    status(t("join-done", { profile: e.label }));
+  }
+  if (e.profile === state.profile?.id) await refresh().catch(() => {});
+});
 
 // My computers, in Settings: linking this computer to the user's others, by
 // making a ticket here or pasting one from there. Its buttons act at once,

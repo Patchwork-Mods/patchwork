@@ -196,6 +196,27 @@ pub enum Joined {
     Devices { profiles: usize },
 }
 
+/// What [`Node::start_join`] joined: a profile only saved so far, or the
+/// user's other computers.
+#[derive(Debug)]
+pub enum Joining {
+    /// A profile, shared with [`Node::share`], saved here, whose files and
+    /// mods [`Node::finish_join`] fetches.
+    Profile(Box<JoinedProfile>),
+    /// The user's other computers, with this many profiles between them.
+    Devices { profiles: usize },
+}
+
+/// A profile [`Node::start_join`] has saved here, with its files and mods
+/// still to fetch.
+#[derive(Debug)]
+pub struct JoinedProfile {
+    pub profile: ProfileRef,
+    doc: Doc,
+    synced: SyncedProfile,
+    applied: SyncApplied,
+}
+
 /// What a ticket says about where to find this machine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Addresses {
@@ -543,6 +564,20 @@ impl Node {
     /// is deployed. Linked computers' profiles arrive in the background,
     /// while [`Node::run`] runs.
     pub async fn join(&self, pw: &Patchwork, ticket: &str, timeout: Duration) -> Result<Joined> {
+        Ok(match self.start_join(pw, ticket, timeout).await? {
+            Joining::Profile(joined) => Joined::Profile(self.finish_join(pw, joined).await?),
+            Joining::Devices { profiles } => Joined::Devices { profiles },
+        })
+    }
+
+    /// [`Node::join`] up to the profile being saved here, so it can be
+    /// shown while [`Node::finish_join`] fetches its files and mods.
+    pub async fn start_join(
+        &self,
+        pw: &Patchwork,
+        ticket: &str,
+        timeout: Duration,
+    ) -> Result<Joining> {
         let ticket: DocTicket = ticket
             .trim()
             .parse()
@@ -557,12 +592,30 @@ impl Node {
             bail!(tr!("sync-nothing-arrived", seconds = timeout.as_secs()));
         }
         if entries.contains_key(DEVICES) {
-            return self.join_devices(pw, doc, &entries).await;
+            let profiles = self.join_devices(pw, doc, &entries).await?;
+            return Ok(Joining::Devices { profiles });
         }
         let applied = pw.apply_synced(&entries, writable)?;
         let synced = SyncedProfile::new(applied.profile.uuid, &doc, writable, true);
         self.remember(synced.clone())?;
         self.watch(Watched::Profile(synced.profile), &doc).await?;
+        Ok(Joining::Profile(Box::new(JoinedProfile {
+            profile: synced.reference(),
+            doc,
+            synced,
+            applied,
+        })))
+    }
+
+    /// The rest of [`Node::join`] for a profile [`Node::start_join`] saved:
+    /// its files, what's been sent to it, and its mods.
+    pub async fn finish_join(&self, pw: &Patchwork, joined: Box<JoinedProfile>) -> Result<Outcome> {
+        let JoinedProfile {
+            doc,
+            synced,
+            applied,
+            ..
+        } = *joined;
         let outcome = self
             .finish_step(pw, &doc, &synced, Some(applied), Vec::new())
             .await?;
@@ -571,10 +624,12 @@ impl Node {
             // what it did is for the next sync to report
             self.sync_devices(pw, &devices).await?;
         }
-        Ok(Joined::Profile(outcome))
+        Ok(outcome)
     }
 
-    async fn join_devices(&self, pw: &Patchwork, doc: Doc, entries: &Entries) -> Result<Joined> {
+    /// Links this computer to the others `doc` is for: resolves to how many
+    /// profiles they have between them.
+    async fn join_devices(&self, pw: &Patchwork, doc: Doc, entries: &Entries) -> Result<usize> {
         let mut list = read_list(&self.dir)?;
         let id = doc.id().to_string();
         if list.devices.as_ref().is_some_and(|d| *d != id) {
@@ -585,11 +640,10 @@ impl Node {
         self.announce(&doc).await?;
         self.watch(Watched::Devices, &doc).await?;
         self.sync_devices(pw, &doc).await?;
-        let profiles = entries
+        Ok(entries
             .iter()
             .filter(|(k, v)| k.starts_with(DEVICE_PROFILE) && v.as_slice() != REMOVED)
-            .count();
-        Ok(Joined::Devices { profiles })
+            .count())
     }
 
     /// Stops syncing `profile` here. It stays on this machine as it is, and

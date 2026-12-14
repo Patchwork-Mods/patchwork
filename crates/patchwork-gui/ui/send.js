@@ -1,10 +1,10 @@
 // Sending settings to someone, and taking settings someone sent (core's
 // sent.rs and patchwork/config/send.rs).
 //
-// Sending: a row's, a group's or a file's ⋯ in the options dialog (form.js)
-// adds its settings, as they're shown, to the send tray at the bottom of
-// the dialog, which lasts while the user goes between files and mods of the
-// same profile. A mod's menu has Send my settings, which sends every
+// Sending: a row's or a group's ⋯ in the options dialog (form.js) adds its
+// settings, as they're shown, to the send tray at the bottom of the dialog,
+// which lasts while the user goes between files and mods of the same
+// profile; a file's sends the whole file at once (sendNow). A mod's menu has Send my settings, which sends every
 // setting of the mod's the user has changed (my_settings). Either opens
 // #send-dialog, where each can be unticked, then Copy as code puts a
 // `pw-settings:` code on the clipboard, written in the code style picked
@@ -70,6 +70,13 @@ export function addToSend(path, settings) {
   }
   renderTray();
   status(t("send-added", { count: count(files) }));
+}
+
+/** Opens #send-dialog on settings `settings` of the config file at
+ * `path` straight away, for a whole file: there's nothing more of it to
+ * collect in the tray first. The tray's left as it is. */
+export function sendNow(path, settings) {
+  return openSend([{ path, settings }], false);
 }
 
 /** Shows the tray in the options dialog while it has something, and

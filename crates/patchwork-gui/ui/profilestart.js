@@ -235,6 +235,8 @@ form.addEventListener("submit", async (e) => {
   const way = from();
   submit.disabled = true;
   error.hidden = true;
+  // reaching the other computer can take a while; its mods come after
+  if (way === "join") submit.textContent = t("new-profile-joining");
   let started;
   try {
     started = await startFromDialog(dialogGame);
@@ -245,6 +247,7 @@ form.addEventListener("submit", async (e) => {
     return;
   } finally {
     submit.disabled = false;
+    if (way === "join") submit.textContent = t("new-profile-submit-join");
   }
   if (started === false) return;
   $("#new-profile-dialog").close();
@@ -271,7 +274,9 @@ export function profileStarter(game, options = {}) {
     placeholder: t(more ? "new-profile-name-placeholder" : "new-profile-name"),
     autocomplete: "off",
     spellcheck: "false",
-    maxlength: String(MAX_NAME),
+    // a ticket or a list of links is far longer than a name: nameProblem
+    // says when a name is too long instead
+    maxlength: more ? null : String(MAX_NAME),
     "aria-label": t("new-profile-name-label"),
   });
   input.value = value;

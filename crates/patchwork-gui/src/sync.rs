@@ -43,14 +43,24 @@ struct Synced {
     received: usize,
 }
 
+/// Sent as `patchwork://joined` once a joined profile's files and mods
+/// have been fetched.
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct JoinFinished {
+    profile: String,
+    /// What it's called.
+    label: String,
+    /// What didn't work, like mods that couldn't be downloaded.
+    warnings: Vec<String>,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase", tag = "kind")]
 pub enum Joined {
-    Profile {
-        id: String,
-        /// What didn't work, like mods that couldn't be downloaded.
-        warnings: Vec<String>,
-    },
+    /// Saved here, with its files and mods still coming: see
+    /// [`JoinFinished`].
+    Profile { id: String },
     /// Linked to the user's other computers, whose profiles arrive in the
     /// background.
     Devices { profiles: usize },
@@ -174,8 +184,9 @@ pub async fn sync_share(
 }
 
 /// Joins a profile shared from another computer, or links this one to the
-/// user's others. The window opens a joined profile, so it isn't sent as
-/// `patchwork://synced`.
+/// user's others. A joined profile comes back as soon as it's saved here,
+/// for the window to open; its files and mods are fetched after, and the
+/// window told `patchwork://joined` with what didn't work once they're done.
 #[tauri::command]
 pub async fn sync_join(
     handle: AppHandle,
@@ -183,16 +194,38 @@ pub async fn sync_join(
     ticket: String,
 ) -> CmdResult<Joined> {
     let node = node(&handle).await?;
-    let joined = node
-        .join(&app.pw, &ticket, JOIN_TIMEOUT)
+    let joining = node
+        .start_join(&app.pw, &ticket, JOIN_TIMEOUT)
         .await
         .map_err(msg)?;
-    Ok(match joined {
-        patchwork_sync::Joined::Profile(outcome) => Joined::Profile {
-            id: outcome.profile.to_string(),
-            warnings: outcome.warnings,
-        },
-        patchwork_sync::Joined::Devices { profiles } => Joined::Devices { profiles },
+    Ok(match joining {
+        patchwork_sync::Joining::Profile(joined) => {
+            let id = joined.profile.to_string();
+            let handle = handle.clone();
+            tauri::async_runtime::spawn(async move {
+                let app = handle.state::<App>();
+                let profile = joined.profile.to_string();
+                let label = app
+                    .pw
+                    .load_profile(&joined.profile)
+                    .map(|p| p.label().to_string())
+                    .unwrap_or_default();
+                let warnings = match node.finish_join(&app.pw, joined).await {
+                    Ok(outcome) => outcome.warnings,
+                    Err(e) => vec![tr!("sync-failed", error = e.to_string())],
+                };
+                let _ = handle.emit(
+                    "patchwork://joined",
+                    JoinFinished {
+                        profile,
+                        label,
+                        warnings,
+                    },
+                );
+            });
+            Joined::Profile { id }
+        }
+        patchwork_sync::Joining::Devices { profiles } => Joined::Devices { profiles },
     })
 }
 

@@ -1958,6 +1958,7 @@ new-profile-ask = Make a profile to add mods to
 new-profile-name-shared = The name it was shared with
 new-profile-submit-import = Import
 new-profile-submit-join = Join
+new-profile-joining = Joining…
 new-profile-import-failed = Couldn't import the profile
 
 ## Adding a mod from a link (addlink.js)
@@ -2142,7 +2143,9 @@ share-keep-open = Sharing { $profile }; keep Patchwork open until they've joined
 share-left = Stopped syncing { $profile }; it stays here as it is
 join-waiting = Waiting for the other computer…
 join-failed = Couldn't join the profile
+join-fetching = Joined { $profile }; fetching its mods…
 join-done = Joined { $profile }; deploy it to install its mods
+join-done-warnings = Joined { $profile }, but not everything could be fetched; see Activity
 computers-linking = Linking…
 computers-link-failed = Couldn't link this computer
 computers-keep-open = Keep Patchwork open until your other computer has linked

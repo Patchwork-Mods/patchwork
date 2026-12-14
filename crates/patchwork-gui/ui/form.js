@@ -37,7 +37,7 @@ import { popupMenu } from "./menu.js";
 import { showProfile } from "./profile.js";
 import { refreshList } from "./list.js";
 import { reopens } from "./nav.js";
-import { addToSend, renderTray } from "./send.js";
+import { addToSend, renderTray, sendNow } from "./send.js";
 import { t } from "./i18n.js";
 
 /**
@@ -508,7 +508,9 @@ function sendItems(at, name) {
             (settings[group.id] ??= {})[field.id] = field.value;
           }
         }
-        addToSend(open.path, settings);
+        // a whole file has nothing more to collect: it goes at once
+        if (depth(at) === 0) sendNow(open.path, settings);
+        else addToSend(open.path, settings);
       },
     },
   ];
