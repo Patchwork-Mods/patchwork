@@ -27,6 +27,7 @@ import { errorText, invoke, run, state, status, windowFixes } from "./state.js";
 import { openProfile, showProfile } from "./profile.js";
 import { shown } from "./form.js";
 import { t } from "./i18n.js";
+import { askMyName } from "./sync.js";
 
 /** What every code starts with (`PREFIX` in core's sent.rs). */
 const PREFIX = "pw-settings:";
@@ -204,8 +205,6 @@ async function fillSendTo(id) {
   if (options.length) options.push(h("option", { value: "code" }, t("send-to-code")));
   select.replaceChildren(...options);
   $("#send-over-sync").hidden = !options.length;
-  const me = options.length ? await invoke("sync_me").catch(() => null) : null;
-  $("#send-nameless").hidden = !me || Boolean(me.name);
   renderSend();
 }
 
@@ -237,6 +236,7 @@ $("#send-submit").addEventListener("click", async () => {
   if (!cur || !to) return;
   const files = ticked($("#send-files"), cur.view);
   const note = $("#send-note").value.trim() || null;
+  if (!(await askMyName("send"))) return;
   $("#send-submit").disabled = true;
   try {
     await run("sync_send_settings", { id: cur.id, files, note, to });

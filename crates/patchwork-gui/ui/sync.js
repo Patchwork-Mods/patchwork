@@ -499,6 +499,57 @@ autosave($("#settings-app")).watch($("#my-name-field"), () => {
   );
 });
 
+// Asking the user what to go by (#my-name-dialog), the first time they
+// share a profile, join one or send settings over sync, so the people they
+// sync with don't see them as "Someone". It's the same name as in
+// Settings → My computers.
+
+const myNameDialog = $("#my-name-dialog");
+const myNameForm = $("#my-name-form");
+/** The intro for each reason askMyName() is asked for. */
+const WHY = { share: "my-name-why-share", join: "my-name-why-join", send: "my-name-why-send" };
+
+/**
+ * Asks the user for a name if they haven't given one, saying it's for
+ * `reason` ("share", "join" or "send"). Resolves to whether to go ahead:
+ * true if they have a name (or it can't be told), false if they cancelled.
+ * Joining has happened already, so there it's Later rather than Cancel.
+ */
+export async function askMyName(reason) {
+  const me = await invoke("sync_me").catch(() => null);
+  if (!me || me.name) return true;
+  myNameForm.reset();
+  $("#my-name-why").textContent = t(WHY[reason]);
+  $("#my-name-cancel").textContent = t(reason === "join" ? "my-name-skip" : "cancel");
+  $("#my-name-error").hidden = true;
+  myNameDialog.returnValue = "";
+  myNameDialog.showModal();
+  await new Promise((resolve) => myNameDialog.addEventListener("close", resolve, { once: true }));
+  return myNameDialog.returnValue === "saved";
+}
+
+myNameForm.querySelector("[value=cancel]").addEventListener("click", () => myNameDialog.close());
+
+myNameForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const name = myNameForm.elements.name.value.trim();
+  const error = $("#my-name-error");
+  if (!name) {
+    error.textContent = t("my-name-empty");
+    error.hidden = false;
+    return;
+  }
+  try {
+    await setMyName(name);
+  } catch (err) {
+    error.textContent = errorText(err);
+    error.hidden = false;
+    return;
+  }
+  status(t("sync-my-name-saved"));
+  myNameDialog.close("saved");
+});
+
 // Sharing, from the profile's menu in the sidebar.
 
 const shareForm = $("#share-form");
@@ -550,6 +601,7 @@ shareForm.addEventListener("submit", async (e) => {
   const profile = sharing;
   const writable = shareForm.elements.mode.value === "write";
   const submit = $("#share-submit");
+  if (!(await askMyName("share"))) return;
   submit.disabled = true;
   status(t("share-sharing", { profile: profile.label }));
   let ticket;
@@ -634,6 +686,7 @@ export async function showJoined(joined) {
   renderSidebar();
   if (warnings.length) status(warnings.join("; "), true);
   else status(t("join-done", { profile: profile.label }));
+  await askMyName("join");
   await offerDaemonAfterJoining(profile.label);
 }
 

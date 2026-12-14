@@ -1974,6 +1974,19 @@ add-link-added = Added { $mod }
 # Beside a file in a mod's files.
 add-link-not-mod = (probably not a mod)
 
+## Asking what the user goes by, the first time they share a profile,
+## join one or send settings over sync (askMyName() in sync.js)
+
+my-name-title = What should people call you?
+my-name-why-share = You're about to share a profile. Pick a name or nickname so the people you share it with know who you are.
+my-name-why-join = You've joined a profile someone shared with you. Pick a name or nickname so they know who you are.
+my-name-why-send = You're about to send settings. Pick a name or nickname so they know who they're from.
+my-name-about = Friends you sync profiles with see it in their list of who to send settings to, and on settings you send them. You can change it later in Settings → My computers.
+my-name-submit = Continue
+my-name-empty = Enter a name or nickname.
+# Joining went ahead; only the name wasn't given.
+my-name-skip = Later
+
 ## Sharing a profile
 
 share-title = Share profile
@@ -2636,7 +2649,6 @@ send-style-plain = Letters and digits
 send-style-emoji = Emoji (40% shorter)
 send-style-compact = Chinese characters (57% shorter)
 send-style-hint = Shorter codes look odd, and some apps count each emoji or Chinese character as two. Anyone with this version of Patchwork can read any style.
-send-nameless = You haven't given your name, so they'll see "Someone". You can give it in Settings → My computers.
 send-sent = { $count ->
     [one] Sent 1 setting. It reaches them when they're online.
    *[other] Sent { $count } settings. They reach them when they're online.

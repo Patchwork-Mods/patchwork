@@ -1261,6 +1261,26 @@
 			</form>
 		</dialog>
 
+		<!-- Asking the user what to go by, the first time they share a
+		     profile, join one or send settings over sync; see askMyName()
+		     in sync.js. -->
+		<dialog id="my-name-dialog">
+			<form id="my-name-form" method="dialog" class="stack">
+				<h2 data-l10n-id="my-name-title">What should people call you?</h2>
+				<p id="my-name-why" class="muted"></p>
+				<p class="muted" data-l10n-id="my-name-about">Friends you sync profiles with see it in their list of who to send settings to, and on settings you send them. You can change it later in Settings → My computers.</p>
+				<label class="field">
+					<span data-l10n-id="settings-my-name">Your name</span>
+					<input type="text" name="name" maxlength="64" autocomplete="nickname" required>
+				</label>
+				<p id="my-name-error" class="error" hidden></p>
+				<div class="row end">
+					<button type="button" value="cancel" formnovalidate id="my-name-cancel" data-l10n-id="cancel">Cancel</button>
+					<button type="submit" data-l10n-id="my-name-submit" class="primary">Continue</button>
+				</div>
+			</form>
+		</dialog>
+
 		<!-- After joining a profile, offering to keep it in step while
          Patchwork is closed; see offerDaemon() in daemon.js. -->
 		<dialog id="daemon-offer-dialog">
@@ -1595,7 +1615,6 @@
 				<div id="send-over-sync" class="field" hidden>
 					<label for="send-to" data-l10n-id="send-to-label">Send to</label>
 					<select id="send-to"></select>
-					<small id="send-nameless" class="muted" data-l10n-id="send-nameless" hidden>You haven't given your name, so they'll see "Someone". You can give it in Settings → My computers.</small>
 				</div>
 				<!-- How a copied code is written (core's CodeStyle). -->
 				<div id="send-style-field" class="field">
