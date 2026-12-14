@@ -71,6 +71,7 @@ function start(label, t0) {
   const mode = await core.invoke("bench_enabled");
   if (!mode) return;
   if (mode.startsWith("hover")) return hoverBench(mode).catch((e) => log(`HOVER failed: ${e}`));
+  if (mode.startsWith("drag")) return dragBench(mode).catch((e) => log(`HOVER failed: ${e}`));
   log("BENCH probe on: click games and Back; each line covers 2 s after the click");
   addEventListener(
     "pointerdown",
@@ -130,25 +131,29 @@ async function phase(name, ms, step) {
   await new Promise((done) => {
     const end = performance.now() + ms;
     let last = performance.now();
-    const tick = (now) => {
+    const beat = (now) => {
       gaps.push(now - last);
       last = now;
+      let more = true;
       if (step) {
         const t = performance.now();
-        step();
+        more = step() !== false;
         void document.body.offsetHeight;
         work.push(performance.now() - t);
       }
-      if (now < end) requestAnimationFrame(tick);
+      if (more && now < end) requestAnimationFrame(beat);
       else done();
     };
-    requestAnimationFrame(tick);
+    requestAnimationFrame(beat);
   });
   log(`HOVER-END ${name} frames ${stats(gaps.slice(1))} | style+layout ${stats(work)}`);
 }
 
-async function hoverBench(mode) {
-  const [, profile = "00cc87a6-cc34-4f80-b611-2298c6212fa0", ...variants] = mode.split("|");
+/**
+ * Opens `profile`'s mods as the user would see them, in list view or with
+ * `cards` in card view, and applies the variants that change how it's drawn.
+ */
+async function openMods(profile, variants) {
   log("HOVER waiting for the overview");
   const { state } = await import("./state.js");
   while (!state.overview?.profiles?.length || !state.overview?.games?.length) await sleep(200);
@@ -175,6 +180,12 @@ async function hoverBench(mode) {
     // CSP, so a new <style> would be blocked
     if (v.startsWith("css:")) document.getElementById("theme-user").textContent += `\n${v.slice(4)}`;
   }
+}
+
+async function hoverBench(mode) {
+  const [, id, ...variants] = mode.split("|");
+  const profile = id || "00cc87a6-cc34-4f80-b611-2298c6212fa0";
+  await openMods(profile, variants);
   const only = variants.find((v) => v.startsWith("only:"));
   if (only) copyOnly = new RegExp(only.slice(5));
   for (const sheet of variants.includes("nocopy") ? [] : document.styleSheets) {
@@ -267,5 +278,147 @@ async function hoverBench(mode) {
     scroller.scrollTop += dir;
   });
   scroller.scrollTop = 0;
+  log("HOVER-DONE");
+}
+
+// Drag bench: PATCHWORK_BENCH="drag|<profile id>|<variant>|..." opens the
+// profile's mods (list view, or card view with `cards`), presses the
+// second mod's handle and drags it: down and back up through the mods in
+// view (`drag`), then held at the bottom and top edges so the tab scrolls
+// (`dragscroll`), and lets it go where it started. Nothing is saved: the
+// commands that would save the mods' order refuse to while it runs (see
+// bench_refuses in main.rs).
+// Besides the frame gaps and CPU, it times reorder.js's own frame and
+// slide callbacks and the style and layout each leaves to do. Variants
+// as the hover bench's (notheme, theme:<game>, css:<rules>, cards);
+// `hover` also moves the `.bh` stand-in for :hover along with the pointer.
+async function dragBench(mode) {
+  const [, id, ...variants] = mode.split("|");
+  const profile = id || "00cc87a6-cc34-4f80-b611-2298c6212fa0";
+  await openMods(profile, variants);
+  const hover = variants.includes("hover");
+  if (hover) for (const sheet of document.styleSheets) try { copyHoverRules(sheet); } catch {}
+  await sleep(500);
+
+  // a synthetic pointer isn't one the webview knows, so it can't be captured
+  const capture = Element.prototype.setPointerCapture;
+  Element.prototype.setPointerCapture = function (id) {
+    try { capture.call(this, id); } catch {}
+  };
+  // reorder.js's callbacks, timed by name, each with the style and layout it leaves
+  const timed = { frame: [], tick: [], layout: [] };
+  const raf = window.requestAnimationFrame;
+  window.requestAnimationFrame = (cb) =>
+    raf((now) => {
+      const list = timed[cb.name];
+      if (!list) return cb(now);
+      const t = performance.now();
+      cb(now);
+      const t2 = performance.now();
+      void document.body.offsetHeight;
+      list.push(t2 - t);
+      timed.layout.push(performance.now() - t2);
+    });
+  const report = (name) => {
+    log(`HOVER ${name} js: frame ${stats(timed.frame)} | slide ${stats(timed.tick)} | its layout ${stats(timed.layout)}`);
+    for (const k in timed) timed[k] = [];
+  };
+
+  const scroller = document.getElementById("tab-mods");
+  const mods = document.getElementById("mods");
+  const items = () => [...mods.querySelectorAll(":scope > :is(.mod-row, .mod-card)")];
+  const box = scroller.getBoundingClientRect();
+  const item = items()[1];
+  const handle = item?.querySelector(".drag-handle");
+  if (!handle) throw new Error("no mod with a handle to drag");
+  const h0 = handle.getBoundingClientRect();
+  const start = [h0.left + h0.width / 2, h0.top + h0.height / 2];
+  const order = () => [...mods.children].map((el) => el.dataset.name).join("\n");
+  const before = order();
+  // where the pointer goes: the middle of each mod in view (keeping off the
+  // edges that scroll), at the handle's height in a row
+  const inner = { top: box.top + 60, bottom: box.bottom - 60 };
+  // cards follow the pointer anywhere, rows only up and down (as reorder.js has it)
+  const grid = getComputedStyle(mods).display === "grid";
+  const stops = items()
+    .map((el) => el.getBoundingClientRect())
+    .filter((r) => r.top >= inner.top && r.bottom <= inner.bottom)
+    .map((r) => [grid ? r.left + r.width / 2 : start[0], r.top + r.height / 2]);
+  const path = [start, ...stops, ...stops.slice().reverse(), start];
+  log(`HOVER dragging ${item.dataset.name}: ${stops.length} mods in view, ${items().length} in all, window ${innerWidth}x${innerHeight}`);
+
+  let at = start;
+  let chain = [];
+  const pointer = (type, target, [x, y]) => {
+    at = [x, y];
+    target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, pointerId: 1, pointerType: "mouse", isPrimary: true, button: 0, buttons: type === "pointerup" ? 0 : 1, clientX: x, clientY: y }));
+    if (!hover) return;
+    for (const el of chain) el.classList.remove("bh");
+    chain = [];
+    for (let el = document.elementFromPoint(x, y); el && el !== document.body; el = el.parentElement) chain.push(el);
+    for (const el of chain) el.classList.add("bh");
+  };
+  // moves the pointer along `points`, `speed` px a frame
+  const along = (points, speed) => {
+    let leg = 0;
+    let [x, y] = points[0];
+    return () => {
+      let go = speed;
+      while (go > 0 && leg < points.length - 1) {
+        const [tx, ty] = points[leg + 1];
+        const d = Math.hypot(tx - x, ty - y);
+        if (d <= go) {
+          [x, y] = [tx, ty];
+          go -= d;
+          leg++;
+        } else {
+          x += ((tx - x) / d) * go;
+          y += ((ty - y) / d) * go;
+          go = 0;
+        }
+      }
+      pointer("pointermove", window, [x, y]);
+      return leg < points.length - 1;
+    };
+  };
+
+  await phase("idle", 3000);
+  let t = performance.now();
+  pointer("pointerdown", handle, start);
+  void document.body.offsetHeight;
+  log(`HOVER pick up: ${(performance.now() - t).toFixed(1)} ms (handler, style and layout)`);
+  // a pointer held still: what the drag costs with nothing moving
+  await phase("held", 2000, () => pointer("pointermove", window, start));
+  report("held");
+  await phase("drag", 15000, along(path, 6));
+  report("drag");
+  await phase("dragfast", 10000, along(path, 24));
+  report("dragfast");
+  const max = () => scroller.scrollHeight - scroller.clientHeight;
+  if (max() > 0) {
+    let down = true;
+    let deepest = 0;
+    // to the end and back, however long that takes, so it's let go where it started
+    await phase("dragscroll", 60000, () => {
+      pointer("pointermove", window, [start[0], down ? box.bottom - 10 : box.top + 10]);
+      deepest = Math.max(deepest, scroller.scrollTop);
+      if (down && scroller.scrollTop >= max() - 1) down = false;
+      return down || scroller.scrollTop > 0;
+    });
+    log(`HOVER scrolled to ${deepest} of ${max()}, ${down ? "and never back up" : `and back to ${scroller.scrollTop}`}`);
+    report("dragscroll");
+  }
+  await phase("back", 1000, along([at, start], 12));
+  await sleep(300);
+  t = performance.now();
+  pointer("pointerup", window, start);
+  void document.body.offsetHeight;
+  log(`HOVER let go: ${(performance.now() - t).toFixed(1)} ms (handler, style and layout)`);
+  await phase("settle", 1000);
+  report("settle");
+  for (const el of chain) el.classList.remove("bh");
+  log(`HOVER order ${order() === before ? "unchanged" : "changed"}`);
+  Element.prototype.setPointerCapture = capture;
+  window.requestAnimationFrame = raf;
   log("HOVER-DONE");
 }

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Runs the GUI's hover bench and reports CPU per thread for each phase.
+"""Runs the GUI's hover or drag bench and reports CPU per thread for each phase.
 
 usage: hoverbench.py <binary> <PATCHWORK_BENCH value>
 
 e.g. hoverbench.py target/debug/patchwork-gui "hover|<profile id>|notheme"
-See the hover bench in ui/zzbench.js for the variants. The app's stderr
+     hoverbench.py target/debug/patchwork-gui "drag|<profile id>|cards"
+See the hover and drag benches in ui/zzbench.js for the variants. The app's stderr
 goes to bench/app.log.
 """
 import os, subprocess, sys, time, collections, signal
@@ -80,6 +81,9 @@ try:
             report(name, marks[name], snap(proc.pid))
         elif line.startswith("HOVER-DONE"):
             break
+        elif line.startswith("HOVER failed"):
+            print(line.strip())
+            sys.exit(1)
         else:
             print(line.strip())
 finally:

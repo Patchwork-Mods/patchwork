@@ -692,6 +692,16 @@ fn bench_log(line: String) {
     eprintln!("{line}");
 }
 
+/// The drag bench (ui/zzbench.js) moves a real profile's mods around, so
+/// while it runs the commands that would save their order refuse to.
+fn bench_refuses(command: &str) -> CmdResult<()> {
+    if std::env::var("PATCHWORK_BENCH").is_ok_and(|b| b.starts_with("drag")) {
+        eprintln!("HOVER blocked {command}: the drag bench doesn't save anything");
+        return Err(format!("the drag bench doesn't run {command}").into());
+    }
+    Ok(())
+}
+
 /// Whether the desktop asks for dark windows, from the settings portal
 /// (`org.freedesktop.appearance color-scheme`), or None where there's no
 /// portal or no preference. WebKitGTK's `prefers-color-scheme` only goes by
@@ -1885,6 +1895,7 @@ fn set_mod_folder(
     name: String,
     folder: Option<String>,
 ) -> CmdResult<ProfileDetail> {
+    bench_refuses("set_mod_folder")?;
     app.pw
         .set_mod_folder(&profile_ref(&id)?, &name, folder.as_deref())
         .map_err(msg)?;
@@ -1899,6 +1910,7 @@ fn set_mods_folder(
     names: Vec<String>,
     folder: Option<String>,
 ) -> CmdResult<ProfileDetail> {
+    bench_refuses("set_mods_folder")?;
     app.pw
         .set_mods_folder(&profile_ref(&id)?, &names, folder.as_deref())
         .map_err(msg)?;
@@ -1928,6 +1940,7 @@ fn set_folder_enabled(
     folder: String,
     enabled: bool,
 ) -> CmdResult<ProfileDetail> {
+    bench_refuses("set_folder_enabled")?;
     app.pw
         .set_folder_enabled(&profile_ref(&id)?, &folder, enabled)
         .map_err(msg)?;
@@ -2056,6 +2069,7 @@ async fn sort_mods(
 /// of them once.
 #[tauri::command]
 fn reorder_mods(app: State<'_, App>, id: String, names: Vec<String>) -> CmdResult<()> {
+    bench_refuses("reorder_mods")?;
     app.pw.reorder_mods(&profile_ref(&id)?, &names).map_err(msg)
 }
 
@@ -3896,7 +3910,9 @@ fn main() {
                 signing_in: Default::default(),
             });
             watch_system_dark(app.handle().clone());
-            if std::env::var("PATCHWORK_BENCH").is_ok_and(|b| !b.starts_with("hover")) {
+            if std::env::var("PATCHWORK_BENCH")
+                .is_ok_and(|b| !b.starts_with("hover") && !b.starts_with("drag"))
+            {
                 // TEMPORARY main-thread probe
                 let handle = app.handle().clone();
                 std::thread::spawn(move || {
