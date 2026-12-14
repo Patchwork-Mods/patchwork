@@ -38,6 +38,20 @@ fn zip_contains(input: &[u8], name: &str) -> bool {
     zip::ZipArchive::new(Cursor::new(input)).is_ok_and(|zip| zip.index_for_name(name).is_some())
 }
 
+/// The text of `input`'s entry called `name`, if it's a zip with one.
+fn zip_entry(input: &[u8], name: &str) -> Option<String> {
+    let mut zip = zip::ZipArchive::new(Cursor::new(input)).ok()?;
+    read_zip_entry(&mut zip, name).ok().flatten()
+}
+
+/// What's in a file that only matters for its `name`.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Named {
+    #[serde(alias = "profileName")]
+    name: String,
+}
+
 fn read_zip_entry(
     zip: &mut zip::ZipArchive<Cursor<&[u8]>>,
     name: &str,

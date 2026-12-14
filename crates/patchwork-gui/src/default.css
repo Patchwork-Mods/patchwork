@@ -5816,6 +5816,12 @@ dialog.settings.page .settings-saved {
   margin: 0;
 }
 
+/* Something to know before going ahead, like a name that's taken. */
+.field-warning {
+  color: var(--pw-warning);
+  margin: 0;
+}
+
 /* What a mod's settings button opens when it has more than one thing to
    change; see config.js. */
 .settings-menu {

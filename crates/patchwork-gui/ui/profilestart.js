@@ -12,7 +12,18 @@
 // for one in place (profileStarter()). Pasting a code, links or a ticket
 // into the Mods tab's one opens the dialog with it.
 
-import { errorText, gameInfo, invokeResolving, profilesOf, run, state, status } from "./state.js";
+import {
+  Cancelled,
+  errorText,
+  gameInfo,
+  invoke,
+  invokeResolving,
+  profilesOf,
+  run,
+  state,
+  status,
+  windowFixes,
+} from "./state.js";
 import { $, h } from "./dom.js";
 import { pickPackVersion } from "./packpick.js";
 import { openProfile, renderSidebar } from "./profile.js";
@@ -95,14 +106,72 @@ let dialogGame = null;
 let importFile = null;
 /** The name suggested, so it can make way for the shared one on import. */
 let suggested = "";
+/** The name filled in from the file chosen, so another file can replace it. */
+let fileName = "";
 /** What an empty one picks for the game's [env] axes (see newenv.js). */
 let dialogEnv = null;
+/** The arguments of the import going on, for its fixes to change. */
+let importing = null;
 
 const from = () => form.elements.from.value;
 
 function showImportFile(path) {
   importFile = path;
   $("#new-profile-file-name").textContent = path ?? t("new-profile-file-none");
+  if (!path) fillFileName("");
+}
+
+/** Puts `name` in the name box, unless the user's typed one of their own. */
+function fillFileName(name) {
+  const current = nameInput.value.trim();
+  if (!current || current === fileName || current === suggested) nameInput.value = name;
+  fileName = name;
+  showTaken();
+}
+
+/** The game's profile already called `name` (ignoring case, as core does), if any. */
+function profileNamed(name) {
+  const wanted = name.trim().replace(/\s+/g, " ").toLowerCase();
+  return wanted ? profilesOf(dialogGame).find((p) => p.name.toLowerCase() === wanted) : undefined;
+}
+
+/**
+ * Warns under the name box when importing would land on a profile that's
+ * already here. Importing then asks what to do (see import_clash in core).
+ */
+function showTaken() {
+  const warning = $("#new-profile-taken");
+  const existing = from() === "import" && profileNamed(nameInput.value);
+  warning.hidden = !existing;
+  if (existing) warning.textContent = t("new-profile-name-taken", { profile: existing.name });
+}
+
+nameInput.addEventListener("input", showTaken);
+
+// What importing over a profile that's already here offers (core's
+// import_clash): both change the import going on and try it again.
+windowFixes.importReplacing = async () => {
+  if (!importing) return false;
+  importing.replace = true;
+  return true;
+};
+windowFixes.importAs = async (fix) => {
+  if (!importing) return false;
+  importing.name = fix.name;
+  nameInput.value = fix.name;
+  showTaken();
+  return true;
+};
+
+/** Fills in the name the file at `path` would be imported as. */
+async function nameFromFile(path) {
+  let name;
+  try {
+    name = await invoke("import_name", { path });
+  } catch {
+    return; // importing it says what's wrong
+  }
+  if (name && importFile === path) fillFileName(name);
 }
 
 /** Shows the parts of the dialog for how the profile's being started. */
@@ -110,7 +179,6 @@ function showFrom() {
   const way = from();
   $("#new-profile-import").hidden = way !== "import";
   $("#new-profile-join").hidden = way !== "join";
-  $("#new-profile-replace").hidden = way !== "import";
   // a joined profile keeps the name it was shared with
   $("#new-profile-name").hidden = way === "join";
   $("#new-profile-name-hint").hidden = way !== "import";
@@ -123,6 +191,7 @@ function showFrom() {
     { empty: "new-profile-create", import: "new-profile-submit-import", join: "new-profile-submit-join" }[way],
   );
   $("#new-profile-error").hidden = true;
+  showTaken();
 }
 
 /** Switches to importing or joining from `text`, as classify() read it. */
@@ -189,6 +258,7 @@ $("#new-profile-file").addEventListener("click", async () => {
     if (path) {
       showImportFile(path);
       form.elements.text.value = "";
+      await nameFromFile(path);
     }
   } catch (err) {
     status(String(err), true);
@@ -220,13 +290,20 @@ async function startFromDialog(game) {
       const packVersion = importFile ? null : await askPackVersion(game, text);
       if (packVersion === false) return false;
       status(t("new-profile-importing"));
-      return invokeResolving("import_profile", {
+      // a name that's taken asks whether to update that profile or use
+      // another name, which changes these (see windowFixes above)
+      importing = {
         input: importFile ? { path: importFile } : { text },
         game,
         name: name || null,
-        replace: form.elements.replace.checked,
+        replace: false,
         packVersion,
-      });
+      };
+      try {
+        return await invokeResolving("import_profile", importing);
+      } finally {
+        importing = null;
+      }
     }
     case "join": {
       const ticket = form.elements.ticket.value.trim();
@@ -249,6 +326,11 @@ form.addEventListener("submit", async (e) => {
   try {
     started = await startFromDialog(dialogGame);
   } catch (err) {
+    // backing out of a blocker leaves the dialog as it was
+    if (err instanceof Cancelled) {
+      status(errorText(err));
+      return;
+    }
     error.textContent = errorText(err);
     error.hidden = false;
     if (way === "import") status(t("new-profile-import-failed"), true);

@@ -108,6 +108,7 @@ async fn r2z_round_trips() {
     assert!(R2modman.detect(&r2z));
     let imported = R2modman.import(&ctx, &r2z).await.unwrap();
     assert_eq!(imported.name.as_deref(), Some("My Pack"));
+    assert_eq!(R2modman.name(&r2z).as_deref(), Some("My Pack"));
     let mods: Vec<_> = imported
         .mods
         .iter()

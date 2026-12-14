@@ -1469,6 +1469,19 @@ enum ImportInput {
     Text(String),
 }
 
+/// What to call a profile imported from the file at `path`: the name it
+/// says, or else the file's own name without its extension.
+#[tauri::command]
+async fn import_name(app: State<'_, App>, path: String) -> CmdResult<Option<String>> {
+    let bytes = std::fs::read(&path).map_err(|e| format!("reading {path}: {e}"))?;
+    let stem = || {
+        std::path::Path::new(&path)
+            .file_stem()
+            .map(|s| patchwork_core::profile::profile_name_from(&s.to_string_lossy()))
+    };
+    Ok(app.pw.import_name(&bytes).or_else(stem))
+}
+
 /// The pack `text` links to, if it's one link to a modpack or the like,
 /// for picking which version of it to import.
 #[tauri::command]
@@ -4077,6 +4090,7 @@ fn main() {
             profile_formats,
             export_profile,
             import_profile,
+            import_name,
             find_pack,
             set_game_path,
             find_installs,

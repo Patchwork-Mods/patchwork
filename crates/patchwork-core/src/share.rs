@@ -192,6 +192,13 @@ pub trait ProfileFormat: Send + Sync {
     /// when the user doesn't say.
     fn detect(&self, input: &[u8]) -> bool;
 
+    /// The name `input` says the profile has, read without importing it,
+    /// for suggesting one before the user imports it. `None` if it says
+    /// none, or reading it would take more than a look.
+    fn name(&self, _input: &[u8]) -> Option<String> {
+        None
+    }
+
     async fn export(&self, ctx: &FormatContext<'_>, profile: &SharedProfile) -> Result<Vec<u8>>;
 
     async fn import(&self, ctx: &FormatContext<'_>, input: &[u8]) -> Result<SharedProfile>;

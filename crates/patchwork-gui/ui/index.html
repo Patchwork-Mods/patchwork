@@ -1127,12 +1127,10 @@
 					<span><span data-l10n-id="field-name">Name</span> <small id="new-profile-name-hint" class="muted" hidden data-l10n-id="new-profile-name-optional">optional</small></span>
 					<input name="name" maxlength="64" autocomplete="off" spellcheck="false">
 				</label>
+				<!-- Importing under a name that's taken; filled in by profilestart.js. -->
+				<p id="new-profile-taken" class="field-warning" hidden></p>
 				<!-- An empty one's version and mod loader, say; see newenv.js. -->
 				<div id="new-profile-env"></div>
-				<label id="new-profile-replace" class="row" hidden>
-					<input type="checkbox" name="replace">
-					<span data-l10n-id="new-profile-replace">Update the profile if it's already here, rather than failing</span>
-				</label>
 				<p id="new-profile-error" class="error" hidden></p>
 				<div class="row end">
 					<button type="button" value="cancel" formnovalidate data-l10n-id="cancel">Cancel</button>

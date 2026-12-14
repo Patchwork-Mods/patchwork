@@ -1928,7 +1928,8 @@ new-profile-file-none = or a profile exported to a file
 new-profile-join-label = Paste the ticket someone made with <b>Share…</b>
 new-profile-join-ticket-note = Their Patchwork has to be open. The profile keeps the name it was shared with, and nothing deploys until you do.
 new-profile-name-optional = optional
-new-profile-replace = Update the profile if it's already here, rather than failing
+# Under the name box when importing; $profile is the name typed
+new-profile-name-taken = There's already a profile called { $profile }. Importing will ask whether to update it or make a new one.
 new-profile-create = Create
 # Why a name can't be a profile's.
 profile-name-empty = A profile needs a name

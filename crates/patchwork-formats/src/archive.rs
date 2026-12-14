@@ -57,6 +57,11 @@ impl ProfileFormat for Archive {
         zip_contains(input, PROFILE)
     }
 
+    fn name(&self, input: &[u8]) -> Option<String> {
+        let text = crate::zip_entry(input, PROFILE)?;
+        toml::from_str::<crate::Named>(&text).ok().map(|n| n.name)
+    }
+
     async fn export(&self, _ctx: &FormatContext<'_>, shared: &SharedProfile) -> Result<Vec<u8>> {
         let mut profile = Profile {
             schema: PROFILE_SCHEMA,
@@ -213,4 +218,22 @@ fn copy_into(path: &Path, out: &mut impl Write) -> Result<()> {
     let mut file = File::open(path).map_err(|e| error(format!("{}: {e}", path.display())))?;
     io::copy(&mut file, out).map_err(|e| error(format!("{}: {e}", path.display())))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_the_profile_without_importing_it() {
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        zip.start_file(PROFILE, SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(b"schema = 99\nname = \"Cave Run\"\n[[mods]]\nnot = \"read\"\n")
+            .unwrap();
+        let input = zip.finish().unwrap().into_inner();
+        assert!(Archive.detect(&input));
+        assert_eq!(Archive.name(&input).as_deref(), Some("Cave Run"));
+        assert_eq!(Archive.name(b"not a zip"), None);
+    }
 }

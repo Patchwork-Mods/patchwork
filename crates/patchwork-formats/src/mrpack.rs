@@ -164,6 +164,13 @@ impl ProfileFormat for Mrpack {
         zip_contains(input, INDEX)
     }
 
+    fn name(&self, input: &[u8]) -> Option<String> {
+        let text = crate::zip_entry(input, INDEX)?;
+        serde_json::from_str::<crate::Named>(&text)
+            .ok()
+            .map(|n| n.name)
+    }
+
     async fn export(&self, ctx: &FormatContext<'_>, shared: &SharedProfile) -> Result<Vec<u8>> {
         let lock = shared
             .lock

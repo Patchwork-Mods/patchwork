@@ -208,6 +208,7 @@ async fn imports_an_instance_in_a_folder() {
 
     let shared = Prism.import(&ctx, &input).await.unwrap();
     assert_eq!(shared.name.as_deref(), Some("Sky Pack 2.0"));
+    assert_eq!(Prism.name(&input).as_deref(), Some("Sky Pack 2.0"));
     let env = shared.env.unwrap();
     assert_eq!(env["version"], "1.21.1");
     assert_eq!(env["loader"], "neoforge");
@@ -287,6 +288,8 @@ async fn an_instance_at_the_top_with_no_loader() {
     assert!(Prism.detect(&input));
     let shared = Prism.import(&ctx, &input).await.unwrap();
     assert_eq!(shared.name.as_deref(), Some("Prism instance"));
+    // the window falls back to the file's name instead
+    assert_eq!(Prism.name(&input), None);
     let env = shared.env.unwrap();
     assert_eq!(env["version"], "1.20.1");
     assert_eq!(env["loader"], "vanilla");

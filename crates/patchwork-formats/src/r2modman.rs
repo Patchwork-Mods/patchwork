@@ -100,6 +100,13 @@ impl ProfileFormat for R2modman {
         zip_contains(input, MANIFEST)
     }
 
+    fn name(&self, input: &[u8]) -> Option<String> {
+        let text = crate::zip_entry(input, MANIFEST)?;
+        serde_norway::from_str::<crate::Named>(&text)
+            .ok()
+            .map(|n| n.name)
+    }
+
     async fn export(&self, ctx: &FormatContext<'_>, shared: &SharedProfile) -> Result<Vec<u8>> {
         to_r2z(self.id(), ctx, shared)
     }

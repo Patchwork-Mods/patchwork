@@ -195,6 +195,7 @@ async fn imports_a_modpack() {
 
     let shared = Mrpack.import(&ctx, &input).await.unwrap();
     assert_eq!(shared.name.as_deref(), Some("Cozy Pack"));
+    assert_eq!(Mrpack.name(&input).as_deref(), Some("Cozy Pack"));
     let env = shared.env.unwrap();
     assert_eq!(env["version"], "1.21.1");
     assert_eq!(env["loader"], "fabric");

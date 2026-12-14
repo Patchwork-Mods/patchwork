@@ -139,6 +139,12 @@ impl ProfileFormat for Prism {
         zip::ZipArchive::new(Cursor::new(input)).is_ok_and(|zip| instance_root(&zip).is_some())
     }
 
+    fn name(&self, input: &[u8]) -> Option<String> {
+        let mut zip = zip::ZipArchive::new(Cursor::new(input)).ok()?;
+        let root = instance_root(&zip)?;
+        named(&mut zip, &root).ok().flatten()
+    }
+
     async fn export(&self, _ctx: &FormatContext<'_>, _shared: &SharedProfile) -> Result<Vec<u8>> {
         Err(error(tr!("prism-no-export")))
     }
@@ -151,14 +157,8 @@ impl ProfileFormat for Prism {
             .ok_or_else(|| error(tr!("prism-not-an-instance")))?;
         let pack: Pack = serde_json::from_str(&text).map_err(|e| error(format!("{PACK}: {e}")))?;
         let env = pack_env(&pack)?;
-        let name = read_zip_entry(&mut zip, &format!("{root}{CONFIG}"))
+        let name = named(&mut zip, &root)
             .map_err(error)?
-            .and_then(|cfg| instance_name(&cfg))
-            .or_else(|| {
-                root.strip_suffix('/')
-                    .filter(|r| !r.is_empty())
-                    .map(str::to_owned)
-            })
             .unwrap_or_else(|| "Prism instance".to_owned());
 
         let names: Vec<String> = zip
@@ -328,6 +328,17 @@ fn instance_root<R: std::io::Read + std::io::Seek>(zip: &zip::ZipArchive<R>) -> 
         let inner = root.strip_suffix('/').unwrap_or(root);
         (root.is_empty() || (root.ends_with('/') && !inner.contains('/'))).then(|| root.to_owned())
     })
+}
+
+/// The instance's name: its `instance.cfg`'s, or else the folder it's in.
+fn named(zip: &mut zip::ZipArchive<Cursor<&[u8]>>, root: &str) -> Result<Option<String>, String> {
+    Ok(read_zip_entry(zip, &format!("{root}{CONFIG}"))?
+        .and_then(|cfg| instance_name(&cfg))
+        .or_else(|| {
+            root.strip_suffix('/')
+                .filter(|r| !r.is_empty())
+                .map(str::to_owned)
+        }))
 }
 
 /// The instance's name, from its `instance.cfg`.

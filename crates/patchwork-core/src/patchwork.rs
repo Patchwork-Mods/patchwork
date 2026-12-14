@@ -42,7 +42,7 @@ use crate::options::{ModOptions, ModTransform};
 use crate::order::{self, ModFacts, Position, SortField, SortKey};
 use crate::paths::Paths;
 use crate::profile::{
-    Folder, Profile, ProfileMod, ProfileRef, no_such_mod, profile_name, profile_name_from,
+    Folder, MAX_NAME, Profile, ProfileMod, ProfileRef, no_such_mod, profile_name, profile_name_from,
 };
 use crate::provided::Provided;
 use crate::registry::Registry;
@@ -3974,6 +3974,13 @@ impl Patchwork {
         Ok(response.bytes().await.map_err(reqwest_error)?.to_vec())
     }
 
+    /// The name a profile imported from `input` would get (unless it's
+    /// given one), if its file says one, for suggesting it beforehand.
+    pub fn import_name(&self, input: &[u8]) -> Option<String> {
+        let format = self.formats().find(|f| f.detect(input))?;
+        Some(profile_name_from(&format.name(input)?))
+    }
+
     /// Creates a profile from an export (or updates one; see
     /// [`ImportOptions::replace`]). Nothing is fetched until it's locked,
     /// except a pack that `input` links to (see [`Patchwork::find_pack`]),
@@ -4098,15 +4105,27 @@ impl Patchwork {
         let target = if options.replace {
             same_id.or(same_label)
         } else if let Some((_, existing)) = same_label {
-            return Err(Error::invalid(tr!(
-                "import-name-taken",
-                profile = existing.label()
-            )));
+            return Err(import_clash(
+                tr!("import-name-taken", profile = existing.label()),
+                tr!("import-name-taken-title", profile = existing.name.as_str()),
+                tr!("import-name-taken-detail", profile = existing.name.as_str()),
+                existing,
+                &profiles,
+            ));
         } else if let Some((_, existing)) = same_id.filter(|_| options.name.is_none()) {
-            return Err(Error::invalid(tr!(
-                "import-already-here",
-                profile = existing.label()
-            )));
+            return Err(import_clash(
+                tr!("import-already-here", profile = existing.label()),
+                tr!(
+                    "import-already-here-title",
+                    profile = existing.name.as_str()
+                ),
+                tr!(
+                    "import-already-here-detail",
+                    profile = existing.name.as_str()
+                ),
+                existing,
+                &profiles,
+            ));
         } else {
             None
         };
@@ -5309,6 +5328,45 @@ fn file_named(resolved: &ResolvedMod) -> Option<String> {
 }
 
 /// `name` (in `profile`) isn't in the store yet: downloading gets it.
+/// Importing over `existing`, which the import would be, without being
+/// asked to replace it: offers to update it or to import as a new profile
+/// under a name that's free.
+fn import_clash(
+    message: String,
+    title: String,
+    detail: String,
+    existing: &Profile,
+    profiles: &[(ProfileRef, Profile)],
+) -> Error {
+    let taken = |name: &str| {
+        profiles
+            .iter()
+            .any(|(_, p)| p.is_named(&existing.game, name))
+    };
+    let free = (2..)
+        .map(|n| {
+            let suffix = format!(" {n}");
+            let room = MAX_NAME - suffix.chars().count();
+            let base: String = existing.name.chars().take(room).collect();
+            format!("{}{suffix}", base.trim_end())
+        })
+        .find(|name| !taken(name))
+        .expect("there's always a free name");
+    Error::blocked_by(
+        message,
+        crate::fix::Blocker::with_fixes(
+            title,
+            detail,
+            vec![
+                Fix::ImportReplacing {
+                    profile: existing.label(),
+                },
+                Fix::ImportAs { name: free },
+            ],
+        ),
+    )
+}
+
 fn not_downloaded(name: &str, profile: &str) -> Error {
     Error::blocked(
         tr!("not-downloaded", name = name),

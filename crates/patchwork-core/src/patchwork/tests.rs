@@ -8749,3 +8749,47 @@ fn a_tag_is_only_shown_or_hidden() {
     assert_eq!(loaded.shown_tags, ["Magic"]);
     assert!(loaded.hidden_tags.is_empty());
 }
+
+#[test]
+fn importing_over_a_profile_offers_to_update_it_or_use_a_free_name() {
+    let profile = |game: &str, name: &str| {
+        let p = Profile::new(game, name);
+        (p.reference(), p)
+    };
+    let profiles = vec![
+        profile("my-game", "Pack"),
+        profile("my-game", "pack 2"),
+        profile("other-game", "Pack 3"),
+    ];
+    let fixes = |existing: &Profile| {
+        let error = import_clash(
+            "m".to_owned(),
+            "t".to_owned(),
+            "d".to_owned(),
+            existing,
+            &profiles,
+        );
+        error.blocker().unwrap().fixes
+    };
+    // numbered past the names taken in its game, ignoring case
+    assert_eq!(
+        fixes(&profiles[0].1),
+        vec![
+            Fix::ImportReplacing {
+                profile: "my-game/Pack".to_owned()
+            },
+            Fix::ImportAs {
+                name: "Pack 3".to_owned()
+            },
+        ]
+    );
+    assert_eq!(fixes(&profiles[0].1)[0].label(), "Update Pack");
+    // a name as long as can be makes room for the number
+    let long = Profile::new("my-game", &"x".repeat(MAX_NAME));
+    let Fix::ImportAs { name } = &fixes(&long)[1] else {
+        panic!("no new name offered");
+    };
+    assert_eq!(name.chars().count(), MAX_NAME);
+    assert!(name.ends_with(" 2"));
+    profile_name(name).unwrap();
+}

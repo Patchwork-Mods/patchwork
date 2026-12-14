@@ -240,7 +240,9 @@ pub async fn apply_fix(
         | Fix::ProfileSettings
         | Fix::SourceSettings { .. }
         | Fix::SignIn { .. }
-        | Fix::LookAtSent { .. } => {
+        | Fix::LookAtSent { .. }
+        | Fix::ImportReplacing { .. }
+        | Fix::ImportAs { .. } => {
             return Err(format!("`{}` is done by the window", fix.label()).into());
         }
     }

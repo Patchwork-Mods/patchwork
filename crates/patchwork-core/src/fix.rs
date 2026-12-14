@@ -331,6 +331,15 @@ pub enum Fix {
     /// Put away settings someone sent over sync, received as `id`, without
     /// taking any; see [`Patchwork::sent_done`](crate::Patchwork::sent_done).
     DismissSent { id: uuid::Uuid },
+    /// Import the profile being imported over `profile` (`<game>/<name>`),
+    /// the one already here with its name or id, updating it (see
+    /// [`ImportOptions::replace`](crate::ImportOptions::replace)). Only
+    /// the frontend that's importing can apply it, since it holds what's
+    /// being imported.
+    ImportReplacing { profile: String },
+    /// Import the profile being imported as a new one called `name`, which
+    /// isn't taken. Only the frontend that's importing can apply it.
+    ImportAs { name: String },
 }
 
 impl Fix {
@@ -393,6 +402,10 @@ impl Fix {
             Fix::PutBack { .. } => tr!("fix-put-back"),
             Fix::LookAtSent { .. } => tr!("fix-look-at-sent"),
             Fix::DismissSent { .. } => tr!("fix-dismiss-sent"),
+            Fix::ImportReplacing { profile } => {
+                tr!("fix-import-replacing", profile = profile_name(profile))
+            }
+            Fix::ImportAs { name } => tr!("fix-import-as", name = name.as_str()),
         }
     }
 
@@ -451,6 +464,13 @@ impl Fix {
             Fix::PutBack { .. } => tr!("fix-put-back-doing"),
             Fix::LookAtSent { .. } => tr!("fix-look-at-sent-doing"),
             Fix::DismissSent { .. } => tr!("fix-dismiss-sent-doing"),
+            Fix::ImportReplacing { profile } => {
+                tr!(
+                    "fix-import-replacing-doing",
+                    profile = profile_name(profile)
+                )
+            }
+            Fix::ImportAs { name } => tr!("fix-import-as-doing", name = name.as_str()),
         }
     }
 
@@ -561,6 +581,10 @@ impl Fix {
             Fix::PutBack { .. } => on("deploy --put-back".to_owned()),
             Fix::LookAtSent { id } => on(format!("settings --take-sent {id} --dry-run")),
             Fix::DismissSent { id } => on(format!("settings --dismiss-sent {id}")),
+            Fix::ImportReplacing { .. } => "patchwork profile import <input> --replace".to_owned(),
+            Fix::ImportAs { name } => {
+                format!("patchwork profile import <input> --name {}", quoted(name))
+            }
             Fix::KeepInBackground {
                 install,
                 turn_on,
@@ -582,6 +606,11 @@ impl Fix {
             }
         }
     }
+}
+
+/// The name part of a profile's `<game>/<name>`.
+fn profile_name(label: &str) -> &str {
+    label.split_once('/').map_or(label, |(_, name)| name)
 }
 
 /// `arg` as one shell word.

@@ -113,6 +113,12 @@ fix-look-at-sent = Look
 fix-look-at-sent-doing = Opening the settings sent…
 fix-dismiss-sent = Dismiss
 fix-dismiss-sent-doing = Putting the settings away…
+# $profile is the name of the profile already here that an import would update
+fix-import-replacing = Update { $profile }
+fix-import-replacing-doing = Updating { $profile }…
+# $name is a free name for a new profile, like "Survival 2"
+fix-import-as = Import as { $name }
+fix-import-as-doing = Importing as { $name }…
 
 ## Issues: problems with a profile, shown in its warnings (issue.rs and
 ## where they're found). Names of mods and the like are in `backticks`.
@@ -560,6 +566,11 @@ import-lock-schema = the imported lockfile uses schema { $found }, but this buil
 import-lock-other-game = the imported lockfile is for { $theirs }, not { $game }
 import-name-taken = { $profile } already exists; pass --name to import it under another name, or --replace to overwrite it
 import-already-here = that profile is already here as { $profile }; pass --replace to update it, or --name to import a separate copy
+# The blockers for those, in the window; $profile is the profile's name
+import-name-taken-title = There's already a profile called { $profile }
+import-name-taken-detail = Updating it replaces its mods and settings with the imported ones. Or import this as a new profile beside it.
+import-already-here-title = This profile is already here as { $profile }
+import-already-here-detail = Updating it brings it in line with the imported one, replacing its mods and settings. Or import this as a separate copy.
 import-replace-other-game = { $profile } is a { $theirs } profile, not { $game }
 import-file-not-locked = the file that came with `{ $name }` isn't the one it was locked to
 import-files-not-added = the files that came with `{ $name }` aren't the ones it was added with
