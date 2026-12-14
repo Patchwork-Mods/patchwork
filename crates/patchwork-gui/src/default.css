@@ -4276,7 +4276,7 @@ dialog::backdrop {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: var(--pw-gap);
-  min-height: 240px;
+  min-height: 320px;
 }
 
 .options-groups {
@@ -4476,18 +4476,26 @@ details.options-group > summary > .options-more {
   white-space: pre-line;
 }
 
+/* The preview doesn't size the row (`contain: size`): it takes the
+   groups' height and fits the picture in it, so pointing at another
+   choice with a bigger picture (SMIM's installer has large ones) can't
+   resize the dialog and move the choices out from under the pointer. */
 .options-preview {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-height: 50vh;
+  contain: size;
   overflow-y: auto;
 }
 
 .options-preview img {
+  flex: 0 1 auto;
+  min-height: 120px;
   max-width: 100%;
+  align-self: flex-start;
+  object-fit: contain;
+  object-position: left top;
   border-radius: var(--pw-radius);
-  border: 1px solid var(--pw-border);
 }
 
 .options-preview p {
@@ -4502,6 +4510,11 @@ details.options-group > summary > .options-more {
 @media (max-width: 640px) {
   .options-body {
     grid-template-columns: 1fr;
+  }
+
+  /* Stacked, it gets a height of its own, the same for every picture. */
+  .options-preview {
+    height: 40vh;
   }
 }
 
