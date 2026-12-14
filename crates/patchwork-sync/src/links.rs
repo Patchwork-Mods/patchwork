@@ -123,6 +123,10 @@ pub struct PeerLink {
     /// When it was last connected for the document: now, while it's
     /// online.
     pub last_seen: Option<Timestamp>,
+    /// The name the person at it goes by, as its `who/` entry says (see
+    /// [`crate::Who`]): none for the user's own computers, or if they
+    /// haven't given one or can only follow the profile.
+    pub goes_by: Option<String>,
 }
 
 fn as_string<S: serde::Serializer>(id: &PublicKey, s: S) -> Result<S::Ok, S::Error> {
@@ -349,6 +353,19 @@ impl crate::Node {
             Some(_) => self.device_peers().await?.into_iter().collect(),
             None => HashSet::new(),
         };
+        // what the people at the others go by, but not the user, whose
+        // computers would all be called the same
+        let mine = self.me()?.person;
+        let goes_by: HashMap<PublicKey, String> = match profile {
+            Some(_) => self
+                .who_in(&doc)
+                .await?
+                .into_iter()
+                .filter(|(_, who)| who.person != mine)
+                .filter_map(|(id, who)| Some((id, who.name?)))
+                .collect(),
+            None => HashMap::new(),
+        };
         let mut skip = HashSet::from([me]);
         let mut peers = Vec::new();
         let now = Timestamp::now();
@@ -372,6 +389,11 @@ impl crate::Node {
                     Some(now)
                 } else {
                     seen.get(&id).copied()
+                },
+                goes_by: if devices.contains(&id) {
+                    None
+                } else {
+                    goes_by.get(&id).cloned()
                 },
             }
         };

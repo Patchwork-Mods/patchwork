@@ -674,6 +674,16 @@
 									<button type="button" id="links-handle" data-l10n-id="settings-links-handle" hidden>Use Patchwork for these links</button>
 								</div>
 							</fieldset>
+							<!-- What the people this user syncs with see them as. Saved
+							     as it's changed; see sync.js. -->
+							<fieldset id="sync-you" class="stack" data-panel="computers">
+								<legend data-l10n-id="settings-you">You</legend>
+								<label class="field" id="my-name-field">
+									<span data-l10n-id="settings-my-name">Your name</span>
+									<input type="text" id="my-name" maxlength="64" autocomplete="nickname" data-label="settings-my-name">
+									<small class="muted" data-l10n-id="settings-my-name-note">Shown to the people you sync profiles with: on their Sync tab, and on settings you send them.</small>
+								</label>
+							</fieldset>
 							<fieldset id="computers" class="stack" data-panel="computers">
 								<legend data-l10n-id="settings-computers">My computers</legend>
 								<!-- "Learn more" shows the details on hover, focus or click;
@@ -691,13 +701,6 @@
 									</span>
 								</div>
 								<p id="computers-state" data-l10n-id="settings-computers-linked" class="muted" hidden>This computer is linked to your others.</p>
-								<!-- What the people this user syncs with see them as. Saved
-								     as it's changed; see sync.js. -->
-								<label class="field" id="my-name-field">
-									<span data-l10n-id="settings-my-name">Your name</span>
-									<input type="text" id="my-name" maxlength="64" autocomplete="nickname" data-label="settings-my-name">
-									<small class="muted" data-l10n-id="settings-my-name-note">Shown to the people you sync profiles with when you send them settings.</small>
-								</label>
 								<div id="computers-peers" class="field" hidden>
 									<span data-l10n-id="settings-computers-others">Your other computers</span>
 									<ul id="computers-peer-list" class="peer-list"></ul>
@@ -1277,7 +1280,7 @@
 			<form id="my-name-form" method="dialog" class="stack">
 				<h2 data-l10n-id="my-name-title">What should people call you?</h2>
 				<p id="my-name-why" class="muted"></p>
-				<p class="muted" data-l10n-id="my-name-about">Friends you sync profiles with see it in their list of who to send settings to, and on settings you send them. You can change it later in Settings → My computers.</p>
+				<p class="muted" data-l10n-id="my-name-about">Friends you sync profiles with see it on the profile's Sync tab, in their list of who to send settings to, and on settings you send them. You can change it later in Settings → Sync.</p>
 				<label class="field">
 					<span data-l10n-id="settings-my-name">Your name</span>
 					<input type="text" name="name" maxlength="64" autocomplete="nickname" required>

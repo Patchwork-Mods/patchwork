@@ -733,6 +733,8 @@ async fn each_machine_sees_how_its_connected_to_the_other() {
         .await
         .unwrap();
     let b = patchwork(&tmp.path().join("b"));
+    // what B goes by reaches A; A has given none
+    patchwork_sync::set_my_name(&b.paths().sync(), "Sam").unwrap();
     let b_node = node(&b).await;
     b_node.join(&b, &ticket, TIMEOUT).await.unwrap();
 
@@ -747,10 +749,25 @@ async fn each_machine_sees_how_its_connected_to_the_other() {
         )
         .await
         .expect("timed out");
+        assert_eq!(from_b.goes_by, None);
         for peer in [from_a, from_b] {
             assert_eq!(peer.role, Role::Writer);
             assert_eq!(peer.link.unwrap().route, Route::Direct);
         }
+        // its `who/` entry is written with its `peer/` one, but may come
+        // just after it
+        tokio::time::timeout(TIMEOUT, async {
+            loop {
+                let found = a_node.connections(Some(&profile)).await.unwrap();
+                let b = found.iter().find(|p| p.id == b_id).unwrap();
+                if b.goes_by.as_deref() == Some("Sam") {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        })
+        .await
+        .expect("A never saw what B goes by");
     })
     .await;
     // when it was last seen is still known once the node's started again

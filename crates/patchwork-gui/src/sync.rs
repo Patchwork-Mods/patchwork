@@ -272,6 +272,9 @@ pub struct PeerInfo {
     id: String,
     /// What the user calls it here, if they've named it.
     name: Option<String>,
+    /// What the person at it goes by, if they've said: see
+    /// [`patchwork_sync::PeerLink::goes_by`].
+    goes_by: Option<String>,
     role: Role,
     /// Whether it's connected right now.
     online: bool,
@@ -284,8 +287,8 @@ pub struct PeerInfo {
 
 /// The other computers syncing the profile `id` (those that can change
 /// it, then any that only follow it), or the user's other computers
-/// without one, with the names they've been given here and how each is
-/// connected right now.
+/// without one, with the names they've been given here, what the people
+/// at them go by, and how each is connected right now.
 #[tauri::command]
 pub async fn sync_peers(handle: AppHandle, id: Option<String>) -> CmdResult<Peers> {
     let node = node(&handle).await?;
@@ -307,6 +310,7 @@ pub async fn sync_peers(handle: AppHandle, id: Option<String>) -> CmdResult<Peer
                     online: p.online,
                     link: p.link,
                     last_seen: p.last_seen,
+                    goes_by: p.goes_by,
                 }
             })
             .collect(),

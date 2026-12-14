@@ -1719,7 +1719,8 @@ settings-nav =
 # above the game's (its name) and the open profile's (its name).
 settings-scope-app = Patchwork
 settings-tab-accounts = Accounts
-settings-tab-computers = My computers
+# Holds what the user goes by, linking their computers, and how this one connects.
+settings-tab-computers = Sync
 settings-tab-daemon = Background
 settings-tab-folders = Folders
 settings-links = Links from the browser
@@ -1741,8 +1742,10 @@ settings-computers-about-changes = When you change a profile on one computer, th
 settings-computers-about-shared = Profiles you've shared with friends, or joined from them, are included.
 settings-computers-linked = This computer is linked to your others.
 settings-computers-others = Your other computers
+# What the people the user syncs with see.
+settings-you = You
 settings-my-name = Your name
-settings-my-name-note = Shown to the people you sync profiles with when you send them settings.
+settings-my-name-note = Shown to the people you sync profiles with: on their Sync tab, and on settings you send them.
 sync-my-name-saved = Saved your name.
 sync-my-name-cleared = You go by no name now.
 settings-computers-here = On this computer
@@ -1993,7 +1996,7 @@ my-name-title = What should people call you?
 my-name-why-share = You're about to share a profile. Pick a name or nickname so the people you share it with know who you are.
 my-name-why-join = You've joined a profile someone shared with you. Pick a name or nickname so they know who you are.
 my-name-why-send = You're about to send settings. Pick a name or nickname so they know who they're from.
-my-name-about = Friends you sync profiles with see it in their list of who to send settings to, and on settings you send them. You can change it later in Settings → My computers.
+my-name-about = Friends you sync profiles with see it on the profile's Sync tab, in their list of who to send settings to, and on settings you send them. You can change it later in Settings → Sync.
 my-name-submit = Continue
 my-name-empty = Enter a name or nickname.
 # Joining went ahead; only the name wasn't given.
@@ -2128,6 +2131,11 @@ sync-connect-saved = Saved. { $mode }
 sync-no-peers = No one else yet; they appear here once they've joined.
 sync-peer-name-placeholder = Give them a name
 sync-peer-name-title = Names stay on this computer
+# The name the person at another computer has given themselves, when it
+# isn't the one the user gave it.
+sync-peer-goes-by = goes by { $name }
+# On the name box of a computer whose owner has given their name.
+sync-peer-goes-by-title = They go by { $name }. A name you give them here stays on this computer.
 sync-peer-name-label = Name for { $id }
 sync-named = Named { $id } { $name }
 sync-unnamed = Forgot the name of { $id }

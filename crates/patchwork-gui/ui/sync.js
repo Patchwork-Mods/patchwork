@@ -165,7 +165,12 @@ async function renderPeers(prefix, profile) {
         "li",
         { class: `peer${peer.online ? "" : " offline"}` },
         peerDot(peer),
-        h("div", { class: "peer-main" }, h("div", { class: "peer-top" }, peerName(peer), peerId(peer.id)), peerStatus(peer)),
+        h(
+          "div",
+          { class: "peer-main" },
+          h("div", { class: "peer-top" }, peerName(peer), goesBy(peer), peerId(peer.id)),
+          peerStatus(peer),
+        ),
         removable && peer.role !== "follower" && removeButton(prefix, profile, peer),
       ),
     ),
@@ -332,14 +337,23 @@ function peerId(id) {
   return h("code", { class: "peer-id", title: id }, shortId(id));
 }
 
+/** What the person at `peer` goes by, beside the name the user's given it
+ * (without one, it's the name box's placeholder instead). */
+function goesBy(peer) {
+  if (!peer.goesBy || !peer.name || peer.name === peer.goesBy) return null;
+  return h("small", { class: "peer-goes-by muted" }, t("sync-peer-goes-by", { name: peer.goesBy }));
+}
+
+/** The name box for `peer`: the user's own name for it, and what the
+ * person there goes by until they give it one. */
 function peerName(peer) {
   let saved = peer.name ?? "";
   const input = h("input", {
     class: "peer-name",
     type: "text",
     value: saved,
-    placeholder: t("sync-peer-name-placeholder"),
-    title: t("sync-peer-name-title"),
+    placeholder: peer.goesBy || t("sync-peer-name-placeholder"),
+    title: peer.goesBy ? t("sync-peer-goes-by-title", { name: peer.goesBy }) : t("sync-peer-name-title"),
     maxlength: 64,
     spellcheck: "false",
     "aria-label": t("sync-peer-name-label", { id: peer.id }),
@@ -375,7 +389,7 @@ function peerName(peer) {
 
 /** A button that removes `peer` from profile `profile`, once clicked twice. */
 function removeButton(prefix, profile, peer) {
-  const who = peer.name || shortId(peer.id);
+  const who = peer.name || peer.goesBy || shortId(peer.id);
   let armed = false;
   const attrs = { type: "button", class: "peer-remove", title: t("sync-remove-title") };
   const button = h("button", attrs, t("sync-remove"));
