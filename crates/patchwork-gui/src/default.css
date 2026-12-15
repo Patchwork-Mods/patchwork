@@ -718,6 +718,9 @@ body[data-sidebar="collapsed"] #sidebar {
   --open: clamp(150px, 24vw, 240px);
   /* New profile's + */
   --short: calc(var(--rail) - 4px);
+  /* the rail's picture is small: a roomy theme's round corners would make
+     it an oval, so they're kept to a seventh of its width */
+  --rail-radius: min(var(--pw-radius), calc(var(--rail) / 7));
   position: relative;
   /* over the main area, under menus and popovers */
   z-index: 9;
@@ -725,10 +728,24 @@ body[data-sidebar="collapsed"] #sidebar {
   overflow: hidden;
   transition: width 0.15s ease, box-shadow 0.15s ease;
 
+  /* The back button keeps the whole rail, whatever the theme's gap: the
+     collapse button (hidden while it's closed) goes past its edge and is
+     cut off, rather than squeezing the arrow out of a roomy theme's
+     narrower rail. */
+  .sidebar-top {
+    display: grid;
+    grid-template-columns: minmax(var(--rail), 1fr) auto;
+  }
+
+  /* as wide as its label, at most the column; what doesn't fit is cut off
+     on the right (a button centers what overflows it otherwise) */
   .back {
+    justify-self: start;
     min-width: 0;
+    max-width: 100%;
     overflow: hidden;
     white-space: nowrap;
+    text-align: start;
   }
 
   /* the picture, with the gear under it */
@@ -749,7 +766,7 @@ body[data-sidebar="collapsed"] #sidebar {
     padding: 0;
     border: none;
     background: none;
-    border-radius: var(--pw-radius);
+    border-radius: var(--rail-radius);
     overflow: hidden;
     transition: --banner 0.15s ease;
   }
@@ -761,7 +778,7 @@ body[data-sidebar="collapsed"] #sidebar {
     align-self: center;
     width: var(--rail);
     margin: 0;
-    border-radius: var(--pw-radius);
+    border-radius: var(--rail-radius);
     font-size: 16px;
     opacity: calc(1 - var(--banner));
   }
