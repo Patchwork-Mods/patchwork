@@ -4,16 +4,6 @@
  * game = "return-of-the-obra-dinn"
  * modes = ["dark"]
  *
- * One-bit, like the game: every pixel is either ink or paper, and the
- * shades in between are dither patterns. Text is set in an old book serif,
- * headings in spaced capitals, as in the logbook. Boxes are ruled lines,
- * dialogs get the logbook's double rule, and what's chosen is inverted:
- * paper with ink letters. Behind everything, a dithered sea fog along the
- * bottom of the window. Palettes swap the two colours, as the game's
- * display options do. One faded red ink marks the main actions, dangers
- * and progress; the monochrome monitors' palettes have no red, so there
- * it's paper too, and dangerous buttons get a dashed edge instead.
- *
  * [[option]]
  * id = "palette"
  * label = "Palette"
@@ -49,6 +39,18 @@
  *   { value = "grey", label = "Grey" },
  *   { value = "color", label = "Color" },
  * ]
+ */
+
+/*
+ * One-bit, like the game: every pixel is either ink or paper, and the
+ * shades in between are dither patterns. Text is set in an old book serif,
+ * headings in spaced capitals, as in the logbook. Boxes are ruled lines,
+ * dialogs get the logbook's double rule, and what's chosen is inverted:
+ * paper with ink letters. Behind everything, a dithered sea fog along the
+ * bottom of the window. Palettes swap the two colours, as the game's
+ * display options do. One faded red ink marks the main actions, dangers
+ * and progress; the monochrome monitors' palettes have no red, so there
+ * it's paper too, and dangerous buttons get a dashed edge instead.
  */
 
 /* The IM Fell types (SIL Open Font Licence, see fonts/), which are close to

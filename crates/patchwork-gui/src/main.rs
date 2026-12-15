@@ -3649,14 +3649,20 @@ async fn accept_link(handle: &AppHandle, link: &tauri::Url) -> LinkEvent {
 /// changes to it reach everyone; users' own CSS goes in files loaded after it.
 const BUILTIN_CSS: &str = include_str!("default.css");
 
+/// The Compact density, for every theme; see its comment.
+const COMPACT_CSS: &str = include_str!("compact.css");
+
 /// Written out as `<config>/themes/user.css` when that file doesn't exist,
 /// so users can see what there is to change.
 const USER_CSS: &str = include_str!("user.css");
 
-/// The CSS to load, in order: `builtin`, then `global`, `game` and `user`.
+/// The CSS to load, in order: `builtin`, then `global`, `density`, `game`
+/// and `user`.
 #[derive(Serialize)]
 struct Theme {
     builtin: &'static str,
+    /// The Compact density's rules, which apply only while it's picked.
+    density_css: &'static str,
     /// The theme picked for every game, unless `game` takes its place.
     global: Option<AppliedTheme>,
     /// The open game's own theme.
@@ -3669,6 +3675,8 @@ struct Theme {
     mode: themes::ModePref,
     /// Whether to stop what moves whatever the system says.
     reduce_motion: bool,
+    /// How tightly things are packed.
+    density: themes::Density,
     /// The modes the themes in use have looks for; empty for either.
     modes: Vec<themes::Mode>,
     /// Themes or preferences that couldn't be read.
@@ -3789,8 +3797,10 @@ fn theme_for(app: &App, game: Option<String>, pick: Option<String>) -> Theme {
     };
     Theme {
         builtin: BUILTIN_CSS,
+        density_css: COMPACT_CSS,
         mode: prefs.mode,
         reduce_motion: prefs.reduce_motion,
+        density: prefs.density,
         modes: resolved.modes(),
         global: resolved.global.map(applied),
         game: resolved.game.map(applied),
@@ -3884,7 +3894,7 @@ fn write_theme_files(dir: &std::path::Path) -> std::io::Result<()> {
         std::fs::write(user, USER_CSS)?;
     }
     let builtin = dir.join("builtin.css");
-    let current = format!("{BUILTIN_HEADER}{BUILTIN_CSS}");
+    let current = format!("{BUILTIN_HEADER}{BUILTIN_CSS}\n{COMPACT_CSS}");
     if std::fs::read_to_string(&builtin).ok().as_deref() != Some(&current) {
         std::fs::write(builtin, current)?;
     }

@@ -21,7 +21,7 @@ Games' own themes come with the registry, in
 full one to start from (cut-corner HUD panels, item rarity colours on mod
 cards, health-bar switches). Copy one into `<config>/themes/` to change it:
 a file there with the same name takes its place. Themes for every game,
-such as Sorbet, Phosphor and Blueprint, come with Patchwork (in
+such as Catppuccin, Gruvbox and Sorbet, come with Patchwork (in
 `crates/patchwork-gui/themes/`) and are picked in **Settings →
 Appearance**, which lists your own themes for every game beside them, or
 in `<config>/gui.toml`:
@@ -95,6 +95,10 @@ unit out to show just the number, and work it out in the CSS instead, like
 `opacity: calc(var(--sk-glow) / 100)`. Each slider has `--pw-range` on it,
 from 0 to 1, so a theme can draw the line before the knob differently from
 the line after it (the Silksong theme does).
+
+An option that only matters in one mode, like the colours of a theme's dark
+look, can say so with `mode = "dark"` (or `"light"`): it's hidden while the
+window is in the other mode.
 
 Ids are lower-case letters, digits and dashes. Only variables set on
 `:root` itself can be changed this way: one the theme sets again on another

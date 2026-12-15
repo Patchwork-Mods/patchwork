@@ -1,0 +1,155 @@
+/*
+ * @theme
+ * name = "Catppuccin"
+ * modes = ["light", "dark"]
+ *
+ * [[option]]
+ * id = "flavor"
+ * label = "Dark flavor"
+ * description = "Light mode always uses Latte."
+ * type = "choice"
+ * mode = "dark"
+ * default = "mocha"
+ * choices = [
+ *   { value = "frappe", label = "Frappé" },
+ *   { value = "macchiato", label = "Macchiato" },
+ *   { value = "mocha", label = "Mocha" },
+ * ]
+ *
+ * [[option]]
+ * id = "accent"
+ * label = "Accent"
+ * type = "choice"
+ * var = "--pw-accent"
+ * choices = [
+ *   { value = "mauve", label = "Mauve", css = "var(--ctp-mauve)" },
+ *   { value = "blue", label = "Blue", css = "var(--ctp-blue)" },
+ *   { value = "lavender", label = "Lavender", css = "var(--ctp-lavender)" },
+ *   { value = "sapphire", label = "Sapphire", css = "var(--ctp-sapphire)" },
+ *   { value = "teal", label = "Teal", css = "var(--ctp-teal)" },
+ *   { value = "green", label = "Green", css = "var(--ctp-green)" },
+ *   { value = "peach", label = "Peach", css = "var(--ctp-peach)" },
+ *   { value = "pink", label = "Pink", css = "var(--ctp-pink)" },
+ *   { value = "red", label = "Red", css = "var(--ctp-red)" },
+ * ]
+ */
+
+/*
+ * The Catppuccin palette: Latte in light mode and a choice of Frappé,
+ * Macchiato or Mocha in dark mode, with any of its accent colors.
+ */
+
+/* Colors from https://catppuccin.com/palette (MIT licence). Each flavor
+   sets the --ctp-* accents the Accent option picks from. The :root and
+   plain dark-mode rules are the ones the theme picker draws its sample
+   from, so Mocha is the dark one there. */
+
+:root {
+  color-scheme: light;
+  /* Latte */
+  --ctp-mauve: #8839ef;
+  --ctp-blue: #1e66f5;
+  --ctp-lavender: #7287fd;
+  --ctp-sapphire: #209fb5;
+  --ctp-teal: #179299;
+  --ctp-green: #40a02b;
+  --ctp-peach: #fe640b;
+  --ctp-pink: #ea76cb;
+  --ctp-red: #d20f39;
+  --pw-bg: #e6e9ef;
+  --pw-surface: #eff1f5;
+  --pw-sidebar: #dce0e8;
+  --pw-text: #4c4f69;
+  --pw-muted: #6c6f85;
+  --pw-border: #ccd0da;
+  --pw-accent: #8839ef;
+  --pw-accent-text: #eff1f5;
+  --pw-danger: #d20f39;
+  --pw-danger-text: #eff1f5;
+  --pw-success: #40a02b;
+  --pw-warning: #fe640b;
+  --pw-favorite: #df8e1d;
+  --pw-shadow-color: #4c4f69;
+}
+
+:root[data-mode="dark"] {
+  color-scheme: dark;
+  /* Mocha */
+  --ctp-mauve: #cba6f7;
+  --ctp-blue: #89b4fa;
+  --ctp-lavender: #b4befe;
+  --ctp-sapphire: #74c7ec;
+  --ctp-teal: #94e2d5;
+  --ctp-green: #a6e3a1;
+  --ctp-peach: #fab387;
+  --ctp-pink: #f5c2e7;
+  --ctp-red: #f38ba8;
+  --pw-bg: #181825;
+  --pw-surface: #1e1e2e;
+  --pw-sidebar: #11111b;
+  --pw-text: #cdd6f4;
+  --pw-muted: #a6adc8;
+  --pw-border: #313244;
+  --pw-accent: #cba6f7;
+  --pw-accent-text: #11111b;
+  --pw-danger: #f38ba8;
+  --pw-danger-text: #11111b;
+  --pw-success: #a6e3a1;
+  --pw-warning: #f9e2af;
+  --pw-favorite: #f9e2af;
+  --pw-shadow-color: #000000;
+}
+
+:root[data-mode="dark"][data-opt-flavor="frappe"] {
+  /* Frappé */
+  --ctp-mauve: #ca9ee6;
+  --ctp-blue: #8caaee;
+  --ctp-lavender: #babbf1;
+  --ctp-sapphire: #85c1dc;
+  --ctp-teal: #81c8be;
+  --ctp-green: #a6d189;
+  --ctp-peach: #ef9f76;
+  --ctp-pink: #f4b8e4;
+  --ctp-red: #e78284;
+  --pw-bg: #292c3c;
+  --pw-surface: #303446;
+  --pw-sidebar: #232634;
+  --pw-text: #c6d0f5;
+  --pw-muted: #a5adce;
+  --pw-border: #414559;
+  --pw-accent: #ca9ee6;
+  --pw-accent-text: #232634;
+  --pw-danger: #e78284;
+  --pw-danger-text: #232634;
+  --pw-success: #a6d189;
+  --pw-warning: #e5c890;
+  --pw-favorite: #e5c890;
+  --pw-shadow-color: #000000;
+}
+
+:root[data-mode="dark"][data-opt-flavor="macchiato"] {
+  /* Macchiato */
+  --ctp-mauve: #c6a0f6;
+  --ctp-blue: #8aadf4;
+  --ctp-lavender: #b7bdf8;
+  --ctp-sapphire: #7dc4e4;
+  --ctp-teal: #8bd5ca;
+  --ctp-green: #a6da95;
+  --ctp-peach: #f5a97f;
+  --ctp-pink: #f5bde6;
+  --ctp-red: #ed8796;
+  --pw-bg: #1e2030;
+  --pw-surface: #24273a;
+  --pw-sidebar: #181926;
+  --pw-text: #cad3f5;
+  --pw-muted: #a5adcb;
+  --pw-border: #363a4f;
+  --pw-accent: #c6a0f6;
+  --pw-accent-text: #181926;
+  --pw-danger: #ed8796;
+  --pw-danger-text: #181926;
+  --pw-success: #a6da95;
+  --pw-warning: #eed49f;
+  --pw-favorite: #eed49f;
+  --pw-shadow-color: #000000;
+}

@@ -5970,6 +5970,13 @@ dialog.settings.page .settings-saved {
   flex: 1;
 }
 
+/* An option for one mode only (`mode` in its [[option]]) is hidden in the
+   other. */
+:root[data-mode="light"] .theme-option[data-only-mode="dark"],
+:root[data-mode="dark"] .theme-option[data-only-mode="light"] {
+  display: none;
+}
+
 .theme-option output {
   min-width: 4ch;
   text-align: end;

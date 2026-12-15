@@ -4,22 +4,6 @@
  * game = "minecraft"
  * modes = ["dark"]
  *
- * The game's own menus. Everything sits on darkened dirt, with polished
- * blackstone bricks along the top and bottom where the world list has its
- * header and footer. What you click is the game's grey button: a speckled
- * stone face with a light edge above and a dark one below, outlined in
- * black, that turns blue with yellow text under the pointer. Deploy and
- * Play are the launcher's green. The sidebar is deepslate tiles. Menus,
- * dialogs and mod cards are inventory panels: light grey with bevelled
- * edges and dark text, and pictures sit in sunken item slots. The mod list is the world
- * list, rows on darker dirt that get a white edge when picked, and a mod's
- * on/off switch is a small button reading ON or OFF, like the game's
- * option buttons. Text fields are the speckled dark grey of the game's sliders
- * with a grey edge, and text is in Monocraft, a pixel font made after the
- * game's, with the game's drop shadow. The blackstone, the dirt and the
- * speckles are drawn for this theme; Monocraft is by Idrees Hassan, under
- * the SIL Open Font Licence (fonts/OFL.txt).
- *
  * [[option]]
  * id = "font"
  * label = "Pixel font"
@@ -40,6 +24,24 @@
  * max = 90
  * default = 72
  * unit = "%"
+ */
+
+/*
+ * The game's own menus. Everything sits on darkened dirt, with polished
+ * blackstone bricks along the top and bottom where the world list has its
+ * header and footer. What you click is the game's grey button: a speckled
+ * stone face with a light edge above and a dark one below, outlined in
+ * black, that turns blue with yellow text under the pointer. Deploy and
+ * Play are the launcher's green. The sidebar is deepslate tiles. Menus,
+ * dialogs and mod cards are inventory panels: light grey with bevelled
+ * edges and dark text, and pictures sit in sunken item slots. The mod list is the world
+ * list, rows on darker dirt that get a white edge when picked, and a mod's
+ * on/off switch is a small button reading ON or OFF, like the game's
+ * option buttons. Text fields are the speckled dark grey of the game's sliders
+ * with a grey edge, and text is in Monocraft, a pixel font made after the
+ * game's, with the game's drop shadow. The blackstone, the dirt and the
+ * speckles are drawn for this theme; Monocraft is by Idrees Hassan, under
+ * the SIL Open Font Licence (fonts/OFL.txt).
  */
 
 /*

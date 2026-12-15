@@ -1900,6 +1900,10 @@ settings-mode = Mode
 settings-mode-system = System
 settings-mode-light = Light
 settings-mode-dark = Dark
+settings-density = Density
+settings-density-normal = Normal
+settings-density-compact = Compact
+settings-density-note = Compact fits more mods on screen, with whichever theme you use.
 settings-reduce-motion = Reduce motion
 settings-reduce-motion-note = Also on when your system asks for it.
 settings-game-themes = Game themes
@@ -1911,7 +1915,6 @@ theme-options = { $theme } options
 # The sample of a theme in the picker, with a button on it.
 theme-sample-play = Play
 theme-default = Default
-theme-default-description = Patchwork's own look.
 # A badge on a theme the user made.
 theme-yours = yours
 # A badge on a theme that has only a light or only a dark look.
@@ -1943,6 +1946,7 @@ autosave-label-theme = theme
 autosave-label-mode = mode
 autosave-label-game-themes = game themes setting
 autosave-label-reduce-motion = reduce motion setting
+autosave-label-density = density setting
 autosave-label-theme-options = { $theme } options
 autosave-label-theme-option = { $theme } { LOWER($option) }
 

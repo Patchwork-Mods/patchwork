@@ -1,0 +1,126 @@
+/*
+ * @theme
+ * name = "Gruvbox"
+ * modes = ["light", "dark"]
+ *
+ * [[option]]
+ * id = "contrast"
+ * label = "Contrast"
+ * type = "choice"
+ * default = "medium"
+ * choices = [
+ *   { value = "soft", label = "Soft" },
+ *   { value = "medium", label = "Medium" },
+ *   { value = "hard", label = "Hard" },
+ * ]
+ *
+ * [[option]]
+ * id = "accent"
+ * label = "Accent"
+ * type = "choice"
+ * var = "--pw-accent"
+ * choices = [
+ *   { value = "orange", label = "Orange", css = "var(--gb-orange)" },
+ *   { value = "yellow", label = "Yellow", css = "var(--gb-yellow)" },
+ *   { value = "green", label = "Green", css = "var(--gb-green)" },
+ *   { value = "aqua", label = "Aqua", css = "var(--gb-aqua)" },
+ *   { value = "blue", label = "Blue", css = "var(--gb-blue)" },
+ *   { value = "purple", label = "Purple", css = "var(--gb-purple)" },
+ *   { value = "red", label = "Red", css = "var(--gb-red)" },
+ * ]
+ */
+
+/*
+ * The Gruvbox palette: warm, earthy and retro, light and dark, at the
+ * contrast you like, with any of its accent colors.
+ */
+
+/* Colors from https://github.com/morhetz/gruvbox (MIT licence): the bright
+   accents in dark mode and the faded ones in light mode, as Gruvbox uses
+   them. The Accent option picks from the --gb-* ones. Contrast is how far
+   the page is from the text: Gruvbox's bg0_s, bg0 and bg0_h. The :root and
+   plain dark-mode rules (Medium) are what the theme picker draws. */
+
+:root {
+  color-scheme: light;
+  --gb-orange: #af3a03;
+  --gb-yellow: #b57614;
+  --gb-green: #79740e;
+  --gb-aqua: #427b58;
+  --gb-blue: #076678;
+  --gb-purple: #8f3f71;
+  --gb-red: #9d0006;
+  --pw-bg: #fbf1c7;
+  --pw-surface: #f9f5d7;
+  --pw-sidebar: #f2e5bc;
+  --pw-border: #d5c4a1;
+  --pw-hover: #f2e5bc;
+  --pw-text: #3c3836;
+  --pw-muted: #7c6f64;
+  --pw-accent: #af3a03;
+  --pw-accent-text: #fbf1c7;
+  --pw-danger: #9d0006;
+  --pw-danger-text: #fbf1c7;
+  --pw-success: #79740e;
+  --pw-warning: #b57614;
+  --pw-favorite: #b57614;
+  --pw-shadow-color: #3c3836;
+}
+
+:root[data-opt-contrast="soft"] {
+  --pw-bg: #f2e5bc;
+  --pw-surface: #fbf1c7;
+  --pw-sidebar: #ebdbb2;
+  --pw-border: #d5c4a1;
+  --pw-hover: #ebdbb2;
+}
+
+:root[data-opt-contrast="hard"] {
+  --pw-bg: #f9f5d7;
+  --pw-surface: color-mix(in srgb, #f9f5d7 50%, #ffffff);
+  --pw-sidebar: #fbf1c7;
+  --pw-border: #d5c4a1;
+  --pw-hover: #fbf1c7;
+}
+
+:root[data-mode="dark"] {
+  color-scheme: dark;
+  --gb-orange: #fe8019;
+  --gb-yellow: #fabd2f;
+  --gb-green: #b8bb26;
+  --gb-aqua: #8ec07c;
+  --gb-blue: #83a598;
+  --gb-purple: #d3869b;
+  --gb-red: #fb4934;
+  --pw-bg: #282828;
+  --pw-surface: #32302f;
+  --pw-sidebar: #1d2021;
+  --pw-border: #3c3836;
+  --pw-hover: #32302f;
+  --pw-text: #ebdbb2;
+  --pw-muted: #a89984;
+  --pw-accent: #fe8019;
+  --pw-accent-text: #1d2021;
+  --pw-danger: #fb4934;
+  --pw-danger-text: #1d2021;
+  --pw-success: #b8bb26;
+  --pw-warning: #fabd2f;
+  --pw-favorite: #fabd2f;
+  --pw-shadow-color: #000000;
+}
+
+:root[data-mode="dark"][data-opt-contrast="soft"] {
+  --pw-bg: #32302f;
+  --pw-surface: #3c3836;
+  --pw-sidebar: #282828;
+  --pw-border: #504945;
+  --pw-hover: #3c3836;
+}
+
+:root[data-mode="dark"][data-opt-contrast="hard"] {
+  --pw-bg: #1d2021;
+  --pw-surface: #282828;
+  --pw-sidebar: color-mix(in srgb, #1d2021 70%, #000000);
+  --pw-border: #32302f;
+  --pw-hover: #282828;
+}

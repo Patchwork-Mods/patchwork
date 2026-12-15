@@ -72,7 +72,7 @@ export async function applyTheme(game) {
   const cached = cache.get(key);
   if (cached) {
     current = cached;
-    paint(cached);
+    repaint();
     clearTimeout(recheck);
     recheck = setTimeout(() => {
       if (document.body.dataset.game === key) fetchTheme(key).catch(() => {});
@@ -90,7 +90,7 @@ async function fetchTheme(key) {
   if (document.body.dataset.game !== key) return;
   if (was && JSON.stringify(was) === JSON.stringify(theme)) return;
   current = theme;
-  paint(theme);
+  repaint();
   if (theme.problems.length) status(theme.problems.join("; "), true);
 }
 
@@ -130,6 +130,13 @@ function optionsLayer(name, theme) {
   return decls ? `\n@layer ${name} {\n:root {\n${decls}}\n}` : "";
 }
 
+/** What an option puts in its data-opt-<id> attribute, with `value` picked:
+ *  only toggles and choices have one. */
+function attrValue(option, value) {
+  if (option.type === "toggle") return value ? "on" : "off";
+  if (option.type === "choice") return value;
+}
+
 /** data-opt-<id> on <html> for each toggle and choice of `themes`. */
 function optionAttrs(themes) {
   const root = document.documentElement;
@@ -138,9 +145,8 @@ function optionAttrs(themes) {
   }
   for (const theme of themes) {
     for (const option of theme?.options ?? []) {
-      const value = valueOf(theme, option);
-      if (option.type === "toggle") root.setAttribute(`data-opt-${option.id}`, value ? "on" : "off");
-      if (option.type === "choice") root.setAttribute(`data-opt-${option.id}`, value);
+      const value = attrValue(option, valueOf(theme, option));
+      if (value !== undefined) root.setAttribute(`data-opt-${option.id}`, value);
     }
   }
 }
@@ -160,9 +166,13 @@ function paint(theme) {
   root.dataset.theme = theme.global?.id ?? "";
   root.dataset.gameTheme = theme.game?.id ?? "";
   optionAttrs([theme.global, theme.game]);
+  root.dataset.density = theme.density ?? "normal";
+  // Density comes after the theme for every game, so it tightens a roomy
+  // one too, but before the game's own (see compact.css).
   $("#theme-builtin").textContent =
-    "@layer pw-builtin, pw-theme, pw-theme-options, pw-accent, pw-game, pw-game-options;\n" +
-    layer("pw-builtin", theme.builtin);
+    "@layer pw-builtin, pw-theme, pw-theme-options, pw-density, pw-accent, pw-game, pw-game-options;\n" +
+    layer("pw-builtin", theme.builtin) +
+    layer("pw-density", theme.density_css);
   $("#theme-global").textContent =
     layer("pw-theme", theme.global?.css) + optionsLayer("pw-theme-options", theme.global);
   // Checked to be a hex color by patchwork, so safe to put in CSS.
@@ -233,6 +243,14 @@ function previewFor(candidate) {
   return { ...current, global: candidate, game, modes: modesOf([candidate, game]) };
 }
 
+/** Paints `current`, or the preview of it going on. Anything that paints
+ *  `current` while the picker is previewing has to keep the preview, or
+ *  `previewing` would name a theme that isn't showing, and hovering it
+ *  again would do nothing. */
+function repaint() {
+  paint(previewing === undefined ? current : previewFor(previewing));
+}
+
 function preview(candidate) {
   if (!current || previewing === candidate) return;
   previewing = candidate;
@@ -294,11 +312,12 @@ function optionControls(theme, set) {
     const value = valueOf(theme, option);
     const hint = option.description ? h("small", { class: "muted" }, option.description) : null;
     const attrs = { "data-option": option.id };
+    const field = { class: "field theme-option", "data-only-mode": option.mode };
     switch (option.type) {
       case "toggle":
         return h(
           "div",
-          { class: "field theme-option" },
+          field,
           h(
             "label",
             { class: "row" },
@@ -310,7 +329,7 @@ function optionControls(theme, set) {
       case "choice":
         return h(
           "label",
-          { class: "field theme-option" },
+          field,
           h("span", {}, option.label),
           h(
             "select",
@@ -327,7 +346,7 @@ function optionControls(theme, set) {
           onchange: (e) => set(option, e.target.value, true),
         });
         picker.value = fullHex(value) ?? "#808080";
-        return h("div", { class: "field theme-option" }, h("span", {}, option.label), h("div", { class: "row" }, picker), hint);
+        return h("div", field, h("span", {}, option.label), h("div", { class: "row" }, picker), hint);
       }
       case "range": {
         const output = h("output", {}, rangeText(option, value));
@@ -346,7 +365,7 @@ function optionControls(theme, set) {
           },
           onchange: (e) => set(option, Number(e.target.value), true),
         });
-        return h("label", { class: "field theme-option" }, h("span", {}, option.label), h("span", { class: "row" }, input, output), hint);
+        return h("label", field, h("span", {}, option.label), h("span", { class: "row" }, input, output), hint);
       }
       default:
         return null;
@@ -381,6 +400,7 @@ const picker = $("#theme-picker");
 const modeSelect = $("#appearance-mode");
 const gameThemesSelect = $("#appearance-game-themes");
 const reduceMotion = $("#appearance-reduce-motion");
+const densitySelect = $("#appearance-density");
 const themeOptions = $("#theme-options");
 /** gui.toml's [theme] table as last read, sent back with changes. */
 let prefs = null;
@@ -401,6 +421,7 @@ export async function renderAppearance() {
   modeSelect.value = prefs.mode;
   gameThemesSelect.value = prefs.game_themes;
   reduceMotion.checked = !!prefs.reduce_motion;
+  densitySelect.value = prefs.density ?? "normal";
   renderPicker();
   renderModeNote();
   renderThemeOptions();
@@ -409,28 +430,61 @@ export async function renderAppearance() {
   problems.hidden = !list.problems.length;
 }
 
-/** The `--pw-*` variables `css` sets on :root in `mode`, in the order the
- *  rules come, so a :root[data-mode=dark] rule after :root overrides it.
+/** Whether `selector` is :root, with only [data-mode=...] and
+ *  [data-opt-<id>=...] attributes that `attrs` (attribute name to value)
+ *  has as they are. */
+function rootMatches(selector, attrs) {
+  const match = /^:root((?:\[[^\]]*\])*)$/.exec(selector);
+  if (!match) return false;
+  for (const [, name, , value] of match[1].matchAll(/\[\s*([\w-]+)\s*=\s*(["']?)([^"'\]]*)\2\s*\]/g)) {
+    if (attrs[name] !== value) return false;
+  }
+  // Any attribute that wasn't `name=value` (like [data-mode]) doesn't count.
+  return match[1].split("[").length - 1 === [...match[1].matchAll(/=/g)].length;
+}
+
+/** The custom properties `css` sets on :root with `attrs` (see
+ *  rootMatches), in the order the rules come, so a :root[data-mode=dark]
+ *  rule after :root overrides it. Every one is kept, not just --pw-*, as a
+ *  theme's own (Catppuccin's --ctp-*) are what its --pw-* ones refer to.
  *  Rules inside @media and the like count too, which is near enough for a
  *  sample. */
-function rootVars(css, mode) {
+function rootVars(css, attrs) {
   const vars = {};
-  const rootSelector = new RegExp(`^:root(\\[data-mode=(["']?)${mode}\\2\\])?$`);
   const text = css.replace(/\/\*[\s\S]*?\*\//g, "");
   for (const [, selectors, body] of text.matchAll(/([^{}]*)\{([^{}]*)\}/g)) {
-    if (!selectors.split(",").some((s) => rootSelector.test(s.trim()))) continue;
-    for (const [, name, value] of body.matchAll(/(--pw-[\w-]+)\s*:\s*([^;]+)/g)) {
+    if (!selectors.split(",").some((s) => rootMatches(s.trim(), attrs))) continue;
+    for (const [, name, value] of body.matchAll(/(--[\w-]+)\s*:\s*([^;]+)/g)) {
       vars[name] = value.trim();
     }
   }
   return vars;
 }
 
+/** `theme` with the option values to draw its sample with: those of the
+ *  theme in use (changed as its controls move), else as saved in prefs. */
+function withValues(theme) {
+  const inUse = [current?.global, current?.game].find((other) => other?.id === theme.id);
+  return inUse ?? { ...theme, values: prefs.options?.[theme.id] ?? {} };
+}
+
 /** A small drawing of the app in `theme`'s colors (null: the built-in
  *  look), in the mode it would show in. */
 function sample(theme) {
   const mode = modeFor(prefs.mode, theme?.modes ?? []);
-  const vars = { ...rootVars(builtinCss, mode), ...rootVars(theme?.css ?? "", mode) };
+  const attrs = { "data-mode": mode };
+  const options = {};
+  if (theme) {
+    const valued = withValues(theme);
+    for (const option of theme.options ?? []) {
+      const value = valueOf(valued, option);
+      const attr = attrValue(option, value);
+      if (attr !== undefined) attrs[`data-opt-${option.id}`] = String(attr);
+      const css = option.var && optionCss(option, value);
+      if (css != null) options[option.var] = css;
+    }
+  }
+  const vars = { ...rootVars(builtinCss, { "data-mode": mode }), ...rootVars(theme?.css ?? "", attrs), ...options };
   const el = h(
     "span",
     { class: "theme-sample", "aria-hidden": "true" },
@@ -471,7 +525,9 @@ function renderPicker() {
         title: theme?.description,
         onclick: () => pick(theme).catch(() => {}),
         onfocus: () => {
-          if (!quiet) preview(theme);
+          if (quiet) return;
+          clearTimeout(hoverTimer);
+          preview(theme);
         },
       },
       sample(theme),
@@ -493,8 +549,9 @@ function renderPicker() {
 
 /** The description under the picker, for the theme shown. */
 function describe(theme) {
-  $("#theme-picker-description").textContent =
-    theme === null ? t("theme-default-description") : (theme?.description ?? "");
+  const description = $("#theme-picker-description");
+  description.textContent = theme?.description ?? "";
+  description.hidden = !description.textContent;
 }
 
 /** Says so when the open game uses another theme than the picked one. */
@@ -531,7 +588,10 @@ picker.addEventListener("pointermove", (e) => {
   hoverTimer = setTimeout(() => preview(button.theme), 80);
 });
 // Back to the theme focused from the keyboard, if any, otherwise the one in use.
+// Either way a hover preview still waiting is dropped, or it would show
+// after the pointer had gone.
 picker.addEventListener("pointerleave", () => {
+  clearTimeout(hoverTimer);
   const focused = picker.querySelector(".theme-choice:focus-visible");
   if (focused) preview(focused.theme);
   else endPreview();
@@ -573,7 +633,8 @@ function setOption(themeId, option, value, done) {
   const theme = [current?.global, current?.game].find((t) => t?.id === themeId);
   if (!theme) return;
   theme.values = { ...theme.values, [option.id]: value };
-  paint(previewing === undefined ? current : previewFor(previewing));
+  repaint();
+  redrawSample(themeId);
   if (!done) return;
   const options = { ...prefs.options };
   options[themeId] = { ...options[themeId], [option.id]: value };
@@ -592,6 +653,14 @@ async function resetOptions(themeId) {
   const theme = themes.find((other) => other.id === themeId) ?? { name: themeId };
   await savePrefs({ options }, optionLabel(theme));
   renderThemeOptions();
+  redrawSample(themeId);
+}
+
+/** Draws the picker's sample of theme `id` again, as its options changed. */
+function redrawSample(id) {
+  const theme = themes.find((other) => other.id === id);
+  const old = theme && picker.querySelector(`[data-theme-id="${CSS.escape(id)}"] .theme-sample`);
+  old?.replaceWith(sample(theme));
 }
 
 /** Says so when the themes in use only have one mode. */
@@ -653,6 +722,9 @@ gameThemesSelect.addEventListener("change", () =>
       renderThemeOptions();
     })
     .catch(() => {}),
+);
+densitySelect.addEventListener("change", () =>
+  savePrefs({ density: densitySelect.value }, t("autosave-label-density")).catch(() => {}),
 );
 reduceMotion.addEventListener("change", () =>
   savePrefs({ reduce_motion: reduceMotion.checked }, t("autosave-label-reduce-motion")).catch(() => {}),

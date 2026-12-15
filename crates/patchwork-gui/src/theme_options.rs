@@ -34,11 +34,15 @@
 //! hex `default`) and `range` (`min`, `max`, `step`, `default`, and a
 //! `unit` put after the number). The values picked are kept in
 //! `gui.toml`'s `[theme.options.<theme id>]`, by option id. The frontend
-//! (`ui/theme.js`) turns them into CSS.
+//! (`ui/theme.js`) turns them into CSS. An option that only does something
+//! in one mode (a dark look's colours) says so with `mode = "dark"` (or
+//! `"light"`), and isn't shown in the other.
 
 use std::collections::BTreeMap;
 
 use patchwork_core::game::Accent;
+
+use crate::themes::Mode;
 use serde::{Deserialize, Serialize};
 
 /// One `[[option]]` from a theme's header.
@@ -52,6 +56,10 @@ pub struct ThemeOption {
     /// The CSS variable it sets on `:root`, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub var: Option<String>,
+    /// The only mode it does anything in, if it's for one: it's not shown
+    /// in the other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<Mode>,
     #[serde(flatten)]
     pub kind: OptionKind,
 }
@@ -330,6 +338,21 @@ mod tests {
         assert_eq!(defaults["density"], OptionValue::Text("many".into()));
         assert_eq!(defaults["tint"], OptionValue::Text("#a8303a".into()));
         assert_eq!(defaults["glow"], OptionValue::Number(80.0));
+    }
+
+    #[test]
+    fn an_option_can_be_for_one_mode() {
+        let options = parse(
+            "[[option]]\nid = \"flavor\"\nlabel = \"Flavor\"\ntype = \"choice\"\nmode = \"dark\"\n\
+             choices = [{ value = \"mocha\", label = \"Mocha\" }]",
+        )
+        .unwrap();
+        assert_eq!(options[0].mode, Some(Mode::Dark));
+        assert_eq!(parse(OPTIONS).unwrap()[0].mode, None);
+        assert!(
+            parse("[[option]]\nid = \"x\"\nlabel = \"X\"\ntype = \"toggle\"\nmode = \"dusk\"")
+                .is_err()
+        );
     }
 
     #[test]

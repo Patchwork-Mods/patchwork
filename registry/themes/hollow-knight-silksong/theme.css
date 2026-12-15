@@ -4,17 +4,6 @@
  * game = "hollow-knight-silksong"
  * modes = ["dark"]
  *
- * The Hollow Knight theme's sibling: plain white text in a serif on
- * near-black, as in the game's menus. Things are kept apart by space, not
- * outlined; where a section needs marking off it gets one long white
- * stroke that thins out to each end and sweeps up there into a wing tip
- * of feathers, and dialogs get one along the top with Hornet's head in the
- * middle and one along the bottom. Mods in the list are laid out like the
- * game's save slots. What's chosen has a small wing pointing at it from
- * either side. Smaller text is lighter than the main text. Silksong's red
- * is kept for the main actions. Behind it all is the title screen's red glow rising from below,
- * with sparks drifting up through it.
- *
  * [[option]]
  * id = "sparks"
  * label = "Sparks"
@@ -42,6 +31,19 @@
  * type = "color"
  * var = "--sk-red"
  * default = "#a8303a"
+ */
+
+/*
+ * The Hollow Knight theme's sibling: plain white text in a serif on
+ * near-black, as in the game's menus. Things are kept apart by space, not
+ * outlined; where a section needs marking off it gets one long white
+ * stroke that thins out to each end and sweeps up there into a wing tip
+ * of feathers, and dialogs get one along the top with Hornet's head in the
+ * middle and one along the bottom. Mods in the list are laid out like the
+ * game's save slots. What's chosen has a small wing pointing at it from
+ * either side. Smaller text is lighter than the main text. Silksong's red
+ * is kept for the main actions. Behind it all is the title screen's red glow rising from below,
+ * with sparks drifting up through it.
  */
 
 /* EB Garamond and Cinzel (SIL Open Font Licence, see fonts/) stand in for

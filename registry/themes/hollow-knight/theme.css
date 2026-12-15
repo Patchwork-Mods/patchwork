@@ -4,17 +4,6 @@
  * game = "hollow-knight"
  * modes = ["dark"]
  *
- * The Silksong theme's sibling, in Hallownest's colours: plain white text in
- * a serif over deep blue-black, as in the game's menus. Things are kept
- * apart by space, not outlined; where a section needs marking off it gets
- * one heavy white line that swells in the middle and rolls up into a curl
- * at each end, and dialogs get one along the top with a crest and one
- * along the bottom. Mods in the list are laid out like the game's save
- * slots. What's chosen has the game's menu pointers either side
- * of it. Smaller text is lighter than the main text. The main actions are
- * a muted steel blue. Behind it all is the title screen's cold light in
- * the middle of the dark, with dust drifting slowly up through it.
- *
  * [[option]]
  * id = "dust"
  * label = "Dust"
@@ -42,6 +31,19 @@
  * type = "color"
  * var = "--hk-blue"
  * default = "#3f5c8a"
+ */
+
+/*
+ * The Silksong theme's sibling, in Hallownest's colours: plain white text in
+ * a serif over deep blue-black, as in the game's menus. Things are kept
+ * apart by space, not outlined; where a section needs marking off it gets
+ * one heavy white line that swells in the middle and rolls up into a curl
+ * at each end, and dialogs get one along the top with a crest and one
+ * along the bottom. Mods in the list are laid out like the game's save
+ * slots. What's chosen has the game's menu pointers either side
+ * of it. Smaller text is lighter than the main text. The main actions are
+ * a muted steel blue. Behind it all is the title screen's cold light in
+ * the middle of the dark, with dust drifting slowly up through it.
  */
 
 /* EB Garamond and Cinzel (SIL Open Font Licence, see fonts/) stand in for

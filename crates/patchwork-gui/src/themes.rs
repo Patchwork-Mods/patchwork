@@ -51,8 +51,8 @@ use crate::theme_options::{self, OptionValue, ThemeOption};
 
 /// The themes that come with patchwork, by id.
 const BUILTIN: &[(&str, &str)] = &[
-    ("blueprint", include_str!("../themes/blueprint.css")),
-    ("phosphor", include_str!("../themes/phosphor.css")),
+    ("catppuccin", include_str!("../themes/catppuccin.css")),
+    ("gruvbox", include_str!("../themes/gruvbox.css")),
     ("sorbet", include_str!("../themes/sorbet.css")),
 ];
 
@@ -503,6 +503,22 @@ pub enum GameThemes {
     Off,
 }
 
+/// How tightly the window is laid out (`density` in `[theme]`).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Density {
+    #[default]
+    Normal,
+    /// Slimmer rows, smaller pictures and less padding (`compact.css`).
+    Compact,
+}
+
+impl Density {
+    fn is_normal(&self) -> bool {
+        *self == Density::Normal
+    }
+}
+
 /// The `[theme]` table in `<config>/gui.toml`.
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -526,6 +542,10 @@ pub struct ThemePrefs {
     /// `data-motion="reduced"` on `:root` either way.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub reduce_motion: bool,
+    /// How tightly things are packed, whatever the theme: themes see
+    /// `data-density` on `:root`.
+    #[serde(skip_serializing_if = "Density::is_normal")]
+    pub density: Density,
     /// Keys this version doesn't know, kept when saving.
     #[serde(flatten)]
     pub rest: toml::Table,
@@ -590,13 +610,6 @@ mod tests {
         let sorbet = &catalog.themes["sorbet"];
         assert_eq!(sorbet.name, "Sorbet");
         assert_eq!(sorbet.modes, [Mode::Light, Mode::Dark]);
-        assert!(
-            sorbet
-                .description
-                .as_deref()
-                .unwrap()
-                .starts_with("Soft, round")
-        );
         assert!(sorbet.game.is_none());
         for (id, css) in BUILTIN {
             assert!(header_text(css).is_some(), "{id} has no @theme comment");
@@ -835,6 +848,7 @@ mod tests {
         let c = catalog(&[
             ("ror2", ":root{}"),
             ("ror2-alt", "/* @theme\ngame = \"ror2\"\nlayer = true */"),
+            ("night", ""),
         ]);
         let a = accent();
         let with = |pick: &str, game_themes| ThemePrefs {
@@ -860,8 +874,8 @@ mod tests {
         );
         // A theme for every game, in place of the picked one and the game's look.
         assert_eq!(
-            resolve("phosphor", GameThemes::On),
-            (Some("phosphor"), None, false, 0)
+            resolve("night", GameThemes::On),
+            (Some("night"), None, false, 0)
         );
         assert_eq!(
             resolve(NONE, GameThemes::On),
@@ -874,7 +888,7 @@ mod tests {
             (None, Some("ror2"), true, 1)
         );
         // Other games aren't affected.
-        let r = c.resolve(&with("phosphor", GameThemes::On), Some("valheim"), None);
+        let r = c.resolve(&with("night", GameThemes::On), Some("valheim"), None);
         assert_eq!(r.global.unwrap().id, "sorbet");
     }
 
@@ -919,6 +933,7 @@ mod tests {
                 "/* @theme\ngame = \"valheim\"\nmodes = [\"light\"]\nlayer = true */",
             ),
             ("any", ""),
+            ("night", "/* @theme\nmodes = [\"dark\"] */"),
         ]);
         let pick = |theme: &str| ThemePrefs {
             theme: Some(theme.into()),
@@ -933,9 +948,9 @@ mod tests {
             c.resolve(&pick("sorbet"), Some("ror2"), None).modes(),
             [Mode::Dark]
         );
-        // Phosphor is dark only, so the light game theme wins.
+        // Night is dark only, so the light game theme wins.
         assert_eq!(
-            c.resolve(&pick("phosphor"), Some("valheim"), None).modes(),
+            c.resolve(&pick("night"), Some("valheim"), None).modes(),
             [Mode::Light]
         );
         assert_eq!(
@@ -958,9 +973,9 @@ mod tests {
     #[test]
     fn prefs_file() {
         let p: GuiPrefs =
-            toml::from_str("[theme]\ntheme = \"phosphor\"\ngame_themes = \"off\"\nlater = 1")
+            toml::from_str("[theme]\ntheme = \"sorbet\"\ngame_themes = \"off\"\nlater = 1")
                 .unwrap();
-        assert_eq!(p.theme.theme.as_deref(), Some("phosphor"));
+        assert_eq!(p.theme.theme.as_deref(), Some("sorbet"));
         assert_eq!(p.theme.game_themes, GameThemes::Off);
         let p: GuiPrefs = toml::from_str("").unwrap();
         assert_eq!(p.theme.game_themes, GameThemes::On);

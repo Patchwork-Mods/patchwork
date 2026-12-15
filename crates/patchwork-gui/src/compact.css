@@ -1,0 +1,60 @@
+/*
+ * The Compact density (Settings → Appearance), for every theme. Loaded in
+ * the pw-density cascade layer: after the theme picked for every game and
+ * its options, so a roomy theme like Sorbet tightens up too, but before a
+ * game's own theme, which keeps the last word on how it's drawn.
+ *
+ * Every rule starts with :root[data-density="compact"], set by theme.js.
+ * Coming in a later layer, a rule here beats the built-in one whatever the
+ * selectors, so keep each one as narrow as what it means to shrink: a
+ * blanket `button { padding }` would also squash every icon button.
+ */
+
+:root[data-density="compact"] {
+  --pw-gap: 8px;
+  --pw-card-peek: 32px;
+}
+
+:root[data-density="compact"] body {
+  font-size: 13px;
+}
+
+/* Plain text buttons and fields; icon buttons keep their own sizes. */
+:root[data-density="compact"] :is(button:not([class]), button.primary, button.danger, select,
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"])) {
+  padding-block: 3px;
+}
+
+/* List view: slimmer rows and smaller pictures. */
+:root[data-density="compact"] .mod-row {
+  gap: 8px;
+  padding: 2px 8px;
+}
+
+:root[data-density="compact"] .row-head {
+  gap: 8px;
+}
+
+:root[data-density="compact"] .mod-row :is(img, .no-icon) {
+  width: 26px;
+  height: 26px;
+}
+
+:root[data-density="compact"] [data-covers="wide"] .mod-row :is(img, .no-icon) {
+  width: 46px;
+}
+
+/* Card view: narrower cards, so more fit in a row. */
+:root[data-density="compact"] .result-grid {
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+}
+
+:root[data-density="compact"] .result-body {
+  gap: 2px;
+  padding: 6px 8px;
+}
+
+/* The sidebar's profiles. */
+:root[data-density="compact"] #profiles button {
+  padding-block: 3px;
+}

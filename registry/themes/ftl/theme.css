@@ -4,16 +4,6 @@
  * game = "ftl"
  * modes = ["dark"]
  *
- * The ship's HUD. Buttons are pale plates with a thick dark line inside a
- * thick pale edge; they light up yellow under the pointer. Deploy is
- * green, like a charged jump drive, and dangerous buttons are red. Only the
- * profile buttons have their top-left and bottom-right corners cut off at
- * 45 degrees. Dialogs and menus are the game's event windows: brown, in a
- * thick white frame, with the title in outlined white letters sitting on
- * the frame. Mods are small event windows too (or, as an option, rooms on
- * the ship), and a mod's switch is a square that's green when the mod is
- * on and black when it's off. Behind it all is open space.
- *
  * [[option]]
  * id = "background"
  * label = "Background"
@@ -33,6 +23,18 @@
  *   { value = "light", label = "Rooms (light)" },
  *   { value = "dark", label = "Panels (dark)" },
  * ]
+ */
+
+/*
+ * The ship's HUD. Buttons are pale plates with a thick dark line inside a
+ * thick pale edge; they light up yellow under the pointer. Deploy is
+ * green, like a charged jump drive, and dangerous buttons are red. Only the
+ * profile buttons have their top-left and bottom-right corners cut off at
+ * 45 degrees. Dialogs and menus are the game's event windows: brown, in a
+ * thick white frame, with the title in outlined white letters sitting on
+ * the frame. Mods are small event windows too (or, as an option, rooms on
+ * the ship), and a mod's switch is a square that's green when the mod is
+ * on and black when it's off. Behind it all is open space.
  */
 
 /* The game's text is in Justin Ma's pixel fonts (JustinFont11, JustinFont12Bold
