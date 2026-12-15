@@ -1,6 +1,6 @@
 // The open profile's mods, as cards or list rows.
 
-import { activity, errorText, invoke, run, sourceName, state, status } from "./state.js";
+import { activity, errorText, gameInfo, invoke, run, sourceName, state, status } from "./state.js";
 import {
   $,
   ago,
@@ -1058,11 +1058,53 @@ function tiesMark(m) {
   );
 }
 
-/** A mod's picture, or its initials when it hasn't got one. */
+/**
+ * The shape of the space for mods' pictures among mods from `sources` (one
+ * per mod, repeats and all): "wide" (16:9) when most of those that have
+ * pictures come from sources whose pictures are wide, like Nexus's or
+ * mod.io's, else "square". Set as `data-covers` on what lists them, so a
+ * list's covers are all one shape.
+ */
+export function coverShape(sources, game = state.game) {
+  const info = gameInfo(game);
+  const wide = new Set(info?.wideImageSources ?? []);
+  const pictured = sources.filter((s) => info?.searchSources.includes(s));
+  return pictured.filter((s) => wide.has(s)).length * 2 > pictured.length ? "wide" : "square";
+}
+
+/** Each picture's shape once it's loaded, by URL, so a card drawn again
+ *  shows it fitted straight away. */
+const imageShapes = new Map();
+
+/** "square", "wide" (16:9 or near it) or "other", for `img` once loaded. */
+function shapeOf(img) {
+  const ratio = img.naturalWidth / img.naturalHeight;
+  if (ratio > 0.85 && ratio < 1.18) return "square";
+  if (ratio > 1.55 && ratio < 2.05) return "wide";
+  return "other";
+}
+
+/**
+ * A mod's picture, or its initials when it hasn't got one. Pictures fill
+ * their space only when they're about its shape (see `data-covers`); any
+ * other is fitted whole inside it, so a wide one in a square isn't cut.
+ */
 function modIcon(item) {
-  return item.icon_url
-    ? h("img", { src: item.icon_url, alt: "", loading: "lazy", decoding: "async" })
-    : h("div", { class: "no-icon", "aria-hidden": "true" }, initials(item.name));
+  const url = item.icon_url;
+  if (!url) return h("div", { class: "no-icon", "aria-hidden": "true" }, initials(item.name));
+  const img = h("img", {
+    alt: "",
+    loading: "lazy",
+    decoding: "async",
+    "data-shape": imageShapes.get(url),
+    onload: () => {
+      const shape = shapeOf(img);
+      imageShapes.set(url, shape);
+      img.dataset.shape = shape;
+    },
+  });
+  img.src = url;
+  return img;
 }
 
 /** A mod's name, author, summary and counts, from a search result (a ModSummary). */
@@ -1768,6 +1810,8 @@ export async function renderMods(all) {
   summaryViews.clear();
   updateNotes.clear();
   const view = modsView === "cards" ? modCard : modRow;
+  // the dependencies' rows, on the same tab, go by the profile's mods too
+  $("#tab-mods").dataset.covers = coverShape(mods.map((m) => m.source));
   // search results come best match first, and the load order isn't what's
   // rearranged; nor is it with folders shown in it
   const arranged = !query && !loadOrder;

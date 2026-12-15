@@ -13,7 +13,7 @@ import { gameInfo, invoke, run, sourceName, state, status } from "./state.js";
 import { $, chevronIcon, copyString, eyeIcon, eyeOffIcon, h, ms, nextFrame, openExternal } from "./dom.js";
 import { onContext } from "./menu.js";
 import { renderProfile } from "./profile.js";
-import { cardMain, renderModsSoon, versionLabel } from "./mods.js";
+import { cardMain, coverShape, renderModsSoon, versionLabel } from "./mods.js";
 import { CHANNELS } from "./editmod.js";
 import { refreshDetails } from "./details.js";
 import { go } from "./nav.js";
@@ -508,6 +508,7 @@ function renderResults(found) {
   // with several sources, each card says which it's from
   const labelled = found.sources.length > 1;
   const shown = found.items.filter(shows);
+  $("#results").dataset.covers = coverShape(found.sources);
   $("#results").replaceChildren(...shown.map((item) => resultCard(item, added, { labelled })));
   if (!shown.length) {
     $("#results").append(h("p", { class: "empty" }, t(found.items.length ? "browse-all-hidden" : "browse-none-found")));

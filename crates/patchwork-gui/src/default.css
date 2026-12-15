@@ -50,8 +50,10 @@
   --pw-shadow-md: 0 4px 16px color-mix(in srgb, var(--pw-shadow-color) 18%, transparent);
   --pw-shadow-lg: 0 8px 24px color-mix(in srgb, var(--pw-shadow-color) 25%, transparent);
 
-  /* Width over height of the cover image on search results. */
+  /* Width over height of mods' cover pictures, and the same where most of
+     them come from sources with wide pictures (Nexus, mod.io, GameBanana). */
   --pw-cover-ratio: 1;
+  --pw-wide-cover-ratio: 16 / 9;
   /* How much of an added mod's picture still shows while its card's sheet
      is raised. */
   --pw-card-peek: 40px;
@@ -1932,8 +1934,12 @@ button.link.needed-by-mod:is(:hover, :focus-visible) {
   width: 36px;
   height: 36px;
   border-radius: 4px;
-  object-fit: cover;
+  object-fit: contain;
   background: var(--pw-border);
+}
+
+[data-covers="wide"] .mod-row :is(img, .no-icon) {
+  width: 64px;
 }
 
 .mod-row .no-icon {
@@ -2549,8 +2555,25 @@ a.quiet-link:hover,
   display: block;
   width: 100%;
   aspect-ratio: var(--pw-cover-ratio);
-  object-fit: cover;
+  object-fit: contain;
   background: var(--pw-border);
+}
+
+[data-covers="wide"] .result :is(img, .no-icon) {
+  aspect-ratio: var(--pw-wide-cover-ratio);
+}
+
+/* A mod's picture fills its space only when it's about that shape (see
+   modIcon in mods.js); any other is shown whole, on the plain background,
+   rather than cut. Until it's loaded and measured it's shown whole too, so
+   a wide picture is never cut for a moment. */
+:is(.result, .mod-row) img[data-shape="square"],
+[data-covers="wide"] :is(.result, .mod-row) img[data-shape="wide"] {
+  object-fit: cover;
+}
+
+[data-covers="wide"] :is(.result, .mod-row) img[data-shape="square"] {
+  object-fit: contain;
 }
 
 .result-body {

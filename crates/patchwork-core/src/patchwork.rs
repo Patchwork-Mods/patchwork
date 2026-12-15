@@ -2363,6 +2363,11 @@ impl Patchwork {
             .collect())
     }
 
+    /// Whether `source`'s mods' pictures are wide (see [`Source::wide_images`]).
+    pub fn wide_images(&self, source: &str) -> Result<bool> {
+        Ok(self.source(source)?.wide_images())
+    }
+
     /// The orders `source` can sort search results in.
     pub fn search_sorts(&self, source: &str) -> Result<Vec<SearchSort>> {
         Ok(self.source(source)?.search_sorts())

@@ -609,6 +609,10 @@ impl Source for Nexus {
         "Nexus Mods".to_owned()
     }
 
+    fn wide_images(&self) -> bool {
+        true
+    }
+
     /// `4597` for `4597`, `4597/Main File` or `4597/@103526`, the same as
     /// the `nxm://` links for its files.
     fn mod_id<'a>(&self, id: &'a str) -> &'a str {

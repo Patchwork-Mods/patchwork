@@ -533,6 +533,10 @@ impl Source for ModIo {
         "mod.io".to_owned()
     }
 
+    fn wide_images(&self) -> bool {
+        true
+    }
+
     fn settings(&self) -> Vec<SettingSpec> {
         vec![api_key_setting(), access_token_setting()]
     }

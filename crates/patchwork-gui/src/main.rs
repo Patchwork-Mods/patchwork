@@ -260,6 +260,10 @@ struct GameInfo {
     search_sources: Vec<String>,
     /// The orders each of `search_sources` can sort its results in.
     search_sorts: SearchSorts,
+    /// Which of `search_sources` have wide pictures rather than square
+    /// icons, so the window can shape mods' covers to fit (see `coverShape`
+    /// in mods.js).
+    wide_image_sources: Vec<String>,
     /// The kinds of mod one can be said to be (see `GameDef::kinds`), for
     /// the mod Edit dialog's Kind picker.
     kinds: Vec<UiKind>,
@@ -535,6 +539,11 @@ async fn overview(app: State<'_, App>) -> CmdResult<Overview> {
         .map(|entry| {
             let game = &entry.value;
             let (search_sources, search_sorts) = search_sources(pw, &game.id)?;
+            let wide_image_sources = search_sources
+                .iter()
+                .filter(|s| pw.wide_images(s).unwrap_or(false))
+                .cloned()
+                .collect();
             let install = pw.game_install(&game.id).map_err(msg)?.map(|i| i.path);
             Ok(GameInfo {
                 id: game.id.clone(),
@@ -558,6 +567,7 @@ async fn overview(app: State<'_, App>) -> CmdResult<Overview> {
                 },
                 search_sources,
                 search_sorts,
+                wide_image_sources,
                 kinds: game
                     .kinds
                     .keys()

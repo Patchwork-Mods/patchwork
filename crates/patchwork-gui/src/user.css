@@ -42,8 +42,10 @@
   /* --pw-shadow-md: 0 4px 16px color-mix(in srgb, var(--pw-shadow-color) 18%, transparent); */
   /* --pw-shadow-lg: 0 8px 24px color-mix(in srgb, var(--pw-shadow-color) 25%, transparent); */
 
-  /* Width over height of the cover image on search results. */
+  /* Width over height of mods' cover pictures, and the same where most of
+     them come from sources with wide pictures (Nexus, mod.io, GameBanana). */
   /* --pw-cover-ratio: 1; */
+  /* --pw-wide-cover-ratio: 16 / 9; */
 }
 
 /* Only in dark mode. */

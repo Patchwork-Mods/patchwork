@@ -823,6 +823,10 @@ impl Source for GameBanana {
         "GameBanana".to_owned()
     }
 
+    fn wide_images(&self) -> bool {
+        true
+    }
+
     fn messages(&self) -> Option<Catalog> {
         Some(crate::MESSAGES)
     }

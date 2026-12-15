@@ -476,6 +476,15 @@ pub trait Source: Send + Sync {
         None
     }
 
+    /// Whether its mods' pictures ([`ModSummary::icon_url`]) are wide, 16:9
+    /// or so, like screenshots, rather than square icons, so a window can
+    /// shape the space it shows them in to fit.
+    ///
+    /// [`ModSummary::icon_url`]: crate::search::ModSummary::icon_url
+    fn wide_images(&self) -> bool {
+        false
+    }
+
     /// Checks that `settings` work (that an API key is valid, say) and
     /// describes what they amount to, such as the account they sign in to.
     async fn check_settings(&self, _settings: Option<&toml::Table>) -> Result<Option<String>> {
