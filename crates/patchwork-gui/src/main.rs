@@ -4026,7 +4026,7 @@ fn main() {
             });
             watch_system_dark(app.handle().clone());
             if std::env::var("PATCHWORK_BENCH")
-                .is_ok_and(|b| !b.starts_with("hover") && !b.starts_with("drag"))
+                .is_ok_and(|b| !["hover", "drag", "shots"].iter().any(|m| b.starts_with(m)))
             {
                 // TEMPORARY main-thread probe
                 let handle = app.handle().clone();

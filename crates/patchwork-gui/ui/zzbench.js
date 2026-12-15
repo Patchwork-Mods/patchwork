@@ -72,6 +72,10 @@ function start(label, t0) {
   if (!mode) return;
   if (mode.startsWith("hover")) return hoverBench(mode).catch((e) => log(`HOVER failed: ${e}`));
   if (mode.startsWith("drag")) return dragBench(mode).catch((e) => log(`HOVER failed: ${e}`));
+  if (mode.startsWith("shots"))
+    return import("./shots.js")
+      .then((m) => m.shots(mode))
+      .catch((e) => log(`SHOTS failed: ${e}`));
   log("BENCH probe on: click games and Back; each line covers 2 s after the click");
   addEventListener(
     "pointerdown",
