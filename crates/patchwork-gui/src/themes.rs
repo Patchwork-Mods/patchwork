@@ -519,6 +519,23 @@ impl Density {
     }
 }
 
+/// Whether the expanded sidebar shows the game's picture over its name
+/// (`sidebar_picture` in `[theme]`). The collapsed one always does, since
+/// the picture stands in for the name there.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SidebarPicture {
+    #[default]
+    On,
+    Off,
+}
+
+impl SidebarPicture {
+    fn is_on(&self) -> bool {
+        *self == SidebarPicture::On
+    }
+}
+
 /// The `[theme]` table in `<config>/gui.toml`.
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -546,6 +563,10 @@ pub struct ThemePrefs {
     /// `data-density` on `:root`.
     #[serde(skip_serializing_if = "Density::is_normal")]
     pub density: Density,
+    /// The game's picture in the expanded sidebar: themes see
+    /// `data-sidebar-picture` on `:root`.
+    #[serde(skip_serializing_if = "SidebarPicture::is_on")]
+    pub sidebar_picture: SidebarPicture,
     /// Keys this version doesn't know, kept when saving.
     #[serde(flatten)]
     pub rest: toml::Table,

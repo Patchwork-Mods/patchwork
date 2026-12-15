@@ -105,16 +105,17 @@ button.primary {
   border-radius: 999px;
 }
 
-/* The collapsed sidebar's picture is a button, but not a pill: the pill
-   rule would clip it to an oval. The small cover keeps the rail's corners
-   (default.css's --rail-radius); the wide picture it opens to has the
-   corners of Sorbet's other pictures. */
+/* The sidebar's picture is a button, but not a pill: the pill rule would
+   clip it to an oval. The small cover keeps the rail's corners
+   (default.css's --rail-radius, only set while collapsed); the wide picture
+   has the corners of Sorbet's other pictures. */
 #game-art-link,
 #game-art {
-  border-radius: var(--rail-radius);
+  border-radius: var(--rail-radius, 6px);
 }
 
-#sidebar[data-open] #game-art-link.has-banner {
+#sidebar[data-open] #game-art-link.has-banner,
+body:not([data-sidebar="collapsed"]) #game-art-link.has-banner {
   border-radius: 14px;
 }
 

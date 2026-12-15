@@ -966,6 +966,62 @@ body[data-sidebar="collapsed"] #sidebar:not([data-open]) {
   }
 }
 
+/* The expanded sidebar shows the game's picture too, unless it's turned off
+   (Settings → Appearance, :root[data-sidebar-picture="off"]): its wide
+   picture (#game-banner) across the top with the name and gear under it,
+   or, with none or until it's loaded, its cover small beside the name.
+   Either opens the overview, as the name does. */
+:root:not([data-sidebar-picture="off"]) body:not([data-sidebar="collapsed"]) #sidebar {
+  --cover: 36px;
+
+  .game-heading {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  #game-title {
+    flex: 1;
+  }
+
+  #game-art-link {
+    display: grid;
+    flex: none;
+    padding: 0;
+    border: none;
+    background: none;
+    border-radius: min(var(--pw-radius), 6px);
+    overflow: hidden;
+  }
+
+  #game-art {
+    grid-area: 1 / 1;
+    width: var(--cover);
+    margin: 0;
+    border-radius: inherit;
+    font-size: 13px;
+  }
+
+  #game-art-link.has-banner {
+    flex-basis: 100%;
+    border-radius: var(--pw-radius);
+
+    #game-art {
+      display: none;
+    }
+  }
+
+  #game-banner {
+    display: block;
+    grid-area: 1 / 1;
+    width: 100%;
+    height: auto;
+    min-height: 56px;
+    max-height: 120px;
+    object-fit: cover;
+    pointer-events: none;
+  }
+}
+
 .brand {
   font-size: 18px;
 }

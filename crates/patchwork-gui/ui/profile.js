@@ -64,7 +64,8 @@ export function renderSidebar() {
       game.name,
     ),
   );
-  // its picture does the same in the collapsed sidebar
+  // its picture does the same (always in the collapsed sidebar, and in the
+  // expanded one unless that's turned off in Settings → Appearance)
   const artLink = $("#game-art-link");
   Object.assign(artLink, {
     title: t("sidebar-game-title", { game: game.name }),
@@ -328,9 +329,10 @@ export function issueAction(p, i, { done } = {}) {
 }
 
 /**
- * Puts the game's wide picture in the collapsed sidebar's `link`, which
- * shows it as it opens; until it's loaded, or if it won't, the sidebar
- * keeps the game's usual picture, as it does with none.
+ * Puts the game's wide picture in the sidebar's `link`: the collapsed
+ * sidebar shows it as it opens, the expanded one over the game's name.
+ * Until it's loaded, or if it won't, the sidebar keeps the game's usual
+ * picture, as it does with none.
  */
 function showBanner(link, game) {
   if (link.dataset.banner === (game.banner ?? "")) return;
@@ -342,7 +344,7 @@ function showBanner(link, game) {
     id: "game-banner",
     src: game.banner,
     alt: "",
-    // only once the sidebar's collapsed, which shows it
+    // only once it's shown (the expanded sidebar's can be turned off)
     loading: "lazy",
     decoding: "async",
     onload: () => link.classList.add("has-banner"),

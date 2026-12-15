@@ -167,6 +167,7 @@ function paint(theme) {
   root.dataset.gameTheme = theme.game?.id ?? "";
   optionAttrs([theme.global, theme.game]);
   root.dataset.density = theme.density ?? "normal";
+  root.dataset.sidebarPicture = theme.sidebar_picture ?? "on";
   // Density comes after the theme for every game, so it tightens a roomy
   // one too, but before the game's own (see compact.css).
   $("#theme-builtin").textContent =
@@ -401,6 +402,7 @@ const modeSelect = $("#appearance-mode");
 const gameThemesSelect = $("#appearance-game-themes");
 const reduceMotion = $("#appearance-reduce-motion");
 const densitySelect = $("#appearance-density");
+const sidebarPicture = $("#appearance-sidebar-picture");
 const themeOptions = $("#theme-options");
 /** gui.toml's [theme] table as last read, sent back with changes. */
 let prefs = null;
@@ -422,6 +424,7 @@ export async function renderAppearance() {
   gameThemesSelect.value = prefs.game_themes;
   reduceMotion.checked = !!prefs.reduce_motion;
   densitySelect.value = prefs.density ?? "normal";
+  sidebarPicture.checked = (prefs.sidebar_picture ?? "on") === "on";
   renderPicker();
   renderModeNote();
   renderThemeOptions();
@@ -725,6 +728,12 @@ gameThemesSelect.addEventListener("change", () =>
 );
 densitySelect.addEventListener("change", () =>
   savePrefs({ density: densitySelect.value }, t("autosave-label-density")).catch(() => {}),
+);
+sidebarPicture.addEventListener("change", () =>
+  savePrefs(
+    { sidebar_picture: sidebarPicture.checked ? "on" : "off" },
+    t("autosave-label-sidebar-picture"),
+  ).catch(() => {}),
 );
 reduceMotion.addEventListener("change", () =>
   savePrefs({ reduce_motion: reduceMotion.checked }, t("autosave-label-reduce-motion")).catch(() => {}),
