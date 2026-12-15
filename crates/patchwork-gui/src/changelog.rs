@@ -141,6 +141,37 @@ pub async fn mod_changelog(
     Ok(ui_entries(entries))
 }
 
+/// What moving the mod with key `key` (`<source>:<id>`) from version `from`
+/// to `to` brings in: its changelog entries in between, newest first, for
+/// a mod's update popover to show before it's updated.
+#[tauri::command]
+pub async fn mod_changes(
+    app: State<'_, App>,
+    id: String,
+    key: String,
+    from: Option<String>,
+    to: String,
+) -> CmdResult<Vec<UiEntry>> {
+    let pw: &Patchwork = &app.pw;
+    let profile = pw.load_profile(&profile_ref(&id)?).map_err(msg)?;
+    let m = profile
+        .mods
+        .iter()
+        .find(|m| mod_key(&m.source, &m.id) == key)
+        .ok_or_else(|| format!("{} has no mod {key}", profile.label()))?;
+    let entries = pw
+        .changes(
+            &pw.lookup(&profile).map_err(msg)?,
+            &m.source,
+            &m.id,
+            from.as_deref(),
+            Some(&to),
+        )
+        .await
+        .map_err(msg)?;
+    Ok(ui_entries(entries))
+}
+
 /// Markdown as HTML that's safe to put in the page; see the module docs.
 pub fn render_markdown(markdown: &str) -> String {
     let options =

@@ -271,28 +271,46 @@ async function previewUpdates(keys, name) {
       status(t("status-ready"));
       return;
     }
-    status(
-      picked.length === 1
-        ? t("update-updating", { mod: picked[0].name })
-        : t("update-updating-many", { count: picked.length }),
-    );
-    const changes = await run("update_mods", { id, keys: picked.map((u) => u.key) });
-    const updated = changes.filter((c) => picked.some((u) => u.name === c.name));
-    const extra = changes.length - updated.length;
-    if (!changes.length) {
-      status(t("update-nothing"));
-      return;
-    }
-    status(
-      updated.length === 1
-        ? t("update-done", { mod: updated[0].name, version: updated[0].to ?? t("update-no-version"), extra })
-        : t("update-done-many", { count: updated.length, extra }),
-    );
+    await applyUpdates(id, picked);
   } finally {
     // the mods that changed get their details again, and the versions just
     // checked show up
     await openProfile(id);
   }
+}
+
+/**
+ * Moves one mod that follows the latest version to the newest one straight
+ * away, for its update popover, which has shown what the update brings in.
+ */
+export async function updateModNow(m) {
+  const id = state.profile.id;
+  try {
+    await applyUpdates(id, [m]);
+  } finally {
+    await openProfile(id);
+  }
+}
+
+/** Relocks the mods in `picked` (each with its `key` and `name`) at their newest versions. */
+async function applyUpdates(id, picked) {
+  status(
+    picked.length === 1
+      ? t("update-updating", { mod: picked[0].name })
+      : t("update-updating-many", { count: picked.length }),
+  );
+  const changes = await run("update_mods", { id, keys: picked.map((u) => u.key) });
+  const updated = changes.filter((c) => picked.some((u) => u.name === c.name));
+  const extra = changes.length - updated.length;
+  if (!changes.length) {
+    status(t("update-nothing"));
+    return;
+  }
+  status(
+    updated.length === 1
+      ? t("update-done", { mod: updated[0].name, version: updated[0].to ?? t("update-no-version"), extra })
+      : t("update-done-many", { count: updated.length, extra }),
+  );
 }
 
 /**

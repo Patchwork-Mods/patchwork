@@ -23,8 +23,8 @@ import {
 } from "./dom.js";
 import { openProfile, refresh, showProfile } from "./profile.js";
 import { isHidden, modQuery, modTags, renderTagFilterCount } from "./toolbar.js";
-import { updateMod, updateMods } from "./deploy.js";
-import { showChangelog } from "./changelog.js";
+import { updateMod, updateModNow, updateMods } from "./deploy.js";
+import { renderEntries, showChangelog } from "./changelog.js";
 import { dragHandle, dragging } from "./reorder.js";
 import { arrange, intoFolder, folderButton, folderItems, folderItemsForAll, folderOf, folderSection, refreshFolder, saveTop } from "./folders.js";
 import { conflictMark } from "./conflicts.js";
@@ -1423,10 +1423,11 @@ function openUpdate(mark, note, m, onVersion) {
         }),
       ]
     : [
-        button(t("mods-update-now"), t("mods-update-title", { version: newest }), () => updateMod(m), {
+        button(t("mods-update-now"), t("mods-update-title", { version: newest }), () => updateModNow(m), {
           class: "primary",
         }),
       ];
+  const changes = h("div", { class: "update-changes" });
   const el = h(
     "div",
     {
@@ -1442,8 +1443,10 @@ function openUpdate(mark, note, m, onVersion) {
       h("dt", {}, t("mods-update-newest")),
       h("dd", { class: "newest", title: m.update }, newest),
     ),
+    changes,
     h("div", { class: "update-actions" }, ...actions),
   );
+  loadChanges(changes, m, () => updatePopover?.el === el && placePopover(el, mark));
   el.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       e.stopPropagation();
@@ -1459,6 +1462,52 @@ function openUpdate(mark, note, m, onVersion) {
   mark.setAttribute("aria-expanded", "true");
   placePopover(el, mark);
   actions[0].focus();
+}
+
+/** Counts loadChanges calls, so a slow one doesn't fill a popover opened since. */
+let changesAsked = 0;
+
+/**
+ * Fills `box` in mod `m`'s update popover with what its update brings in:
+ * the changelog entries after the version it's at up to the newest, and a
+ * button for the whole changelog. Calls `placed` once it's filled, as the
+ * popover has changed size.
+ */
+async function loadChanges(box, m, placed) {
+  const asked = ++changesAsked;
+  const heading = h("h3", {}, t("mods-update-whats-new"));
+  const whole = h(
+    "button",
+    { type: "button", class: "link", onclick: () => (closeUpdate(), showChangelog(m)) },
+    t("mods-update-whole-changelog"),
+  );
+  const fill = (...body) => {
+    box.replaceChildren(heading, h("div", { class: "update-notes changelog" }, ...body), whole);
+  };
+  fill(h("p", { class: "muted" }, t("changelog-loading")));
+  let entries;
+  try {
+    entries = await invoke("mod_changes", {
+      id: state.profile.id,
+      key: m.key,
+      from: m.version ?? m.locked ?? null,
+      to: m.update,
+    });
+  } catch (e) {
+    if (asked === changesAsked) {
+      fill(h("p", { class: "muted" }, t("update-changelog-failed", { error: errorText(e) })));
+      placed();
+    }
+    return;
+  }
+  if (asked !== changesAsked) return;
+  const url = m.summary?.url;
+  fill(
+    ...(entries.length
+      ? renderEntries(entries)
+      : [h("p", { class: "muted" }, t("update-no-changelog"), url && [" ", link(url, t("update-mod-page"))])]),
+  );
+  placed();
 }
 
 /** Asks before taking a mod out of the profile; resolves to whether to go ahead. */

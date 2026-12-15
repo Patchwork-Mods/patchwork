@@ -828,6 +828,20 @@ dialog #game-log-excerpt {
   box-shadow: inset 1px 1px 0 rgb(0 0 0 / 0.12);
 }
 
+/* What's new in an update popover is a well in the panel too, not the
+   page's dark ground under the panel's dark text. */
+.update-popover .update-notes {
+  background: rgb(0 0 0 / 0.06);
+  border: 2px solid #8b8b8b;
+  border-radius: 0;
+  box-shadow: inset 1px 1px 0 rgb(0 0 0 / 0.12);
+}
+
+:is(dialog, .update-popover) .changelog-notes pre {
+  background: rgb(0 0 0 / 0.1);
+  border-radius: 0;
+}
+
 /* Settings pages (Settings, a game's settings, Activity) fill the window
    in place of the game, so they're the game's options screen rather than
    a panel: dirt behind white text, the header lighter like a list's, and

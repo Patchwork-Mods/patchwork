@@ -4203,6 +4203,7 @@ fn main() {
             set_ignore_updates,
             changelog::preview_updates,
             changelog::mod_changelog,
+            changelog::mod_changes,
             update_mods,
             add_mod,
             file_choices,

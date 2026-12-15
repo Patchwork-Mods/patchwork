@@ -3054,7 +3054,7 @@ span.mod-version {
   gap: 8px;
   /* as wide as its buttons need (a theme's font can be wider), within reason */
   width: max-content;
-  min-width: 260px;
+  min-width: 300px;
   max-width: min(400px, calc(100vw - 8px));
   box-sizing: border-box;
   padding: 10px;
@@ -3086,6 +3086,41 @@ span.mod-version {
 .update-versions .newest {
   font-weight: 600;
   color: var(--pw-accent);
+}
+
+/* What the update brings in, from the mod's changelog. */
+.update-changes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.update-changes h3 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--pw-muted);
+}
+
+.update-notes {
+  max-height: min(240px, 40vh);
+  overflow: auto;
+  padding: 6px 8px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  background: var(--pw-bg);
+  border: 1px solid var(--pw-border);
+  border-radius: var(--pw-radius);
+}
+
+.update-notes p.muted {
+  margin: 0;
+}
+
+.update-changes button.link {
+  align-self: flex-start;
+  font-size: 12px;
 }
 
 .update-actions {
