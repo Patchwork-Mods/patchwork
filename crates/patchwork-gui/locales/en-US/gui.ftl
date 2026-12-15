@@ -1357,7 +1357,37 @@ delete-profile-summary =
        *[other] Delete { $profile } and its { $count } mods? This can't be undone.
     }
 delete-profile-instance = Its own folder ({ $size }) is deleted too, with everything the game keeps there, like saved worlds and settings. Copy out anything you want to keep first.
+# For a synced profile: what deleting it here does for the others.
+# $people names the people it's shared with, $count how many.
+delete-profile-shared-named =
+    { $count ->
+        [one] { $people } keeps their copy, and goes on syncing it without this computer.
+       *[other] { $people } keep their copies, and go on syncing it without this computer.
+    }
+delete-profile-shared = The people you share it with keep their copies, and go on syncing it without this computer.
+delete-profile-linked = Your other computers keep it too: delete it on each of them if you don't want it there either.
+delete-profile-follow = Only your copy is deleted: whoever shares it with you keeps theirs.
+delete-profile-leave-note = To keep it here as it is and only stop syncing it, stop syncing instead.
+delete-profile-leave = Stop syncing instead
 profile-deleted = Deleted { $profile }
+# For a synced profile, under the new name: who sees it. A rename is the
+# user's own unless they suggest it to the others.
+profile-rename-own = Only you see the new name: the people you share it with keep theirs.
+profile-rename-linked = Your other computers get the new name too.
+profile-rename-follow = Only you see the new name: whoever shares it with you keeps theirs.
+# A checkbox under the new name. $people names the people it's shared
+# with, $count how many.
+profile-rename-suggest-named =
+    { $count ->
+        [one] Suggest this name to { $people }; they're asked whether to use it
+       *[other] Suggest this name to { $people }; each of them is asked whether to use it
+    }
+profile-rename-suggest = Suggest this name to the people you share it with; each of them is asked whether to use it
+profile-renamed-suggested = Renamed { $profile } to { $name }, and suggested the name to the people you share it with
+# For a synced profile, under the copy's name.
+profile-duplicate-shared = The copy is your own: the people you share { $profile } with don't get it, and changes to either don't reach the other.
+profile-duplicate-linked = Your other computers get the copy too, as they get every profile.
+profile-duplicate-follow = The copy is your own to change: it doesn't follow { $profile } any more.
 profile-rename-title = Rename { $profile }
 profile-rename-submit = Rename
 profile-renamed = Renamed { $profile } to { $name }

@@ -153,6 +153,37 @@ pub struct Profile {
     /// the profile's own that hides (see [`crate::set::merge_config`]).
     #[serde(skip)]
     pub personal_config: PersonalConfig,
+    /// As loaded, the name a synced profile is shared under, when the
+    /// person calls it something else (`name`); see [`Naming`].
+    #[serde(skip)]
+    pub naming: Naming,
+}
+
+/// A synced profile's name, as loaded, when the person's isn't the one
+/// it's shared under. Renaming a synced profile only renames it for the
+/// person (and their linked computers), unless they suggest the name to
+/// everyone, which changes the shared name; each of the others then
+/// decides whether to take it. The person's own name is kept in the
+/// personal layer (see [`crate::personal::Personal::name`]), the shared
+/// one in the profile's file.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Naming {
+    /// The name it's shared under, if the person's is different.
+    pub shared: Option<String>,
+    /// The shared name as it was when the person last chose their own
+    /// (renaming it themselves, or keeping theirs over a suggestion): a
+    /// different shared name is a new suggestion, to ask them about.
+    pub kept: Option<String>,
+}
+
+impl Naming {
+    /// The shared name, if it's one the person hasn't been asked about
+    /// yet: someone suggested it since they last chose their own.
+    pub fn suggested(&self) -> Option<&str> {
+        self.shared
+            .as_deref()
+            .filter(|s| self.kept.as_deref() != Some(*s))
+    }
 }
 
 impl Profile {
@@ -177,6 +208,7 @@ impl Profile {
             config: BTreeMap::new(),
             synced: Vec::new(),
             personal_config: PersonalConfig::default(),
+            naming: Naming::default(),
         }
     }
 
@@ -425,6 +457,7 @@ impl From<ProfileFile> for Profile {
             config: file.config,
             synced: file.synced,
             personal_config: PersonalConfig::default(),
+            naming: Naming::default(),
         };
         crate::synced::tidy(&mut profile.synced);
         profile.group_folders();

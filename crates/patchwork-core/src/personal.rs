@@ -128,6 +128,15 @@ pub struct Personal {
     /// The profile's optional folders the person has opted into.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub optional: Vec<OptIn>,
+    /// What the person calls the profile, if it isn't the name it's
+    /// shared under; see [`crate::profile::Naming`]. Older builds ignore
+    /// it, and show the shared name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The shared name as it was when the person last chose `name`, as
+    /// [`Naming::kept`](crate::profile::Naming::kept).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept_name: Option<String>,
 }
 
 /// A person's opting into one of a synced profile's optional folders (see
@@ -155,13 +164,19 @@ impl Personal {
             mods: Vec::new(),
             config: FileEdits::new(),
             optional: Vec::new(),
+            name: None,
+            kept_name: None,
         }
     }
 
     /// Whether there's nothing in the profile `id`'s layer: no mods or
-    /// settings of its own, no sets and no optional folders opted into.
+    /// settings of its own, no sets, no optional folders opted into and
+    /// no name of the person's own.
     pub fn is_empty(&self, id: Uuid) -> bool {
-        !self.has_own() && self.includes.iter().all(|i| i.set == id) && self.optional.is_empty()
+        !self.has_own()
+            && self.includes.iter().all(|i| i.set == id)
+            && self.optional.is_empty()
+            && self.name.is_none()
     }
 
     /// Whether it has mods or settings of its own, so it's included
@@ -297,6 +312,11 @@ impl Layer {
                 personal.optional.push(opt_in);
             }
         }
+        // theirs win where both named it
+        if personal.name.is_none() {
+            personal.name = ours.personal.name;
+            personal.kept_name = ours.personal.kept_name;
+        }
         // theirs win where both change a setting
         let mut config = ours.personal.config;
         overlay(&mut config, &personal.config);
@@ -369,6 +389,11 @@ pub fn clear_opt_ins(profile: &mut Profile) {
 /// edits of sets included personally go with them.
 pub fn without(loaded: &Profile) -> Profile {
     let mut shared = loaded.clone();
+    // under the name it's shared under, not the person's own
+    if let Some(name) = &loaded.naming.shared {
+        shared.name = name.clone();
+    }
+    shared.naming = Default::default();
     shared.mods.retain(|m| !loaded.is_personal(m));
     shared.includes.retain(|i| !i.personal);
     merge_config(&mut shared, &own_config(loaded));

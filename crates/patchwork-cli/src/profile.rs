@@ -32,8 +32,18 @@ pub(crate) enum ProfileCommand {
     /// Delete a profile, along with its lockfile and its deploy history. A
     /// deployed profile has to be undeployed first.
     Remove { profile: String },
-    /// Rename a profile; it stays for the same game.
-    Rename { profile: String, name: String },
+    /// Rename a profile; it stays for the same game. A synced one is only
+    /// renamed for you (and your linked computers) unless you suggest the
+    /// name to everyone it's shared with; each of them is asked whether to
+    /// take it. Renaming it to the name someone suggested takes it, and to
+    /// its own name keeps that.
+    Rename {
+        profile: String,
+        name: String,
+        /// Suggest the name to everyone the profile's shared with.
+        #[arg(long)]
+        suggest: bool,
+    },
     /// Copy a profile, mods and all, to a new name for the same game.
     Copy { profile: String, name: String },
     /// Export the profile to share it (see `profile formats`).
@@ -139,9 +149,13 @@ pub(crate) async fn run(
                 );
             }
         }
-        ProfileCommand::Rename { profile, name } => {
+        ProfileCommand::Rename {
+            profile,
+            name,
+            suggest,
+        } => {
             let found = pw.find_profile(&profile)?;
-            pw.rename_profile(&found, &name)?;
+            pw.rename_profile(&found, &name, suggest)?;
             println!("renamed {profile} to {}", pw.load_profile(&found)?.label());
         }
         ProfileCommand::Copy { profile, name } => {

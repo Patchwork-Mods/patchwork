@@ -130,6 +130,10 @@ pub enum IssueKind {
     /// The profile includes a shared set that isn't on this machine:
     /// removed, or the profile came from another one.
     MissingSet { set: String },
+    /// Someone the profile's synced with suggested calling it `name`,
+    /// which the person can take or not; see
+    /// [`Naming`](crate::profile::Naming).
+    NameSuggested { name: String },
     /// Someone the profile's synced with changed one of its linked folders
     /// (`folder`, by id, named `name`), so it's the profile's own folder
     /// for now, while the set it came from is as it was in the other

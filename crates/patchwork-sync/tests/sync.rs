@@ -1038,3 +1038,163 @@ async fn machines_that_leave_stop_being_listed() {
     b_node.shutdown().await.unwrap();
     c_node.shutdown().await.unwrap();
 }
+
+/// The name someone suggested for `profile` on `pw`, if it's asking.
+fn suggested(pw: &Patchwork, profile: &ProfileRef) -> Option<String> {
+    pw.issues(profile)
+        .unwrap()
+        .into_iter()
+        .find_map(|i| match i.kind {
+            IssueKind::NameSuggested { name } => Some(name),
+            _ => None,
+        })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn renames_are_your_own_unless_suggested() {
+    let tmp = tempfile::tempdir().unwrap();
+    let a = patchwork(&tmp.path().join("a"));
+    let profile = a.create_profile("my-game", "default").unwrap();
+    let a_node = node(&a).await;
+    let ticket = a_node
+        .share(&a, &profile, true, Addresses::Included)
+        .await
+        .unwrap();
+    let b = patchwork(&tmp.path().join("b"));
+    let b_node = node(&b).await;
+    b_node.join(&b, &ticket, TIMEOUT).await.unwrap();
+    let name = |pw: &Patchwork| pw.load_profile(&profile).map(|p| p.name).ok();
+
+    let steps = async {
+        // b's own name stays b's, and a change on b still goes to a
+        b.rename_profile(&profile, "mine", false).unwrap();
+        b.set_hidden_tags(&profile, &["library".to_owned()])
+            .unwrap();
+        until(|| {
+            a.load_profile(&profile)
+                .is_ok_and(|p| p.hidden_tags == ["library"])
+        })
+        .await;
+        assert_eq!(name(&a).as_deref(), Some("default"));
+        assert_eq!(suggested(&a, &profile), None);
+        assert_eq!(name(&b).as_deref(), Some("mine"));
+
+        // suggested, it's asked about on a, and stays as it was until a
+        // takes it
+        b.rename_profile(&profile, "ours", true).unwrap();
+        until(|| suggested(&a, &profile).as_deref() == Some("ours")).await;
+        assert_eq!(name(&a).as_deref(), Some("default"));
+        a.take_shared_name(&profile).unwrap();
+        assert_eq!(name(&a).as_deref(), Some("ours"));
+        assert_eq!(suggested(&a, &profile), None);
+
+        // and one a keeps its own name over isn't asked about again
+        b.rename_profile(&profile, "theirs", true).unwrap();
+        until(|| suggested(&a, &profile).as_deref() == Some("theirs")).await;
+        a.keep_own_name(&profile).unwrap();
+        assert_eq!(suggested(&a, &profile), None);
+        assert_eq!(name(&a).as_deref(), Some("ours"));
+        a.set_hidden_tags(&profile, &[]).unwrap();
+        until(|| {
+            b.load_profile(&profile)
+                .is_ok_and(|p| p.hidden_tags.is_empty())
+        })
+        .await;
+        assert_eq!(name(&b).as_deref(), Some("theirs"));
+        assert_eq!(suggested(&a, &profile), None);
+
+        // a copy is a's own
+        let copy = a.duplicate_profile(&profile, "copy").unwrap();
+        assert!(a_node.synced_profile(&copy).unwrap().is_none());
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert!(b.load_profile(&copy).is_err());
+
+        // deleted on a, it stays on b, which a stops syncing with
+        a.remove_profile(&profile).unwrap();
+        until(|| a_node.synced_profile(&profile).unwrap().is_none()).await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(name(&b).as_deref(), Some("theirs"));
+    };
+    both_running((&a_node, &a), (&b_node, &b), steps).await;
+
+    a_node.shutdown().await.unwrap();
+    b_node.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_name_taken_there_doesnt_stop_it_syncing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let a = patchwork(&tmp.path().join("a"));
+    let profile = a.create_profile("my-game", "taken").unwrap();
+    let a_node = node(&a).await;
+    let ticket = a_node
+        .share(&a, &profile, true, Addresses::Included)
+        .await
+        .unwrap();
+    // b has one of its own by that name, and by the one a suggests later
+    let b = patchwork(&tmp.path().join("b"));
+    b.create_profile("my-game", "taken").unwrap();
+    b.create_profile("my-game", "later").unwrap();
+    let b_node = node(&b).await;
+    b_node.join(&b, &ticket, TIMEOUT).await.unwrap();
+    let on_b = b.load_profile(&profile).unwrap();
+    assert_eq!(on_b.name, "taken 2");
+    assert_eq!(suggested(&b, &profile), None);
+
+    a.rename_profile(&profile, "later", true).unwrap();
+    a.set_hidden_tags(&profile, &["library".to_owned()])
+        .unwrap();
+    let (a_out, b_out) = tokio::join!(
+        a_node.sync_once(&a, Duration::from_secs(5)),
+        b_node.sync_once(&b, Duration::from_secs(5)),
+    );
+    a_out.unwrap();
+    b_out.unwrap();
+    let on_b = b.load_profile(&profile).unwrap();
+    assert_eq!(on_b.name, "taken 2");
+    assert_eq!(on_b.hidden_tags, ["library"]);
+    assert_eq!(suggested(&b, &profile).as_deref(), Some("later"));
+    // taking it says it's taken, rather than having two
+    assert!(b.take_shared_name(&profile).is_err());
+
+    a_node.shutdown().await.unwrap();
+    b_node.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn your_name_for_it_follows_you_to_your_other_computers() {
+    let tmp = tempfile::tempdir().unwrap();
+    let a = patchwork(&tmp.path().join("a"));
+    let profile = a.create_profile("my-game", "default").unwrap();
+    let a_node = node(&a).await;
+    // shared with a friend, so it's synced, then a links another computer
+    let friend = patchwork(&tmp.path().join("friend"));
+    let friend_node = node(&friend).await;
+    let ticket = a_node
+        .share(&a, &profile, true, Addresses::Included)
+        .await
+        .unwrap();
+    friend_node.join(&friend, &ticket, TIMEOUT).await.unwrap();
+    let b = patchwork(&tmp.path().join("b"));
+    let b_node = node(&b).await;
+    let ticket = a_node.link_devices(&a).await.unwrap();
+    b_node.join(&b, &ticket, TIMEOUT).await.unwrap();
+
+    let name = |pw: &Patchwork| pw.load_profile(&profile).map(|p| p.name).ok();
+    let steps = async {
+        until(|| name(&b).is_some()).await;
+        a.rename_profile(&profile, "mine", false).unwrap();
+        until(|| name(&b).as_deref() == Some("mine")).await;
+        assert_eq!(suggested(&b, &profile), None);
+    };
+    both_running((&a_node, &a), (&b_node, &b), steps).await;
+    friend_node
+        .sync_once(&friend, Duration::from_secs(2))
+        .await
+        .ok();
+    assert_eq!(name(&friend).as_deref(), Some("default"));
+
+    a_node.shutdown().await.unwrap();
+    b_node.shutdown().await.unwrap();
+    friend_node.shutdown().await.unwrap();
+}

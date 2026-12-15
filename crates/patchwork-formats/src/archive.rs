@@ -85,6 +85,7 @@ impl ProfileFormat for Archive {
             // only a synced profile syncs settings, and an import isn't
             synced: Vec::new(),
             personal_config: Default::default(),
+            naming: Default::default(),
         };
         // the oldest schema that has everything in it, so older builds can
         // import it

@@ -1389,10 +1389,12 @@ async fn instance_contents(
     .map_err(msg)
 }
 
+/// Renames a profile; a synced one only for the user, unless they
+/// `suggest` the name to everyone it's shared with.
 #[tauri::command]
-fn rename_profile(app: State<'_, App>, id: String, name: String) -> CmdResult<()> {
+fn rename_profile(app: State<'_, App>, id: String, name: String, suggest: bool) -> CmdResult<()> {
     app.pw
-        .rename_profile(&profile_ref(&id)?, &name)
+        .rename_profile(&profile_ref(&id)?, &name, suggest)
         .map_err(msg)
 }
 

@@ -32,7 +32,7 @@ import { freeName, nameProblem, openNewProfile, profileStarter } from "./profile
 import { renderNotices } from "./requirements.js";
 import { gameArt } from "./games.js";
 import { leaveOverview, overviewShown, renderOverview, showOverview } from "./overview.js";
-import { t } from "./i18n.js";
+import { andList, t } from "./i18n.js";
 
 /** Reloads everything, staying on whichever screen and profile is open. */
 export async function refresh() {
@@ -425,7 +425,15 @@ $("#profiles").addEventListener("scroll", closeProfileMenu);
 $("#delete-profile").addEventListener("click", async () => {
   closeProfileMenu();
   const profile = menuProfile;
-  if (!(await confirmDelete(profile))) return;
+  const answer = await confirmDelete(profile);
+  if (answer === "leave") {
+    await run("sync_leave", { id: profile.id });
+    status(t("share-left", { profile: profile.label }));
+    state.overview = await run("overview");
+    renderSidebar();
+    return;
+  }
+  if (answer !== "delete") return;
   await run("remove_profile", { id: profile.id });
   state.overview = await run("overview");
   status(t("profile-deleted", { profile: profile.label }));
@@ -446,20 +454,60 @@ $("#delete-profile").addEventListener("click", async () => {
 $("#rename-profile").addEventListener("click", () => {
   closeProfileMenu();
   const profile = menuProfile;
-  askName(t("profile-rename-title", { profile: profile.label }), t("profile-rename-submit"), profile.name, async (name) => {
-    await invoke("rename_profile", { id: profile.id, name });
-    state.overview = await run("overview");
-    // as core tidied it up
-    const renamed = state.overview.profiles.find((p) => p.id === profile.id) ?? { name, label: profile.label };
-    if (state.profile?.id === profile.id) {
-      state.profile.name = renamed.name;
-      state.profile.label = renamed.label;
-      $("#profile-title").textContent = renamed.name;
-    }
-    renderSidebar();
-    status(t("profile-renamed", { profile: profile.label, name: renamed.name }));
-  });
+  // a synced profile's renamed only for the user, unless they suggest
+  // the name to the people it's shared with (see core's `Naming`)
+  const note = syncReach(profile).then((reach) => ({
+    text: reachNote(reach, {
+      follow: "profile-rename-follow",
+      shared: "profile-rename-own",
+      linked: "profile-rename-linked",
+    }),
+    suggest:
+      reach && !reach.follow && (reach.people || !reach.linked)
+        ? reach.names
+          ? t("profile-rename-suggest-named", { people: reach.names, count: reach.people })
+          : t("profile-rename-suggest")
+        : null,
+  }));
+  askName(
+    t("profile-rename-title", { profile: profile.label }),
+    t("profile-rename-submit"),
+    profile.name,
+    note,
+    async (name, { suggest }) => {
+      await invoke("rename_profile", { id: profile.id, name, suggest });
+      const renamed = await showRenamed(profile.id);
+      const message = suggest ? "profile-renamed-suggested" : "profile-renamed";
+      status(t(message, { profile: profile.label, name: renamed?.name ?? name }));
+    },
+  );
 });
+
+/**
+ * Shows profile `id` under its name now, wherever it's shown, resolving to
+ * it as the overview has it.
+ */
+async function showRenamed(id) {
+  state.overview = await run("overview");
+  const renamed = state.overview.profiles.find((p) => p.id === id);
+  if (renamed && state.profile?.id === id) {
+    state.profile.name = renamed.name;
+    state.profile.label = renamed.label;
+    $("#profile-title").textContent = renamed.name;
+  }
+  renderSidebar();
+  return renamed;
+}
+
+// An issue's Rename it to the name someone suggested (see core's
+// `Naming`): the sidebar and title show the new name.
+windowFixes.useSharedName = async (fix, id) => {
+  status(fix.doing);
+  await invokeResolving("apply_fix", { id, fix });
+  await showRenamed(id);
+  status(t("issue-fixed"));
+  return true;
+};
 
 $("#duplicate-profile").addEventListener("click", () => {
   closeProfileMenu();
@@ -469,7 +517,18 @@ $("#duplicate-profile").addEventListener("click", () => {
     t("profile-copy-name", { profile: profile.name }),
     (n) => t("profile-copy-name-n", { profile: profile.name, n }),
   );
-  askName(t("profile-duplicate-title", { profile: profile.label }), t("profile-duplicate-submit"), copyName, async (name) => {
+  const note = syncReach(profile).then((reach) => ({
+    text: reachNote(
+      reach,
+      {
+        follow: "profile-duplicate-follow",
+        shared: "profile-duplicate-shared",
+        linked: "profile-duplicate-linked",
+      },
+      { profile: profile.label },
+    ),
+  }));
+  askName(t("profile-duplicate-title", { profile: profile.label }), t("profile-duplicate-submit"), copyName, note, async (name) => {
     const id = await invoke("duplicate_profile", { id: profile.id, name });
     state.overview = await run("overview");
     await go(() => switchProfile(id));
@@ -482,16 +541,75 @@ const nameForm = $("#profile-name-form");
 let nameAction = null;
 
 /**
- * Asks for a profile name, starting from `value`, and runs `action` with it.
- * If that fails, the dialog stays open with the error so the name can be
- * fixed.
+ * Who else a synced profile reaches from here, for the dialogs to say what
+ * a change to it does for them: `null` if it isn't synced. `people` is how
+ * many people it's shared with that this computer knows of, `names` them
+ * if they've all said what to call them, and `linked` is whether the
+ * user's other computers have it too.
  */
-function askName(title, submit, value, action) {
+async function syncReach(profile) {
+  if (!profile.sync) return null;
+  const follow = profile.sync === "follow";
+  const [people, linked] = await Promise.all([
+    follow ? [] : invoke("sync_people", { id: profile.id }).catch(() => []),
+    invoke("sync_linked").catch(() => false),
+  ]);
+  const names = people.map((p) => p.name).filter(Boolean);
+  return {
+    follow,
+    people: people.length,
+    names: names.length && names.length === people.length ? andList(names) : null,
+    linked,
+  };
+}
+
+/**
+ * What `reach` (from syncReach()) means for a change, as sentences from
+ * `ids`: `follow` for a profile this computer only follows, else `named`
+ * (when the people are named, if given) or `shared` for the people it's
+ * shared with, and `linked` for the user's other computers. When it's on
+ * them and no people are known, they're all it's synced with; with
+ * neither, it's shared with people not heard from yet. `args` go to each.
+ */
+function reachNote(reach, ids, args = {}) {
+  if (!reach) return "";
+  if (reach.follow) return t(ids.follow, args);
+  const said = [];
+  if (reach.people && reach.names && ids.named) {
+    said.push(t(ids.named, { ...args, people: reach.names, count: reach.people }));
+  } else if (reach.people || !reach.linked) {
+    said.push(t(ids.shared, args));
+  }
+  if (reach.linked) said.push(t(ids.linked, args));
+  return said.join(" ");
+}
+
+/**
+ * Asks for a profile name, starting from `value`, and runs `action` with it
+ * and `{ suggest }`, whether the suggest box is ticked. `note` is a promise
+ * of `{ text, suggest }`: the text goes under the name, for what the change
+ * does beyond this computer, and `suggest` labels a box to tick (left out:
+ * there's none). If `action` fails, the dialog stays open with the error so
+ * the name can be fixed.
+ */
+function askName(title, submit, value, note, action) {
   nameForm.reset();
   nameAction = action;
   $("#profile-name-title").textContent = title;
   $("#profile-name-submit").textContent = submit;
   $("#profile-name-error").hidden = true;
+  const noteEl = $("#profile-name-note");
+  noteEl.hidden = true;
+  noteEl.textContent = "";
+  $("#profile-name-suggest").hidden = true;
+  // filled in when it's known, unless the dialog's been opened again since
+  Promise.resolve(note).then(({ text, suggest } = {}) => {
+    if (nameAction !== action) return;
+    noteEl.textContent = text ?? "";
+    noteEl.hidden = !text;
+    $("#profile-name-suggest-label").textContent = suggest ?? "";
+    $("#profile-name-suggest").hidden = !suggest;
+  });
   nameForm.elements.name.value = value;
   $("#profile-name-dialog").showModal();
   nameForm.elements.name.select();
@@ -509,7 +627,8 @@ nameForm.addEventListener("submit", async (e) => {
     const name = nameForm.elements.name.value;
     const problem = nameProblem(name);
     if (problem) throw new Error(problem);
-    await nameAction(name.trim());
+    const suggest = !$("#profile-name-suggest").hidden && nameForm.elements.suggest.checked;
+    await nameAction(name.trim(), { suggest });
   } catch (err) {
     $("#profile-name-error").textContent = errorText(err);
     $("#profile-name-error").hidden = false;
@@ -610,13 +729,31 @@ exportForm.addEventListener("submit", async (e) => {
 
 $("#export-copy").addEventListener("click", () => copyText(exportForm.elements.text));
 
-/** Asks before deleting a profile; resolves to whether to go ahead. */
+/**
+ * Asks before deleting a profile; resolves to `"delete"` to go ahead,
+ * `"leave"` to stop syncing it instead, or anything else to leave it be.
+ */
 async function confirmDelete(profile) {
   const dialog = $("#delete-profile-dialog");
   $("#delete-profile-summary").textContent = t("delete-profile-summary", {
     profile: profile.label,
     count: profile.mods,
   });
+  // a synced one goes on for the others: say so, and offer to only stop
+  // syncing it here (sync.rs's `leave`), which deleting it does too
+  const reach = await syncReach(profile);
+  const syncNote = $("#delete-profile-sync");
+  syncNote.hidden = !reach;
+  $("#delete-profile-leave").hidden = !reach;
+  if (reach) {
+    const said = reachNote(reach, {
+      follow: "delete-profile-follow",
+      named: "delete-profile-shared-named",
+      shared: "delete-profile-shared",
+      linked: "delete-profile-linked",
+    });
+    syncNote.textContent = `${said} ${t("delete-profile-leave-note")}`;
+  }
   // its instance goes too, with whatever the game keeps there
   const instance = await invoke("instance_contents", { id: profile.id }).catch((e) => {
     console.warn(e);
@@ -631,7 +768,7 @@ async function confirmDelete(profile) {
   dialog.returnValue = "";
   dialog.showModal();
   return new Promise((resolve) =>
-    dialog.addEventListener("close", () => resolve(dialog.returnValue === "delete"), {
+    dialog.addEventListener("close", () => resolve(dialog.returnValue), {
       once: true,
     }),
   );

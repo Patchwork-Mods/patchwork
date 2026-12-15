@@ -42,7 +42,7 @@ use crate::options::{ModOptions, ModTransform};
 use crate::order::{self, ModFacts, Position, SortField, SortKey};
 use crate::paths::Paths;
 use crate::profile::{
-    Folder, MAX_NAME, Profile, ProfileMod, ProfileRef, no_such_mod, profile_name, profile_name_from,
+    Folder, Profile, ProfileMod, ProfileRef, no_such_mod, profile_name, profile_name_from,
 };
 use crate::provided::Provided;
 use crate::registry::Registry;
@@ -2961,6 +2961,26 @@ impl Patchwork {
                 }),
             });
         }
+        if let Some(name) = loaded.naming.suggested() {
+            issues.push(Issue {
+                severity: Severity::Notice,
+                mods: Vec::new(),
+                message: crate::tr!(
+                    "issue-name-suggested",
+                    profile = loaded.name.as_str(),
+                    name = name
+                ),
+                kind: IssueKind::NameSuggested {
+                    name: name.to_owned(),
+                },
+                fix: Some(Fix::UseSharedName {
+                    name: name.to_owned(),
+                }),
+                other_fixes: vec![Fix::KeepOwnName {
+                    name: loaded.name.clone(),
+                }],
+            });
+        }
         issues.extend(self.changed_folder_issues(profile, &loaded)?);
         issues.extend(self.keep_issues(profile)?);
         issues.extend(self.inbox_issues(profile)?);
@@ -5347,15 +5367,7 @@ fn import_clash(
             .iter()
             .any(|(_, p)| p.is_named(&existing.game, name))
     };
-    let free = (2..)
-        .map(|n| {
-            let suffix = format!(" {n}");
-            let room = MAX_NAME - suffix.chars().count();
-            let base: String = existing.name.chars().take(room).collect();
-            format!("{}{suffix}", base.trim_end())
-        })
-        .find(|name| !taken(name))
-        .expect("there's always a free name");
+    let free = profiles::numbered_name(&existing.name, taken);
     Error::blocked_by(
         message,
         crate::fix::Blocker::with_fixes(

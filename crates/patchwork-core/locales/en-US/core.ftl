@@ -95,6 +95,10 @@ fix-revert-doing = Reverting…
 fix-rollback-doing = Rolling back…
 fix-forget-set = Stop including it
 fix-forget-set-doing = Removing the missing set…
+fix-use-shared-name = Rename it to { $name }
+fix-use-shared-name-doing = Renaming it to { $name }…
+fix-keep-own-name = Keep calling it { $name }
+fix-keep-own-name-doing = Keeping the name { $name }…
 fix-keep-in-background = Turn on background updates
 fix-keep-in-background-doing = Turning on background updates…
 fix-accept-requirement = It works with { $version }
@@ -230,6 +234,10 @@ folder-changed-removed = removed { $names }
 folder-changed-changed = changed { $names }
 folder-changed-moved = moved its mods around
 
+# $profile is what the user calls the profile, $name what someone it's
+# synced with suggested calling it instead.
+issue-name-suggested = Someone you sync { $profile } with suggests calling it { $name }
+rename-followed = { $profile } is only followed here, so you can only rename it for yourself
 issue-missing-set = { $profile } includes a shared set that isn't on this computer ({ $set })
 
 ## A mod that needs a version of another the profile doesn't have

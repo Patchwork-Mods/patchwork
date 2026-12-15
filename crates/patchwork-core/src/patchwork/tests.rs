@@ -1631,30 +1631,30 @@ fn renaming_a_profile_keeps_its_id_and_checks_the_name() {
     let profile = pw.create_profile("my-game", "default").unwrap();
     pw.create_profile("my-game", "taken").unwrap();
 
-    pw.rename_profile(&profile, "renamed").unwrap();
+    pw.rename_profile(&profile, "renamed", false).unwrap();
     assert_eq!(pw.find_profile("my-game/renamed").unwrap(), profile);
     assert!(pw.find_profile("my-game/default").is_err());
     // renaming to its own name does nothing
-    pw.rename_profile(&profile, "renamed").unwrap();
+    pw.rename_profile(&profile, "renamed", false).unwrap();
 
-    let taken = pw.rename_profile(&profile, "taken").unwrap_err();
+    let taken = pw.rename_profile(&profile, "taken", false).unwrap_err();
     assert!(taken.to_string().contains("already exists"), "{taken}");
     // names differing only in case would be too easy to mix up
-    let taken = pw.rename_profile(&profile, "Taken").unwrap_err();
+    let taken = pw.rename_profile(&profile, "Taken", false).unwrap_err();
     assert!(
         taken.to_string().contains("my-game/taken already exists"),
         "{taken}"
     );
     assert!(pw.create_profile("my-game", "TAKEN").is_err());
     // but a profile can change its own name's case
-    pw.rename_profile(&profile, "Renamed").unwrap();
+    pw.rename_profile(&profile, "Renamed", false).unwrap();
 
     // names are tidied up, and can have spaces but not `/`
-    pw.rename_profile(&profile, "  My   Mods ").unwrap();
+    pw.rename_profile(&profile, "  My   Mods ", false).unwrap();
     assert_eq!(pw.load_profile(&profile).unwrap().name, "My Mods");
     assert_eq!(pw.find_profile("my-game/My Mods").unwrap(), profile);
-    assert!(pw.rename_profile(&profile, "a/b").is_err());
-    assert!(pw.rename_profile(&profile, "   ").is_err());
+    assert!(pw.rename_profile(&profile, "a/b", false).is_err());
+    assert!(pw.rename_profile(&profile, "   ", false).is_err());
 }
 
 /// Local files, like the real `local` source.
@@ -8786,11 +8786,11 @@ fn importing_over_a_profile_offers_to_update_it_or_use_a_free_name() {
     );
     assert_eq!(fixes(&profiles[0].1)[0].label(), "Update Pack");
     // a name as long as can be makes room for the number
-    let long = Profile::new("my-game", &"x".repeat(MAX_NAME));
+    let long = Profile::new("my-game", &"x".repeat(crate::profile::MAX_NAME));
     let Fix::ImportAs { name } = &fixes(&long)[1] else {
         panic!("no new name offered");
     };
-    assert_eq!(name.chars().count(), MAX_NAME);
+    assert_eq!(name.chars().count(), crate::profile::MAX_NAME);
     assert!(name.ends_with(" 2"));
     profile_name(name).unwrap();
 }

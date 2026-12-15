@@ -354,6 +354,7 @@ pub fn from_entries(entries: &Entries) -> Result<Synced> {
         config,
         synced,
         personal_config: Default::default(),
+        naming: Default::default(),
     };
     synced::tidy(&mut profile.synced);
     // two machines' moves can leave a folder's mods apart

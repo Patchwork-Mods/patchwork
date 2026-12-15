@@ -207,6 +207,8 @@ pub async fn apply_fix(
                 .map_err(|_| format!("`{profile}` isn't a profile's id"))?;
             app.pw.set_folder_optional(&profile, &folder, false)?
         }
+        Fix::UseSharedName { .. } => app.pw.take_shared_name(&profile()?)?,
+        Fix::KeepOwnName { .. } => app.pw.keep_own_name(&profile()?)?,
         Fix::ForgetSet { set } => app.pw.unlink_set(&profile()?, parse_set(&set)?, false)?,
         Fix::AcceptRequirement {
             key,

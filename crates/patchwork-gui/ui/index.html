@@ -1079,6 +1079,10 @@
 					<span data-l10n-id="field-name">Name</span>
 					<input name="name" required maxlength="64" autocomplete="off">
 				</label>
+				<!-- for a synced profile: who else a rename or copy reaches, and
+				     renaming it, whether to suggest the name to the others -->
+				<p id="profile-name-note" class="muted" hidden></p>
+				<label id="profile-name-suggest" class="row" hidden><input type="checkbox" name="suggest"> <span id="profile-name-suggest-label"></span></label>
 				<p id="profile-name-error" class="error" hidden></p>
 				<div class="row end">
 					<button type="button" value="cancel" formnovalidate data-l10n-id="cancel">Cancel</button>
@@ -1358,7 +1362,10 @@
 					<span id="delete-profile-instance-text"></span>
 					<button type="button" id="delete-profile-open" data-l10n-id="delete-profile-open" class="link">Open folder</button>
 				</p>
+				<!-- for a synced profile: what the others keep; see confirmDelete() -->
+				<p id="delete-profile-sync" class="muted" hidden></p>
 				<div class="row end">
+					<button value="leave" id="delete-profile-leave" data-l10n-id="delete-profile-leave" hidden>Stop syncing instead</button>
 					<button value="cancel" data-l10n-id="cancel">Cancel</button>
 					<button value="delete" class="danger" data-l10n-id="delete-profile-delete">Delete</button>
 				</div>

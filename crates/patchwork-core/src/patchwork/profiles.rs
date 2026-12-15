@@ -16,7 +16,7 @@ use crate::fsutil;
 use crate::lock::Lockfile;
 use crate::personal::{self, Personal};
 use crate::profile::{
-    Include, PROFILE_SCHEMA, Profile, ProfileRef, SCHEMA_WITHOUT_INCLUDES, profile_name,
+    Include, Naming, PROFILE_SCHEMA, Profile, ProfileRef, SCHEMA_WITHOUT_INCLUDES, profile_name,
 };
 use crate::set;
 use crate::{Error, Result, tr};
@@ -112,15 +112,66 @@ impl Patchwork {
     }
 
     /// Renames a profile within its game. Everything else refers to it by
-    /// id, so nothing else has to change.
-    pub fn rename_profile(&self, profile: &ProfileRef, name: &str) -> Result<()> {
+    /// id, so nothing else has to change. A synced profile is only renamed
+    /// for the person (here and on their linked computers: see [`Naming`])
+    /// unless they `suggest` the name to everyone it's shared with, which
+    /// makes it the name it's shared under, for each of them to take or
+    /// not (see [`Patchwork::take_shared_name`]). Followers can't suggest
+    /// one.
+    pub fn rename_profile(&self, profile: &ProfileRef, name: &str, suggest: bool) -> Result<()> {
         let name = profile_name(name)?;
         let mut loaded = self.load_profile(profile)?;
-        if loaded.name == name {
+        if suggest && self.is_followed(profile)? {
+            return Err(Error::invalid(tr!(
+                "rename-followed",
+                profile = loaded.label()
+            )));
+        }
+        let shared = loaded.naming.shared.clone().unwrap_or(loaded.name.clone());
+        let nothing = loaded.name == name
+            && match suggest {
+                true => shared == name,
+                // renaming it to its own name settles a suggestion
+                false => loaded.naming.suggested().is_none(),
+            };
+        if nothing {
             return Ok(());
         }
         loaded.name = name;
+        loaded.naming = match suggest || !self.is_synced(profile) || shared == loaded.name {
+            true => Naming::default(),
+            // what everyone else calls it stays as it is, and doesn't ask
+            false => Naming {
+                kept: Some(shared.clone()),
+                shared: Some(shared),
+            },
+        };
         self.check_new_name(&loaded)?;
+        self.save_profile(profile, &loaded)
+    }
+
+    /// Takes the name a synced profile is shared under, which someone
+    /// suggested (see [`Naming::suggested`]), in place of the person's own.
+    pub fn take_shared_name(&self, profile: &ProfileRef) -> Result<()> {
+        let mut loaded = self.load_profile(profile)?;
+        let Some(shared) = loaded.naming.shared.take() else {
+            return Ok(());
+        };
+        loaded.name = shared;
+        loaded.naming = Naming::default();
+        self.check_new_name(&loaded)?;
+        self.save_profile(profile, &loaded)
+    }
+
+    /// Keeps the person's own name for a synced profile over the one
+    /// someone suggested (see [`Naming::suggested`]), so they aren't asked
+    /// about it again.
+    pub fn keep_own_name(&self, profile: &ProfileRef) -> Result<()> {
+        let mut loaded = self.load_profile(profile)?;
+        if loaded.naming.suggested().is_none() {
+            return Ok(());
+        }
+        loaded.naming.kept = loaded.naming.shared.clone();
         self.save_profile(profile, &loaded)
     }
 
@@ -133,6 +184,7 @@ impl Patchwork {
         super::personal::fold_personal(&mut copy, profile.uuid);
         copy.id = Uuid::new_v4();
         copy.name = profile_name(name)?;
+        copy.naming = Naming::default();
         self.check_new_name(&copy)?;
         let copy_ref = copy.reference();
         let lock = self.load_lock(profile)?;
@@ -142,6 +194,22 @@ impl Patchwork {
         }
         self.copy_local_settings(profile, &copy_ref)?;
         Ok(copy_ref)
+    }
+
+    /// `profile`'s name if no other profile for its game has it, else the
+    /// first free one numbered after it ("Name 2"), for one that arrives
+    /// under a name that's taken here.
+    pub(super) fn free_name(&self, profile: &Profile) -> Result<String> {
+        let profiles = self.profiles()?;
+        let taken = |name: &str| {
+            profiles
+                .iter()
+                .any(|(r, p)| r.uuid != profile.id && p.is_named(&profile.game, name))
+        };
+        Ok(match taken(&profile.name) {
+            true => numbered_name(&profile.name, taken),
+            false => profile.name.clone(),
+        })
     }
 
     /// Fails if another profile for `profile`'s game already has its name,
@@ -364,6 +432,14 @@ impl Patchwork {
         let personal = self.load_personal(profile)?;
         if let Some(personal) = &personal {
             loaded.includes.extend(personal.includes(profile.uuid));
+            // what the person calls it, over the name it's shared under
+            if let Some(name) = personal.name.as_ref().filter(|n| **n != loaded.name) {
+                let shared = std::mem::replace(&mut loaded.name, name.clone());
+                loaded.naming = Naming {
+                    shared: Some(shared),
+                    kept: personal.kept_name.clone(),
+                };
+            }
         }
         // the optional folders' mods are on as the person's opted in
         personal::apply_opt_ins(
@@ -416,6 +492,11 @@ impl Patchwork {
             None => value,
         };
         let (mut stored, changed) = set::collapse(value);
+        // the file has the name it's shared under; the person's own goes
+        // in the personal layer (see `Naming`)
+        if let Some(shared) = &value.naming.shared {
+            stored.name = shared.clone();
+        }
         let optional = personal::opt_ins(value);
         personal::clear_opt_ins(&mut stored);
         // the personal layer's, and sets included personally, are kept with it
@@ -458,6 +539,10 @@ impl Patchwork {
         }
         saved.set_includes(profile.uuid, personal.clone());
         saved.optional = optional;
+        (saved.name, saved.kept_name) = match value.name != stored.name {
+            true => (Some(value.name.clone()), value.naming.kept.clone()),
+            false => (None, None),
+        };
         // removed if there's nothing in it
         self.save_personal(profile, &saved)?;
         fsutil::write_toml(&self.profile_file(profile), &stored)?;
@@ -516,4 +601,18 @@ impl Patchwork {
     pub(super) fn deployed_file(&self, profile: &ProfileRef) -> PathBuf {
         self.profile_state_dir(profile).join("deployed.toml")
     }
+}
+
+/// The first of `name` numbered from 2 ("Name 2") that isn't `taken`,
+/// shortened to fit if need be.
+pub(super) fn numbered_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
+    (2..)
+        .map(|n| {
+            let suffix = format!(" {n}");
+            let room = crate::profile::MAX_NAME - suffix.chars().count();
+            let base: String = name.chars().take(room).collect();
+            format!("{}{suffix}", base.trim_end())
+        })
+        .find(|name| !taken(name))
+        .expect("there's always a free name")
 }

@@ -25,7 +25,7 @@ use crate::fix::Blocker;
 use crate::fsutil;
 use crate::hash::ContentHash;
 use crate::lock::{LOCK_SCHEMA, LockedGame, LockedMod, Lockfile, mod_key};
-use crate::personal;
+use crate::personal::{self, Personal};
 use crate::profile::{Include, Profile, ProfileMod, ProfileRef};
 use crate::set::{self, Set};
 use crate::source::ArtifactFormat;
@@ -134,11 +134,19 @@ impl Patchwork {
         Ok(entries)
     }
 
-    /// Stops keeping track of what's synced of `profile`.
+    /// Stops keeping track of what's synced of `profile`. Whatever
+    /// the person calls it is its name from then on.
     pub fn stop_sync(&self, profile: &ProfileRef) -> Result<()> {
         let path = self.sync_base_file(profile);
         if path.exists() {
             fs::remove_file(&path).at(&path)?;
+        }
+        if self.profile_file(profile).is_file() {
+            let mut loaded = self.load_profile(profile)?;
+            if loaded.naming.shared.is_some() {
+                loaded.naming = Default::default();
+                self.save_profile(profile, &loaded)?;
+            }
         }
         Ok(())
     }
@@ -288,7 +296,19 @@ impl Patchwork {
             // fails for a game that isn't defined here
             self.registry().game(&synced.profile.game)?;
         }
-        self.check_new_name(&synced.profile)?;
+        // A new name for it is only a suggestion: the person's own stays
+        // theirs (see `Naming`). One that's new here, under a name that's
+        // taken, is called something free.
+        let own_name = match exists {
+            true => {
+                let here = self.load_profile(&profile)?;
+                (here.name != synced.profile.name).then_some((here.name, here.naming.kept))
+            }
+            false => {
+                let free = self.free_name(&synced.profile)?;
+                (free != synced.profile.name).then(|| (free, Some(synced.profile.name.clone())))
+            }
+        };
         let lock = synced.lock.unwrap_or_else(|| Lockfile {
             schema: LOCK_SCHEMA,
             game: LockedGame {
@@ -311,6 +331,7 @@ impl Patchwork {
             };
             let (stored, gone) = relink(&here, synced.profile, sets, by_others);
             left = gone;
+            self.set_own_name(&profile, &stored.game, own_name)?;
             self.save_synced(&profile, &stored, &lock)?;
         }
         self.save_sync_base(&profile, entries, !writable)?;
@@ -330,6 +351,27 @@ impl Patchwork {
 
     /// Saves a profile that came from syncing, as it's stored (see
     /// [`relink`]), and its lockfile.
+    /// Keeps what the person calls `profile` (of `game`) in its personal
+    /// layer, with the shared name they last chose it over, or with `None`
+    /// that they call it by its shared name.
+    fn set_own_name(
+        &self,
+        profile: &ProfileRef,
+        game: &str,
+        own: Option<(String, Option<String>)>,
+    ) -> Result<()> {
+        let mut personal = self
+            .load_personal(profile)?
+            .unwrap_or_else(|| Personal::new(game));
+        let (name, kept) = own.map_or((None, None), |(name, kept)| (Some(name), kept));
+        if personal.name == name && personal.kept_name == kept {
+            return Ok(());
+        }
+        personal.name = name;
+        personal.kept_name = kept;
+        self.save_personal(profile, &personal)
+    }
+
     fn save_synced(&self, profile: &ProfileRef, stored: &Profile, lock: &Lockfile) -> Result<()> {
         fsutil::write_toml(&self.profile_file(profile), stored)?;
         fsutil::write_toml(&self.lock_file(profile), lock)?;

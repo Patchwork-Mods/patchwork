@@ -281,6 +281,14 @@ pub enum Fix {
     /// [`Patchwork::go_back`](crate::Patchwork::go_back). Frontends show
     /// the profile it's gone back to rather than trying again.
     GoBack { number: Option<u32>, sets: SetsThen },
+    /// Call the synced profile by the name `name` someone suggested for
+    /// it, in place of the person's own; see
+    /// [`Patchwork::take_shared_name`](crate::Patchwork::take_shared_name).
+    UseSharedName { name: String },
+    /// Keep calling the synced profile `name`, the person's own name for
+    /// it, over the one someone suggested; see
+    /// [`Patchwork::keep_own_name`](crate::Patchwork::keep_own_name).
+    KeepOwnName { name: String },
     /// Stop the profile including the set `set` (by id), which can't be
     /// found; see [`IssueKind::MissingSet`](crate::issue::IssueKind::MissingSet).
     ForgetSet { set: String },
@@ -393,6 +401,8 @@ impl Fix {
                 SetsThen::Keep => tr!("fix-go-back-keep"),
             },
             Fix::ForgetSet { .. } => tr!("fix-forget-set"),
+            Fix::UseSharedName { name } => tr!("fix-use-shared-name", name = name.as_str()),
+            Fix::KeepOwnName { name } => tr!("fix-keep-own-name", name = name.as_str()),
             Fix::KeepInBackground { .. } => tr!("fix-keep-in-background"),
             Fix::AcceptRequirement { found, .. } => {
                 tr!("fix-accept-requirement", version = found.as_str())
@@ -451,6 +461,10 @@ impl Fix {
             Fix::GoBack { number: None, .. } => tr!("fix-revert-doing"),
             Fix::GoBack { .. } => tr!("fix-rollback-doing"),
             Fix::ForgetSet { .. } => tr!("fix-forget-set-doing"),
+            Fix::UseSharedName { name } => {
+                tr!("fix-use-shared-name-doing", name = name.as_str())
+            }
+            Fix::KeepOwnName { name } => tr!("fix-keep-own-name-doing", name = name.as_str()),
             Fix::KeepInBackground { .. } => tr!("fix-keep-in-background-doing"),
             Fix::AcceptRequirement {
                 name, dependency, ..
@@ -567,6 +581,12 @@ impl Fix {
                 on(format!("rollback{number} --sets {}", sets.as_str()))
             }
             Fix::ForgetSet { set } => on(format!("set unlink {set}")),
+            // renaming it to either name settles it
+            Fix::UseSharedName { name } | Fix::KeepOwnName { name } => format!(
+                "patchwork profile rename {} {}",
+                profile.unwrap_or("<profile>"),
+                quoted(name)
+            ),
             Fix::AcceptRequirement {
                 key,
                 dependency_key,
