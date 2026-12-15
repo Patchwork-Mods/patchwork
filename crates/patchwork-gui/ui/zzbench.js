@@ -382,6 +382,31 @@ async function dragBench(mode) {
     };
   };
 
+  // `bundle`: selects the 2nd, 4th and 6th mods, drags the 2nd and holds
+  // still a few times (logging HOVER SHOT n) for a screenshot
+  if (variants.includes("bundle")) {
+    for (const el of [items()[1], items()[3], items()[5]]) {
+      const r = (el.querySelector(".row-head, .card-body") ?? el).getBoundingClientRect();
+      el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true, clientX: r.left + 5, clientY: r.top + 5 }));
+    }
+    await sleep(500);
+    log("HOVER SHOT 1 selected");
+    await sleep(2500);
+    pointer("pointerdown", handle, start);
+    await phase("pick", 400, along([start, [start[0] + (grid ? 40 : 0), start[1] + 30]], 2));
+    log("HOVER SHOT 2 gathering");
+    await sleep(2500);
+    const far = stops.at(-2) ?? stops.at(-1);
+    await phase("carry", 2000, along([at, far], 6));
+    log("HOVER SHOT 3 carried");
+    await sleep(2500);
+    pointer("pointerup", window, at);
+    await sleep(60);
+    log("HOVER SHOT 4 spreading");
+    await sleep(2500);
+    log("HOVER-DONE");
+    return;
+  }
   await phase("idle", 3000);
   let t = performance.now();
   pointer("pointerdown", handle, start);

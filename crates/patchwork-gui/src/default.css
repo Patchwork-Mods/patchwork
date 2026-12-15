@@ -3273,6 +3273,50 @@ body.dragging-mod .drag-handle {
   will-change: transform;
 }
 
+/* Several selected mods dragged as one (see `bundle` in reorder.js): the
+   one under the pointer is drawn as a pile, with how many by its corner,
+   and the rest leave their places, flying into it as they go. */
+#mods li.dragging.bundle {
+  box-shadow:
+    5px 5px 0 -1px var(--pw-surface),
+    5px 5px 0 0 var(--pw-border),
+    10px 10px 0 -2px var(--pw-surface),
+    10px 10px 0 -1px var(--pw-border),
+    var(--pw-shadow-lg);
+}
+
+#mods li.carried {
+  display: none !important;
+}
+
+#mods li.drag-ghost {
+  position: absolute;
+  z-index: 0;
+  margin: 0;
+  box-sizing: border-box;
+  pointer-events: none;
+  background: var(--pw-surface);
+  will-change: transform;
+}
+
+.drag-count {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 1000;
+  min-width: 22px;
+  padding: 2px 7px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: var(--pw-accent);
+  color: var(--pw-accent-text);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  pointer-events: none;
+  box-shadow: var(--pw-shadow-lg);
+}
+
 /* A folder of mods: a header (handle, arrow, name and counts, switch and
    menu), then its mods, laid out like the rest. With cards it takes a whole
    line of the grid; in the list it's a row whose mods are indented under it. */

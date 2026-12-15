@@ -33,6 +33,13 @@ const SCROLL_SPEED = 16;
  * `el` gets the class `mark` meanwhile, and with `gap: { list, before }`
  * a space opens in `list` before `before` (at its end for null) to show
  * where it'll land.
+ *
+ * `bundle(item)` gives what else is dragged with it, if anything (the rest
+ * of a selection): `names`, every one's `data-name` in order, this one's
+ * too, and `others`, the items for them on screen. Once it's moving, those
+ * fly into it and leave their places, and it's drawn as a pile; let go
+ * among the rest, they come out next to it and `drop(item, names)` saves
+ * them there. Let go somewhere `into` has, `into.drop` takes them all.
  */
 export function dragHandle(
   m,
@@ -40,6 +47,7 @@ export function dragHandle(
     save = saveMods,
     title = t("drag-title"),
     into = null,
+    bundle = null,
   } = {},
 ) {
   return h(
@@ -49,7 +57,7 @@ export function dragHandle(
       class: "drag-handle",
       title,
       "aria-label": t("drag-label", { mod: m.name }),
-      onpointerdown: (e) => startDrag(e, save, into),
+      onpointerdown: (e) => startDrag(e, save, into, bundle),
       onkeydown: (e) => moveByKey(e, save),
     },
     gripIcon(),
@@ -73,13 +81,18 @@ function gripIcon() {
   return svg;
 }
 
-const names = (list) => [...list.children].map((el) => el.dataset.name);
+const names = (list) => [...list.children].map((el) => el.dataset.name).filter((n) => n != null);
+
+/** How far the pointer has to move before a bundle gathers, so a click on a handle doesn't. */
+const BUNDLE_AFTER = 4;
+/** The most of a bundle's others drawn flying into it. */
+const MAX_GHOSTS = 8;
 
 // The card or row being dragged stays where it is in the page and is only
 // drawn wherever the pointer has it, so the gap it leaves shows where it'll
 // land. Hovering it over another mod moves it there in the page.
 
-function startDrag(e, save, into) {
+function startDrag(e, save, into, bundle) {
   if (e.button !== 0 || drag || saving) return;
   e.preventDefault();
   const handle = e.currentTarget;
@@ -99,6 +112,13 @@ function startDrag(e, save, into) {
     vertical: getComputedStyle(list).display !== "grid",
     x: e.clientX,
     y: e.clientY,
+    startX: e.clientX,
+    startY: e.clientY,
+    /** Gives what's dragged with it, until it's asked; then `bundle` is the answer. */
+    bundleOf: bundle,
+    bundle: null,
+    /** The bundle's count, drawn by its top right corner. */
+    badge: null,
     // where on the card or row it was picked up, so that stays under the pointer
     grabX: e.clientX - rect.left,
     grabY: e.clientY - rect.top,
@@ -129,13 +149,16 @@ function startDrag(e, save, into) {
  */
 function measure() {
   const [x, y] = origin(drag.list);
-  drag.slots = [...drag.list.children].map((el) => ({
-    el,
-    left: el.offsetLeft - x,
-    top: el.offsetTop - y,
-    right: el.offsetLeft - x + el.offsetWidth,
-    bottom: el.offsetTop - y + el.offsetHeight,
-  }));
+  drag.slots = [...drag.list.children]
+    // a bundle's others are hidden meanwhile, and its ghosts are on their way out
+    .filter((el) => el.offsetParent !== null && !el.classList.contains("drag-ghost"))
+    .map((el) => ({
+      el,
+      left: el.offsetLeft - x,
+      top: el.offsetTop - y,
+      right: el.offsetLeft - x + el.offsetWidth,
+      bottom: el.offsetTop - y + el.offsetHeight,
+    }));
   drag.home = drag.slots.find((s) => s.el === drag.item);
 }
 
@@ -162,6 +185,7 @@ function onMove(e) {
 
 /** Follows the pointer each frame, scrolling the tab when it's near an edge. */
 function frame() {
+  if (drag.bundleOf && Math.hypot(drag.x - drag.startX, drag.y - drag.startY) > BUNDLE_AFTER) collapse();
   const tab = drag.scroller;
   const edges = tab.getBoundingClientRect();
   const speed = (into) => Math.min(1, Math.max(0, 1 - into / SCROLL_EDGE)) * SCROLL_SPEED;
@@ -212,7 +236,115 @@ function frame() {
   drag.dx = vertical ? 0 : x - drag.grabX - drag.home.left;
   drag.dy = y - drag.grabY - drag.home.top;
   item.style.transform = `translate(${drag.dx}px, ${drag.dy}px)`;
+  if (drag.badge) {
+    const left = box.left + list.clientLeft + drag.home.left + drag.dx + item.offsetWidth;
+    const top = box.top + list.clientTop + drag.home.top + drag.dy;
+    drag.badge.style.transform = `translate(${left - drag.badgeWidth - 6}px, ${top + 6}px)`;
+  }
   drag.frame = requestAnimationFrame(frame);
+}
+
+/** The items under the Mods tab's list that slide when a bundle gathers or spreads. */
+const modItems = () => [...document.querySelectorAll("#mods li:not(.drag-ghost)")];
+
+/**
+ * Gathers what's dragged with the item into it: the others leave their
+ * places, which close up, and those in view fly to it as they go.
+ */
+function collapse() {
+  const b = drag.bundleOf(drag.item);
+  drag.bundleOf = null;
+  if (!b) return;
+  drag.bundle = b;
+  const { item, list, vertical } = drag;
+  const others = new Set(b.others);
+  // where it'll be drawn this frame
+  const at = item.getBoundingClientRect();
+  const to = { left: vertical ? at.left : drag.x - drag.grabX, top: drag.y - drag.grabY };
+  const view = drag.scroller.getBoundingClientRect();
+  const flying = b.others
+    .map((el) => [el, el.getBoundingClientRect()])
+    .filter(([, r]) => r.height > 0 && r.bottom > view.top && r.top < view.bottom)
+    .slice(0, MAX_GHOSTS);
+  flip(
+    // nor the folder it's in: it's drawn where the pointer is, wherever that goes
+    modItems().filter((el) => !el.contains(item) && !others.has(el)),
+    () => {
+      for (const el of b.others) {
+        slides.delete(el);
+        el.style.transform = "";
+        el.classList.add("carried");
+      }
+    },
+  );
+  measure();
+  for (const [el, from] of flying) {
+    const ghost = el.cloneNode(true);
+    delete ghost.dataset.name;
+    ghost.classList.remove("carried", "dragging");
+    ghost.classList.add("drag-ghost");
+    ghost.setAttribute("aria-hidden", "true");
+    ghost.inert = true;
+    Object.assign(ghost.style, {
+      left: `${item.offsetLeft}px`,
+      top: `${item.offsetTop}px`,
+      width: `${from.width}px`,
+      height: `${from.height}px`,
+      transform: "",
+    });
+    list.insertBefore(ghost, item);
+    const g = ghost.getBoundingClientRect();
+    ghost.style.left = `${item.offsetLeft + to.left - g.left}px`;
+    ghost.style.top = `${item.offsetTop + to.top - g.top}px`;
+    slide(ghost, from.left - to.left, from.top - to.top, () => ghost.remove());
+  }
+  item.classList.add("bundle");
+  drag.badge = h("span", { class: "drag-count", "aria-hidden": "true" }, String(b.names.length));
+  document.body.append(drag.badge);
+  drag.badgeWidth = drag.badge.offsetWidth;
+}
+
+/**
+ * Lets a bundle go where its item is: the others come out of it, next to
+ * it in their order, and everything they move aside slides.
+ */
+function spread(item, { names, others }) {
+  const from = item.getBoundingClientRect();
+  const byName = new Map(others.map((el) => [el.dataset.name, el]));
+  const i = names.indexOf(item.dataset.name);
+  const pick = (ns) => ns.map((n) => byName.get(n)).filter(Boolean);
+  flip(
+    modItems(),
+    () => {
+      item.before(...pick(names.slice(0, i)));
+      item.after(...pick(names.slice(i + 1)));
+      for (const el of others) el.classList.remove("carried");
+    },
+    (el) => (byName.get(el.dataset.name) === el ? from : el.getBoundingClientRect()),
+  );
+}
+
+/**
+ * Runs `change`, which rearranges `els` in the page, sliding each from
+ * where it was drawn (or `start(el)`) to where it is now. One inside
+ * another that's sliding too only slides the rest of the way itself.
+ */
+function flip(els, change, start = (el) => el.getBoundingClientRect()) {
+  const was = new Map(els.map((el) => [el, start(el)]));
+  change();
+  for (const el of els) el.style.transform = "";
+  const moved = new Map();
+  const inOrder = els
+    .filter((el) => el.isConnected)
+    .sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+  for (const el of inOrder) {
+    const now = el.getBoundingClientRect();
+    const w = was.get(el);
+    const d = [w.left - now.left, w.top - now.top];
+    moved.set(el, d);
+    const up = moved.get(el.parentElement?.closest("li"));
+    slide(el, d[0] - (up?.[0] ?? 0), d[1] - (up?.[1] ?? 0));
+  }
 }
 
 /**
@@ -224,7 +356,7 @@ function frame() {
  * capture that's dragging it.
  */
 function moveTo(item, over) {
-  const kids = [...item.parentElement.children];
+  const kids = [...item.parentElement.children].filter((el) => !el.classList.contains("drag-ghost"));
   const from = kids.indexOf(item);
   const to = kids.indexOf(over);
   const passed = to > from ? kids.slice(from + 1, to + 1) : kids.slice(to, from);
@@ -247,48 +379,60 @@ function moveTo(item, over) {
 const SLIDE_MS = 150;
 const easeOut = (t) => 1 - (1 - t) ** 3;
 
-/** The mods sliding into place, each from `x` and `y` away, since `start`. */
+/**
+ * The mods sliding into place, each from `x` and `y` away, since `start`,
+ * and what to do once it's there, if anything.
+ */
 const slides = new Map();
 let ticking = null;
 
-/** Slides `el` from `x` and `y` away to where it is. */
-function slide(el, x, y) {
+/** Slides `el` from `x` and `y` away to where it is, then runs `done`. */
+function slide(el, x, y, done = null) {
   if (!x && !y) {
     slides.delete(el);
     el.style.transform = "";
+    done?.();
     return;
   }
-  slides.set(el, { x, y, start: performance.now() });
+  slides.set(el, { x, y, start: performance.now(), done });
   el.style.transform = `translate(${x}px, ${y}px)`;
   ticking ??= requestAnimationFrame(tick);
 }
 
 function tick(now) {
   ticking = null;
-  for (const [el, { x, y, start }] of slides) {
+  for (const [el, { x, y, start, done }] of slides) {
     const t = Math.min(1, Math.max(0, (now - start) / SLIDE_MS));
     const left = 1 - easeOut(t);
     el.style.transform = left ? `translate(${x * left}px, ${y * left}px)` : "";
-    if (!left) slides.delete(el);
+    if (!left) {
+      slides.delete(el);
+      done?.();
+    }
   }
   if (slides.size) ticking = requestAnimationFrame(tick);
 }
 
 function endDrag() {
-  const { item, list, before, dx, dy, save, into, target } = drag;
+  const { item, list, before, dx, dy, save, into, target, bundle, badge } = drag;
   cancelAnimationFrame(drag.frame);
   drag = null;
   removeEventListener("pointermove", onMove);
   removeEventListener("pointerup", endDrag);
   removeEventListener("pointercancel", endDrag);
   document.body.classList.remove("dragging-mod");
+  badge?.remove();
   // glides into the gap it left
-  item.classList.remove("dragging");
+  item.classList.remove("dragging", "bundle");
   slide(item, dx ?? 0, dy ?? 0);
   if (target) {
     unmark(target);
     openGap(item, null);
-    dropped(into, item, target);
+    // the others stay hidden until the mods are shown again where they went
+    dropped(into, item, target, bundle);
+  } else if (bundle) {
+    spread(item, bundle);
+    dropped({ drop: () => bundle.drop(item, bundle.names) }, item, null, bundle);
   } else finish(save, list, before, item.dataset.name);
 }
 
@@ -323,8 +467,11 @@ function openGap(item, at) {
   });
 }
 
-/** Puts `item` into `target`, or if that fails shows the profile as it was. */
-async function dropped(into, item, target) {
+/**
+ * Puts `item` (and the rest of its `bundle`) into `target`, or if that
+ * fails shows the profile as it was.
+ */
+async function dropped(into, item, target, bundle = null) {
   saving = true;
   try {
     await into.drop(item, target);
@@ -333,6 +480,8 @@ async function dropped(into, item, target) {
     if (state.profile) await openProfile(state.profile.id);
   } finally {
     saving = false;
+    // any not shown again since
+    for (const el of bundle?.others ?? []) el.classList.remove("carried");
   }
 }
 

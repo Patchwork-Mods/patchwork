@@ -465,6 +465,74 @@ export const intoFolder = {
       : takeOut(carried(item.dataset.name), target.el.dataset.name, target.before),
 };
 
+/**
+ * The rest of the selection a selected mod's handle drags with it, for
+ * dragHandle()'s `bundle`: they gather into it, and let go among the mods
+ * (or a folder's), they all go there, next to each other in their order.
+ * Not with personal mods, which are moved from their own menus.
+ */
+export function modBundle(item) {
+  if (!inSelection(item.dataset.name) || !folders(item)) return null;
+  const names = carried(item.dataset.name);
+  const named = new Set(names);
+  const others = [...document.querySelectorAll("#mods li[data-name]:not(.mod-folder)")].filter(
+    (li) => li !== item && named.has(li.dataset.name),
+  );
+  return { names, others, drop: dropBundle };
+}
+
+/**
+ * Saves a bundle let go where `item` is now: in its folder, if it's in one,
+ * before whatever comes after it that isn't one of `names`.
+ */
+function dropBundle(item, names) {
+  const named = new Set(names);
+  let next = item.nextElementSibling;
+  while (next && (named.has(next.dataset.name) || next.dataset.name == null)) next = next.nextElementSibling;
+  const section = item.parentElement.closest(".mod-folder");
+  return gather(names, section ? sectionFolder(section)?.id ?? null : null, next?.dataset.name ?? null);
+}
+
+/**
+ * Puts the mods named `names` next to each other in their order, in
+ * `folder` (its id; null for none) before `next`: a mod's name or, at the
+ * top level, a folder's `data-name`; null for the end of the folder, or of
+ * the mods. One change.
+ */
+async function gather(names, folder, next) {
+  const id = state.profile.id;
+  const profile = await change(t("undo-change-reorder"), id, async () => {
+    let profile = await run("set_mods_folder", { id, names, folder });
+    const moving = new Set(names);
+    const all = profile.mods.map((m) => m.name);
+    const rest = profile.mods.filter((m) => !moving.has(m.name));
+    // the mods `next` stands for: a folder's, or the one mod
+    const at = next == null
+      ? -1
+      : next.startsWith(TOKEN)
+      ? rest.findIndex((m) => TOKEN + m.folder === next)
+      : rest.findIndex((m) => m.name === next);
+    const i = at >= 0
+      ? at
+      : folder
+      ? rest.findLastIndex((m) => m.folder === folder) + 1 || -1
+      : rest.length;
+    if (i >= 0) {
+      const names = rest.map((m) => m.name);
+      const order = [...names.slice(0, i), ...all.filter((n) => moving.has(n)), ...names.slice(i)];
+      if (order.some((n, k) => n !== all[k])) {
+        await run("reorder_mods", { id, names: order });
+        profile = await run("profile", { id });
+      }
+    }
+    return profile;
+  });
+  if (state.profile?.id !== id) return;
+  if (folder) setCollapsed(folder, false);
+  showProfile(profile);
+  status(t("drag-moved-many", { count: names.length }));
+}
+
 /** The last spot `spotIn` found, kept while the pointer's over the gap it opened. */
 let lastSpot = null;
 

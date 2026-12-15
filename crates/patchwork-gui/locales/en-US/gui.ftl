@@ -2843,6 +2843,11 @@ color-pick = Pick a color
 drag-title = Drag to move in the load order. Mods further down win when two change the same file, unless they have different priorities.
 drag-label = Move { $mod }
 drag-moved = Moved { $mod }
+drag-moved-many =
+    { $count ->
+        [one] Moved 1 mod
+       *[other] Moved { $count } mods
+    }
 
 ## Updating Patchwork
 

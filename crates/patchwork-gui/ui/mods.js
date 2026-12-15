@@ -26,7 +26,7 @@ import { isHidden, modQuery, modTags, renderTagFilterCount } from "./toolbar.js"
 import { updateMod, updateModNow, updateMods } from "./deploy.js";
 import { renderEntries, showChangelog } from "./changelog.js";
 import { dragHandle, dragging } from "./reorder.js";
-import { arrange, intoFolder, folderButton, folderItems, folderItemsForAll, folderOf, folderSection, refreshFolder, saveTop } from "./folders.js";
+import { arrange, intoFolder, folderButton, folderItems, folderItemsForAll, folderOf, folderSection, modBundle, refreshFolder, saveTop } from "./folders.js";
 import { conflictMark } from "./conflicts.js";
 import { describeVersions, gameVersionsOf, showGameVersions } from "./gameversions.js";
 import { requirementsList, requirementsMark } from "./requirements.js";
@@ -969,7 +969,7 @@ function modMenu(m, el, { onRemove, onVersion }) {
  * or how to save the list it's in, for the top level of one with folders.
  */
 const modHandle = (m, movable) =>
-  dragHandle(m, { ...(typeof movable === "function" && { save: movable }), into: intoFolder });
+  dragHandle(m, { ...(typeof movable === "function" && { save: movable }), into: intoFolder, bundle: modBundle });
 
 /** The list popped up by hovering or focusing a mod's tags or ties icon, if one is up. */
 let markPopup = null;
