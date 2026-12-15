@@ -95,6 +95,20 @@ select {
   padding-right: 30px;
 }
 
+/* A drop-down or search box with its icon inside (the games screen's sort
+   and search): the pill padding above would put the text over the icon,
+   and the round end wants the icon a little further in. The input's
+   :not()s match the pill rule's, so this outranks it. */
+.select-box>select,
+.search-box>input:not([type="checkbox"]):not([type="radio"]) {
+  padding-left: 36px;
+}
+
+.select-box>svg,
+.search-box>svg {
+  left: 14px;
+}
+
 button.primary {
   background: linear-gradient(135deg, var(--pw-accent), #ffa07a);
   box-shadow: 0 4px 12px color-mix(in srgb, var(--pw-accent) 35%, transparent);

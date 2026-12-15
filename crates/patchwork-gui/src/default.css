@@ -384,24 +384,81 @@ textarea:focus-visible,
   padding: calc(var(--pw-gap) * 2) calc(var(--pw-gap) * 3);
 }
 
+/* Brand and intro on the left; Patchwork's own buttons (updates, settings)
+   in the top right, and sorting and searching the games under them. */
 .games-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--pw-gap);
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas:
+    "title actions"
+    "title filters";
+  align-items: end;
+  column-gap: calc(var(--pw-gap) * 2);
+  row-gap: var(--pw-gap);
   margin-bottom: calc(var(--pw-gap) * 2);
+}
+
+@media (max-width: 640px) {
+  .games-header {
+    grid-template-columns: 1fr auto;
+    grid-template-areas:
+      "title actions"
+      "filters filters";
+  }
+}
+
+.games-title {
+  grid-area: title;
+}
+
+.games-actions {
+  grid-area: actions;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--pw-gap);
+}
+
+.games-filters {
+  grid-area: filters;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--pw-gap);
 }
 
 #game-search {
   width: min(280px, 100%);
 }
 
-.games-actions {
-  display: flex;
-  flex-wrap: wrap;
+/* An input or drop-down with an icon drawn inside it, on the left: a
+   magnifying glass for searching, arrows for sorting. */
+.search-box,
+.select-box {
+  position: relative;
+  display: inline-flex;
   align-items: center;
-  gap: var(--pw-gap);
+  min-width: 0;
+}
+
+.search-box > svg,
+.select-box > svg {
+  position: absolute;
+  left: 9px;
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  color: var(--pw-muted);
+  pointer-events: none;
+}
+
+.search-box > input,
+.select-box > select {
+  padding-left: 30px;
 }
 
 #self-update {
@@ -434,8 +491,107 @@ textarea:focus-visible,
   margin-top: calc(var(--pw-gap) * 2.5);
 }
 
-.game-section>h2 {
+/* A section's heading, with Find games after it. */
+.game-section-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin-bottom: var(--pw-gap);
+}
+
+.game-section-head h2 {
+  margin: 0;
+}
+
+/* Find games and Add a game: just their icons, quiet until pointed at.
+   Find games spins while looking. */
+.detect-games,
+.add-game {
+  display: inline-flex;
+  padding: 4px;
+  border: none;
+  background: none;
+  color: var(--pw-muted);
+}
+
+.detect-games:hover:not(:disabled),
+.add-game:hover {
+  color: var(--pw-text);
+}
+
+/* A heading that folds its section away: the heading's own text, with a
+   chevron that turns down while it's open, hung out in the margin so the
+   text lines up with the other sections' headings. */
+.section-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+.section-toggle svg {
+  width: 16px;
+  height: 16px;
+  margin-left: -20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  color: var(--pw-muted);
+  transition: transform 0.12s;
+}
+
+.section-toggle[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+
+.section-toggle:hover svg {
+  color: var(--pw-text);
+}
+
+/* While searching it stays open, so there's nothing to click. */
+.section-toggle:disabled {
+  opacity: 1;
+}
+
+.section-toggle:disabled svg {
+  visibility: hidden;
+}
+
+.game-section.collapsed .game-grid {
+  display: none;
+}
+
+.detect-games svg,
+.add-game svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.detect-games.busy svg {
+  animation: pw-spin 0.9s linear infinite;
+}
+
+@keyframes pw-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .detect-games.busy svg {
+    animation: none;
+  }
 }
 
 .game-section .count {

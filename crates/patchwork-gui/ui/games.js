@@ -195,7 +195,27 @@ const OTHERS_BATCH = 48;
 let othersShown = OTHERS_FIRST;
 /** The games for "Not installed", all of them, from the last render. */
 let othersAll = [];
+/** How many games "Not installed" has with no search, for its "N of M". */
+let othersTotal = 0;
 let lastQuery = "";
+
+/**
+ * Whether "Not installed" is folded away, remembered on this computer.
+ * It's open while searching all the same, so a match in it isn't hidden.
+ * Folded, none of its cards are drawn.
+ */
+let othersCollapsed = false;
+try {
+  othersCollapsed = localStorage.getItem("othersCollapsed") === "1";
+} catch {}
+$("#other-games-toggle").addEventListener("click", () => {
+  othersCollapsed = !othersCollapsed;
+  try {
+    localStorage.setItem("othersCollapsed", othersCollapsed ? "1" : "0");
+  } catch {}
+  if (lastCard) fillOthers(lastCard);
+});
+for (const b of document.querySelectorAll(".add-game")) b.addEventListener("click", () => openGameDialog());
 
 /**
  * Lays out the games matching the search: the favorites, then the ones
@@ -227,8 +247,12 @@ async function renderGames() {
   const has = (g) => (g.install && !g.missing) || g.signedIn;
   const installed = rest.filter(has);
   othersAll = rest.filter((g) => !has(g));
-  fillSection($("#favorite-games"), shown.filter((g) => favorites.has(g.id)).map(card));
-  fillSection($("#installed-games"), installed.map(card));
+  // how many each section has with no search, for "3 of 23" while searching
+  const totals = { favorites: 0, installed: 0, others: 0 };
+  for (const g of games) totals[favorites.has(g.id) ? "favorites" : has(g) ? "installed" : "others"]++;
+  othersTotal = totals.others;
+  fillSection($("#favorite-games"), shown.filter((g) => favorites.has(g.id)).map(card), null, undefined, totals.favorites);
+  fillSection($("#installed-games"), installed.map(card), null, undefined, totals.installed);
   fillOthers(card, query);
   // forget the cards of games that have gone
   const known = new Set(games.map((g) => g.id));
@@ -251,9 +275,17 @@ let lastCard = null;
  */
 function fillOthers(card, query = lastQuery) {
   lastCard = card;
-  const drawn = othersAll.slice(0, othersShown).map(card);
-  const extra = drawn.length < othersAll.length ? moreMarker : query ? null : (addCard ??= addGameCard());
-  fillSection($("#other-games"), drawn, extra, othersAll.length);
+  const folded = othersCollapsed && !query;
+  const section = $("#other-games");
+  const toggle = $("#other-games-toggle");
+  section.classList.toggle("collapsed", folded);
+  toggle.setAttribute("aria-expanded", String(!folded));
+  toggle.disabled = !!query;
+  toggle.title = query ? "" : t(folded ? "games-section-show" : "games-section-hide");
+  const drawn = folded ? [] : othersAll.slice(0, othersShown).map(card);
+  const extra =
+    folded ? null : drawn.length < othersAll.length ? moreMarker : query ? null : (addCard ??= addGameCard());
+  fillSection(section, drawn, extra, othersAll.length, othersTotal);
   if (extra === moreMarker) {
     // observing again reports whether it's still in reach after this batch
     moreObserver.unobserve(moreMarker);
@@ -295,12 +327,12 @@ function trimOthers() {
  * there, and its count (`count` if not all of them are drawn), hiding it
  * when it'd be empty.
  */
-function fillSection(section, items, extra = null, count = items.length) {
+function fillSection(section, items, extra = null, count = items.length, total = count) {
   const grid = section.querySelector(".game-grid");
   const want = extra ? [...items, extra] : items;
   const have = grid.children;
   if (have.length !== want.length || want.some((li, i) => have[i] !== li)) grid.replaceChildren(...want);
-  section.querySelector(".count").textContent = count;
+  section.querySelector(".count").textContent = count === total ? count : t("games-count-of", { count, total });
   section.hidden = !count && !extra;
 }
 
@@ -361,9 +393,11 @@ function gameCard(g, profiles, favorite) {
 /**
  * The line under a game's name: what the games are sorted by, so "N mods"
  * when sorted by mods, and otherwise how many profiles it has (updates
- * have a badge of their own beside it).
+ * have a badge of their own beside it). Empty for a game with no profiles,
+ * where "0 profiles" on most of the cards would only be noise.
  */
 function gameMeta(profiles) {
+  if (!profiles.length) return null;
   if (gameSort === "mods") {
     const title =
       profiles.length > 1
@@ -755,8 +789,11 @@ function addGameCard() {
  * own as Patchwork opens.
  */
 export async function detectGames({ quiet = false } = {}) {
-  const button = $("#detect-games");
-  button.disabled = true;
+  const buttons = document.querySelectorAll(".detect-games");
+  for (const b of buttons) {
+    b.disabled = true;
+    b.classList.add("busy");
+  }
   if (!quiet) status(t("games-detecting"));
   let detected;
   try {
@@ -766,7 +803,10 @@ export async function detectGames({ quiet = false } = {}) {
     else console.warn(err);
     return;
   } finally {
-    button.disabled = false;
+    for (const b of buttons) {
+      b.disabled = false;
+      b.classList.remove("busy");
+    }
   }
   for (const [game, err] of detected.failed) console.warn(`couldn't set up ${game}: ${err}`);
   const changed = detected.added.length + detected.moved.length;
@@ -800,7 +840,7 @@ function detectedSummary({ added, moved, missing, ambiguous, failed }) {
   return parts.join(" ");
 }
 
-$("#detect-games").addEventListener("click", () => detectGames());
+for (const b of document.querySelectorAll(".detect-games")) b.addEventListener("click", () => detectGames());
 
 gameSearch.addEventListener("input", () => {
   if (state.overview) renderGames();

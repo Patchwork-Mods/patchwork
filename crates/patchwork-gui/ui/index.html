@@ -19,7 +19,7 @@
          way to add one. See renderGames() in games.js. -->
 		<section id="games-screen">
 			<header class="games-header">
-				<div>
+				<div class="games-title">
 					<h1 class="brand">Patchwork</h1>
 					<p class="muted" data-l10n-id="games-intro">Pick a game to manage its profiles and mods.</p>
 				</div>
@@ -29,50 +29,87 @@
 					<button id="install-cli" data-l10n-id="games-install-cli" type="button" title="Put the patchwork command on your PATH, to use Patchwork from a terminal" hidden>
 						Install command-line tool
 					</button>
-					<!-- Looks for every game in Steam, GOG and Epic; also done each time
-               Patchwork opens. See detectGames in games.js. -->
-					<button id="detect-games" data-l10n-id="games-find" type="button" title="Look for games in Steam, GOG and Epic, and check the ones set up are still there">
-						Find games
-					</button>
-					<!-- Settings, on Patchwork's own (see settingspage.js), as the
-					     game's and profile's gears open it on theirs. -->
-					<button id="app-settings" data-l10n-id="games-settings" type="button" title="Settings (Ctrl+,)" aria-label="Settings">
-						<svg viewBox="0 0 24 24" aria-hidden="true">
-							<circle cx="12" cy="12" r="3"/>
-							<path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>
-						</svg>
-					</button>
 					<!-- Marked with a "!" while a newer patchwork is out; see
                selfupdate.js. -->
 					<button id="self-update" data-l10n-id="games-self-update-button" type="button" title="Check for a newer version of Patchwork">
 						<span data-l10n-id="games-self-update">Check for updates</span>
 						<span class="update-mark" data-l10n-id="games-update-mark" aria-label="An update is available" hidden>!</span>
 					</button>
-					<!-- Narrows the games down to the ones matching, best first; see
-               find_games in main.rs. -->
+					<!-- Settings, on Patchwork's own (see settingspage.js), as the
+					     game's and profile's gears open it on theirs. Last, in the
+					     corner, where settings usually are. -->
+					<button id="app-settings" data-l10n-id="games-settings" type="button" title="Settings (Ctrl+,)" aria-label="Settings">
+						<svg viewBox="0 0 24 24" aria-hidden="true">
+							<circle cx="12" cy="12" r="3"/>
+							<path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>
+						</svg>
+					</button>
+				</div>
+				<div class="games-filters">
 					<!-- The order of the games in each section; the cards' line under
                the name says what it's sorted by. See gameSort in games.js. -->
-					<select id="game-sort" data-l10n-id="games-sort" aria-label="Sort games" title="Sort games">
-						<option value="name" data-l10n-id="games-sort-name">Name</option>
-						<option value="mods" data-l10n-id="games-sort-mods">Most mods</option>
-						<option value="profiles" data-l10n-id="games-sort-profiles">Most profiles</option>
-						<option value="updates" data-l10n-id="games-sort-updates">Most updates</option>
-					</select>
-					<input id="game-search" data-l10n-id="games-search" type="search" placeholder="Search games" aria-label="Search games" autocomplete="off" spellcheck="false">
+					<label class="select-box">
+						<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4"/></svg>
+						<select id="game-sort" data-l10n-id="games-sort" aria-label="Sort games" title="Sort games">
+							<option value="name" data-l10n-id="games-sort-name">Name</option>
+							<option value="mods" data-l10n-id="games-sort-mods">Most mods</option>
+							<option value="profiles" data-l10n-id="games-sort-profiles">Most profiles</option>
+							<option value="updates" data-l10n-id="games-sort-updates">Most updates</option>
+						</select>
+					</label>
+					<!-- Narrows the games down to the ones matching, best first; see
+               find_games in main.rs. -->
+					<label class="search-box">
+						<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+						<input id="game-search" data-l10n-id="games-search" type="search" placeholder="Search games" aria-label="Search games" autocomplete="off" spellcheck="false">
+					</label>
 				</div>
 			</header>
 			<!-- Games starred with a card's .favorite button; kept in gui.toml. -->
 			<section id="favorite-games" class="game-section" aria-labelledby="favorite-games-title" hidden>
-				<h2 id="favorite-games-title"><span data-l10n-id="games-favorites">Favorites</span> <span class="count muted"></span></h2>
+				<div class="game-section-head">
+					<h2 id="favorite-games-title"><span data-l10n-id="games-favorites">Favorites</span> <span class="count muted"></span></h2>
+				</div>
 				<ul class="game-grid"></ul>
 			</section>
+			<!-- Both sections have Find games and Add a game, as either can be
+			     the only one shown. -->
 			<section id="installed-games" class="game-section" aria-labelledby="installed-games-title">
-				<h2 id="installed-games-title"><span data-l10n-id="games-installed">Installed</span> <span class="count muted"></span></h2>
+				<div class="game-section-head">
+					<h2 id="installed-games-title"><span data-l10n-id="games-installed">Installed</span> <span class="count muted"></span></h2>
+					<!-- Looks for every game in Steam, GOG and Epic; also done each time
+					     Patchwork opens. See detectGames in games.js. -->
+					<button class="detect-games" data-l10n-id="games-find" type="button" title="Look for games in Steam, GOG and Epic, and check the ones set up are still there" aria-label="Find games">
+						<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8M21 3v5h-5"/></svg>
+					</button>
+					<button class="add-game" data-l10n-id="games-add-button" type="button" title="Set up a game patchwork doesn't know yet" aria-label="Add a game">
+						<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+					</button>
+				</div>
 				<ul class="game-grid"></ul>
 			</section>
 			<section id="other-games" class="game-section" aria-labelledby="other-games-title">
-				<h2 id="other-games-title"><span data-l10n-id="games-not-installed">Not installed</span> <span class="count muted"></span></h2>
-				<ul class="game-grid"></ul>
+				<div class="game-section-head">
+					<!-- Folds away, remembered on this computer, and opens on its
+					     own while searching; see othersCollapsed in games.js. -->
+					<h2 id="other-games-title">
+						<button type="button" id="other-games-toggle" class="section-toggle" aria-expanded="true" aria-controls="other-games-grid">
+							<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+							<span data-l10n-id="games-not-installed">Not installed</span> <span class="count muted"></span>
+						</button>
+					</h2>
+					<!-- Looks for every game in Steam, GOG and Epic; also done each time
+					     Patchwork opens. See detectGames in games.js. -->
+					<button class="detect-games" data-l10n-id="games-find" type="button" title="Look for games in Steam, GOG and Epic, and check the ones set up are still there" aria-label="Find games">
+						<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8M21 3v5h-5"/></svg>
+					</button>
+					<!-- Also the card at the end of the list, which this saves
+					     scrolling to (or unfolding) for. -->
+					<button class="add-game" data-l10n-id="games-add-button" type="button" title="Set up a game patchwork doesn't know yet" aria-label="Add a game">
+						<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+					</button>
+				</div>
+				<ul id="other-games-grid" class="game-grid"></ul>
 			</section>
 			<p id="games-empty" class="empty" hidden></p>
 		</section>
