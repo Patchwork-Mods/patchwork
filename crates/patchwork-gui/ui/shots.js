@@ -48,6 +48,16 @@ const noGameTheme = () => ($("#theme-game").textContent = "");
 
 /** Each shot: sets its screen up and resolves to what undoes it, if anything. */
 const SHOTS = {
+  zcollapsed: async () => {
+    await openMods(LC);
+    document.body.dataset.sidebar = "collapsed";
+    return () => delete document.body.dataset.sidebar;
+  },
+  zcollapsedmc: async () => {
+    await openMods(FO);
+    document.body.dataset.sidebar = "collapsed";
+    return () => delete document.body.dataset.sidebar;
+  },
   library: async () => {
     await showGames();
   },

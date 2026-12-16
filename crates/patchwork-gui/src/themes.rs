@@ -519,7 +519,7 @@ impl Density {
     }
 }
 
-/// Whether the expanded sidebar shows the game's picture over its name
+/// Whether the expanded sidebar shows the game's picture in place of its name
 /// (`sidebar_picture` in `[theme]`). The collapsed one always does, since
 /// the picture stands in for the name there.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

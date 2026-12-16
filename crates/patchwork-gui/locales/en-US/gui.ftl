@@ -39,7 +39,7 @@ page-back-label = Back
 back-to-games =
     .title = All games
 back-to-games-label = All games
-# The gears by the game's name and on the game picker, which open Settings
+# The gears under the game's picture in the sidebar, on the game picker and on the overview, which open Settings
 # where you are: on the open profile, the game or Patchwork's own.
 game-settings-button =
     .title = Settings (Ctrl+,)
@@ -1913,7 +1913,7 @@ settings-density-normal = Normal
 settings-density-compact = Compact
 settings-density-note = Compact fits more mods on screen, with whichever theme you use.
 settings-sidebar-picture = Game picture in the sidebar
-settings-sidebar-picture-note = Shown over the game's name. The collapsed sidebar always shows it.
+settings-sidebar-picture-note = Shown in place of the game's name. The collapsed sidebar always shows it.
 settings-reduce-motion = Reduce motion
 settings-reduce-motion-note = Also on when your system asks for it.
 settings-game-themes = Game themes

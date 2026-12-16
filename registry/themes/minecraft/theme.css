@@ -295,7 +295,7 @@ button:where(:not(
     .game-card,
     .profile-card-name,
     #game-settings,
-    #game-art-link,
+    #game-link,
     #play-as,
     :is(.menu-items, .card-update, .settings-menu, .context-menu) button
   )),
@@ -326,7 +326,7 @@ button:where(:not(
     .game-card,
     .profile-card-name,
     #game-settings,
-    #game-art-link,
+    #game-link,
     #play-as,
     :is(.menu-items, .card-update, .settings-menu, .context-menu) button
   )):hover:not(:disabled),
@@ -502,10 +502,8 @@ button.danger:hover:not(:disabled) {
 
 /* ---- The sidebar's buttons ---- */
 
-/* The game's name, its settings, the profiles and New profile are the
-   game's grey buttons too, with a white outline under the pointer and on
-   the open one. */
-#game-title .game-title-link,
+/* Settings, the profiles and New profile are the game's grey buttons too,
+   with a white outline under the pointer and on the open one. */
 #game-settings,
 #profiles button,
 #new-profile-button {
@@ -518,11 +516,9 @@ button.danger:hover:not(:disabled) {
   text-shadow: var(--mc-shadow);
 }
 
-#game-title .game-title-link:hover,
 #game-settings:hover,
 #profiles button:hover,
 #new-profile-button:hover,
-#game-title .game-title-link[aria-current="true"],
 .settings-nav-group button[aria-current="page"],
 #profiles button[aria-current="true"] {
   background-color: var(--mc-button-face-hover);
@@ -536,29 +532,23 @@ button.danger:hover:not(:disabled) {
   color: #fff;
 }
 
-/* The name and the gear are one row of buttons the same height. The
-   collapsed sidebar lays them out its own way (default.css). */
-.game-heading {
-  align-items: stretch;
-  gap: 6px;
+/* The game's name (shown when its picture's turned off) is its yellow
+   title, white under the pointer and while its overview's open; its
+   pictures have the game's black edge. */
+#game-link:hover #game-title,
+#game-link[aria-current="true"] #game-title {
+  color: #fff;
+  text-shadow: var(--mc-shadow);
 }
 
-body:not([data-sidebar="collapsed"]) #game-title {
-  flex: 1;
-  display: flex;
+#game-art,
+#game-banner {
+  outline: 2px solid #000;
 }
 
-#game-title .game-title-link {
-  flex: 1;
-  padding: 6px 10px;
-  color: #ffff55;
-  text-shadow: 2px 2px 0 #3f3f15;
-}
-
+/* the gear under the picture, a button across the sidebar */
 #game-settings {
   align-items: center;
-  justify-content: center;
-  min-width: 40px;
   min-height: 32px;
   padding: 0;
 }

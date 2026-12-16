@@ -818,6 +818,12 @@ button.link {
 /* Sidebar */
 
 #sidebar {
+  /* the collapsed sidebar's contents, inside its padding: the game's cover
+     is this wide, collapsed or not */
+  --rail: calc(76px - 2 * var(--pw-gap));
+  /* a small picture: a roomy theme's round corners would make it an oval,
+     so they're kept to a seventh of its width */
+  --rail-radius: min(var(--pw-radius), calc(var(--rail) / 7));
   grid-area: sidebar;
   background: var(--pw-sidebar);
   border-right: 1px solid var(--pw-border);
@@ -836,47 +842,25 @@ button.link {
 }
 
 /* Collapsing (#sidebar-collapse, see sidebar.js): the sidebar shrinks to a
-   rail showing the game's picture (for its name), the start of each
-   profile's name and New profile's +, and opens over the main area at its
-   usual width while the pointer is over it or, moving by keyboard, while
-   focus is in it (#sidebar[data-open]). Open or not, it's laid out the same
-   way, so nothing moves or changes height: what the rail shows keeps its
-   place on the left, a profile's name takes the place of its start, a
-   wide picture of the game (#game-banner, if it has one) the place of its
-   cover, and the rest is cut off on the right while it's closed. */
+   rail showing the game's cover, the start of each profile's name and the
+   bottom buttons' icons, and opens over the main area at its usual width
+   while the pointer is over it or, moving by keyboard, while focus is in it
+   (#sidebar[data-open]). Open or not, it's laid out the same way as the
+   expanded sidebar, so nothing moves or changes height: what the rail shows
+   keeps its place on the left, a profile's name takes the place of its
+   start, and the rest is cut off on the right while it's closed. */
 body[data-sidebar="collapsed"]:not([data-screen="games"]) {
   grid-template-columns: 76px minmax(0, 1fr);
 }
 
-/* How far the collapsed sidebar's cover has given way to its wide picture
-   (#game-banner), 0 to 1. A registered property, so its transition runs on
-   the page's main thread, in step with the sidebar widening: WebKit runs a
-   transition of `opacity` itself on the compositor, which lost track of it
-   as the layout changed under it each frame, so the two pictures flickered
-   between each other while the sidebar opened. */
-@property --banner {
-  syntax: "<number>";
-  inherits: true;
-  initial-value: 0;
-}
-
 /* Only in the collapsed sidebar. */
-#game-art-link,
-#game-banner,
 .profile-short,
 .profile-short-version {
   display: none;
 }
 
 body[data-sidebar="collapsed"] #sidebar {
-  /* the rail's contents, inside its padding */
-  --rail: calc(76px - 2 * var(--pw-gap));
   --open: clamp(150px, 24vw, 240px);
-  /* New profile's + */
-  --short: calc(var(--rail) - 4px);
-  /* the rail's picture is small: a roomy theme's round corners would make
-     it an oval, so they're kept to a seventh of its width */
-  --rail-radius: min(var(--pw-radius), calc(var(--rail) / 7));
   position: relative;
   /* over the main area, under menus and popovers */
   z-index: 9;
@@ -904,73 +888,50 @@ body[data-sidebar="collapsed"] #sidebar {
     text-align: start;
   }
 
-  /* the picture, with the gear under it */
+  /* as wide as it is open, so the wide picture is uncovered rather than
+     rescaled as it opens, and cut off while it's closed */
   .game-heading {
-    display: grid;
-    grid-template-columns: var(--rail) minmax(0, 1fr);
-    gap: 4px;
+    flex: none;
+    width: calc(var(--open) - 2 * var(--pw-gap));
+  }
+
+  /* the cover always shows (whatever Settings → Appearance says), in the
+     rail, centred in the wide picture's height when that's taller, and
+     gives way to the wide picture as the sidebar opens */
+  #game-art {
+    display: grid !important;
+    justify-self: start;
+    opacity: calc(1 - var(--banner));
   }
 
   #game-title {
     display: none;
   }
 
-  /* opens the game's overview, as its name does */
-  #game-art-link {
-    display: grid;
-    grid-column: 1;
-    padding: 0;
-    border: none;
-    background: none;
+  /* It's as tall as its own shape makes it (so Steam's wide cover isn't
+     cut off), at least the cover's height and at most twice it, cropping
+     what's outside that. The row has that height closed too, so nothing
+     moves as it opens. */
+  #game-banner {
+    display: block !important;
+    min-height: calc(var(--rail) * 4 / 3);
+    max-height: calc(var(--rail) * 8 / 3);
     border-radius: var(--rail-radius);
-    overflow: hidden;
+    opacity: var(--banner);
+  }
+
+  #game-link {
     transition: --banner 0.15s ease;
   }
 
-  /* centred in the wide picture's height, when that's taller */
-  #game-art {
-    display: grid;
-    grid-area: 1 / 1;
-    align-self: center;
-    width: var(--rail);
-    margin: 0;
-    border-radius: var(--rail-radius);
-    font-size: 16px;
-    opacity: calc(1 - var(--banner));
-  }
-
-  /* A wide picture across the top as it opens; it's as wide as it is open
-     throughout, so it's uncovered rather than rescaled. It's as tall as its
-     own shape makes it (so Steam's wide cover isn't cut off), at least the
-     cover's height and at most twice it, cropping what's outside that. The
-     row has that height closed too, with the cover centred in it, so
-     nothing moves as it opens. */
-  #game-art-link.has-banner {
-    grid-column: 1 / -1;
-  }
-
-  #game-banner {
-    display: block;
-    grid-area: 1 / 1;
-    width: calc(var(--open) - 2 * var(--pw-gap));
-    height: auto;
-    min-height: calc(var(--rail) * 4 / 3);
-    max-height: calc(var(--rail) * 8 / 3);
-    object-fit: cover;
-    opacity: var(--banner);
-    pointer-events: none;
-  }
-
-  /* as wide as the picture above it, the cover or, as it opens, the
-     wide one */
+  /* the gear's box is as wide as the rail while it's closed, and widens
+     with the sidebar as it opens; important: game themes are a later
+     cascade layer */
   #game-settings {
-    grid-area: 2 / 1;
-    justify-self: stretch;
-    justify-content: center;
-  }
-
-  #game-art-link.has-banner ~ #game-settings {
-    grid-column: 1 / -1;
+    width: var(--rail);
+    padding-inline: 0 !important;
+    border-radius: var(--rail-radius);
+    transition: width 0.15s ease;
   }
 
   /* columns that shrink to nothing in the rail, rather than overflow it:
@@ -1043,45 +1004,6 @@ body[data-sidebar="collapsed"] #sidebar {
     grid-area: 1 / 3;
     padding-left: 6px;
   }
-
-  /* New profile's + is drawn, not a glyph, centred over the rail whatever
-     the theme's padding, border or font (a font's + sits off its line's
-     middle), and stays there as the sidebar opens: it's placed against
-     #new-profile, which has no border, rather than inside the button. */
-  #new-profile {
-    position: relative;
-  }
-
-  #new-profile-button {
-    display: grid;
-    grid-template-columns: var(--short) minmax(0, 1fr);
-    gap: 0;
-    align-items: center;
-    justify-items: start;
-    /* important: game themes are a later cascade layer; the + mustn't be
-       placed against the button */
-    position: static !important;
-    padding-inline: 0 !important;
-    overflow: hidden;
-    white-space: nowrap;
-
-    >[aria-hidden] {
-      position: absolute;
-      inset-block: 0;
-      inset-inline-start: 0;
-      width: var(--rail);
-      font-size: 0;
-      background:
-        linear-gradient(currentColor, currentColor) center / 12px 2px no-repeat,
-        linear-gradient(currentColor, currentColor) center / 2px 12px no-repeat;
-      pointer-events: none;
-    }
-
-    >.new-profile-label {
-      grid-column: 2;
-      padding-left: 6px;
-    }
-  }
 }
 
 body[data-sidebar="collapsed"] #sidebar[data-open] {
@@ -1091,6 +1013,10 @@ body[data-sidebar="collapsed"] #sidebar[data-open] {
 
   .has-banner {
     --banner: 1;
+  }
+
+  #game-settings {
+    width: 100%;
   }
 }
 
@@ -1117,84 +1043,137 @@ body[data-sidebar="collapsed"] #sidebar:not([data-open]) {
 
 :root[data-motion="reduced"] body[data-sidebar="collapsed"] #sidebar {
   &,
-  #game-art-link {
+  #game-link,
+  #game-settings {
     transition: none;
   }
 }
 
-/* The expanded sidebar shows the game's picture too, unless it's turned off
-   (Settings → Appearance, :root[data-sidebar-picture="off"]): its wide
-   picture (#game-banner) across the top with the name and gear under it,
-   or, with none or until it's loaded, its cover small beside the name.
-   Either opens the overview, as the name does. */
-:root:not([data-sidebar-picture="off"]) body:not([data-sidebar="collapsed"]) #sidebar {
-  --cover: 36px;
-
-  .game-heading {
-    flex-wrap: wrap;
-    row-gap: 6px;
-  }
-
-  #game-title {
-    flex: 1;
-  }
-
-  #game-art-link {
-    display: grid;
-    flex: none;
-    padding: 0;
-    border: none;
-    background: none;
-    border-radius: min(var(--pw-radius), 6px);
-    overflow: hidden;
-  }
-
-  #game-art {
-    grid-area: 1 / 1;
-    width: var(--cover);
-    margin: 0;
-    border-radius: inherit;
-    font-size: 13px;
-  }
-
-  #game-art-link.has-banner {
-    flex-basis: 100%;
-    border-radius: var(--pw-radius);
-
-    #game-art {
-      display: none;
-    }
-  }
-
-  #game-banner {
-    display: block;
-    grid-area: 1 / 1;
-    width: 100%;
-    height: auto;
-    min-height: 56px;
-    max-height: 120px;
-    object-fit: cover;
-    pointer-events: none;
-  }
+/* How far the collapsed sidebar's cover has given way to its wide picture
+   (#game-banner), 0 to 1. A registered property, so its transition runs on
+   the page's main thread, in step with the sidebar widening: WebKit runs a
+   transition of `opacity` itself on the compositor, which lost track of it
+   as the layout changed under it each frame, so the two pictures flickered
+   between each other while the sidebar opened. */
+@property --banner {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
 }
 
 .brand {
   font-size: 18px;
 }
 
+/* The game's picture, a link to its overview, with the Settings gear
+   under it across the sidebar. No name: the picture stands in for it (the
+   name is still there for screen readers and as the link's tooltip). The
+   expanded sidebar shows the game's wide picture (#game-banner) across the
+   top, or its cover until that's loaded or if it has none; the collapsed
+   one its cover in the rail, giving way to the wide picture as it opens.
+   With the picture turned off (Settings → Appearance,
+   :root[data-sidebar-picture="off"]) the expanded sidebar shows the name
+   instead; the collapsed one always shows the picture. */
 .game-heading {
   display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  >h1 {
+    margin: 0;
+    font-size: inherit;
+    font-weight: inherit;
+  }
+}
+
+/* the pictures on top of each other */
+#game-link {
+  display: grid;
+  justify-items: center;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: none;
+  border-radius: var(--pw-radius);
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+
+  >* {
+    grid-area: 1 / 1;
+  }
 }
 
-.game-heading .brand {
-  min-width: 0;
-  overflow-wrap: anywhere;
+#game-art {
+  width: var(--rail);
+  margin: 0;
+  border-radius: var(--rail-radius);
+  font-size: 16px;
 }
 
-#game-settings,
+#game-banner {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 56px;
+  max-height: 120px;
+  object-fit: cover;
+  border-radius: var(--pw-radius);
+  pointer-events: none;
+}
+
+/* the expanded sidebar shows one picture: the wide one once it's loaded */
+#game-link:not(.has-banner) #game-banner,
+body:not([data-sidebar="collapsed"]) #game-link.has-banner #game-art {
+  display: none;
+}
+
+#game-link:hover :is(#game-art, #game-banner) {
+  filter: brightness(1.1);
+}
+
+/* the name only for screen readers, unless the picture's turned off */
+#game-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+:root[data-sidebar-picture="off"] body:not([data-sidebar="collapsed"]) {
+  #game-link {
+    justify-items: start;
+  }
+
+  #game-art,
+  #game-banner {
+    display: none;
+  }
+
+  /* long names ("HITMAN World of Assassination") break between words, in
+     lines of about the same length; only a word too long for a line of
+     its own is broken */
+  #game-title {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+    white-space: normal;
+    min-width: 0;
+    overflow-wrap: break-word;
+    text-wrap: balance;
+  }
+
+  #game-link:hover #game-title,
+  #game-link[aria-current="true"] #game-title {
+    color: var(--pw-accent);
+  }
+}
+
 #sidebar-collapse {
   display: inline-flex;
   flex: none;
@@ -1204,7 +1183,6 @@ body[data-sidebar="collapsed"] #sidebar:not([data-open]) {
   color: var(--pw-muted);
 }
 
-#game-settings:hover,
 #sidebar-collapse:hover {
   color: var(--pw-text);
 }
@@ -1215,6 +1193,7 @@ body[data-sidebar="collapsed"] #sidebar:not([data-open]) {
 
 #game-settings svg,
 #sidebar-collapse svg {
+  flex: none;
   width: 18px;
   height: 18px;
   fill: none;
@@ -1222,6 +1201,63 @@ body[data-sidebar="collapsed"] #sidebar:not([data-open]) {
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+/* Settings: the gear under the picture, across the whole sidebar. */
+#game-settings {
+  display: flex;
+  justify-content: center;
+  border: 1px solid var(--pw-border);
+  border-radius: var(--pw-radius);
+  background: none;
+  padding: 4px;
+  color: var(--pw-muted);
+}
+
+#game-settings:hover {
+  color: var(--pw-text);
+  background: var(--pw-hover);
+}
+
+/* New profile, collapsed or not: its + is centred over the collapsed
+   sidebar's rail (where the game's cover is above it) whatever the theme's
+   padding, border or font, with its name after it, cut off while it's
+   collapsed. It's placed against #new-profile, which has no border, rather
+   than inside the button, and drawn, not a glyph (a font's + sits off its
+   line's middle). */
+#new-profile {
+  position: relative;
+}
+
+#new-profile-button {
+  display: grid;
+  grid-template-columns: calc(var(--rail) - 4px) minmax(0, 1fr);
+  gap: 0;
+  align-items: center;
+  justify-items: start;
+  /* important: game themes are a later cascade layer; the + mustn't be
+     placed against the button */
+  position: static !important;
+  padding-inline: 0 !important;
+  overflow: hidden;
+  white-space: nowrap;
+
+  >.new-profile-label {
+    grid-column: 2;
+    padding-left: 6px;
+  }
+}
+
+#new-profile-button>span[aria-hidden] {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: var(--rail);
+  font-size: 0;
+  background:
+    linear-gradient(currentColor, currentColor) center / 12px 2px no-repeat,
+    linear-gradient(currentColor, currentColor) center / 2px 12px no-repeat;
+  pointer-events: none;
 }
 
 .back {
@@ -1272,22 +1308,6 @@ body[data-sidebar="collapsed"] #sidebar:not([data-open]) {
 #profiles button:has(.profile-summary)>.muted:last-child {
   grid-column: 2;
   grid-row: 1;
-}
-
-/* The game's name opens its profile overview (overview.js). */
-.game-title-link {
-  padding: 0;
-  border: none;
-  background: none;
-  font: inherit;
-  color: inherit;
-  text-align: left;
-  overflow-wrap: anywhere;
-}
-
-.game-title-link:hover,
-.game-title-link[aria-current="true"] {
-  color: var(--pw-accent);
 }
 
 /* Main */

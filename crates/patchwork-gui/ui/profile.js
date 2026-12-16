@@ -50,30 +50,17 @@ export async function refresh() {
 export function renderSidebar() {
   const game = gameInfo(state.game);
   const current = state.profile?.id;
-  // the game's name opens its profile overview
-  $("#game-title").replaceChildren(
-    h(
-      "button",
-      {
-        type: "button",
-        class: "game-title-link",
-        title: t("sidebar-game-title", { game: game.name }),
-        "aria-current": String(overviewShown()),
-        onclick: () => go(showOverview),
-      },
-      game.name,
-    ),
-  );
-  // its picture does the same (always in the collapsed sidebar, and in the
-  // expanded one unless that's turned off in Settings → Appearance)
-  const artLink = $("#game-art-link");
-  Object.assign(artLink, {
+  // its picture is a link to its profile overview (it can be turned off in
+  // Settings → Appearance, for its name, but not while collapsed)
+  const link = $("#game-link");
+  Object.assign(link, {
     title: t("sidebar-game-title", { game: game.name }),
     onclick: () => go(showOverview),
   });
-  artLink.setAttribute("aria-label", game.name);
-  $("#game-art").replaceWith(gameArt(game, "game-art"));
-  showBanner(artLink, game);
+  link.setAttribute("aria-current", String(overviewShown()));
+  $("#game-title").textContent = game.name;
+  $("#game-art").replaceWith(gameArt(game, "game-art", "span"));
+  showBanner(link, game);
   const ps = profilesOf(game.id);
   // profiles with folders of their own can differ a lot, so say how
   const summaries = game.ownFolders;
@@ -329,10 +316,10 @@ export function issueAction(p, i, { done } = {}) {
 }
 
 /**
- * Puts the game's wide picture in the sidebar's `link`: the collapsed
- * sidebar shows it as it opens, the expanded one over the game's name.
- * Until it's loaded, or if it won't, the sidebar keeps the game's usual
- * picture, as it does with none.
+ * Puts the game's wide picture in the sidebar's `link`: the expanded
+ * sidebar shows it in place of the cover, the collapsed one as it opens.
+ * Until it's loaded, or if it won't, the sidebar keeps the game's cover, as
+ * it does with none.
  */
 function showBanner(link, game) {
   if (link.dataset.banner === (game.banner ?? "")) return;
@@ -344,8 +331,6 @@ function showBanner(link, game) {
     id: "game-banner",
     src: game.banner,
     alt: "",
-    // only once it's shown (the expanded sidebar's can be turned off)
-    loading: "lazy",
     decoding: "async",
     onload: () => link.classList.add("has-banner"),
     onerror: () => img.remove(),

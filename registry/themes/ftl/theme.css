@@ -155,14 +155,15 @@ legend,
   box-shadow: inset -1px 0 var(--ftl-grey);
 }
 
-/* The collapsed sidebar's pictures fit the built-in look's 1px edge; this
-   one's 3px, so they're narrower to stay centred. */
-body[data-sidebar="collapsed"] #sidebar {
+/* The collapsed sidebar's rail fits the built-in look's 1px edge; this
+   one's 3px, so what's in it is narrower to stay centred, and the game's
+   name as wide as it is open. The expanded sidebar's cover is as wide. */
+#sidebar {
   --rail: calc(76px - 3px - 2 * var(--pw-gap));
+}
 
-  #game-banner {
-    width: calc(var(--open) - 3px - 2 * var(--pw-gap));
-  }
+body[data-sidebar="collapsed"] #sidebar .game-heading {
+  width: calc(var(--open) - 3px - 2 * var(--pw-gap));
 }
 
 #profile-header {
@@ -204,7 +205,7 @@ button:where(
       .edit-game,
       .game-card,
       #game-settings,
-      #game-art-link,
+      #game-link,
       :is(.menu-items, .card-update, .settings-menu, .color-pick-popover) button
     )
   ),

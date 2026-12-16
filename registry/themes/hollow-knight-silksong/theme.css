@@ -390,7 +390,7 @@ button:not(
     .remove,
     .theme-choice,
     #game-settings,
-    #game-art-link,
+    #game-link,
     :is(.menu-items, .card-update, .settings-menu, .tabs, #profiles) button
   ),
 .menu summary {
@@ -412,7 +412,7 @@ button:not(
     .remove,
     .theme-choice,
     #game-settings,
-    #game-art-link,
+    #game-link,
     :is(.menu-items, .card-update, .settings-menu, .tabs, #profiles) button
   ):hover:not(:disabled),
 .menu summary:hover,

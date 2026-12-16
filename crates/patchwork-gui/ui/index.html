@@ -116,8 +116,9 @@
 
 		<!-- One game: its profiles on the left, the selected one on the right. -->
 		<!-- With collapsing on (#sidebar-collapse, body[data-sidebar="collapsed"]),
-		     it shows a compact form (#game-art-link, .profile-short) until the pointer
-		     is over it; see sidebar.js. -->
+		     it's cut off after its first column (the game's cover and gear,
+		     .profile-short, New profile's +) until the pointer is over it, when
+		     the cover gives way to the game's wide picture; see sidebar.js. -->
 		<aside id="sidebar" hidden>
 			<div class="sidebar-top">
 				<button id="back" class="back" title="All games" data-l10n-id="back-to-games"><span aria-hidden="true">←</span> <span class="back-label" data-l10n-id="back-to-games-label">All games</span></button>
@@ -128,11 +129,18 @@
 					</svg>
 				</button>
 			</div>
+			<!-- The game: its picture (#game-banner is added if it has a wide one),
+			     a link to its overview, with its name only for screen readers
+			     unless the picture's turned off, and the Settings gear under it,
+			     across the sidebar. -->
 			<div class="game-heading">
-				<!-- The game's picture, in place of its name while collapsed. -->
-				<button id="game-art-link" type="button"><div id="game-art" class="game-art" aria-hidden="true"></div></button>
-				<h1 id="game-title" class="brand"></h1>
-				<button id="game-settings" data-l10n-id="game-settings-button" title="Settings (Ctrl+,)" aria-label="Settings">
+				<h1>
+					<button id="game-link" type="button">
+						<div id="game-art" class="game-art" aria-hidden="true"></div>
+						<span id="game-title" class="brand"></span>
+					</button>
+				</h1>
+				<button type="button" id="game-settings" data-l10n-id="game-settings-button" title="Settings (Ctrl+,)" aria-label="Settings">
 					<svg viewBox="0 0 24 24" aria-hidden="true">
 						<circle cx="12" cy="12" r="3"/>
 						<path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>
@@ -867,7 +875,7 @@
 								<div class="field">
 									<label class="row checkbox-after"><span data-l10n-id="settings-sidebar-picture">Game picture in the sidebar</span>
 										<input type="checkbox" id="appearance-sidebar-picture"></label>
-									<small class="muted" data-l10n-id="settings-sidebar-picture-note">Shown over the game's name. The collapsed sidebar always shows it.</small>
+									<small class="muted" data-l10n-id="settings-sidebar-picture-note">Shown in place of the game's name. The collapsed sidebar always shows it.</small>
 								</div>
 								<div class="field">
 									<label class="row checkbox-after"><span data-l10n-id="settings-reduce-motion">Reduce motion</span>
