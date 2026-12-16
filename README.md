@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/images/patchwork_logo.svg" alt="patchwork logo" width="160"></p>
 <h1 align="center">Patchwork</h1>
-<p align="center">A mod manager for 300+ games and every major mod site, with endless customizability and modpacks to sync with your friends</p>
+<p align="center">A mod manager for 300+ games and every major mod site, with endless customizability and automatic syncing with your friends</p>
 <hr>
 
 ## What it does
@@ -15,8 +15,8 @@
 - **Every major mod site**: Thunderstore, Nexus Mods, Modrinth, mod.io,
   GitHub and more.
 - **Automatic Mod Syncing**: You can share a profile with your friends, and enabling/disabling mods is automatically done by everyone in sync through peer-to-peer.
-- **Imports from other managers**: r2modman profiles, Thunderstore codes,
-  modpacks and plain lists of links.
+- **Imports from other managers**: r2modman profiles, minecraft modpacks,
+  and plain lists of links.
 - **Endless Customizability**: add new games or change how existing ones are handled
   with a TOML file, and restyle the app with CSS themes.
 
