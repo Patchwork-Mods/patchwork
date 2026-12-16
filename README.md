@@ -20,6 +20,17 @@
 - **Endless Customizability**: add new games or change how existing ones are handled
   with a TOML file, and restyle the app with CSS themes.
 
+<table>
+  <tr>
+    <td width="50%" align="center"><b>Every game in one library</b><br><img src="docs/images/screenshots/library.png" alt="The game library, showing installed games as cover art" width="100%"></td>
+    <td width="50%" align="center"><b>Organise mods into folders</b><br><img src="docs/images/screenshots/folders.png" alt="A Lethal Company profile with its mods grouped into folders" width="100%"></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><b>Profiles for each game</b><br><img src="docs/images/screenshots/minecraft-overview.png" alt="Minecraft's profiles, each with its own loader and version" width="100%"></td>
+    <td width="50%" align="center"><b>Search every site at once</b><br><img src="docs/images/screenshots/browse.png" alt="Browsing Nexus Mods and Thunderstore together, in the Silksong theme" width="100%"></td>
+  </tr>
+</table>
+
 > [!WARNING]
 > Patchwork is in alpha. Back up any saves and game folders you care about
 > before you use it, and please report problems on the

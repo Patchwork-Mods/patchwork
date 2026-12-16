@@ -4060,6 +4060,13 @@ fn main() {
                 signing_in: Default::default(),
             });
             watch_system_dark(app.handle().clone());
+            // dev/screenshots/shoot.py: the pictures are of the page alone,
+            // without the system's title bar
+            if std::env::var("PATCHWORK_BENCH").is_ok_and(|b| b.starts_with("shots"))
+                && let Some(window) = app.get_webview_window("main")
+            {
+                let _ = window.set_decorations(false);
+            }
             if std::env::var("PATCHWORK_BENCH")
                 .is_ok_and(|b| !["hover", "drag", "shots"].iter().any(|m| b.starts_with(m)))
             {
