@@ -183,6 +183,8 @@ export function renderPlay(p) {
   const busy = state.job?.button === "#play";
   const running = !busy && isRunning(p);
   button.classList.toggle("stop", running);
+  // in the accent colour, except as Stop (red) or Cancel (plain, like Deploy's)
+  button.classList.toggle("primary", !busy && !running);
   const label = busy
     ? state.job.cancelled
       ? "job-cancelling"
