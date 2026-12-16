@@ -268,6 +268,22 @@ async function hoverBench(mode) {
     await sleep(5000);
     rows[1].classList.remove("bh");
   }
+  // `toggle`: hovers the second card and lets it go every 800 ms for a
+  // while, to film its sheet sliding (ending in HOVER-TOGGLED)
+  if (variants.includes("toggle")) {
+    const card = document.querySelectorAll("#mods > :is(.mod-row, .mod-card)")[1];
+    const r = card.getBoundingClientRect();
+    log(`HOVER toggle card at ${r.left},${r.top} ${r.width}x${r.height} dpr ${devicePixelRatio}`);
+    log("HOVER-TOGGLING");
+    for (let n = 0; n < 8; n++) {
+      card.classList.add("bh");
+      card.dispatchEvent(new PointerEvent("pointerenter"));
+      await sleep(800);
+      card.classList.remove("bh");
+      await sleep(800);
+    }
+    log("HOVER-TOGGLED");
+  }
   const root = document.documentElement;
   log(`HOVER theme=${root.dataset.gameTheme} inactive=${root.hasAttribute("data-inactive")} motion=${root.dataset.motion} dust=${getComputedStyle(root).getPropertyValue("--hk-dust")}`);
   await phase("idle", 4000);

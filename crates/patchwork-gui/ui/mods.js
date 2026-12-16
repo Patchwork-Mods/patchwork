@@ -1212,49 +1212,56 @@ function modCard(m, { movable, onToggle, onRemove, onVersion }) {
   const update = h("div", { class: "card-update" });
   updateNotes.set(m.key, { el: update, onVersion });
   fillUpdate(update, m, onVersion);
+  // The sheet and the footer share .card-slot, the sheet behind the footer,
+  // so only the sheet moves: a footer inside it, moved back down as it
+  // rose, was drawn out of step with it for a frame as they stopped.
   const sheet = h(
     "div",
     { class: "card-sheet" },
-    body,
     h(
       "div",
-      { class: "card-marks" },
-      issueMark(m),
-      conflictMark(m),
-      requirementsMark(m),
-    ),
-    update,
-    h("div", { class: "card-more-room" }, more),
-    h(
-      "div",
-      { class: "card-footer" },
+      { class: "card-top" },
+      body,
       h(
-        "label",
-        { class: "switch", title: t("mods-switch-title") },
-        h("input", {
-          type: "checkbox",
-          role: "switch",
-          checked: m.enabled,
-          "aria-label": t("mods-enable-label", { mod: m.name }),
-          onchange: onToggle,
-        }),
-        h("span", { "aria-hidden": "true" }, m.enabled ? t("mods-on") : t("mods-off")),
+        "div",
+        { class: "card-marks" },
+        issueMark(m),
+        conflictMark(m),
+        requirementsMark(m),
       ),
-      h("div", { class: "card-footer-end" }, tags, priorityInput(m)),
-      m.versioned
-        ? versionSelect(m, onVersion)
-        : h(
-            "span",
-            { class: "mod-version muted", title: m.version ?? m.locked ?? "" },
-            shownVersion(m, m.version ?? m.locked) ?? t("mods-no-versions"),
-          ),
+      update,
+      h("div", { class: "card-more-room" }, more),
     ),
+  );
+  const footer = h(
+    "div",
+    { class: "card-footer" },
+    h(
+      "label",
+      { class: "switch", title: t("mods-switch-title") },
+      h("input", {
+        type: "checkbox",
+        role: "switch",
+        checked: m.enabled,
+        "aria-label": t("mods-enable-label", { mod: m.name }),
+        onchange: onToggle,
+      }),
+      h("span", { "aria-hidden": "true" }, m.enabled ? t("mods-on") : t("mods-off")),
+    ),
+    h("div", { class: "card-footer-end" }, tags, priorityInput(m)),
+    m.versioned
+      ? versionSelect(m, onVersion)
+      : h(
+          "span",
+          { class: "mod-version muted", title: m.version ?? m.locked ?? "" },
+          shownVersion(m, m.version ?? m.locked) ?? t("mods-no-versions"),
+        ),
   );
   const card = h(
     "li",
     { class: m.enabled ? "result mod-card" : "result mod-card disabled", "data-name": m.name },
     cover,
-    sheet,
+    h("div", { class: "card-slot" }, sheet, footer),
     movable && modHandle(m, movable),
     h(
       "button",
