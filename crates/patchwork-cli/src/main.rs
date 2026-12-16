@@ -78,9 +78,11 @@ enum Command {
     /// Disable a mod without removing it. A dependency (see `patchwork
     /// deps`) can be turned off too: it stays locked, but isn't deployed.
     Disable { name: String },
-    /// Freeze a mod at a version, so updates leave it alone.
+    /// Freeze a mod at a version, so updates leave it alone. A dependency
+    /// (see `patchwork deps`) can be pinned too: every mod that needs it
+    /// gets that version.
     Pin { name: String, version: String },
-    /// Let a pinned mod follow the newest version again.
+    /// Let a pinned mod or dependency follow the newest version again.
     Unpin { name: String },
     /// Get a desktop notification when a mod has a new version (from the
     /// daemon's update check), or with no name list the mods you follow.

@@ -40,6 +40,10 @@
 //! - `off/<source>:<id>`: `true` for a dependency the user has turned off
 //!   (see [`Profile::disabled_dependencies`]). Older builds ignore it, and
 //!   deploy the dependency.
+//! - `pin/<source>:<id>`: the version the user has pinned that dependency
+//!   to (see [`Profile::dependency_versions`]), or `null` once it's
+//!   unpinned. Older builds ignore it, and lock the dependency's newest
+//!   version.
 //! - `lock/<source>:<id>`: a [`LockedMod`], for mods and their dependencies.
 //!   Whoever changes the profile relocks it and publishes what changed, so
 //!   other machines take the lockfile as it is rather than resolving again.
@@ -122,6 +126,7 @@ pub const FOLDER: &str = "folder/";
 pub const ACCEPT: &str = "accept/";
 pub const WITHOUT: &str = "without/";
 pub const OFF: &str = "off/";
+pub const PIN: &str = "pin/";
 pub const STARTING_FILES: &str = "starting-files";
 /// Keys the sync layer keeps for itself.
 pub const FILE: &str = "file/";
@@ -232,6 +237,9 @@ pub fn to_entries(profile: &Profile, lock: Option<&Lockfile>) -> Entries {
     for key in &profile.disabled_dependencies {
         entries.insert(format!("{OFF}{key}"), json(&true));
     }
+    for (key, version) in &profile.dependency_versions {
+        entries.insert(format!("{PIN}{key}"), json(version));
+    }
     for f in &profile.folders {
         let entry = FolderEntry {
             name: f.name.clone(),
@@ -265,6 +273,7 @@ pub fn from_entries(entries: &Entries) -> Result<Synced> {
     let mut accepts = BTreeMap::new();
     let mut without = BTreeMap::new();
     let mut disabled_dependencies = BTreeSet::new();
+    let mut dependency_versions = BTreeMap::new();
     let mut folders = Vec::new();
     for key in entries.keys() {
         if let Some(path) = key.strip_prefix(CONFIG) {
@@ -303,6 +312,10 @@ pub fn from_entries(entries: &Entries) -> Result<Synced> {
         } else if let Some(dep_key) = key.strip_prefix(OFF) {
             if decode::<bool>(entries, key)? == Some(true) {
                 disabled_dependencies.insert(dep_key.to_owned());
+            }
+        } else if let Some(dep_key) = key.strip_prefix(PIN) {
+            if let Some(version) = decode::<String>(entries, key)? {
+                dependency_versions.insert(dep_key.to_owned(), version);
             }
         } else if let Some(id) = key.strip_prefix(EXT) {
             if let Some(state) = decode(entries, key)? {
@@ -351,6 +364,7 @@ pub fn from_entries(entries: &Entries) -> Result<Synced> {
         accepts,
         without,
         disabled_dependencies,
+        dependency_versions,
         config,
         synced,
         personal_config: Default::default(),
@@ -394,6 +408,7 @@ pub fn changes(base: &Entries, now: &Entries) -> Vec<(String, Vec<u8>)> {
                     || k.starts_with(ACCEPT)
                     || k.starts_with(WITHOUT)
                     || k.starts_with(OFF)
+                    || k.starts_with(PIN)
                     || *k == PLUGINS
                     || *k == STARTING_FILES)
                     && v.as_slice() != REMOVED

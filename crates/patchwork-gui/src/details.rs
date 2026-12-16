@@ -245,8 +245,8 @@ pub fn refresh(handle: &AppHandle, profile: &ProfileRef) -> CmdResult<()> {
                 summaries.push_back(job);
             }
         }
-        // the dependencies' pictures and descriptions, for the Mods tab's
-        // Dependencies section; they're only in the lockfile
+        // the dependencies' pictures, descriptions and versions, for the
+        // Mods tab's Dependencies section; they're only in the lockfile
         let lock = pw.load_lock(profile).ok().flatten();
         for dep in lock.iter().flat_map(|l| &l.mods) {
             let key = dep.key();
@@ -262,10 +262,19 @@ pub fn refresh(handle: &AppHandle, profile: &ProfileRef) -> CmdResult<()> {
                 name: dep.name.clone(),
                 key,
             };
+            // and their versions, to pin them to; a replaced one isn't
+            // locked, so it isn't here
+            let versioned = pw.lists_versions(&job.source).unwrap_or(false);
+            let known = versioned
+                .then(|| pw.known_versions(&job.lookup, &job.source, &job.id))
+                .flatten();
+            if versioned && known.as_ref().is_none_or(KnownVersions::is_stale) {
+                versions.push_back(job.clone());
+            }
             let stale = outdated.contains(&job.mod_id())
                 || pw
                     .known_summary(&job.game, &job.source, &job.id)
-                    .is_none_or(|s| s.is_stale(None));
+                    .is_none_or(|s| s.is_stale(known.as_ref()));
             if stale {
                 summaries.push_back(job);
             }

@@ -410,8 +410,13 @@ pub(crate) async fn pin(
     name: String,
     version: String,
 ) -> Result<()> {
-    let (profile, _) = selected(pw, explicit)?;
-    pw.set_version(&profile, &name, Some(version.clone()))?;
+    let (profile, loaded) = selected(pw, explicit)?;
+    match loaded.find(&name) {
+        None if let Some(dep) = pw.find_dependency(&profile, &name)? => {
+            pw.set_dependency_version(&profile, &dep.key(), Some(version.clone()))?;
+        }
+        _ => pw.set_version(&profile, &name, Some(version.clone()))?,
+    }
     let lock = pw.lock(&profile, false).await?;
     println!(
         "pinned {name} to {version} ({} mods locked)",
@@ -422,13 +427,23 @@ pub(crate) async fn pin(
 
 /// `patchwork unpin`.
 pub(crate) async fn unpin(pw: &Patchwork, explicit: &Option<String>, name: String) -> Result<()> {
-    let (profile, _) = selected(pw, explicit)?;
-    pw.set_version(&profile, &name, None)?;
+    let (profile, loaded) = selected(pw, explicit)?;
+    let dependency = match loaded.find(&name) {
+        None => pw.find_dependency(&profile, &name)?,
+        Some(_) => None,
+    };
+    match &dependency {
+        Some(dep) => pw.set_dependency_version(&profile, &dep.key(), None)?,
+        None => pw.set_version(&profile, &name, None)?,
+    }
     let lock = pw.lock(&profile, false).await?;
     let version = lock
         .mods
         .iter()
-        .find(|m| m.name == name)
+        .find(|m| match &dependency {
+            Some(dep) => m.has_key(&dep.key()),
+            None => m.name == name,
+        })
         .and_then(|m| m.version.as_deref())
         .unwrap_or("its newest version");
     println!("unpinned {name}; it's now at {version}");
@@ -486,21 +501,36 @@ pub(crate) async fn versions(
     explicit: &Option<String>,
     name: String,
 ) -> Result<()> {
-    let (_, loaded) = selected(pw, explicit)?;
-    let m = loaded
-        .mods
-        .iter()
-        .find(|m| m.name == name)
-        .ok_or_else(|| anyhow::anyhow!("{} has no mod named `{name}`", loaded.label()))?;
-    let versions = pw.versions(&pw.lookup(&loaded)?, &m.source, &m.id).await?;
-    let channel = loaded.channel_of(m);
+    let (profile, loaded) = selected(pw, explicit)?;
+    // a mod of the profile's, or a dependency, which can be pinned too
+    let (source, id, pinned, channel) = match loaded.mods.iter().find(|m| m.name == name) {
+        Some(m) => (
+            m.source.clone(),
+            m.id.clone(),
+            m.version.clone(),
+            loaded.channel_of(m),
+        ),
+        None => {
+            let dep = pw.find_dependency(&profile, &name)?.ok_or_else(|| {
+                anyhow::anyhow!("{} has no mod or dependency named `{name}`", loaded.label())
+            })?;
+            let key = dep.key();
+            (
+                dep.source,
+                dep.id,
+                loaded.dependency_version(&key).map(str::to_owned),
+                loaded.channel_for(&key),
+            )
+        }
+    };
+    let versions = pw.versions(&pw.lookup(&loaded)?, &source, &id).await?;
     let pick = versions.pick(channel);
     for v in versions.all.iter().rev() {
         let mut marks = Vec::new();
         if !v.channel.is_release() {
             marks.push(v.channel.to_string());
         }
-        if m.version.as_ref() == Some(&v.number) {
+        if pinned.as_ref() == Some(&v.number) {
             marks.push("pinned".to_owned());
         }
         if pick == Some(v.number.as_str()) {

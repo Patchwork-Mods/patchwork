@@ -188,6 +188,7 @@ pub(crate) fn deps(pw: &Patchwork, explicit: &Option<String>, all: bool) -> Resu
     for i in info {
         let what = match (&i.replaced_by, &i.version) {
             (Some(with), _) => format!("replaced by {with}"),
+            (None, Some(version)) if i.pinned.is_some() => format!("{version} (pinned)"),
             (None, Some(version)) => version.clone(),
             (None, None) => String::new(),
         };

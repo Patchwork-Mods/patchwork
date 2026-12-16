@@ -140,6 +140,14 @@ pub struct Profile {
     /// [`crate::Patchwork::set_dependency_enabled`].
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub disabled_dependencies: BTreeSet<String>,
+    /// Versions the user has pinned dependencies to: by the dependency's
+    /// `source:id` (as it's locked), the version to lock it at instead of
+    /// the one its source picks. Every mod that needs it gets that
+    /// version. A profile mod's own [`ProfileMod::version`] wins over
+    /// this, so a dependency added to the profile goes by that. See
+    /// [`crate::Patchwork::set_dependency_version`].
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub dependency_versions: BTreeMap<String, String>,
     /// The settings changed in config files, by where the file is
     /// deployed; see [`crate::config`]. Only what was changed is kept, so
     /// everything else stays as the file has it.
@@ -205,6 +213,7 @@ impl Profile {
             accepts: BTreeMap::new(),
             without: BTreeMap::new(),
             disabled_dependencies: BTreeSet::new(),
+            dependency_versions: BTreeMap::new(),
             config: BTreeMap::new(),
             synced: Vec::new(),
             personal_config: PersonalConfig::default(),
@@ -221,6 +230,21 @@ impl Profile {
                 .mods
                 .iter()
                 .any(|m| crate::lock::is_key(&m.source, &m.id, key))
+    }
+
+    /// The version the user pinned dependency `key` (`source:id`) to, if
+    /// they did; see [`Profile::dependency_versions`]. A profile mod's is
+    /// never this, since its own `version` says.
+    pub fn dependency_version(&self, key: &str) -> Option<&str> {
+        self.dependency_versions
+            .get(key)
+            .filter(|_| {
+                !self
+                    .mods
+                    .iter()
+                    .any(|m| crate::lock::is_key(&m.source, &m.id, key))
+            })
+            .map(String::as_str)
     }
 
     pub fn reference(&self) -> ProfileRef {
@@ -425,6 +449,8 @@ struct ProfileFile {
     #[serde(default)]
     disabled_dependencies: BTreeSet<String>,
     #[serde(default)]
+    dependency_versions: BTreeMap<String, String>,
+    #[serde(default)]
     config: BTreeMap<Dest, Edits>,
     #[serde(default)]
     synced: Vec<SyncRule>,
@@ -454,6 +480,7 @@ impl From<ProfileFile> for Profile {
             accepts: file.accepts,
             without: file.without,
             disabled_dependencies: file.disabled_dependencies,
+            dependency_versions: file.dependency_versions,
             config: file.config,
             synced: file.synced,
             personal_config: PersonalConfig::default(),

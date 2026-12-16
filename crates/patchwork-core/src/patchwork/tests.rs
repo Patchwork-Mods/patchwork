@@ -8794,3 +8794,120 @@ fn importing_over_a_profile_offers_to_update_it_or_use_a_free_name() {
     assert!(name.ends_with(" 2"));
     profile_name(name).unwrap();
 }
+
+/// `app` and `tool` need `lib`; every mod has versions to pick from.
+struct PinnableDeps(std::sync::Arc<Versioned>);
+
+#[async_trait::async_trait]
+impl Source for PinnableDeps {
+    fn id(&self) -> &str {
+        "pinnable"
+    }
+
+    async fn resolve(
+        &self,
+        ctx: &SourceContext<'_>,
+        id: &str,
+        requested: Option<&str>,
+    ) -> Result<crate::source::ResolvedMod> {
+        let mut resolved = self.0.resolve(ctx, id, requested).await?;
+        if id != "lib" {
+            resolved.dependencies = vec![crate::source::Dependency {
+                source: "pinnable".to_owned(),
+                id: "lib".to_owned(),
+                req: crate::source::VersionReq::Any,
+            }];
+        }
+        Ok(resolved)
+    }
+
+    fn lists_versions(&self) -> bool {
+        true
+    }
+}
+
+#[tokio::test]
+async fn a_dependency_can_be_pinned_to_a_version() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("mods");
+    fs::create_dir_all(&dir).unwrap();
+    let source = std::sync::Arc::new(Versioned {
+        dir,
+        version: std::sync::Mutex::new("2.0".to_owned()),
+    });
+    let pw = Patchwork::builder(Paths::rooted(tmp.path()))
+        .source(PinnableDeps(source.clone()))
+        .deployer(NoDeployer)
+        .open()
+        .unwrap();
+    pw.add_game(new_game("my-game", "none")).unwrap();
+    let profile = pw.create_profile("my-game", "default").unwrap();
+    for id in ["app", "tool"] {
+        let spec = ModSpec {
+            source: "pinnable".to_owned(),
+            id: id.to_owned(),
+            version: None,
+        };
+        pw.add_mod(&profile, spec, None, true).await.unwrap();
+    }
+    let lib = |lock: &Lockfile| {
+        let lib = lock.mods.iter().find(|m| m.id == "lib").unwrap();
+        (lib.version.clone().unwrap(), lib.requested.clone())
+    };
+    let lock = pw.lock(&profile, false).await.unwrap();
+    assert_eq!(lib(&lock), ("2.0".to_owned(), None));
+
+    // pinned, it's locked at that version for everything that needs it,
+    // even once a newer one's out
+    pw.set_dependency_version(&profile, "pinnable:lib", Some("1.0".to_owned()))
+        .unwrap();
+    *source.version.lock().unwrap() = "3.0".to_owned();
+    let lock = pw.lock(&profile, false).await.unwrap();
+    assert_eq!(lib(&lock), ("1.0".to_owned(), Some("1.0".to_owned())));
+    assert_eq!(lock.mods.iter().filter(|m| m.id == "lib").count(), 1);
+    let lock = pw.lock(&profile, true).await.unwrap();
+    assert_eq!(lib(&lock).0, "1.0");
+
+    // a mod of the profile's own, or one that isn't locked, can't be
+    // pinned as a dependency
+    assert!(
+        pw.set_dependency_version(&profile, "pinnable:app", Some("1.0".to_owned()))
+            .is_err()
+    );
+    assert!(
+        pw.set_dependency_version(&profile, "pinnable:nope", Some("1.0".to_owned()))
+            .is_err()
+    );
+
+    // the pin goes along when the profile's synced
+    let loaded = pw.load_profile(&profile).unwrap();
+    let synced = crate::sync::from_entries(&crate::sync::to_entries(&loaded, Some(&lock))).unwrap();
+    assert_eq!(
+        synced.profile.dependency_version("pinnable:lib"),
+        Some("1.0")
+    );
+
+    // unpinned, it follows the newest again
+    pw.set_dependency_version(&profile, "pinnable:lib", None)
+        .unwrap();
+    assert!(
+        pw.load_profile(&profile)
+            .unwrap()
+            .dependency_versions
+            .is_empty()
+    );
+    let lock = pw.lock(&profile, false).await.unwrap();
+    assert_eq!(lib(&lock), ("3.0".to_owned(), None));
+
+    // added to the profile, its own version wins over a pin left behind
+    pw.set_dependency_version(&profile, "pinnable:lib", Some("1.0".to_owned()))
+        .unwrap();
+    let spec = ModSpec {
+        source: "pinnable".to_owned(),
+        id: "lib".to_owned(),
+        version: Some("2.0".to_owned()),
+    };
+    pw.add_mod(&profile, spec, None, true).await.unwrap();
+    let lock = pw.lock(&profile, false).await.unwrap();
+    assert_eq!(lib(&lock).0, "2.0");
+}

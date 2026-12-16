@@ -220,6 +220,10 @@ pub struct DependencyInfo {
     /// [`crate::profile::Profile::disabled_dependencies`]); always false
     /// for the profile's own mods.
     pub disabled: bool,
+    /// The version the user has pinned it to (see
+    /// [`crate::profile::Profile::dependency_versions`]); always `None`
+    /// for the profile's own mods, whose own `version` says.
+    pub pinned: Option<String>,
 }
 
 impl Lockfile {
@@ -243,6 +247,7 @@ impl Lockfile {
                 let in_profile = in_profile(&key);
                 DependencyInfo {
                     disabled: !in_profile && profile.disabled_dependencies.contains(&key),
+                    pinned: profile.dependency_version(&key).map(str::to_owned),
                     in_profile,
                     in_use: in_use.contains(&key),
                     needed_by: needers(&key),
@@ -271,6 +276,7 @@ impl Lockfile {
                 in_profile: false,
                 in_use: in_use.contains(key),
                 disabled: false,
+                pinned: None,
                 needed_by: needers(key),
                 replaced_by: profile
                     .mods

@@ -2001,7 +2001,9 @@ function dependencyRow(d) {
           t("deps-add"),
         ),
         replaceMenu(d),
-        h("span", { class: "mod-version muted", title: d.version ?? "" }, d.version ?? ""),
+        d.versioned
+          ? versionSelect(dependencyPick(d), (version) => setDependencyVersion(d, version))
+          : h("span", { class: "mod-version muted", title: d.version ?? "" }, d.version ?? ""),
       ];
   actions.push(arrow, details);
   const row = h(
@@ -2035,6 +2037,23 @@ function dependencyRow(d) {
           toggleDependency(d, input);
         },
       },
+      d.versioned &&
+        d.versions?.length > 0 && {
+          label: t("mods-menu-version"),
+          items: [
+            {
+              label: d.version && !d.pinned ? t("mods-menu-latest-is", { version: shownVersion(d, d.version) }) : t("mods-menu-latest"),
+              checked: !d.pinned,
+              run: () => setDependencyVersion(d, null),
+            },
+            "-",
+            ...d.versions.map((v) => ({
+              label: versionLabel(v),
+              checked: v.number === d.pinned,
+              run: () => setDependencyVersion(d, v.number),
+            })),
+          ],
+        },
       ...(d.replacedBy ? [] : settingsItems(settingsOf(d))),
       "-",
       url && { label: t("mods-menu-view-on", { source: sourceName(d.source) }), title: url, run: () => openExternal(url) },
@@ -2098,6 +2117,45 @@ function neededByDetails(d) {
     );
     return line;
   });
+}
+
+/**
+ * Dependency `d` as versionSelect() and fillVersions() take a mod: its
+ * pinned version as the one picked, and the one it's locked at as what
+ * "Auto" gets. It reads `d` as it is, so versions fetched later show.
+ */
+export function dependencyPick(d) {
+  return {
+    name: d.name,
+    key: d.key,
+    get version() {
+      return d.pinned ?? null;
+    },
+    locked: d.version,
+    get versions() {
+      return d.versions;
+    },
+  };
+}
+
+/**
+ * Pins dependency `d` to `version`, or with null lets it follow the latest
+ * again, and locks the profile so it's fetched straight away.
+ */
+async function setDependencyVersion(d, version) {
+  const { id } = state.profile;
+  status(version ? t("mods-pinning", { mod: d.name, version }) : t("mods-unpinning", { mod: d.name }));
+  let profile;
+  try {
+    profile = await run("set_dependency_version", { id, key: d.key, name: d.name, version });
+    status(version ? t("mods-pinned", { mod: d.name, version }) : t("mods-unpinned", { mod: d.name }));
+  } finally {
+    // put the dropdown back if it couldn't be saved
+    if (state.profile?.id === id) {
+      if (profile) showProfile(profile);
+      else await openProfile(id);
+    }
+  }
 }
 
 /**
@@ -2251,7 +2309,8 @@ async function addDependency(d, button) {
   const { id } = state.profile;
   status(t("deps-adding", { mod: d.name }));
   try {
-    const added = await run("add_mod", { id, source: d.source, modId: d.id });
+    // pinned, it stays at that version as one of the profile's own
+    const added = await run("add_mod", { id, source: d.source, modId: d.id, version: d.pinned ?? null });
     status(t("deps-added", { mod: added.name }));
     if (state.profile?.id === id) showProfile(added.profile);
   } catch {

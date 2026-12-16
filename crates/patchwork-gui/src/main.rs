@@ -483,6 +483,10 @@ struct UiDependency {
     info: DependencyInfo,
     /// What a search would show for it, as last fetched.
     summary: Option<ModSummary>,
+    /// Whether its source has versions to pick from, so it can be pinned.
+    versioned: bool,
+    /// Its versions as last fetched, newest first, like [`UiMod::versions`].
+    versions: Option<Vec<UiVersion>>,
 }
 
 #[derive(Serialize)]
@@ -1106,14 +1110,27 @@ fn profile_detail(pw: &Patchwork, id: String) -> CmdResult<ProfileDetail> {
         .map_err(msg)?
         .and_then(|env| env.steam_branch);
     let lock = pw.load_lock(&r).map_err(msg)?;
+    let lookup = pw.lookup(&loaded).map_err(msg)?;
+    let version_labels = VersionLabels::new(pw, &lookup);
     let dependencies = lock
         .iter()
         .flat_map(|l| l.dependency_info(&loaded))
-        .map(|info| UiDependency {
-            summary: pw
-                .known_summary(&loaded.game, &info.source, &info.id)
-                .and_then(|k| k.summary),
-            info,
+        .map(|info| {
+            // a replaced one isn't locked, so there's no version to pick
+            let versioned = info.replaced_by.is_none()
+                && !info.in_profile
+                && pw.lists_versions(&info.source).unwrap_or(false);
+            UiDependency {
+                summary: pw
+                    .known_summary(&loaded.game, &info.source, &info.id)
+                    .and_then(|k| k.summary),
+                versions: versioned
+                    .then(|| pw.known_versions(&lookup, &info.source, &info.id))
+                    .flatten()
+                    .map(|k| ui_versions(&k.versions, &version_labels)),
+                versioned,
+                info,
+            }
         })
         .collect();
     let issues = issues(pw, &r, &background_off(pw)).map_err(msg)?;
@@ -1137,8 +1154,6 @@ fn profile_detail(pw: &Patchwork, id: String) -> CmdResult<ProfileDetail> {
     let accounts = pw.profile_accounts(&loaded).map_err(msg)?;
     let setup = setup::profile_setup(pw, &loaded)?;
     let label = loaded.label();
-    let lookup = pw.lookup(&loaded).map_err(msg)?;
-    let version_labels = VersionLabels::new(pw, &lookup);
     let name = loaded.name.clone();
     let hidden_tags = std::mem::take(&mut loaded.hidden_tags);
     let shown_tags = std::mem::take(&mut loaded.shown_tags);
@@ -2717,6 +2732,26 @@ fn set_dependency_enabled(
     profile_detail(&app.pw, id)
 }
 
+/// Pins dependency `key` (`source:id`) to `version` (or unpins it with
+/// none) and locks the profile, like [`set_version`] does for a mod. The
+/// window also passes the dependency's `name`, for undo's label.
+#[tauri::command]
+async fn set_dependency_version(
+    handle: AppHandle,
+    app: State<'_, App>,
+    id: String,
+    key: String,
+    version: Option<String>,
+) -> CmdResult<ProfileDetail> {
+    let _work = app.work.start()?;
+    let r = profile_ref(&id)?;
+    app.pw
+        .set_dependency_version(&r, &key, version)
+        .map_err(msg)?;
+    app.pw.lock(&r, false).await.map_err(lock_msg(&handle))?;
+    profile_detail(&app.pw, id)
+}
+
 /// Turns several dependencies (`source:id`) on or off at once, as one
 /// change. The window also passes their `names`, for undo's label.
 #[tauri::command]
@@ -4220,6 +4255,7 @@ fn main() {
             set_ignored,
             set_without,
             set_dependency_enabled,
+            set_dependency_version,
             set_dependencies_enabled,
             remove_dependency,
             dismiss_update,

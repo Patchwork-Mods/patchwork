@@ -2876,6 +2876,47 @@ impl Patchwork {
         self.save_profile(profile, &loaded)
     }
 
+    /// Pins dependency `key` (`source:id`) to `version`, or with `None` lets
+    /// it follow the version its source picks again. Every mod that needs
+    /// it gets that version. Takes effect the next time the profile's
+    /// locked. See [`Profile::dependency_versions`].
+    pub fn set_dependency_version(
+        &self,
+        profile: &ProfileRef,
+        key: &str,
+        version: Option<String>,
+    ) -> Result<()> {
+        let mut loaded = self.load_profile(profile)?;
+        match version {
+            Some(version) => {
+                let Some(dep) = self.find_dependency(profile, key)? else {
+                    return Err(Error::invalid(tr!(
+                        "no-such-dependency",
+                        profile = loaded.label(),
+                        name = key
+                    )));
+                };
+                if !self.source(&dep.source)?.lists_versions() {
+                    return Err(Error::invalid(tr!(
+                        "no-versions-to-pick",
+                        name = dep.name,
+                        source = dep.source
+                    )));
+                }
+                if loaded.dependency_versions.get(key) == Some(&version) {
+                    return Ok(());
+                }
+                loaded.dependency_versions.insert(key.to_owned(), version);
+            }
+            None => {
+                if loaded.dependency_versions.remove(key).is_none() {
+                    return Ok(());
+                }
+            }
+        }
+        self.save_profile(profile, &loaded)
+    }
+
     /// Takes dependency `key` (`source:id`) out of the profile: every mod
     /// that needs it goes without it (see [`Patchwork::set_without`]), so
     /// it's no longer locked, and it's listed with their soft dependencies
@@ -2903,6 +2944,7 @@ impl Patchwork {
                 .insert(key.to_owned());
         }
         loaded.disabled_dependencies.remove(key);
+        loaded.dependency_versions.remove(key);
         self.save_profile(profile, &loaded)?;
         Ok(needers.into_iter().map(|m| m.name.clone()).collect())
     }
@@ -3280,7 +3322,7 @@ impl Patchwork {
                         let spec = ModSpec {
                             source: source.to_owned(),
                             id: id.to_owned(),
-                            version: None,
+                            version: loaded.dependency_version(&dep).map(str::to_owned),
                         };
                         let by = Brought {
                             parent: parent.clone(),
@@ -4591,6 +4633,13 @@ impl Patchwork {
                 lock.mods
                     .iter()
                     .any(|l| l.source == m.source && l.id == m.id && l.requested == m.version)
+            })
+            // nor a dependency that isn't at the version it's pinned to, or
+            // still is at one it no longer is
+            && lock.mods.iter().all(|l| {
+                let key = l.key();
+                loaded.mods.iter().any(|m| l.has_key(&mod_key(&m.source, &m.id)))
+                    || l.requested.as_deref() == loaded.dependency_version(&key)
             });
         if !locked {
             return Ok(DeployStatus::Stale);
