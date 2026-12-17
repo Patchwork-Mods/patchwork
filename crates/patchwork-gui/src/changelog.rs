@@ -57,6 +57,8 @@ pub struct PendingUpdate {
     /// Why the changelog couldn't be fetched, if it couldn't. The update
     /// can still be made.
     changelog_error: Option<String>,
+    /// The user has ignored this version, so it starts unticked.
+    skipped: bool,
 }
 
 #[derive(Serialize)]
@@ -113,6 +115,7 @@ pub async fn preview_updates(
                     to: u.to,
                     changes,
                     changelog_error,
+                    skipped: u.skipped,
                 }
             }
         })

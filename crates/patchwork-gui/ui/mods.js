@@ -33,7 +33,7 @@ import {
 } from "./dom.js";
 import { openProfile, refresh, showProfile } from "./profile.js";
 import { isHidden, modQuery, modTags, renderTagFilterCount } from "./toolbar.js";
-import { updateMod, updateModNow, updateMods } from "./deploy.js";
+import { markUpdates, updateMod, updateModNow, updateMods } from "./deploy.js";
 import { renderEntries, showChangelog } from "./changelog.js";
 import { dragHandle, dragging } from "./reorder.js";
 import { arrange, intoFolder, folderButton, folderItems, folderItemsForAll, folderOf, folderSection, modBundle, refreshFolder, saveTop } from "./folders.js";
@@ -1364,6 +1364,8 @@ function cardMore(m, item, settings) {
  * that version until an even newer one is out (the backend leaves out
  * versions the user has seen; see `seen` in profile.rs), or ignores its
  * updates for good (`ignore_updates`; the mod's menu turns them back on).
+ * Any other mod's can ignore the version too, which the Update button then
+ * doesn't count.
  */
 export function fillUpdate(el, m, onVersion) {
   const newest = shownVersion(m, m.update);
@@ -1586,6 +1588,12 @@ function openUpdate(mark, note, m, onVersion) {
     : [
         button(t("mods-update-now"), t("mods-update-title", { version: newest }), () => updateModNow(m), {
           class: "primary",
+        }),
+        button(t("mods-update-dismiss"), t("mods-update-skip-title", { version: newest }), async () => {
+          take(await run("dismiss_update", { id, name: m.name, version: m.update }));
+          // it's no longer counted on the Update button
+          markUpdates();
+          status(t("mods-update-skipped", { mod: m.name, version: newest }));
         }),
       ];
   const changes = h("div", { class: "update-changes" });

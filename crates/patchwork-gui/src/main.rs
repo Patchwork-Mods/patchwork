@@ -2717,8 +2717,8 @@ async fn set_replaces(
     profile_detail(&app.pw, id)
 }
 
-/// Stops pointing out `version` as an update to pinned mod `name`, until a
-/// newer one is out.
+/// Stops pointing out `version` as an update to mod `name`, until a newer
+/// one is out.
 #[tauri::command]
 fn dismiss_update(
     app: State<'_, App>,

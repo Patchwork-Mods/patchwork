@@ -1740,7 +1740,7 @@ impl Patchwork {
         self.save_profile(profile, &loaded)
     }
 
-    /// Stops pointing out `version` as an update to pinned mod `name` (see
+    /// Stops pointing out `version` as an update to mod `name` (see
     /// [`ProfileMod::seen`]); a version newer than it still is.
     pub fn dismiss_update(&self, profile: &ProfileRef, name: &str, version: &str) -> Result<()> {
         let mut loaded = self.load_profile(profile)?;
@@ -1748,9 +1748,6 @@ impl Patchwork {
         let m = loaded
             .find_mut(name)
             .ok_or_else(|| no_such_mod(&label, name))?;
-        if m.version.is_none() {
-            return Err(Error::invalid(tr!("not-pinned", name = name.to_string())));
-        }
         m.seen = Some(version.to_owned());
         self.save_profile(profile, &loaded)
     }
@@ -2095,9 +2092,9 @@ impl Patchwork {
     /// [`Profile::channel_of`]; see [`Versions::newer`]), going by its
     /// versions as last fetched, from the one it's pinned to or else the
     /// one `lock` has it at. `None` if it's at the latest, has never been locked, or its
-    /// versions have never been fetched, or if it's pinned and the latest
-    /// is the one the user has already seen (see [`ProfileMod::seen`]) or
-    /// they've asked not to hear about its updates at all
+    /// versions have never been fetched, or if the latest is the one the
+    /// user has already seen or ignored (see [`ProfileMod::seen`]), or it's
+    /// pinned and they've asked not to hear about its updates at all
     /// ([`ProfileMod::ignore_updates`]).
     ///
     /// Every check for updates goes by this or [`Versions::newer`] (the
@@ -2126,7 +2123,7 @@ impl Patchwork {
         known
             .versions
             .newer(channel, current)
-            .filter(|newest| m.version.is_none() || m.seen.as_deref() != Some(newest))
+            .filter(|newest| m.seen.as_deref() != Some(newest))
             .map(str::to_owned)
     }
 

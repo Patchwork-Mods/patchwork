@@ -1209,7 +1209,7 @@ impl Source for ListedVersions {
 }
 
 #[tokio::test]
-async fn a_pinned_mod_is_told_only_about_versions_not_yet_seen() {
+async fn a_mod_is_told_only_about_versions_not_yet_seen() {
     let tmp = tempfile::tempdir().unwrap();
     let listed = std::sync::Arc::new(Mutex::new(vec!["1.1".to_owned(), "1.0".to_owned()]));
     let pw = Patchwork::builder(Paths::rooted(tmp.path()))
@@ -1291,7 +1291,47 @@ async fn a_pinned_mod_is_told_only_about_versions_not_yet_seen() {
         .unwrap();
     pw.set_version(&profile, "mod", None).unwrap();
     assert_eq!(pw.load_profile(&profile).unwrap().mods[0].seen, None);
-    assert!(pw.dismiss_update(&profile, "mod", "1.4").is_err());
+
+    // one that follows the latest can ignore an update until a newer one's out
+    let lock = Lockfile {
+        schema: 2,
+        game: LockedGame {
+            env: Default::default(),
+            id: "my-game".to_owned(),
+        },
+        mods: vec![LockedMod {
+            name: "mod".to_owned(),
+            source: "listed".to_owned(),
+            id: "a".to_owned(),
+            requested: None,
+            version: Some("1.3".to_owned()),
+            hash: ContentHash::of(b"1.3"),
+            format: ArtifactFormat::File,
+            artifact: ArtifactLocation::Path {
+                path: tmp.path().join("a"),
+            },
+            dependencies: Vec::new(),
+            soft_dependencies: Vec::new(),
+            incompatible: Default::default(),
+            requires: BTreeMap::new(),
+            game_versions: None,
+            env: Default::default(),
+            kind: None,
+            replaced: Default::default(),
+            without: Vec::new(),
+        }],
+    };
+    let auto_update = || {
+        let loaded = pw.load_profile(&profile).unwrap();
+        let m = &loaded.mods[0];
+        pw.known_update(&lookup, loaded.channel_of(m), m, Some(&lock))
+    };
+    assert_eq!(auto_update().as_deref(), Some("1.4"));
+    pw.dismiss_update(&profile, "mod", "1.4").unwrap();
+    assert_eq!(auto_update(), None);
+    listed.lock().unwrap().insert(0, "1.5".to_owned());
+    pw.versions(&lookup, "listed", "a").await.unwrap();
+    assert_eq!(auto_update().as_deref(), Some("1.5"));
 }
 
 #[tokio::test]

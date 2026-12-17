@@ -619,9 +619,11 @@ pub struct ProfileMod {
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
-    /// For a mod pinned to a `version`, the newest version the user already
-    /// knows is out, from when they pinned it or dismissed the note about
-    /// it, so only a version newer than that is pointed out. See
+    /// The newest version the user already knows is out and doesn't want
+    /// yet, from when they pinned it or ignored the update to it, so only a
+    /// version newer than that is pointed out. For a mod that follows the
+    /// latest version, an ignored update isn't counted or taken by Update
+    /// all either, until a newer one's out. See
     /// [`crate::Patchwork::known_update`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seen: Option<String>,

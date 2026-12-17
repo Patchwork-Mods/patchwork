@@ -17,7 +17,7 @@ use crate::issue::{Issue, IssueKind, Severity};
 use crate::keep::{
     self, HeldGameUpdate, KeepOutcome, KeepRecord, KeepUpToDate, KeptUpdate, SkippedUpdate,
 };
-use crate::lock::Lockfile;
+use crate::lock::{Lockfile, mod_key};
 use crate::profile::ProfileRef;
 use crate::{DeployStatus, Error, Result, tr};
 
@@ -37,6 +37,10 @@ pub struct AvailableUpdate {
     pub id: String,
     pub from: Option<String>,
     pub to: String,
+    /// The user has ignored `to` (see [`crate::profile::ProfileMod::seen`]):
+    /// it's still listed, to be taken if they change their mind, but not
+    /// taken unasked.
+    pub skipped: bool,
 }
 
 /// What [`Patchwork::available_updates`] found.
@@ -107,7 +111,11 @@ impl Patchwork {
                         let Some(newest) = versions.newer(channel, m.version.as_deref()) else {
                             return Ok(None);
                         };
+                        let skipped = loaded.mods.iter().any(|p| {
+                            p.seen.as_deref() == Some(newest) && mod_key(&p.source, &p.id) == key
+                        });
                         Ok(Some(AvailableUpdate {
+                            skipped,
                             to: newest.to_owned(),
                             key,
                             name: m.name,
@@ -305,9 +313,11 @@ impl Patchwork {
         }
         if level == KeepUpToDate::Update {
             let since = Timestamp::now() - KnownVersions::TTL;
-            let found = cancel
+            let mut found = cancel
                 .guard(self.available_updates(profile, None, since))
                 .await?;
+            // the ones the user said no to
+            found.updates.retain(|u| !u.skipped);
             let mut couldnt: Vec<SkippedUpdate> = found
                 .failures
                 .into_iter()

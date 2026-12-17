@@ -298,12 +298,13 @@ async function previewUpdates(keys, name) {
       }
       return;
     }
-    const picked = await confirmUpdates(updates, failures);
+    const { action, picked } = await confirmUpdates(updates, failures);
     if (!picked.length) {
       status(t("status-ready"));
       return;
     }
-    await applyUpdates(id, picked);
+    if (action === "ignore") await ignoreUpdates(id, picked);
+    else await applyUpdates(id, picked);
   } finally {
     // the mods that changed get their details again, and the versions just
     // checked show up
@@ -348,18 +349,36 @@ async function applyUpdates(id, picked) {
 }
 
 /**
- * Lists `updates` in #update-dialog, each with its changelog and ticked, and
- * resolves to the ones still ticked once it's confirmed (none if cancelled).
+ * Ignores the updates in `picked` (each with its `key` and `to`): they're
+ * not pointed out, counted or taken by Update all until a newer version is
+ * out (see `seen` in profile.rs).
+ */
+async function ignoreUpdates(id, picked) {
+  for (const u of picked) {
+    // the name it has in the profile, which may not be its source's
+    const name = state.profile.mods.find((m) => m.key === u.key)?.name ?? u.name;
+    await run("dismiss_update", { id, name, version: u.to });
+  }
+  status(t("update-ignored", { count: picked.length, mod: picked[0].name }));
+}
+
+/**
+ * Lists `updates` in #update-dialog, each with its changelog and ticked
+ * (unless it was ignored before), and resolves to `{ action, picked }`
+ * once it's closed: whether Update or Ignore was pressed, and the ones
+ * still ticked (none if cancelled).
  */
 function confirmUpdates(updates, failures) {
   const dialog = $("#update-dialog");
   const confirm = $("#update-dialog [value=update]");
+  const ignore = $("#update-dialog [value=ignore]");
   const count = updates.length;
   const boxes = [];
   const sync = () => {
     const ticked = boxes.filter((b) => b.checked).length;
-    confirm.disabled = !ticked;
+    confirm.disabled = ignore.disabled = !ticked;
     confirm.textContent = ticked === count ? t("update-update") : t("update-some", { count: ticked });
+    ignore.textContent = ticked === count ? t("update-ignore") : t("update-ignore-some", { count: ticked });
   };
   $("#update-title").textContent =
     count === 1 ? t("update-title-mod", { mod: updates[0].name }) : t("update-title-many", { count });
@@ -371,7 +390,7 @@ function confirmUpdates(updates, failures) {
     ...updates.map((u) => {
       const box = h("input", {
         type: "checkbox",
-        checked: true,
+        checked: !u.skipped,
         "aria-label": t("update-mod-label", { mod: u.name }),
         onchange: sync,
       });
@@ -401,6 +420,7 @@ function confirmUpdates(updates, failures) {
             {},
             h("span", { class: "mod-name" }, u.name),
             h("span", { class: "muted" }, ` ${u.from ?? t("update-new")} → ${u.to}`),
+            u.skipped && h("span", { class: "muted" }, ` ${t("update-was-ignored")}`),
           ),
           h("div", { class: "changelog" }, notes),
         ),
@@ -414,7 +434,12 @@ function confirmUpdates(updates, failures) {
     dialog.addEventListener(
       "close",
       () =>
-        resolve(dialog.returnValue === "update" ? updates.filter((_, i) => boxes[i].checked) : []),
+        resolve({
+          action: dialog.returnValue,
+          picked: ["update", "ignore"].includes(dialog.returnValue)
+            ? updates.filter((_, i) => boxes[i].checked)
+            : [],
+        }),
       { once: true },
     ),
   );

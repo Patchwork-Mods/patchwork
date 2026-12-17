@@ -779,6 +779,8 @@ mods-update-pin = Update
 mods-update-pin-title = Pin it to { $version } instead of { $current }
 mods-update-dismiss = Ignore
 mods-update-dismiss-title = Stop pointing out { $version }; only a newer version will be
+mods-update-skip-title = Don't count { $version } as an update or take it with Update all; a newer version will be pointed out again
+mods-update-skipped = Ignored { $mod } { $version } until a newer version is out
 mods-update-ignore = Always ignore
 mods-update-ignore-title = Never point out its new versions. You can still pick one from its version list, and turn this back off from its menu (right-click it).
 # $followed is yes or no: whether it was followed, and so isn't any more.
@@ -2368,6 +2370,8 @@ plan-undeploy = Undeploy
 # Confirming an update of a profile's mods, with what it changes.
 update-title = Update
 update-update = Update
+update-ignore = Ignore
+    .title = Hide these updates until newer versions are out
 revert-title = Revert changes
 revert-revert = Revert
 history-title = History
@@ -2521,6 +2525,14 @@ update-no-version = (no version)
 update-new = (new)
 # The Update button in the dialog, when only some are ticked.
 update-some = Update { $count }
+update-ignore-some = Ignore { $count }
+# After ignoring updates in the Update dialog.
+update-ignored = { $count ->
+    [one] Ignored the update to { $mod } until a newer version is out
+   *[other] Ignored { $count } updates until newer versions are out
+}
+# In the Update dialog, after a version the user ignored before.
+update-was-ignored = (ignored)
 update-title-mod = Update { $mod }?
 update-title-many = Update { $count } mods?
 update-summary-one = Here's what's changed. Nothing changes in the game until you deploy.

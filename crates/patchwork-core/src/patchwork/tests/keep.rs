@@ -221,6 +221,37 @@ async fn updating_moves_mods_that_follow_the_latest_and_deploys() {
 }
 
 #[tokio::test]
+async fn an_ignored_update_is_left_until_a_newer_one() {
+    let k = kept().await;
+    k.pw.set_keep_up_to_date(&k.profile, KeepUpToDate::Update)
+        .unwrap();
+    k.release("2.0").await;
+    k.pw.dismiss_update(&k.profile, "a", "2.0").unwrap();
+    let since = Timestamp::now() - KnownVersions::TTL;
+    let found =
+        k.pw.available_updates(&k.profile, None, since)
+            .await
+            .unwrap();
+    assert!(
+        found
+            .updates
+            .iter()
+            .any(|u| u.key == "releases:a" && u.skipped)
+    );
+    assert_eq!(k.pass().await, KeepOutcome::UpToDate);
+    assert_eq!(k.locked("a"), "1.0");
+
+    k.release("3.0").await;
+    assert_eq!(
+        k.pass().await,
+        KeepOutcome::Deployed {
+            updated: vec![a_updated("1.0", "3.0")],
+            changed: 2,
+        }
+    );
+}
+
+#[tokio::test]
 async fn keeping_deployed_deploys_changes_but_updates_nothing() {
     let k = kept().await;
     k.pw.set_keep_up_to_date(&k.profile, KeepUpToDate::Deploy)
