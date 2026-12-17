@@ -86,6 +86,57 @@ impl Source for FakeModrinth {
     }
 }
 
+/// Names projects `Project <id>` and words file ids as `File <id>`.
+struct FakeCurseForge;
+
+#[async_trait]
+impl Source for FakeCurseForge {
+    fn id(&self) -> &str {
+        CURSEFORGE
+    }
+
+    async fn resolve(
+        &self,
+        _: &SourceContext<'_>,
+        _: &str,
+        _: Option<&str>,
+    ) -> Result<ResolvedMod> {
+        unreachable!("imports don't resolve")
+    }
+
+    async fn version_number(
+        &self,
+        _: &SourceContext<'_>,
+        _: &str,
+        version: &str,
+    ) -> Result<Option<String>> {
+        Ok(Some(format!("File {version}")))
+    }
+
+    async fn summary(
+        &self,
+        _: &SourceContext<'_>,
+        id: &str,
+    ) -> Result<Option<patchwork_core::search::ModSummary>> {
+        Ok(Some(patchwork_core::search::ModSummary {
+            source: CURSEFORGE.to_owned(),
+            id: id.to_owned(),
+            name: format!("Project {id}"),
+            file: None,
+            url: None,
+            author: None,
+            author_url: None,
+            summary: None,
+            icon_url: None,
+            downloads: None,
+            rating: None,
+            updated: None,
+            latest_version: None,
+            categories: Vec::new(),
+        }))
+    }
+}
+
 #[derive(Default)]
 struct Warnings(Mutex<Vec<String>>);
 
@@ -139,7 +190,7 @@ name = 'Off'
 url = 'https://cdn.modrinth.com/data/OFFOFFOF/versions/v1/off.jar'
 "#;
 
-const CURSEFORGE: &str = r#"
+const CF_ONLY: &str = r#"
 filename = 'cf-only.jar'
 name = 'CF Only'
 
@@ -162,22 +213,9 @@ name = 'Gone'
 mode = 'metadata:curseforge'
 "#;
 
-#[tokio::test]
-async fn imports_an_instance_in_a_folder() {
-    let game = minecraft();
-    let mut sources: BTreeMap<String, Arc<dyn Source>> = BTreeMap::new();
-    sources.insert(MODRINTH.to_owned(), Arc::new(FakeModrinth));
-    let scratch = tempfile::tempdir().unwrap();
-    let warnings = Warnings::default();
-    let ctx = FormatContext {
-        game: Some(&game),
-        sources: &sources,
-        settings: Default::default(),
-        links: Default::default(),
-        reporter: &warnings,
-        scratch: scratch.path(),
-    };
-    let input = zip_of(&[
+/// An instance in a folder, with mods from Modrinth and CurseForge.
+fn sky_pack() -> Vec<u8> {
+    zip_of(&[
         ("Sky Pack/", ""),
         (
             "Sky Pack/instance.cfg",
@@ -186,7 +224,7 @@ async fn imports_an_instance_in_a_folder() {
         ("Sky Pack/mmc-pack.json", MMC_PACK),
         ("Sky Pack/minecraft/mods/.index/sodium.pw.toml", SODIUM),
         ("Sky Pack/minecraft/mods/.index/off.pw.toml", OFF),
-        ("Sky Pack/minecraft/mods/.index/cf-only.pw.toml", CURSEFORGE),
+        ("Sky Pack/minecraft/mods/.index/cf-only.pw.toml", CF_ONLY),
         (
             "Sky Pack/minecraft/mods/.index/gone.pw.toml",
             CURSEFORGE_GONE,
@@ -202,7 +240,25 @@ async fn imports_an_instance_in_a_folder() {
         ("Sky Pack/minecraft/options.txt", "options"),
         ("Sky Pack/minecraft/logs/latest.log", "log"),
         ("Sky Pack/minecraft/.mixin.out/class/A.class", "a"),
-    ]);
+    ])
+}
+
+#[tokio::test]
+async fn imports_an_instance_in_a_folder() {
+    let game = minecraft();
+    let mut sources: BTreeMap<String, Arc<dyn Source>> = BTreeMap::new();
+    sources.insert(MODRINTH.to_owned(), Arc::new(FakeModrinth));
+    let scratch = tempfile::tempdir().unwrap();
+    let warnings = Warnings::default();
+    let ctx = FormatContext {
+        game: Some(&game),
+        sources: &sources,
+        settings: Default::default(),
+        links: Default::default(),
+        reporter: &warnings,
+        scratch: scratch.path(),
+    };
+    let input = sky_pack();
     assert!(Prism.detect(&input));
     assert!(!crate::Mrpack.detect(&input));
 
@@ -232,6 +288,7 @@ async fn imports_an_instance_in_a_folder() {
             ("Name of OFFOFFOF", "modrinth", None, false),
             ("Name of AANobbMI", "modrinth", None, true),
             ("Mine", "local", Some("mod"), false),
+            // without the CurseForge source, its file as it is
             ("CF Only", "local", Some("mod"), true),
         ]
     );
@@ -260,6 +317,65 @@ async fn imports_an_instance_in_a_folder() {
     found.sort();
     assert_eq!(found, ["config/sodium.json", "options.txt"]);
 
+    let warnings = warnings.0.into_inner().unwrap();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("Gone"), "{warnings:?}");
+}
+
+#[tokio::test]
+async fn curseforge_mods_come_from_curseforge() {
+    let game = minecraft();
+    let mut sources: BTreeMap<String, Arc<dyn Source>> = BTreeMap::new();
+    sources.insert(MODRINTH.to_owned(), Arc::new(FakeModrinth));
+    sources.insert(CURSEFORGE.to_owned(), Arc::new(FakeCurseForge));
+    let scratch = tempfile::tempdir().unwrap();
+    let warnings = Warnings::default();
+    let ctx = FormatContext {
+        game: Some(&game),
+        sources: &sources,
+        settings: Default::default(),
+        links: Default::default(),
+        reporter: &warnings,
+        scratch: scratch.path(),
+    };
+    let shared = Prism.import(&ctx, &sky_pack()).await.unwrap();
+    let mods: Vec<_> = shared
+        .mods
+        .iter()
+        .map(|m| {
+            (
+                m.name.as_str(),
+                m.source.as_str(),
+                m.id.as_str(),
+                m.version.as_deref(),
+                m.enabled,
+            )
+        })
+        .collect();
+    assert_eq!(
+        mods,
+        [
+            ("Project 2", "curseforge", "2", Some("File 1"), true),
+            (
+                "Name of OFFOFFOF",
+                "modrinth",
+                "OFFOFFOF",
+                Some("v1"),
+                false
+            ),
+            (
+                "Name of AANobbMI",
+                "modrinth",
+                "AANobbMI",
+                Some("u1OEbNKx"),
+                true
+            ),
+            ("Mine", "local", shared.mods[3].id.as_str(), None, false),
+        ]
+    );
+    // its file isn't bundled as well
+    assert_eq!(shared.bundled.len(), 1);
+    // one without CurseForge's ids is still left out
     let warnings = warnings.0.into_inner().unwrap();
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert!(warnings[0].contains("Gone"), "{warnings:?}");

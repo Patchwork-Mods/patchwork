@@ -29,8 +29,8 @@ use patchwork_core::ext::{Extension, Registrar};
 use patchwork_deployers::RulesDeployer;
 use patchwork_formats::{Archive, Mrpack, Prism, R2modman, ThunderstoreCode, UrlList};
 use patchwork_sources::{
-    BeatMods, BeatModsAssets, BeatSaver, GameBanana, GitHub, LocalSource, ModIo, ModLinks,
-    Modrinth, Nexus, Thunderstore, UrlSource,
+    BeatMods, BeatModsAssets, BeatSaver, CurseForge, GameBanana, GitHub, LocalSource, ModIo,
+    ModLinks, Modrinth, Nexus, Thunderstore, UrlSource,
 };
 pub use plain::{IniConfig, JsonConfig, TomlConfig};
 
@@ -58,6 +58,7 @@ pub fn register(builder: Builder) -> Builder {
         .extension(ThunderstoreExtension)
         .extension(NexusExtension)
         .extension(ModrinthExtension)
+        .extension(CurseForgeExtension)
         .extension(GitHubExtension)
         .extension(ModIoExtension)
         .extension(GameBananaExtension)
@@ -143,6 +144,20 @@ impl Extension for ModrinthExtension {
 
     fn register(&self, ext: &mut Registrar<'_>) {
         ext.source(Modrinth).format(Mrpack).format(Prism);
+    }
+}
+
+/// CurseForge, for Minecraft and any other game it has mods for. It needs
+/// an API key of the user's own.
+pub struct CurseForgeExtension;
+
+impl Extension for CurseForgeExtension {
+    fn id(&self) -> &'static str {
+        "curseforge"
+    }
+
+    fn register(&self, ext: &mut Registrar<'_>) {
+        ext.source(CurseForge);
     }
 }
 

@@ -144,6 +144,26 @@ modrinth-no-fit = { $name } has no version for { $what }
 modrinth-other-loader = Its page says it's required, but it isn't made for { $loader }, so it was left out
 modrinth-no-project = there's no project `{ $id }`
 
+## CurseForge
+
+curseforge-not-for-game = { $game } isn't on CurseForge (no [sources.curseforge] in its definition)
+curseforge-needs-key = source `curseforge`: CurseForge needs an API key; add one in Settings, or with `patchwork config set curseforge.api_key <key>` (apply for one at https://console.curseforge.com)
+curseforge-needs-key-title = CurseForge needs an API key
+curseforge-needs-key-detail = CurseForge only lets apps look up and download mods with an API key, and patchwork doesn't have one of its own yet. Apply for one at https://console.curseforge.com and paste it into Settings, under CurseForge.
+curseforge-key-refused = CurseForge doesn't accept this API key
+curseforge-key-refused-title = CurseForge doesn't accept your API key
+curseforge-key-refused-detail = CurseForge turned down the API key in Settings. Check it was copied whole, or make a new one at https://console.curseforge.com.
+curseforge-key-accepted = CurseForge accepts this API key
+curseforge-no-mod = there's no mod `{ $id }` on CurseForge for { $game }
+curseforge-other-game = { $url } is a mod for { $game }, not { $expected }
+curseforge-no-version = { $name } has no file { $version }
+# $what is what the profile's set up for, like "Minecraft 1.21.1 with Fabric".
+curseforge-no-fit = { $name } has no file for { $what }
+# $axis is the game's name for its versions, like "Minecraft version".
+curseforge-pick-version = source `curseforge`: pick the profile's { $axis } first, so the right files can be found
+curseforge-pick-version-title = Pick a { $axis } first
+curseforge-pick-version-detail = CurseForge has files for each { $axis }, so there's no telling which of a mod's files to use until the profile says which { $axis } it's for. Pick one in the profile's settings.
+
 ## Thunderstore
 
 thunderstore-not-for-game = { $game } isn't on Thunderstore (no [sources.thunderstore] in its definition)
@@ -282,6 +302,7 @@ beatsaver-tag-vocaloid = Vocaloid
 
 sort-relevance = Relevance
 sort-downloads = Most downloaded
+sort-popular = Popular
 sort-popular-today = Popular today
 sort-updated = Last updated
 sort-newest = Newest
@@ -298,6 +319,8 @@ github-token = Access token
 github-token-help = Optional. GitHub allows 60 requests an hour without one, and 5000 with one. A fine-grained token with no permissions is enough.
 nexus-api-key = API key
 nexus-api-key-help = Needed for anything but searching. Only Premium accounts can download through it; without Premium, downloads start on the mod's page.
+curseforge-api-key = API key
+curseforge-api-key-help = CurseForge answers nothing without one, and patchwork doesn't come with its own yet. Apply for one in the CurseForge console.
 modio-api-key = API key
 modio-api-key-help = mod.io answers nothing without one. Make a read-only key under API Access.
 modio-access-token = Access token

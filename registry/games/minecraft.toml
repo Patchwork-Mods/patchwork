@@ -1,7 +1,7 @@
 schema = 1
 id = "minecraft"
 name = "Minecraft: Java Edition"
-description = "Mods, resource packs and shaders from Modrinth, for the Minecraft version and mod loader you pick for each profile. Give a profile an instance of its own and patchwork sets up the game and its mod loader and starts it, signed in with your Microsoft account; or point it at an instance's .minecraft folder from a launcher like Prism."
+description = "Mods, resource packs and shaders from Modrinth and CurseForge (with an API key of your own), for the Minecraft version and mod loader you pick for each profile. Give a profile an instance of its own and patchwork sets up the game and its mod loader and starts it, signed in with your Microsoft account; or point it at an instance's .minecraft folder from a launcher like Prism."
 
 # The vertical Minecraft art, from the Minecraft Wiki; Minecraft isn't on
 # Steam, so there's no library art to fall back on.
@@ -62,6 +62,17 @@ project_types = ["mod", "resourcepack", "shader"]
 
 # Quilt runs Fabric mods, and plenty are only uploaded for Fabric.
 [sources.modrinth.loaders]
+quilt = ["quilt", "fabric"]
+
+# CurseForge needs an API key, which each user brings: until they've set
+# one in Settings, searching it says so. Its classes are its sections, by
+# the kind of mod each holds: Mods, Resource Packs and Shaders.
+[sources.curseforge]
+game = 432
+site = "minecraft"
+classes = { mod = 6, resourcepack = 12, shader = 6552 }
+
+[sources.curseforge.loaders]
 quilt = ["quilt", "fabric"]
 
 # What a mod can be said to be, for files patchwork can't tell apart by

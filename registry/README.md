@@ -81,7 +81,7 @@ The tables a definition can have:
 
 | Table | What it's for |
 |---|---|
-| `[sources.<id>]` | where mods come from, and each source's settings (Thunderstore community, Nexus `game_domain`, Modrinth project types, mod.io `game` and `id`, ModLinks `mods` and `api` catalogs, BeatMods `game` and `platforms`, BeatMods assets `game` and `types`, each type with the mod that loads it, BeatSaver's `needs` and `uses`: the mod every map needs and the mods its difficulties' features come from) |
+| `[sources.<id>]` | where mods come from, and each source's settings (Thunderstore community, Nexus `game_domain`, Modrinth project types, CurseForge `game`, `site` and `classes`, mod.io `game` and `id`, ModLinks `mods` and `api` catalogs, BeatMods `game` and `platforms`, BeatMods assets `game` and `types`, each type with the mod that loads it, BeatSaver's `needs` and `uses`: the mod every map needs and the mods its difficulties' features come from) |
 | `[deployer]` | how mods' files are placed: `kind` (`rules`, `bethesda`, `smf`), plus `rulesets` and `rules` for the `rules` deployer, whose `to` can use `{path}`, `{file}`, `{mod}` (its name) and `{id}` (its id at its source) |
 | `link` | `copy` (the default), `hardlink` or `symlink`. Hardlinks fall back to copying across drives |
 | `provided` | what the deployer or its extensions do themselves, like Simple Mod Framework for HITMAN, so mods that list it as a dependency don't get it, and it's hidden on Add mods: globs matched, ignoring case, against dependencies' `source:id` and soft dependencies' names |

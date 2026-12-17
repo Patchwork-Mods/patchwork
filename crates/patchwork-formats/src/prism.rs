@@ -7,7 +7,9 @@
 //! Mods, resource packs and shader packs Prism downloaded have a
 //! packwiz-style `.index/<name>.pw.toml` beside them saying where they're
 //! from; those become mods from their sources, pinned to the version the
-//! instance has. Other files in `mods/`, `resourcepacks/` and
+//! instance has. CurseForge's say only the project and file ids, and become
+//! CurseForge mods if the game has that source (its file's id is the
+//! version, which the source words as the file's name). Other files in `mods/`, `resourcepacks/` and
 //! `shaderpacks/` become local mods, and the rest of the game's folder (its
 //! settings and such, but not what the game writes as it runs, like logs)
 //! become the profile's starting files, as a modpack's overrides do. Only
@@ -57,6 +59,8 @@ const LOADERS: &[(&str, &str)] = &[
     ("net.neoforged", "neoforge"),
 ];
 const MINECRAFT: &str = "net.minecraft";
+/// The source of mods whose index has only CurseForge's ids.
+const CURSEFORGE: &str = "curseforge";
 
 fn error(message: impl Into<String>) -> patchwork_core::Error {
     crate::error(ID, message)
@@ -101,6 +105,7 @@ struct Download {
 #[derive(Debug, Default, Deserialize)]
 struct Update {
     modrinth: Option<ModrinthUpdate>,
+    curseforge: Option<CurseForgeUpdate>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -108,6 +113,13 @@ struct Update {
 struct ModrinthUpdate {
     mod_id: String,
     version: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+struct CurseForgeUpdate {
+    project_id: u64,
+    file_id: u64,
 }
 
 /// A Prism Launcher or MultiMC instance.
@@ -207,19 +219,28 @@ impl ProfileFormat for Prism {
                 let on = !files.contains(disabled.as_str()) || files.contains(file.as_str());
                 // CurseForge's have an empty link
                 let url = indexed.download.url.filter(|url| !url.is_empty());
-                let spec = match (url, &indexed.update.modrinth) {
-                    (Some(url), _) => Some(link_spec(ctx, &file, &[url])?),
-                    (None, Some(m)) => Some(ModSpec {
+                let update = &indexed.update;
+                let spec = match (url, &update.modrinth, &update.curseforge) {
+                    (Some(url), _, _) => Some(link_spec(ctx, &file, &[url])?),
+                    (None, Some(m), _) => Some(ModSpec {
                         source: MODRINTH.to_owned(),
                         id: m.mod_id.clone(),
                         version: m.version.clone(),
                     }),
-                    (None, None) => None,
+                    (None, None, Some(c)) if ctx.sources.contains_key(CURSEFORGE) => {
+                        Some(ModSpec {
+                            source: CURSEFORGE.to_owned(),
+                            id: c.project_id.to_string(),
+                            version: Some(c.file_id.to_string()),
+                        })
+                    }
+                    _ => None,
                 };
                 let shown = indexed.name.clone().unwrap_or_else(|| file_name(&file));
                 let Some(spec) = spec else {
-                    // from somewhere patchwork can't download from (only
-                    // CurseForge); its file is taken as it is, if it's here
+                    // from somewhere patchwork can't download from (CurseForge,
+                    // for a game without that source, or nowhere it says);
+                    // its file is taken as it is, if it's here
                     if !files.contains(file.as_str()) && !files.contains(disabled.as_str()) {
                         ctx.warn(tr!("prism-no-file", name = shown.as_str()));
                     }

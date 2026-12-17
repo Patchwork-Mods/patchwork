@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
-description = "Patchwork's mod sources: local files, links, Nexus Mods, Thunderstore, Modrinth and more"
+description = "Patchwork's mod sources: local files, links, Nexus Mods, Thunderstore, Modrinth, CurseForge and more"
 
 [dependencies]
 patchwork-core.workspace = true
@@ -18,7 +18,7 @@ serde_json.workspace = true
 serde_norway.workspace = true
 sha1.workspace = true
 jiff.workspace = true
-tokio = { workspace = true, features = ["sync", "rt"] }
+tokio = { workspace = true, features = ["sync", "rt", "time"] }
 toml.workspace = true
 zip.workspace = true
 
