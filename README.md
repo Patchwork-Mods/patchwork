@@ -1,5 +1,5 @@
-<h1 align="center"><img src="docs/images/patchwork_logo.svg" alt="patchwork logo" width="64" align="center"> Patchwork</h1>
-<p align="center">A mod manager for 300+ games and every major mod site, with endless customizability and automatic syncing with your friends</p>
+<h1 align="center"><img src="docs/images/patchwork_title.svg" alt="Patchwork" height="96"></h1>
+<p align="center"><b>A mod manager for 300+ games and every major mod site, with endless customizability and automatic syncing with your friends</b></p>
 <hr>
 
 ## What it does
