@@ -577,6 +577,205 @@ async fn provided_files_are_used_by_the_next_lock() {
 }
 
 #[tokio::test]
+async fn updates_waiting_on_downloads_are_remembered() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (pw, profile, _) = own_files_profile(tmp.path(), None, &["a", "b"]).await;
+    let file = tmp.path().join("mod.zip");
+    let provide_all = |pending: Vec<PendingDownload>| {
+        for (i, p) in pending.iter().enumerate() {
+            fs::write(&file, format!("bytes {i}")).unwrap();
+            pw.provide(&p.file, &file).unwrap();
+        }
+    };
+    provide_all(pending(pw.lock(&profile, false).await.unwrap_err()));
+    pw.lock(&profile, false).await.unwrap();
+    fs::remove_dir_all(tmp.path().join("data/store")).unwrap();
+
+    let keys = |k: &[&str]| k.iter().map(|k| k.to_string()).collect::<Vec<_>>();
+    let err = pw
+        .update_mods(&profile, &keys(&["own:a"]))
+        .await
+        .unwrap_err();
+    assert_eq!(pending(err).len(), 2);
+    assert_eq!(pw.waiting_updates(&profile).unwrap(), keys(&["own:a"]));
+    // a second update joins the first
+    let err = pw
+        .update_mods(&profile, &keys(&["own:b"]))
+        .await
+        .unwrap_err();
+    let still = pending(err);
+    assert_eq!(
+        pw.waiting_updates(&profile).unwrap(),
+        keys(&["own:a", "own:b"])
+    );
+
+    // and once the files are here, both are done
+    provide_all(still);
+    pw.update_mods(&profile, &[]).await.unwrap();
+    assert!(pw.waiting_updates(&profile).unwrap().is_empty());
+}
+
+/// Like [`OwnFiles`] without a `url`, but its mods' newest version is
+/// `1.<newest>`, file `<newest>`, so they can be updated. Mods asked for at
+/// a version get that one.
+struct Releases {
+    newest: Arc<AtomicUsize>,
+}
+
+#[async_trait::async_trait]
+impl Source for Releases {
+    fn id(&self) -> &str {
+        "own"
+    }
+
+    fn lists_versions(&self) -> bool {
+        true
+    }
+
+    async fn resolve(
+        &self,
+        _: &SourceContext<'_>,
+        id: &str,
+        version: Option<&str>,
+    ) -> Result<crate::source::ResolvedMod> {
+        let n = match version {
+            Some(v) => v.trim_start_matches("1.").parse().unwrap(),
+            None => self.newest.load(SeqCst),
+        };
+        Ok(crate::source::ResolvedMod {
+            id: id.to_owned(),
+            name: id.to_owned(),
+            version: Some(format!("1.{n}")),
+            artifact: ArtifactLocation::Source {
+                file: n.to_string(),
+                name: format!("{id}-{n}.txt"),
+            },
+            format: ArtifactFormat::File,
+            dependencies: Vec::new(),
+            soft_dependencies: Vec::new(),
+            incompatible: Default::default(),
+            game_versions: None,
+            env: Default::default(),
+            kind: None,
+        })
+    }
+
+    async fn download(&self, _: &SourceContext<'_>, id: &str, _: &str) -> Result<Download> {
+        Ok(Download::NeedsUser {
+            page: format!("https://example.com/{id}"),
+        })
+    }
+}
+
+/// A profile with mods `a` and `b` from [`Releases`], locked at 1.1 with
+/// their files here, and a way to make `1.<n>` the newest.
+async fn releases_profile(tmp: &Path) -> (Patchwork, ProfileRef, Arc<AtomicUsize>) {
+    let newest = Arc::new(AtomicUsize::new(1));
+    let pw = Patchwork::builder(Paths::rooted(tmp))
+        .source(Releases {
+            newest: newest.clone(),
+        })
+        .deployer(NoDeployer)
+        .open()
+        .unwrap();
+    let mut game = new_game("my-game", "none");
+    game.sources.insert("own".to_owned(), toml::Table::new());
+    pw.add_game(game).unwrap();
+    let profile = pw.create_profile("my-game", "default").unwrap();
+    for id in ["a", "b"] {
+        let spec = ModSpec {
+            source: "own".to_owned(),
+            id: id.to_owned(),
+            version: None,
+        };
+        pw.add_mod(&profile, spec, None, true).await.unwrap();
+    }
+    let pending = pending(pw.lock(&profile, false).await.unwrap_err());
+    provide(&pw, tmp, &pending);
+    pw.lock(&profile, false).await.unwrap();
+    (pw, profile, newest)
+}
+
+/// Hands patchwork a file for each of `pending`, each with its own bytes.
+fn provide(pw: &Patchwork, tmp: &Path, pending: &[PendingDownload]) {
+    let file = tmp.join("download.zip");
+    for p in pending {
+        fs::write(&file, format!("{}:{}", p.file.id, p.file.file)).unwrap();
+        pw.provide(&p.file, &file).unwrap();
+    }
+}
+
+fn locked_version(pw: &Patchwork, profile: &ProfileRef, name: &str) -> String {
+    let lock = pw.load_lock(profile).unwrap().unwrap();
+    let m = lock.mods.iter().find(|m| m.name == name).unwrap();
+    m.version.clone().unwrap()
+}
+
+#[tokio::test]
+async fn updates_that_can_go_ahead_do_while_others_wait() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (pw, profile, newest) = releases_profile(tmp.path()).await;
+    newest.store(2, SeqCst);
+    // b's new file is here already; a's has to be downloaded
+    let b2 = PendingDownload {
+        name: "b".to_owned(),
+        page: String::new(),
+        file: SourceFile {
+            game: "my-game".to_owned(),
+            source: "own".to_owned(),
+            id: "b".to_owned(),
+            file: "2".to_owned(),
+        },
+    };
+    provide(&pw, tmp.path(), &[b2]);
+
+    let keys = |k: &[&str]| k.iter().map(|k| k.to_string()).collect::<Vec<_>>();
+    let updated = pw
+        .update_mods(&profile, &keys(&["own:a", "own:b"]))
+        .await
+        .unwrap();
+    assert_eq!(locked_version(&pw, &profile, "b"), "1.2");
+    assert_eq!(locked_version(&pw, &profile, "a"), "1.1");
+    assert_eq!(updated.waiting.len(), 1);
+    assert_eq!(updated.waiting[0].file.file, "2");
+    assert_eq!(pw.waiting_updates(&profile).unwrap(), keys(&["own:a"]));
+
+    // a plain lock leaves it waiting
+    pw.lock(&profile, false).await.unwrap();
+    assert_eq!(locked_version(&pw, &profile, "a"), "1.1");
+    // finishing it asks for its download
+    let still = pending(pw.finish_updates(&profile).await.unwrap_err());
+    assert_eq!(still.len(), 1);
+    assert_eq!(pw.waiting_updates(&profile).unwrap(), keys(&["own:a"]));
+    provide(&pw, tmp.path(), &still);
+    pw.finish_updates(&profile).await.unwrap();
+    assert_eq!(locked_version(&pw, &profile, "a"), "1.2");
+    assert!(pw.waiting_updates(&profile).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_version_picked_waits_on_its_download_too() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (pw, profile, _) = releases_profile(tmp.path()).await;
+    pw.set_version(&profile, "a", Some("1.3".to_owned()))
+        .unwrap();
+    let updated = pw.update_mods(&profile, &[]).await.unwrap();
+    assert_eq!(updated.waiting.len(), 1);
+    assert_eq!(locked_version(&pw, &profile, "a"), "1.1");
+    assert_eq!(
+        pw.waiting_updates(&profile).unwrap(),
+        vec!["own:a".to_owned()]
+    );
+
+    // and can be called off, putting the pin back being the caller's
+    pw.unqueue_update(&profile, "own:a").unwrap();
+    pw.set_version(&profile, "a", None).unwrap();
+    pw.update_mods(&profile, &[]).await.unwrap();
+    assert!(pw.waiting_updates(&profile).unwrap().is_empty());
+    assert_eq!(locked_version(&pw, &profile, "a"), "1.1");
+}
+
+#[tokio::test]
 async fn links_from_the_browser_download_their_file() {
     let tmp = tempfile::tempdir().unwrap();
     let url = serve_once("200 OK", b"mod bytes");

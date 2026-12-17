@@ -11,8 +11,10 @@ import {
   showWarnings,
   state,
   status,
+  WaitingForDownloads,
   windowFixes,
 } from "./state.js";
+import { afterDownloads } from "./downloads.js";
 import { $, h, link } from "./dom.js";
 import { openProfile, renderDeploy, showProfile } from "./profile.js";
 import { renderEntries } from "./changelog.js";
@@ -37,7 +39,15 @@ export function closeDeployMenus() {
  */
 export async function deployProfile(id, { verify = false, button = "#deploy", message } = {}) {
   status(message ?? t(verify ? "deploy-checking" : "deploy-planning"));
-  const outcome = await job(button, () => run("deploy", { id, verify }), id);
+  let outcome;
+  try {
+    outcome = await job(button, () => run("deploy", { id, verify }), id);
+  } catch (e) {
+    if (!(e instanceof WaitingForDownloads)) throw e;
+    // Activity's open for them, and it carries on once they're here
+    afterDownloads(id, () => deployProfile(id, { verify }));
+    return false;
+  }
   if (outcome.outcome === "cancelled") {
     status(
       t(outcome.partway ? "deploy-stopped" : "deploy-cancelled"),
@@ -229,12 +239,34 @@ $("#revert-dialog").addEventListener("close", async () => {
 // out, and shows what each would bring in from its changelog. The ones left
 // ticked are then relocked at their newest versions, like `patchwork lock
 // --update`; pinned mods stay where they are. Nothing changes in the game
-// until the next deploy.
+// until the next deploy. Updates whose files have to be downloaded from
+// the browser are queued instead (see downloads.js), and aren't offered
+// again: once they're all that's left, the button downloads them.
 
 $("#update").addEventListener("click", async () => {
   $("#update").disabled = true;
-  await previewUpdates();
+  if (!state.profile.mods.some(canUpdate) && queuedCount()) await downloadQueued();
+  else await previewUpdates();
 });
+
+/**
+ * Downloads the open profile's queued updates: Activity opens for the ones
+ * from the browser, and they're done once those are here.
+ */
+async function downloadQueued() {
+  const id = state.profile.id;
+  status(t("update-downloading-queued"));
+  try {
+    await run("download_updates", { id });
+    // they were all here already
+    status(t("update-queued-done"));
+  } catch (e) {
+    if (!(e instanceof WaitingForDownloads)) throw e;
+  } finally {
+    // which puts the button back
+    await openProfile(id);
+  }
+}
 
 /** Offers to move one mod that follows the latest version to the newest one. */
 export function updateMod(m) {
@@ -299,17 +331,19 @@ async function applyUpdates(id, picked) {
       ? t("update-updating", { mod: picked[0].name })
       : t("update-updating-many", { count: picked.length }),
   );
-  const changes = await run("update_mods", { id, keys: picked.map((u) => u.key) });
+  const { changes, queued: waiting } = await run("update_mods", { id, keys: picked.map((u) => u.key) });
   const updated = changes.filter((c) => picked.some((u) => u.name === c.name));
   const extra = changes.length - updated.length;
+  // those that wait on downloads from the browser
+  const queued = picked.filter((u) => waiting.includes(u.key)).length;
   if (!changes.length) {
-    status(t("update-nothing"));
+    status(queued ? t("update-queued", { count: queued }) : t("update-nothing"));
     return;
   }
   status(
     updated.length === 1
-      ? t("update-done", { mod: updated[0].name, version: updated[0].to ?? t("update-no-version"), extra })
-      : t("update-done-many", { count: updated.length, extra }),
+      ? t("update-done", { mod: updated[0].name, version: updated[0].to ?? t("update-no-version"), extra, queued })
+      : t("update-done-many", { count: updated.length, extra, queued }),
   );
 }
 
@@ -390,7 +424,10 @@ function confirmUpdates(updates, failures) {
  * Whether a mod follows the latest version and has an update, which the
  * backend works out (`m.update`) the same way as the Update dialog does.
  */
-const canUpdate = (m) => !m.version && !!m.update;
+const canUpdate = (m) => !m.version && !!m.update && !state.profile.waitingUpdates.includes(m.key);
+
+/** How many of the open profile's updates are queued (see downloads.js). */
+const queuedCount = () => state.profile?.waitingUpdates.length ?? 0;
 
 /**
  * Has the Update button (an icon) stand out, with the count after it, while
@@ -398,10 +435,13 @@ const canUpdate = (m) => !m.version && !!m.update;
  */
 export function markUpdates() {
   const count = state.profile?.mods.filter(canUpdate).length ?? 0;
+  // with nothing else to update, it downloads the queued ones
+  const queued = count ? 0 : queuedCount();
   const button = $("#update");
   button.classList.toggle("has-updates", count > 0);
-  $("#update-count").textContent = count || "";
-  const label = t("update-button", { count });
+  button.classList.toggle("has-queued", queued > 0);
+  $("#update-count").textContent = count || queued || "";
+  const label = queued ? t("update-button-queued", { count: queued }) : t("update-button", { count });
   button.title = label;
   button.setAttribute("aria-label", label);
 }

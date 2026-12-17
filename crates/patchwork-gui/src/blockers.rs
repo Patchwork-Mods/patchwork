@@ -31,6 +31,11 @@ pub struct CmdError {
     /// which the window can't tell from the message, that being in the
     /// user's language.
     pub cancelled: bool,
+    /// Whether it's waiting on files the user has to download from the
+    /// browser ([`patchwork_core::Error::NeedsDownload`], sent to the
+    /// window as `patchwork://pending`): not a failure, but a state the
+    /// mods' rows show until the files are here.
+    pub waiting: bool,
 }
 
 impl fmt::Display for CmdError {
@@ -45,6 +50,7 @@ impl From<String> for CmdError {
             message,
             blocker: None,
             cancelled: false,
+            waiting: false,
         }
     }
 }
@@ -65,6 +71,9 @@ impl Serialize for CmdError {
             None if self.cancelled => {
                 json!({ "message": self.message, "cancelled": true }).serialize(s)
             }
+            None if self.waiting => {
+                json!({ "message": self.message, "waiting": true }).serialize(s)
+            }
             None => s.serialize_str(&self.message),
         }
     }
@@ -83,6 +92,7 @@ impl CmdError {
             message: e.to_string(),
             blocker: e.blocker().map(Box::new),
             cancelled: matches!(e, patchwork_core::Error::Cancelled),
+            waiting: false,
         }
     }
 
@@ -124,11 +134,7 @@ pub async fn apply_fix(
             let _work = app.work.start()?;
             let r = profile()?;
             let before = app.pw.load_lock(&r)?;
-            let after = app
-                .pw
-                .lock_updating(&r, &keys)
-                .await
-                .map_err(lock_msg(&handle))?;
+            let after = crate::lock_queueing(&handle, &app.pw, &r, &keys).await?;
             lock_changes(&app, before, after);
         }
         Fix::RemoveMods { names } => {
@@ -191,10 +197,11 @@ pub async fn apply_fix(
         }
         Fix::Lock => {
             let _work = app.work.start()?;
+            let r = profile()?;
             app.pw
-                .lock(&profile()?, false)
+                .lock(&r, false)
                 .await
-                .map_err(lock_msg(&handle))?;
+                .map_err(lock_msg(&handle, &r))?;
         }
         Fix::Sync => crate::sync::wait_for_files(&handle, &profile()?).await?,
         Fix::UseEverywhere { folder, .. } => app.pw.use_folder_everywhere(&profile()?, &folder)?,

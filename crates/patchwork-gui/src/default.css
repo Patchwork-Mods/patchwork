@@ -272,6 +272,14 @@ textarea:focus-visible,
   font-weight: 600;
 }
 
+/* Only updates queued until their files are downloaded from the browser:
+   clicking it downloads them (see markUpdates() in deploy.js). */
+#update.has-queued {
+  border-color: var(--pw-accent);
+  border-style: dashed;
+  color: var(--pw-accent);
+}
+
 /* Deploy and its menu, drawn as one button split in two. The menu half is
    just an arrow, and takes on Deploy's colours while it stands out. */
 .split {
@@ -3305,6 +3313,27 @@ span.mod-version {
   background: var(--pw-accent);
 }
 
+/* In place of the update arrow while a mod's update is queued until a
+   deploy downloads its file from the browser (see queuedMark() in
+   mods.js). */
+.card-update .queued-mark {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  font-size: 12px;
+  color: var(--pw-muted);
+  background: transparent;
+  border: 1px dashed currentColor;
+  border-radius: 999px;
+  box-shadow: none;
+}
+
+.card-update .queued-mark:hover,
+.card-update .queued-mark.open {
+  color: var(--pw-text);
+}
+
 /* A pinned mod is pinned for a reason, so a newer version is only noted */
 .card-update.pinned {
   color: var(--pw-muted);
@@ -4110,6 +4139,16 @@ body.dragging-mod .mod-card .card-more-room>.card-more {
 
 .activity-section {
   gap: 14px;
+}
+
+.downloads-waiting-header {
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.downloads-waiting-header h4 {
+  margin: 0;
 }
 
 .activity-section-header {

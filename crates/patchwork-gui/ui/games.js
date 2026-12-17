@@ -658,6 +658,9 @@ async function updateAllProfiles(g, profiles) {
   let mods = 0;
   let touched = 0;
   let failed = 0;
+  // profiles with updates that wait on downloads from the browser, which
+  // deploying them does (see downloads.js)
+  let waiting = 0;
   try {
     for (const p of profiles) {
       status(t("games-update-all-checking", { profile: p.name }));
@@ -666,7 +669,8 @@ async function updateAllProfiles(g, profiles) {
       for (const f of failures) console.warn(f);
       if (!updates.length) continue;
       status(t("games-update-all-updating", { profile: p.name }));
-      const changes = await run("update_mods", { id: p.id, keys: updates.map((u) => u.key) });
+      const { changes, queued } = await run("update_mods", { id: p.id, keys: updates.map((u) => u.key) });
+      if (queued.length) waiting++;
       if (changes.length) touched++;
       mods += changes.length;
     }
@@ -676,12 +680,9 @@ async function updateAllProfiles(g, profiles) {
   } finally {
     refreshGames();
   }
-  status(
-    mods
-      ? t("games-update-all-done", { mods, profiles: touched, game: g.name, failed })
-      : t("games-update-all-none", { game: g.name, failed }),
-    failed > 0 && !mods,
-  );
+  if (mods) status(t("games-update-all-done", { mods, profiles: touched, game: g.name, failed, waiting }));
+  else if (waiting) status(t("games-update-all-waiting", { waiting, game: g.name, failed }));
+  else status(t("games-update-all-none", { game: g.name, failed }), failed > 0);
 }
 
 const starPath = "M12 2.5l2.9 6 6.6.8-4.9 4.6 1.3 6.5L12 17.2l-5.9 3.2 1.3-6.5-4.9-4.6 6.6-.8z";

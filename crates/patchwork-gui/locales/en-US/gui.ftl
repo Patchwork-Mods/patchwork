@@ -171,6 +171,19 @@ games-update-all-done =
         [0] {""}
         [one] ; couldn't check 1 mod
        *[other] ; couldn't check { $failed } mods
+    }{ $waiting ->
+        [0] {""}
+        [one] ; 1 profile has updates queued until you deploy it, which downloads them from the browser
+       *[other] ; { $waiting } profiles have updates queued until you deploy them, which downloads them from the browser
+    }
+games-update-all-waiting =
+    { $waiting ->
+        [one] 1 profile of { $game } has updates queued until you deploy it, which downloads them from the browser
+       *[other] { $waiting } profiles of { $game } have updates queued until you deploy them, which downloads them from the browser
+    }{ $failed ->
+        [0] {""}
+        [one] ; couldn't check 1 mod
+       *[other] ; couldn't check { $failed } mods
     }
 games-update-all-none =
     Everything in { $game } is up to date{ $failed ->
@@ -753,6 +766,14 @@ mods-update-newest = Newest
 mods-update-whats-new = What's new
 mods-update-whole-changelog = Whole changelog
 mods-update-now = Update
+mods-update-queued = Queued
+mods-update-queued-title = Updating to { $version } is queued: its site only lets you download it yourself, so deploying opens Activity to download it, then deploys
+mods-update-queued-label = { $mod }: update to { $version } queued until you deploy
+mods-update-queued-for = Queued
+mods-update-queued-hint = Its site only lets you download it yourself. Deploying, or Update once nothing else needs updating, opens Activity to download it.
+mods-update-unqueue = Don't update
+mods-update-unqueue-title = Stay at this version instead of waiting to download { $version }
+mods-update-unqueued = { $mod } stays at the version it's at
 mods-update-title = Update to { $version }
 mods-update-pin = Update
 mods-update-pin-title = Pin it to { $version } instead of { $current }
@@ -1550,6 +1571,8 @@ downloads-failed = Couldn't download { $mod }: { $error }
 downloads-downloaded-file = Downloaded { $file }; it's used whenever a profile needs it
 downloads-take-links-failed = Couldn't take links from the browser: { $error }
 downloads-open-page = Open page
+downloads-open-all = Open all pages
+    .title = Open each one's page in the browser, then click Mod Manager Download on each
 downloads-open-page-title = Open its page, then click Mod Manager Download there
 downloads-choose-file = Choose file…
 downloads-choose-file-title = Or download it however you like and choose the file
@@ -2467,16 +2490,32 @@ update-updating = Updating { $mod }…
 update-updating-many = Updating { $count } mods…
 update-nothing = Nothing needed updating after all
 # After updating: the mod, or how many, and $extra more that they need.
+# $queued is how many of those picked wait on downloads from the browser.
 update-done =
     { $extra ->
-        [0] Updated { $mod } to { $version }; deploy to apply
-       *[other] Updated { $mod } to { $version }, and { $extra } more they need; deploy to apply
-    }
+        [0] Updated { $mod } to { $version }
+       *[other] Updated { $mod } to { $version }, and { $extra } more they need
+    }{ $queued ->
+        [0] {""}
+        [one] ; 1 more is queued, and downloaded from its page when you deploy
+       *[other] ; { $queued } more are queued, and downloaded from their pages when you deploy
+    }; deploy to apply
 update-done-many =
     { $extra ->
-        [0] Updated { $count } mods; deploy to apply
-       *[other] Updated { $count } mods, and { $extra } more they need; deploy to apply
+        [0] Updated { $count } mods
+       *[other] Updated { $count } mods, and { $extra } more they need
+    }{ $queued ->
+        [0] {""}
+        [one] ; 1 more is queued, and downloaded from its page when you deploy
+       *[other] ; { $queued } more are queued, and downloaded from their pages when you deploy
+    }; deploy to apply
+update-queued =
+    { $count ->
+        [one] Update queued; its file is downloaded from its page when you deploy
+       *[other] { $count } updates queued; their files are downloaded from their pages when you deploy
     }
+update-downloading-queued = Downloading the queued updates…
+update-queued-done = Queued updates done; deploy to apply
 # A version that's not known.
 update-no-version = (no version)
 update-new = (new)
@@ -2497,6 +2536,11 @@ update-button =
         [0] Update all mods that are set to Auto
         [one] Update 1 mod set to Auto
        *[other] Update { $count } mods set to Auto
+    }
+update-button-queued =
+    { $count ->
+        [one] Download the queued update from its page
+       *[other] Download the { $count } queued updates from their pages
     }
 # What a long-running command is doing, in the status bar.
 event-resolving = Resolving { $name }…
@@ -2957,8 +3001,8 @@ vanilla-instance = { $profile } has its own instance, so there's nothing to unde
 vanilla-deployed = mods are still deployed to the game; undeploy them first to start it without mods
 link-unknown = patchwork doesn't know what { $link } is for
 needs-download = { $count ->
-    [one] 1 mod has to be downloaded from its page first
-   *[other] { $count } mods have to be downloaded from their pages first
+    [one] 1 mod has to be downloaded from its page first; patchwork carries on once it's here
+   *[other] { $count } mods have to be downloaded from their pages first; patchwork carries on once they're here
 }
 undeploy-stopped-partway = undeploy stopped partway; undeploy again to finish it
 cli-cant-install = this copy of patchwork can't install its command-line tool

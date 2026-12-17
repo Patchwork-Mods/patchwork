@@ -1,6 +1,16 @@
 // The open profile's mods, as cards or list rows.
 
-import { activity, errorText, gameInfo, invoke, run, sourceName, state, status } from "./state.js";
+import {
+  activity,
+  errorText,
+  gameInfo,
+  invoke,
+  run,
+  sourceName,
+  state,
+  status,
+  WaitingForDownloads,
+} from "./state.js";
 import {
   $,
   ago,
@@ -1359,6 +1369,14 @@ export function fillUpdate(el, m, onVersion) {
   const newest = shownVersion(m, m.update);
   el.classList.toggle("pinned", !!m.version);
   if (updatePopover?.m === m) closeUpdate();
+  // the version it's queued for: the one it's pinned to, or the newest
+  const target = shownVersion(m, m.version ?? m.update);
+  const queued = !!target && !!state.profile?.waitingUpdates.includes(m.key);
+  el.classList.toggle("queued", queued);
+  if (queued) {
+    el.replaceChildren(queuedMark(m, target));
+    return;
+  }
   if (!newest) {
     el.replaceChildren();
     return;
@@ -1387,6 +1405,98 @@ export function fillUpdate(el, m, onVersion) {
     openUpdate(mark, el, m, onVersion);
   });
   el.replaceChildren(mark);
+}
+
+/**
+ * Where an update arrow goes while mod `m`'s update to
+ * `target` is queued, waiting on a file the user has to download from the
+ * browser, which deploying asks for (see downloads.js). Clicking it says
+ * so, and offers to call it off.
+ */
+function queuedMark(m, target) {
+  const mark = h(
+    "button",
+    {
+      type: "button",
+      class: "queued-mark",
+      title: t("mods-update-queued-title", { version: target }),
+      "aria-label": t("mods-update-queued-label", { mod: m.name, version: target }),
+      "aria-haspopup": "dialog",
+      "aria-expanded": "false",
+    },
+    t("mods-update-queued"),
+  );
+  mark.addEventListener("click", (e) => {
+    // it sits on a list row, which expands when clicked
+    e.stopPropagation();
+    if (closedByChip === mark) {
+      closedByChip = null;
+      return;
+    }
+    openQueued(mark, m, target);
+  });
+  return mark;
+}
+
+/**
+ * Opens the popover for queued mark `mark` of mod `m`, whose update to
+ * `target` waits on a download from the browser: the version it's at, the
+ * one it's waiting for, and a button to stop waiting.
+ */
+function openQueued(mark, m, target) {
+  closePriority({ save: true });
+  closeUpdate();
+  const id = state.profile.id;
+  const cancel = h(
+    "button",
+    { type: "button", title: t("mods-update-unqueue-title", { version: target }) },
+    t("mods-update-unqueue"),
+  );
+  cancel.addEventListener("click", async () => {
+    cancel.disabled = true;
+    try {
+      const profile = await run("unqueue_update", { id, name: m.name });
+      closeUpdate();
+      status(t("mods-update-unqueued", { mod: m.name }));
+      showProfile(profile);
+    } catch {
+      cancel.disabled = false;
+      cancel.focus();
+    }
+  });
+  const el = h(
+    "div",
+    {
+      class: "update-popover",
+      role: "dialog",
+      "aria-label": t("mods-update-popover-label", { mod: m.name }),
+    },
+    h(
+      "dl",
+      { class: "update-versions" },
+      h("dt", {}, t("mods-update-installed")),
+      h("dd", { title: m.locked ?? "" }, shownVersion(m, m.locked) ?? "?"),
+      h("dt", {}, t("mods-update-queued-for")),
+      h("dd", { class: "newest" }, target),
+    ),
+    h("p", { class: "hint" }, t("mods-update-queued-hint")),
+    h("div", { class: "update-actions" }, cancel),
+  );
+  el.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      closeUpdate();
+      mark.focus();
+    }
+  });
+  el.addEventListener("focusout", (e) => {
+    if (updatePopover?.el === el && e.relatedTarget && !el.contains(e.relatedTarget)) closeUpdate();
+  });
+  updatePopover = { el, mark, m };
+  mark.classList.add("open");
+  mark.setAttribute("aria-expanded", "true");
+  placePopover(el, mark);
+  cancel.focus();
 }
 
 /** An arrow pointing up out of a circle. */
@@ -1436,7 +1546,9 @@ function openUpdate(mark, note, m, onVersion) {
       await work();
       closeUpdate();
       if (mark.isConnected) mark.focus();
-    } catch {
+    } catch (e) {
+      // its row says it's waiting now
+      if (e instanceof WaitingForDownloads) return closeUpdate();
       for (const b of el.querySelectorAll("button")) b.disabled = false;
       button.focus();
     }

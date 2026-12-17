@@ -294,7 +294,7 @@ pub async fn set_profile_env(
         app.pw
             .migrate(&r, &picks, &actions.unwrap_or_default())
             .await
-            .map_err(lock_msg(&handle))?;
+            .map_err(lock_msg(&handle, &r))?;
     }
     profile_detail(&app.pw, id)
 }
@@ -313,10 +313,11 @@ pub async fn follow_game_update(
     actions: BTreeMap<String, ModAction>,
 ) -> CmdResult<ProfileDetail> {
     let _work = app.work.start()?;
+    let r = profile_ref(&id)?;
     app.pw
-        .migrate(&profile_ref(&id)?, &BTreeMap::new(), &actions)
+        .migrate(&r, &BTreeMap::new(), &actions)
         .await
-        .map_err(lock_msg(&handle))?;
+        .map_err(lock_msg(&handle, &r))?;
     profile_detail(&app.pw, id)
 }
 

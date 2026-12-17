@@ -83,18 +83,68 @@ fn msg(e: impl Display + 'static) -> CmdError {
     CmdError::from_display(&e)
 }
 
-/// [`msg`] for commands that lock a profile. When locking is waiting on
+/// [`msg`] for commands that lock `profile`. When locking is waiting on
 /// mods the user has to download themselves, the window is sent them as
-/// `patchwork://pending` to work through.
-fn lock_msg(handle: &AppHandle) -> impl Fn(patchwork_core::Error) -> CmdError + '_ {
+/// `patchwork://pending` ([`Pending`]) to work through, which opens
+/// Activity, and the error says it's `waiting` rather than failed.
+fn lock_msg<'a>(
+    handle: &'a AppHandle,
+    profile: &ProfileRef,
+) -> impl Fn(patchwork_core::Error) -> CmdError + 'a {
+    let profile = profile.to_string();
     move |e| match e {
-        patchwork_core::Error::NeedsDownload(pending) => {
-            let message = tr!("needs-download", count = pending.len());
+        patchwork_core::Error::NeedsDownload(downloads) => {
+            let message = tr!("needs-download", count = downloads.len());
+            let pending = Pending {
+                profile: profile.clone(),
+                downloads,
+                queued: false,
+            };
             let _ = handle.emit("patchwork://pending", pending);
-            message.into()
+            CmdError {
+                waiting: true,
+                ..message.into()
+            }
         }
         e => CmdError::from_core(&e),
     }
+}
+
+/// Locks `profile` after a change the user made, with the updates queued
+/// (`Patchwork::update_mods`) and `keys` moving to their newest versions:
+/// a mod whose new file has to be downloaded from the browser stays as
+/// it is meanwhile, and is queued for deploying to download. The window is
+/// sent what's queued as `patchwork://pending` without opening Activity.
+async fn lock_queueing(
+    handle: &AppHandle,
+    pw: &Patchwork,
+    profile: &ProfileRef,
+    keys: &[String],
+) -> CmdResult<Lockfile> {
+    let updated = pw
+        .update_mods(profile, keys)
+        .await
+        .map_err(lock_msg(handle, profile))?;
+    // even with none, so the window forgets what was
+    let pending = Pending {
+        profile: profile.to_string(),
+        downloads: updated.waiting,
+        queued: true,
+    };
+    let _ = handle.emit("patchwork://pending", pending);
+    Ok(updated.lock)
+}
+
+/// Everything a profile is waiting on the user to download, sent as
+/// `patchwork://pending`.
+#[derive(Clone, Serialize)]
+struct Pending {
+    /// The profile's id.
+    profile: String,
+    downloads: Vec<patchwork_core::source::PendingDownload>,
+    /// Whether they're for updates being queued, which wait for a deploy
+    /// to be downloaded rather than opening Activity now.
+    queued: bool,
 }
 
 struct App {
@@ -372,6 +422,10 @@ struct ProfileDetail {
     game_files: usize,
     /// Whether deploying would change anything, so the button can say so.
     deploy_status: DeployStatus,
+    /// The mods (as `<source>:<id>`) whose updates are queued until their
+    /// files are downloaded from the browser, which deploying asks for
+    /// (see `Patchwork::update_mods`).
+    waiting_updates: Vec<String>,
     /// The id of the profile deployed to this one's target instead of it,
     /// if another is, so the header can name it.
     deployed_profile: Option<String>,
@@ -1113,7 +1167,12 @@ fn profile_detail(pw: &Patchwork, id: String) -> CmdResult<ProfileDetail> {
         (state.profile.as_deref() == Some(id.as_str())).then_some(state.files.len());
     let game_files = state.files.len();
     let deployed_profile = state.profile.clone().filter(|p| *p != id);
-    let deploy_status = pw.deploy_status(&r).map_err(msg)?;
+    let waiting_updates = pw.waiting_updates(&r).map_err(msg)?;
+    let deploy_status = match pw.deploy_status(&r).map_err(msg)? {
+        // deploying would do the queued updates
+        DeployStatus::Deployed if !waiting_updates.is_empty() => DeployStatus::Stale,
+        status => status,
+    };
     let has_changes = pw.has_changes(&r).map_err(msg)?;
     let steam_branch = pw
         .game_env(&target)
@@ -1289,6 +1348,7 @@ fn profile_detail(pw: &Patchwork, id: String) -> CmdResult<ProfileDetail> {
         deployed_files,
         game_files,
         deploy_status,
+        waiting_updates,
         deployed_profile,
         has_changes,
         steam_branch,
@@ -1484,11 +1544,12 @@ async fn export_profile(
     path: Option<String>,
 ) -> CmdResult<Option<String>> {
     let _work = app.work.start()?;
+    let r = profile_ref(&id)?;
     let bytes = app
         .pw
-        .export_profile(&profile_ref(&id)?, &format)
+        .export_profile(&r, &format)
         .await
-        .map_err(lock_msg(&handle))?;
+        .map_err(lock_msg(&handle, &r))?;
     match path {
         Some(path) => {
             std::fs::write(&path, bytes).map_err(|e| format!("writing {path}: {e}"))?;
@@ -2558,6 +2619,8 @@ async fn find_mods(app: State<'_, App>, id: String, query: String) -> CmdResult<
 
 /// Pins a mod to `version` (or unpins it with none) and locks the profile,
 /// so the new version is fetched and any conflicts show up straight away.
+/// A version that has to be downloaded from the browser is queued, like an
+/// update (see [`lock_queueing`]).
 #[tauri::command]
 async fn set_version(
     handle: AppHandle,
@@ -2569,7 +2632,7 @@ async fn set_version(
     let _work = app.work.start()?;
     let r = profile_ref(&id)?;
     app.pw.set_version(&r, &name, version).map_err(msg)?;
-    app.pw.lock(&r, false).await.map_err(lock_msg(&handle))?;
+    lock_queueing(&handle, &app.pw, &r, &[]).await?;
     profile_detail(&app.pw, id)
 }
 
@@ -2650,7 +2713,7 @@ async fn set_replaces(
     let _work = app.work.start()?;
     let r = profile_ref(&id)?;
     app.pw.set_replaces(&r, &name, &replaces).map_err(msg)?;
-    app.pw.lock(&r, false).await.map_err(lock_msg(&handle))?;
+    lock_queueing(&handle, &app.pw, &r, &[]).await?;
     profile_detail(&app.pw, id)
 }
 
@@ -2721,7 +2784,7 @@ async fn set_without(
     app.pw
         .set_without(&r, &key, &dependency, without)
         .map_err(msg)?;
-    app.pw.lock(&r, false).await.map_err(lock_msg(&handle))?;
+    lock_queueing(&handle, &app.pw, &r, &[]).await?;
     profile_detail(&app.pw, id)
 }
 
@@ -2758,7 +2821,7 @@ async fn set_dependency_version(
     app.pw
         .set_dependency_version(&r, &key, version)
         .map_err(msg)?;
-    app.pw.lock(&r, false).await.map_err(lock_msg(&handle))?;
+    lock_queueing(&handle, &app.pw, &r, &[]).await?;
     profile_detail(&app.pw, id)
 }
 
@@ -2790,7 +2853,7 @@ async fn remove_dependency(
     let _work = app.work.start()?;
     let r = profile_ref(&id)?;
     app.pw.remove_dependency(&r, &key).map_err(msg)?;
-    app.pw.lock(&r, false).await.map_err(lock_msg(&handle))?;
+    lock_queueing(&handle, &app.pw, &r, &[]).await?;
     profile_detail(&app.pw, id)
 }
 
@@ -2808,22 +2871,85 @@ struct LockChange {
 /// along with anything those need newer, and returns what changed. This is
 /// what confirming `preview_updates` does. Mods that moved to a new version
 /// have new details too, so the next `refresh_details` fetches them.
+/// Updates waiting on downloads from the browser are remembered and done
+/// along with these (see `Patchwork::update_mods`), so with no `keys` it
+/// finishes them once the files are here.
 #[tauri::command]
 async fn update_mods(
     handle: AppHandle,
     app: State<'_, App>,
     id: String,
     keys: Vec<String>,
-) -> CmdResult<Vec<LockChange>> {
+) -> CmdResult<UpdatedMods> {
     let _work = app.work.start()?;
     let r = profile_ref(&id)?;
     let before = app.pw.load_lock(&r).map_err(msg)?;
-    let after = app
-        .pw
-        .lock_updating(&r, &keys)
+    let after = lock_queueing(&handle, &app.pw, &r, &keys).await?;
+    Ok(UpdatedMods {
+        changes: lock_changes(&app, before, after),
+        queued: app.pw.waiting_updates(&r).map_err(msg)?,
+    })
+}
+
+/// What `update_mods` did.
+#[derive(Serialize)]
+struct UpdatedMods {
+    changes: Vec<LockChange>,
+    /// The mods (as `<source>:<id>`) whose updates are queued until their
+    /// files are downloaded from the browser.
+    queued: Vec<String>,
+}
+
+/// Does the profile's queued updates (see `Patchwork::finish_updates`):
+/// what they need from the browser comes as `patchwork://pending`, which
+/// opens Activity, until it's all here.
+#[tauri::command]
+async fn download_updates(
+    handle: AppHandle,
+    app: State<'_, App>,
+    id: String,
+) -> CmdResult<ProfileDetail> {
+    let _work = app.work.start()?;
+    let r = profile_ref(&id)?;
+    app.pw
+        .finish_updates(&r)
         .await
-        .map_err(lock_msg(&handle))?;
-    Ok(lock_changes(&app, before, after))
+        .map_err(lock_msg(&handle, &r))?;
+    profile_detail(&app.pw, id)
+}
+
+/// Calls off mod `name`'s queued update, so it stays at the version it's
+/// locked to. If it was queued for a version it's pinned to, it's pinned
+/// to the one it's at instead.
+#[tauri::command]
+async fn unqueue_update(
+    handle: AppHandle,
+    app: State<'_, App>,
+    id: String,
+    name: String,
+) -> CmdResult<ProfileDetail> {
+    let _work = app.work.start()?;
+    let r = profile_ref(&id)?;
+    let loaded = app.pw.load_profile(&r).map_err(msg)?;
+    let m = loaded
+        .find(&name)
+        .ok_or_else(|| format!("{} has no mod called {name}", loaded.label()))?;
+    let key = mod_key(&m.source, &m.id);
+    let locked = app
+        .pw
+        .load_lock(&r)
+        .map_err(msg)?
+        .and_then(|lock| lock.mods.into_iter().find(|l| l.key() == key));
+    app.pw.unqueue_update(&r, &key).map_err(msg)?;
+    if let (Some(pin), Some(locked)) = (&m.version, locked)
+        && locked.requested.as_ref() != Some(pin)
+    {
+        app.pw
+            .set_version(&r, &name, locked.requested.or(locked.version))
+            .map_err(msg)?;
+    }
+    lock_queueing(&handle, &app.pw, &r, &[]).await?;
+    profile_detail(&app.pw, id)
 }
 
 /// What moved between two lockfiles, marking the mods that did as needing
@@ -3126,15 +3252,21 @@ async fn deploy(
     } else {
         Check::Quick
     };
-    let plan = app
-        .pw
-        .plan_deploy_checked(&profile_ref(&id)?, check, &job.0)
-        .await;
+    let r = profile_ref(&id)?;
+    // Updates queued while they wait on downloads are done first, so
+    // deploying is when those are downloaded.
+    if !app.pw.waiting_updates(&r).map_err(msg)?.is_empty() {
+        app.pw
+            .finish_updates(&r)
+            .await
+            .map_err(lock_msg(&handle, &r))?;
+    }
+    let plan = app.pw.plan_deploy_checked(&r, check, &job.0).await;
     release_memory();
     let plan = match plan {
         Ok(plan) => plan,
         Err(patchwork_core::Error::Cancelled) => return Ok(Deployed::Cancelled { partway: false }),
-        Err(e) => return Err(lock_msg(&handle)(e)),
+        Err(e) => return Err(lock_msg(&handle, &r)(e)),
     };
     apply_cancellable(handle, plan, job.0.clone()).await
 }
@@ -3595,7 +3727,10 @@ async fn lock_profile(
 ) -> CmdResult<ProfileDetail> {
     let _work = app.work.start()?;
     let r = profile_ref(&id)?;
-    app.pw.lock(&r, false).await.map_err(lock_msg(&handle))?;
+    app.pw
+        .lock(&r, false)
+        .await
+        .map_err(lock_msg(&handle, &r))?;
     profile_detail(&app.pw, id)
 }
 
@@ -4281,6 +4416,8 @@ fn main() {
             changelog::mod_changelog,
             changelog::mod_changes,
             update_mods,
+            download_updates,
+            unqueue_update,
             add_mod,
             file_choices,
             mod_versions,

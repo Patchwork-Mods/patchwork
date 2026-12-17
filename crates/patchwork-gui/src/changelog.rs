@@ -70,6 +70,8 @@ pub struct UpdatePreview {
 /// `update_mods` does it: each locked mod that follows the latest version
 /// (dependencies included) and has a newer one out, with the changelog
 /// entries in between. Only the mods in `keys` are checked, if given.
+/// Updates already queued (see `Patchwork::update_mods`) aren't offered
+/// again.
 ///
 /// Versions are fetched unless they were just fetched (see
 /// [`PREVIEW_MAX_AGE`]), which also refreshes what the profile shows.
@@ -85,10 +87,13 @@ pub async fn preview_updates(
     let lookup = pw.lookup(&loaded).map_err(msg)?;
     let game = loaded.game.clone();
     let since = Timestamp::now() - PREVIEW_MAX_AGE;
-    let found = pw
+    let mut found = pw
         .available_updates(&r, keys.as_deref(), since)
         .await
         .map_err(msg)?;
+    // those already asked for, which wait on downloads from the browser
+    let queued = pw.waiting_updates(&r).map_err(msg)?;
+    found.updates.retain(|u| !queued.contains(&u.key));
     let updates: Vec<PendingUpdate> = stream::iter(found.updates)
         .map(|u| {
             let (game, lookup) = (&game, &lookup);

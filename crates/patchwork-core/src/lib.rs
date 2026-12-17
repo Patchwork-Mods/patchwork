@@ -89,7 +89,7 @@ pub use patchwork::{
     NewProfileValues, OptionalFolder, Patchwork, ProfileChange, ProfileRunner, Provisioned,
     Readiness, Received, Replacement, ReplacementCheck, SaveTo, SentFileView, SentSettingView,
     SentState, SentView, SetUp, SharedSetting, StartingFiles, StoreCleanup, SyncApplied,
-    SyncOverview, SyncedFile, ToolRan, UpdateFailure,
+    SyncOverview, SyncedFile, ToolRan, UpdateFailure, Updated,
 };
 
 /// The HTTP client every request shares, so connections to a host are kept

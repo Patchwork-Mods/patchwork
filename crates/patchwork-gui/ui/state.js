@@ -28,6 +28,18 @@ export class CommandCancelled extends Error {
   }
 }
 
+/**
+ * A command's error for waiting on files the user has to download from the
+ * browser (see lock_msg in main.rs): not a failure, so `run` says it
+ * without making it an error. downloads.js has been sent the files as
+ * patchwork://pending, and the mods' rows show they're waiting.
+ */
+export class WaitingForDownloads extends Error {
+  toString() {
+    return this.message;
+  }
+}
+
 /** The messages of Cancelled errors, which status() doesn't keep in Activity. */
 const cancellations = new Set();
 
@@ -60,7 +72,8 @@ export const undoHooks = {
 /**
  * Runs a command in main.rs, as a change to undo if it's one (see
  * undo.js). Errors with blockers come as BlockedErrors, and ones for
- * having been called off as CommandCancelled.
+ * having been called off as CommandCancelled, and ones for waiting on
+ * downloads from the browser as WaitingForDownloads.
  */
 export function invoke(command, args) {
   return undoHooks.tracked(command, args, () => invokeUntracked(command, args));
@@ -73,6 +86,7 @@ async function invokeUntracked(command, args) {
   } catch (e) {
     if (e?.blocker) throw new BlockedError(e);
     if (e?.cancelled) throw new CommandCancelled(e.message);
+    if (e?.waiting) throw new WaitingForDownloads(e.message);
     throw e;
   }
 }
@@ -185,12 +199,13 @@ export function showWarnings(message, warnings, { kind = "deploy", profile = sta
   activity.event({ kind, profile, message, details: warnings });
 }
 
-/** Runs a command, showing its error in the status bar if it fails. */
+/** Runs a command, showing its error in the status bar if it fails (or, if
+ * it's waiting on downloads, saying so). */
 export async function run(command, args) {
   try {
     return await invokeResolving(command, args);
   } catch (e) {
-    status(errorText(e), true);
+    status(errorText(e), !(e instanceof WaitingForDownloads));
     throw e;
   }
 }

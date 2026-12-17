@@ -5,10 +5,23 @@
 //   like a mod row's, see progress.js).
 // - Download from the browser (#downloads-waiting): mods the user has to
 //   download themselves, because their site (Nexus, without premium) won't
-//   hand patchwork the file. Locking sends them as patchwork://pending,
-//   which opens Activity. Each is done once the browser hands back its "Mod
-//   Manager Download" link (see accept_links in main.rs) or the user picks a
-//   file they downloaded, and the profile is locked again once they all are.
+//   hand patchwork the file. Locking sends them as patchwork://pending
+//   (and the command fails with WaitingForDownloads, which isn't shown as
+//   an error), which opens Activity, unless they're for updates being
+//   queued: a mod whose new version needs one (an update, or a version
+//   picked) stays as it is and waits (its row says Queued; see mods.js's
+//   queuedMark), while the rest of the change goes ahead, until the
+//   profile's deployed or Update downloads them (once they're all it has
+//   left to update; see deploy.js). Either finishes the queued updates
+//   and so opens Activity for their downloads; deploying then deploys
+//   once they're here (see `afterDownloads`, and deployProfile in
+//   deploy.js). Each is done once the browser hands back its "Mod Manager
+//   Download" link (see accept_links in main.rs) or the user picks a file
+//   they downloaded, and the profile is locked again once all of its are,
+//   finishing the updates that waited on them (see update_mods in
+//   main.rs); then Activity closes if it opened for them and has nothing
+//   else on its way. Each profile's are kept apart, so one profile's lock
+//   doesn't drop another's.
 // - The downloads that have run (see downloads.rs in the core), in Recent:
 //   those for one profile close together are one entry, the failed ones
 //   with Retry, which locks their profile again. A download that broke off
@@ -23,17 +36,37 @@
 
 import { activity, invoke, listen, run, state, status } from "./state.js";
 import { $, h, openExternal } from "./dom.js";
-import { showProfile } from "./profile.js";
+import { openProfile } from "./profile.js";
 import { lang, t } from "./i18n.js";
 import { megabytes } from "./locations.js";
 
 /**
- * The pending downloads, and whose they are. Each is `{ pending, done }`,
- * plus while it downloads `progress` (the name its progress comes under in
+ * The pending downloads. Each is `{ pending, profile, done }` (`profile`
+ * being the id of the profile that's waiting on it), plus while it
+ * downloads `progress` (the name its progress comes under in
  * patchwork://event, and how far it's got) and, if it failed, `failed`.
  */
 let waiting = [];
-let profileId = null;
+
+/** Opens `item`'s page, where the user starts its download. */
+function openDownloadPage(item) {
+  openExternal(item.pending.page);
+}
+
+/** What to do once each profile's downloads are here and it's been locked
+ * again, by id: deploying, when that's what found them missing. Forgotten
+ * when Activity is closed, so nothing deploys long after. */
+const then = new Map();
+
+/** Does `work` once profile `id`'s downloads from the browser are here and
+ * it's been locked again, if Activity is still open then. */
+export function afterDownloads(id, work) {
+  then.set(id, work);
+}
+
+/** Whether Activity was opened for downloads from the browser, so it closes
+ * again once they're done. */
+let openedForThem = false;
 
 /** What's downloading now, by the name its progress comes under. */
 const active = new Map();
@@ -69,23 +102,33 @@ function settle(id) {
 // What's said on the page is for while it's open.
 $("#activity-dialog").addEventListener("close", () => {
   $("#downloads-status").hidden = true;
+  openedForThem = false;
+  then.clear();
 });
 
 const sameFile = (a, b) =>
   a.game === b.game && a.source === b.source && a.id === b.id && a.file === b.file;
 
-listen("patchwork://pending", ({ payload }) => {
-  // Deploying again while some are still on their way keeps how they're
-  // going, rather than starting their rows over.
-  const id = state.profile?.id ?? null;
-  const before = id === profileId ? waiting : [];
-  waiting = payload.map(
-    (pending) => before.find((w) => sameFile(w.pending.file, pending.file)) ?? { pending, done: false },
+listen("patchwork://pending", ({ payload: { profile: id, downloads, queued } }) => {
+  // This is everything the profile is waiting on now, so it takes the place
+  // of its list (other profiles' stay). Locking again while some are still
+  // on their way keeps how they're going, rather than starting their rows
+  // over. Locking after each change says what's queued, often nothing.
+  const before = waiting.filter((w) => w.profile === id);
+  if (!downloads.length && !before.length) return;
+  const now = downloads.map(
+    (pending) =>
+      before.find((w) => sameFile(w.pending.file, pending.file)) ?? { pending, profile: id, done: false },
   );
-  profileId = id;
+  waiting = [...waiting.filter((w) => w.profile !== id), ...now];
   renderWaiting();
   $("#downloads-status").hidden = true;
-  activity.open();
+  // queued updates wait for a deploy
+  if (!queued && !$("#activity-dialog").open) {
+    activity.open();
+    openedForThem = true;
+  }
+  if (!downloads.length) return;
   // so "Mod Manager Download" links come back here
   invoke("handle_links").catch((err) => status(t("downloads-take-links-failed", { error: String(err) }), true));
 });
@@ -184,8 +227,17 @@ function renderActive() {
 function renderWaiting() {
   $("#downloads-list").replaceChildren(...waiting.map(waitingRow));
   $("#downloads-waiting").hidden = !waiting.length;
+  $("#downloads-open-all").hidden = toOpen().length < 2;
   showCount();
 }
+
+/** The downloads still to be started from their pages. */
+const toOpen = () => waiting.filter((w) => !w.done && !w.progress);
+
+// Open all pages, for when several are waiting (say after Update all).
+$("#downloads-open-all").addEventListener("click", () => {
+  for (const item of toOpen()) openDownloadPage(item);
+});
 
 function waitingRow(item) {
   const buttons = [
@@ -194,7 +246,7 @@ function waitingRow(item) {
       {
         type: "button",
         title: t("downloads-open-page-title"),
-        onclick: () => openExternal(item.pending.page),
+        onclick: () => openDownloadPage(item),
       },
       t("downloads-open-page"),
     ),
@@ -235,7 +287,14 @@ function waitingRow(item) {
       ...buttons,
     );
   }
-  return h("li", { class: "row" }, h("span", { class: "name" }, item.pending.name), ...buttons);
+  return h("li", { class: "row" }, h("span", { class: "name" }, item.pending.name, whose(item)), ...buttons);
+}
+
+/** The name of the profile waiting on `item`, when more than one is waiting. */
+function whose(item) {
+  if (waiting.every((w) => w.profile === item.profile)) return null;
+  const name = state.overview?.profiles.find((p) => p.id === item.profile)?.name;
+  return name ? h("span", { class: "muted" }, ` · ${name}`) : null;
 }
 
 async function chooseFile(item) {
@@ -254,29 +313,39 @@ function markDone(item) {
   item.progress = item.failed = null;
   say(t("downloads-downloaded", { mod: item.pending.name }));
   renderWaiting();
-  if (waiting.every((w) => w.done)) finish().catch(() => {});
+  const theirs = waiting.filter((w) => w.profile === item.profile);
+  if (theirs.every((w) => w.done)) finish(item.profile).catch(() => {});
 }
 
-/** Locks the profile again now that everything it was waiting on is here. */
-async function finish() {
-  const id = profileId;
-  waiting = [];
-  renderWaiting();
-  if (!id) return;
-  await relock(id);
+/** Locks profile `id` again now that everything it was waiting on is here. */
+async function finish(id) {
+  try {
+    await relock(id);
+  } finally {
+    // Its rows show they're done until it's locked again. Locking can come
+    // back waiting on more (a dependency's new version, say), which has
+    // replaced its list by now: only what's done goes.
+    waiting = waiting.filter((w) => w.profile !== id || !w.done);
+    renderWaiting();
+  }
+  const work = then.get(id);
+  then.delete(id);
+  if (openedForThem && !waiting.length && !active.size) $("#activity-dialog").close();
+  await work?.();
 }
 
 /**
- * Locks profile `id` again, which downloads whatever it's missing, and shows
- * it again if it's open. Mods it still has to wait on come back as
+ * Locks profile `id` again, which downloads whatever it's missing and
+ * finishes the updates that were waiting on downloads, and shows it again
+ * if it's open. Mods it still has to wait on come back as
  * patchwork://pending.
  */
 async function relock(id) {
   status(t("downloads-locking"));
-  const profile = await run("lock_profile", { id });
+  await run("update_mods", { id, keys: [] });
   // it has everything it needs now
   settle(id);
-  if (state.profile?.id === id) showProfile(profile);
+  if (state.profile?.id === id) await openProfile(id);
   say(t("downloads-all-done"));
 }
 

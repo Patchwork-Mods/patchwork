@@ -198,6 +198,20 @@ fn cache_file(dir: &Path, game: &str, source: &str, id: &str) -> PathBuf {
 /// Held while something is fetched, so others after the same thing wait.
 type FetchLock = Arc<tokio::sync::Mutex<()>>;
 
+/// The mods [`Patchwork::resolve_mods`] kept at the version they were
+/// locked to while their new one waits on the user to download it, by key,
+/// with the downloads they wait on.
+type Held = BTreeMap<String, Vec<PendingDownload>>;
+
+/// What [`Patchwork::update_mods`] did.
+#[derive(Debug)]
+pub struct Updated {
+    pub lock: Lockfile,
+    /// What the updates still queued (see [`Patchwork::waiting_updates`])
+    /// wait on the user to download from the browser.
+    pub waiting: Vec<PendingDownload>,
+}
+
 /// What [`Patchwork::lock_mod`] made of a mod.
 enum Locking {
     /// Locked, along with its key if it had to be resolved.
@@ -367,6 +381,14 @@ fn no_fit_blocked(unfit: &[NoFit], env: bool) -> Error {
 struct KnownSourceFile {
     file: SourceFile,
     hash: ContentHash,
+}
+
+/// The updates [`Patchwork::update_mods`] is waiting on downloads for,
+/// in the profile's state as `waiting-updates.json`.
+#[derive(Debug, Serialize, Deserialize)]
+struct WaitingUpdates {
+    /// As `<source>:<id>`.
+    keys: Vec<String>,
 }
 
 /// A mod's summary as of when it was last fetched.
@@ -2563,15 +2585,95 @@ impl Patchwork {
     /// version of them than is locked. Requirements that still aren't met,
     /// because of a pin or because nothing new enough exists, are warnings.
     pub async fn lock(&self, profile: &ProfileRef, update: bool) -> Result<Lockfile> {
-        self.relock(profile, |_| update).await
+        Ok(self.relock(profile, |_| update, false).await?.0)
     }
 
     /// Like [`Patchwork::lock`] with `update`, but only the mods in `keys`
     /// (as `<source>:<id>`) move to their newest versions; the rest stay
     /// where they're locked unless one of those now needs them newer.
     pub async fn lock_updating(&self, profile: &ProfileRef, keys: &[String]) -> Result<Lockfile> {
-        self.relock(profile, |key| keys.iter().any(|k| k == key))
+        Ok(self
+            .relock(profile, |key| keys.iter().any(|k| k == key), false)
+            .await?
+            .0)
+    }
+
+    /// [`Patchwork::lock_updating`] for changes the user asked for: the
+    /// mods in `keys` move to their newest versions, along with the ones
+    /// still queued, but one whose new file the user has to download from
+    /// the browser stays at the version it's locked to and is queued
+    /// ([`Patchwork::waiting_updates`]) rather than holding the rest up.
+    /// So is a mod pinned to a version that has to be downloaded, so this
+    /// is also how to lock after changing what the user wants (and, with no
+    /// `keys`, to finish what's queued once its files are here).
+    /// [`Patchwork::finish_updates`] does them or fails with what's to
+    /// download. Only a mod that isn't locked at all, or whose file isn't
+    /// here, still fails with [`Error::NeedsDownload`].
+    pub async fn update_mods(&self, profile: &ProfileRef, keys: &[String]) -> Result<Updated> {
+        let mut all = self.waiting_updates(profile)?;
+        for key in keys {
+            if !all.contains(key) {
+                all.push(key.clone());
+            }
+        }
+        match self
+            .relock(profile, |key| all.iter().any(|k| k == key), true)
             .await
+        {
+            Ok((lock, held)) => {
+                self.set_waiting_updates(profile, held.keys().cloned().collect())?;
+                Ok(Updated {
+                    lock,
+                    waiting: held.into_values().flatten().collect(),
+                })
+            }
+            Err(e @ Error::NeedsDownload(_)) => {
+                self.set_waiting_updates(profile, all)?;
+                Err(e)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Does the updates [`Patchwork::update_mods`] queued, failing with
+    /// [`Error::NeedsDownload`] while their files aren't all here.
+    pub async fn finish_updates(&self, profile: &ProfileRef) -> Result<Lockfile> {
+        let waiting = self.waiting_updates(profile)?;
+        let lock = self.lock_updating(profile, &waiting).await?;
+        self.set_waiting_updates(profile, Vec::new())?;
+        Ok(lock)
+    }
+
+    /// Stops waiting to update mod `key` (as `<source>:<id>`), which stays
+    /// at the version it's locked to. A version it's pinned to is the
+    /// caller's to take back.
+    pub fn unqueue_update(&self, profile: &ProfileRef, key: &str) -> Result<()> {
+        let mut waiting = self.waiting_updates(profile)?;
+        waiting.retain(|k| k != key);
+        self.set_waiting_updates(profile, waiting)
+    }
+
+    fn set_waiting_updates(&self, profile: &ProfileRef, keys: Vec<String>) -> Result<()> {
+        let file = self.waiting_updates_file(profile);
+        if !keys.is_empty() {
+            fsutil::write_json(&file, &WaitingUpdates { keys })
+        } else if file.exists() {
+            fs::remove_file(&file).at(&file)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// The mods (as `<source>:<id>`) whose updates
+    /// [`Patchwork::update_mods`] is waiting on downloads for.
+    pub fn waiting_updates(&self, profile: &ProfileRef) -> Result<Vec<String>> {
+        let waiting: Option<WaitingUpdates> =
+            fsutil::read_json(&self.waiting_updates_file(profile))?;
+        Ok(waiting.map(|w| w.keys).unwrap_or_default())
+    }
+
+    fn waiting_updates_file(&self, profile: &ProfileRef) -> PathBuf {
+        self.profile_state_dir(profile).join("waiting-updates.json")
     }
 
     /// Takes the files the mods in `keys` (as `<source>:<id>`) are
@@ -2622,12 +2724,15 @@ impl Patchwork {
     }
 
     /// [`Patchwork::lock`], resolving again the locked mods `update` says
-    /// to.
+    /// to. With `hold`, mods waiting on a download from the browser stay
+    /// as they're locked meanwhile (see [`Patchwork::resolve_mods`]), and
+    /// come back with what they wait on.
     async fn relock(
         &self,
         profile: &ProfileRef,
         update: impl Fn(&str) -> bool,
-    ) -> Result<Lockfile> {
+        hold: bool,
+    ) -> Result<(Lockfile, Held)> {
         let loaded = self.load_profile(profile)?;
         // fails for a game that isn't defined
         let picks = self
@@ -2658,14 +2763,26 @@ impl Patchwork {
             id: loaded.game.clone(),
             env: picks,
         };
-        let (mut lock, mut unmet) = self
-            .lock_layer(&loaded, &shared, &[], &game, &mut previous, &known)
+        // what was locked for another env doesn't do meanwhile
+        let hold = hold && same_env;
+        let (mut lock, mut unmet, mut held) = self
+            .lock_layer(&loaded, &shared, &[], &game, &mut previous, &known, hold)
             .await?;
         if !personal.is_empty() {
             let fixed = std::mem::take(&mut lock.mods);
-            (lock, unmet) = self
-                .lock_layer(&loaded, &personal, &fixed, &game, &mut previous, &known)
+            let personal_held;
+            (lock, unmet, personal_held) = self
+                .lock_layer(
+                    &loaded,
+                    &personal,
+                    &fixed,
+                    &game,
+                    &mut previous,
+                    &known,
+                    hold,
+                )
                 .await?;
+            held.extend(personal_held);
             let fixed: HashSet<String> = fixed.iter().map(LockedMod::key).collect();
             let mine: HashSet<&str> = lock
                 .mods
@@ -2705,13 +2822,14 @@ impl Patchwork {
             }
         }
         self.save_lock(profile, &lock)?;
-        Ok(lock)
+        Ok((lock, held))
     }
 
     /// Locks `roots` (some of `loaded`'s mods) and their dependencies on
     /// top of `fixed`, which stay as they're locked: their dependencies
     /// that `fixed` has aren't locked again. Returns the lockfile with
     /// `fixed` first, and the requirements it doesn't meet.
+    #[allow(clippy::too_many_arguments)]
     async fn lock_layer(
         &self,
         loaded: &Profile,
@@ -2720,11 +2838,12 @@ impl Patchwork {
         game: &LockedGame,
         previous: &mut HashMap<String, LockedMod>,
         known: &HashMap<String, LockedMod>,
-    ) -> Result<(Lockfile, Vec<UnmetRequirement>)> {
+        hold: bool,
+    ) -> Result<(Lockfile, Vec<UnmetRequirement>, Held)> {
         let fixed_keys: HashSet<String> = fixed.iter().map(LockedMod::key).collect();
         loop {
-            let (mods, resolved) = self
-                .resolve_mods(loaded, roots, &fixed_keys, previous, known)
+            let (mods, resolved, held) = self
+                .resolve_mods(loaded, roots, &fixed_keys, previous, known, hold)
                 .await?;
             let lock = Lockfile {
                 schema: LOCK_SCHEMA,
@@ -2742,12 +2861,14 @@ impl Patchwork {
                     m.requested.is_none()
                         && !fixed_keys.contains(&m.key())
                         && !resolved.contains(&m.key())
+                        // it's waiting on its download, not stale
+                        && !held.contains_key(&m.key())
                         && unmet.iter().any(|u| u.dependency_key == m.key())
                 })
                 .map(|m| m.key())
                 .collect();
             if stale.is_empty() {
-                return Ok((lock, unmet));
+                return Ok((lock, unmet, held));
             }
             for key in stale {
                 previous.remove(&key);
@@ -3209,6 +3330,11 @@ impl Patchwork {
     /// `known` is the whole old lockfile, even when updating: a mod that
     /// resolves to the same download it was locked to isn't downloaded again.
     ///
+    /// With `hold`, a mod whose new version the user has to download from
+    /// the browser stays at the version in `known` while it waits, if that
+    /// one's here, rather than holding everything up: those come back
+    /// last, by key, with their downloads.
+    ///
     /// The walk goes a level at a time, breadth first, locking each level's
     /// mods [`LOCK_CONCURRENCY`] at a time. Mods come out in the same order
     /// as if they'd been locked one by one.
@@ -3219,7 +3345,8 @@ impl Patchwork {
         fixed: &HashSet<String>,
         previous: &HashMap<String, LockedMod>,
         known: &HashMap<String, LockedMod>,
-    ) -> Result<(Vec<LockedMod>, HashSet<String>)> {
+        hold: bool,
+    ) -> Result<(Vec<LockedMod>, HashSet<String>, Held)> {
         // each with its name if it's one of the profile's own, and the
         // mods that brought it in: the one that needs it, and the profile's
         // own mod that one came from
@@ -3247,6 +3374,7 @@ impl Patchwork {
         let mut locked_keys = fixed.clone();
         let mut mods = Vec::new();
         let mut pending = Vec::new();
+        let mut held = Held::new();
         let mut changed = Vec::new();
         let mut unfit = Vec::new();
         // disabled mods that have, or need, something that doesn't fit
@@ -3293,9 +3421,30 @@ impl Patchwork {
                         (parent, dependencies)
                     }
                     Ok(Locking::Pending(waiting, dependencies)) => {
-                        let parent = waiting.first().map(|p| p.name.clone()).unwrap_or_default();
-                        pending.extend(waiting);
-                        (parent, dependencies)
+                        // the version it was locked to, if it's here to
+                        // keep using meanwhile
+                        let old = known
+                            .get(&asked)
+                            .filter(|old| hold && self.store.contains(&old.hash, old.format));
+                        if let Some(old) = old {
+                            let mut old = old.clone();
+                            if let Some(name) = &name {
+                                old.name = name.clone();
+                            }
+                            if !locked_keys.insert(old.key()) {
+                                continue;
+                            }
+                            held.insert(old.key(), waiting);
+                            let dependencies = old.dependencies.clone();
+                            let parent = old.name.clone();
+                            mods.push(old);
+                            (parent, dependencies)
+                        } else {
+                            let parent =
+                                waiting.first().map(|p| p.name.clone()).unwrap_or_default();
+                            pending.extend(waiting);
+                            (parent, dependencies)
+                        }
                     }
                     Ok(Locking::Changed(one, dependencies)) => {
                         let parent = one.name.clone();
@@ -3377,7 +3526,7 @@ impl Patchwork {
                 m.rename_keys(&aliases);
             }
         }
-        Ok((mods, resolved_keys))
+        Ok((mods, resolved_keys, held))
     }
 
     /// The version to resolve the mod `key` at, when `spec` doesn't ask for
