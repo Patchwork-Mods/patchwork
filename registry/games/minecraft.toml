@@ -65,7 +65,7 @@ project_types = ["mod", "resourcepack", "shader"]
 quilt = ["quilt", "fabric"]
 
 # CurseForge needs an API key, which each user brings: until they've set
-# one in Settings, searching it says so. Its classes are its sections, by
+# one in Settings, searches leave it out and offer to set it up. Its classes are its sections, by
 # the kind of mod each holds: Mods, Resource Packs and Shaders.
 [sources.curseforge]
 game = 432

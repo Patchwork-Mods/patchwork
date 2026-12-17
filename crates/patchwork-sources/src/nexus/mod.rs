@@ -623,6 +623,10 @@ impl Source for Nexus {
         vec![api_key_setting()]
     }
 
+    fn ready(&self, settings: Option<&toml::Table>) -> bool {
+        api_key(settings).is_some()
+    }
+
     async fn check_settings(&self, settings: Option<&toml::Table>) -> Result<Option<String>> {
         let Some(api_key) = api_key(settings) else {
             return Ok(None);

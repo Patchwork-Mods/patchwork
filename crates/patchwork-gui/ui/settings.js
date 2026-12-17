@@ -188,6 +188,10 @@ const saving = autosave($("#settings-app"));
 /** The sources as last shown, to tell what's been changed on saving. */
 let shown = [];
 
+/** Says a source's settings changed, so searches can take it in or leave it
+ * out (see browse.js). */
+const sourcesChanged = () => window.dispatchEvent(new Event("pw-sources-changed"));
+
 /** Shows the sources' settings, keeping focus and any typing not saved. */
 function render() {
   return saving.refill(async () => {
@@ -232,6 +236,7 @@ async function clear(source, setting) {
     saving.showError(err);
     return;
   }
+  sourcesChanged();
   status(
     t("settings-source-removed", {
       label: t("settings-source-setting-label", { source: source.name, label: setting.label }),
@@ -253,6 +258,7 @@ function settingOf(input) {
 /** Saves source `sourceId`'s setting `key` as `value`, and shows it. */
 async function setSourceSetting(sourceId, key, value) {
   await invoke("set_source_setting", { source: sourceId, key, value });
+  sourcesChanged();
   await render();
 }
 
@@ -270,6 +276,7 @@ saving.watch($("#settings-sources"), (input) => {
       const before = setting.value ?? null;
       if (value === undefined || value === before) return null;
       const origin = await invoke("set_source_setting", { source: source.id, key: setting.key, value });
+      sourcesChanged();
       // saved, so render() doesn't keep it as typing not saved
       if (setting.kind === "secret") input.value = "";
       else input.defaultValue = input.value;

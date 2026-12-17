@@ -5690,6 +5690,23 @@ textarea {
   content: "✓ ";
 }
 
+/* A source that needs setting up (an API key) before it can be searched:
+   a quiet offer, after the sources that can be. */
+.source-set-up {
+  color: var(--pw-muted);
+  border-style: dashed;
+  background: transparent;
+}
+
+.source-set-up::before {
+  content: "+ ";
+}
+
+/* With only sources to set up, there's nothing to sort or filter. */
+#search.only-set-up > :not(#source-picker) {
+  display: none;
+}
+
 /* The eye that shows hidden mods too (see browse.js), with how many of
    the results are hidden. */
 .show-hidden {

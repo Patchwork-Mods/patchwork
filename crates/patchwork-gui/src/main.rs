@@ -258,6 +258,10 @@ struct GameInfo {
     /// The sources mods for it can be searched on, for the Add mods tab,
     /// which works without a profile.
     search_sources: Vec<String>,
+    /// The sources that could search for its mods once they're set up (an
+    /// API key given, say), which searches leave out meanwhile; the Add
+    /// mods tab offers to set them up.
+    unready_sources: Vec<String>,
     /// The orders each of `search_sources` can sort its results in.
     search_sorts: SearchSorts,
     /// Which of `search_sources` have wide pictures rather than square
@@ -570,6 +574,12 @@ async fn overview(app: State<'_, App>) -> CmdResult<Overview> {
                     None => game.detect.steam.first().map(|&app| steam_wide_cover(app)),
                 },
                 search_sources,
+                unready_sources: pw
+                    .unready_search_sources(&game.id)
+                    .map_err(msg)?
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect(),
                 search_sorts,
                 wide_image_sources,
                 kinds: game

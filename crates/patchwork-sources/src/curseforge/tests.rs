@@ -443,6 +443,11 @@ async fn asks_for_a_key() {
     assert!(CurseForge.search_categories(&c).await.unwrap().is_empty());
     let blank: toml::Table = toml::from_str("api_key = ' '").unwrap();
     assert!(api_key(Some(&blank)).is_none());
+    // so searches leave it out until there's one
+    assert!(!CurseForge.ready(None));
+    assert!(!CurseForge.ready(Some(&blank)));
+    let key: toml::Table = toml::from_str("api_key = 'abc'").unwrap();
+    assert!(CurseForge.ready(Some(&key)));
 }
 
 #[test]

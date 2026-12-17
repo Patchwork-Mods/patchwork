@@ -301,6 +301,9 @@ async fn needs_api_key() {
         .await
         .unwrap_err();
     assert!(err.to_string().contains("needs an API key"), "{err}");
+    // so searches leave it out until there's one
+    assert!(!Nexus::default().ready(None));
+    assert!(Nexus::default().ready(Some(&settings_with_key())));
 }
 
 #[tokio::test]

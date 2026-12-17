@@ -1160,6 +1160,8 @@ tab-add = Add mods
 browse-source-off = Leave { $source } out of searches
 browse-source-only = { $source } is the only source being searched
 browse-source-on = Search { $source } too
+browse-source-set-up = { $source }: add API key
+browse-source-set-up-title = { $source } needs an API key of your own before it can be searched. Add one in Settings.
 # $sources are the sources' names, like "Thunderstore and mod.io".
 browse-searching = Searching { $sources }…
 browse-search-failed = Couldn't search { $sources }: { $error }

@@ -9,7 +9,7 @@
 // (the registry's `hidden/<source>.toml`, like other mod managers), and the
 // eye by the Filter menu shows them all again, to unhide one.
 
-import { gameInfo, invoke, run, sourceName, state, status } from "./state.js";
+import { errorText, gameInfo, invoke, run, sourceName, state, status, windowFixes } from "./state.js";
 import { $, chevronIcon, copyString, eyeIcon, eyeOffIcon, h, ms, nextFrame, openExternal } from "./dom.js";
 import { onContext } from "./menu.js";
 import { renderProfile } from "./profile.js";
@@ -39,6 +39,16 @@ let typing;
 
 /** The sources the open game can be searched on. */
 export const sources = () => (state.game && gameInfo(state.game)?.searchSources) || [];
+
+/**
+ * The sources the open game could be searched on once they're set up (an
+ * API key given): searches leave them out, and the source picker offers to
+ * set them up instead.
+ */
+const unreadySources = () => (state.game && gameInfo(state.game)?.unreadySources) || [];
+
+/** Whether the Add mods tab has anything to offer without a profile. */
+export const canBrowse = () => sources().length > 0 || unreadySources().length > 0;
 
 /**
  * The orders `source` can sort its results in, in its own terms, as `{ id,
@@ -162,7 +172,9 @@ const kindsNow = () => (state.profile ? searchKinds() : []);
 /** Shows the Add mods tab's search, searching again if it's out of date. */
 function showSearch() {
   const list = sources();
-  form.hidden = !list.length;
+  form.hidden = !canBrowse();
+  // with only sources to set up, the form shows just the offers to
+  form.classList.toggle("only-set-up", !list.length);
   const kind = state.profile ? shownKindTab().label : t("kind-mods");
   box.placeholder = list.length ? t("mods-search-kind", { kind }) : t("browse-paste-link");
   renderSourcePicker();
@@ -177,12 +189,16 @@ function showSearch() {
   if (!current(state.search) && !asLink(box.value)) searchNow();
 }
 
-/** A toggle per source, when there's more than one to search. */
+/**
+ * A toggle per source, when there's more than one to search, and a button
+ * for each source that needs setting up before it can be.
+ */
 function renderSourcePicker() {
   const list = sources();
+  const unready = unreadySources();
   const on = ticked();
   const picker = $("#source-picker");
-  picker.hidden = list.length < 2;
+  picker.hidden = list.length < 2 && !unready.length;
   picker.replaceChildren(
     ...list.map((s) =>
       h(
@@ -200,8 +216,48 @@ function renderSourcePicker() {
         sourceName(s),
       ),
     ),
+    ...unready.map((s) =>
+      h(
+        "button",
+        {
+          type: "button",
+          class: "source-toggle source-set-up",
+          title: t("browse-source-set-up-title", { source: sourceName(s) }),
+          onclick: () => setUpSource(s),
+        },
+        t("browse-source-set-up", { source: sourceName(s) }),
+      ),
+    ),
   );
 }
+
+/**
+ * Opens Settings at `source`'s fields, as a blocker's Open Settings does.
+ * Saving them there brings the source into searches (see
+ * pw-sources-changed below).
+ */
+async function setUpSource(source) {
+  try {
+    await windowFixes.sourceSettings({ source, name: sourceName(source) });
+  } catch (err) {
+    status(errorText(err), true);
+  }
+}
+
+// A source's settings changing (an API key given or taken away, say) can
+// make it ready to search, or not: the game's sources are brought up to
+// date, and the search with them.
+window.addEventListener("pw-sources-changed", async () => {
+  try {
+    state.overview = await invoke("overview");
+  } catch {
+    return;
+  }
+  if (!state.game) return;
+  renderTabs();
+  if (state.tab === ADD_TAB) showSearch();
+  if (state.profile) sourcesChanged();
+});
 
 /** Ticks or unticks `source`, and searches again; the last one stays ticked. */
 function toggleSource(source) {
@@ -268,7 +324,7 @@ export function renderTabs() {
   const kinds = p ? kindTabs() : [{ key: MODS_TAB, label: t("kind-mods") }];
   const lists = p?.lists ?? [];
   const config = !!p?.hasConfig;
-  const add = !!p || sources().length > 0;
+  const add = !!p || canBrowse();
   const tab = (key, label) =>
     h("button", { role: "tab", "data-tab": key, onclick: () => go(() => selectTab(key)) }, label);
   $("#tabs").replaceChildren(

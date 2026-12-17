@@ -131,3 +131,67 @@ async fn a_profiles_search_goes_by_what_it_runs_on() {
         "kinds= categories= env=none"
     );
 }
+
+/// A source like [`Echo`] that can't search until it's given a token.
+struct NeedsToken;
+
+#[async_trait::async_trait]
+impl Source for NeedsToken {
+    fn id(&self) -> &str {
+        "needs-token"
+    }
+
+    fn settings(&self) -> Vec<crate::settings::SettingSpec> {
+        vec![crate::settings::SettingSpec::new(
+            "token",
+            "Token",
+            crate::settings::SettingKind::Secret,
+        )]
+    }
+
+    fn ready(&self, settings: Option<&toml::Table>) -> bool {
+        settings.is_some_and(|s| s.contains_key("token"))
+    }
+
+    async fn resolve(
+        &self,
+        _ctx: &SourceContext<'_>,
+        _id: &str,
+        _requested: Option<&str>,
+    ) -> Result<crate::source::ResolvedMod> {
+        unreachable!("only listed")
+    }
+
+    fn search_sorts(&self) -> Vec<SearchSort> {
+        vec![SearchSort::new("relevance", "Relevance", None)]
+    }
+}
+
+#[test]
+fn sources_not_ready_are_left_out_of_searches() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pw = Patchwork::builder(Paths::rooted(tmp.path()))
+        .source(Echo)
+        .source(NeedsToken)
+        .deployer(NoDeployer)
+        .open()
+        .unwrap();
+    let mut def = new_game("blocks", "none");
+    def.sources.insert("echo".to_owned(), toml::Table::new());
+    def.sources
+        .insert("needs-token".to_owned(), toml::Table::new());
+    pw.add_game(def).unwrap();
+    assert_eq!(pw.search_sources("blocks").unwrap(), ["echo"]);
+    assert_eq!(
+        pw.unready_search_sources("blocks").unwrap(),
+        ["needs-token"]
+    );
+
+    pw.set_source_setting("needs-token", "token", Some("abc".into()))
+        .unwrap();
+    assert_eq!(
+        pw.search_sources("blocks").unwrap(),
+        ["echo", "needs-token"]
+    );
+    assert!(pw.unready_search_sources("blocks").unwrap().is_empty());
+}

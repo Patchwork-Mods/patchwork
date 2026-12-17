@@ -485,6 +485,15 @@ pub trait Source: Send + Sync {
         false
     }
 
+    /// Whether it can be used with `settings` at all, without asking the
+    /// user for something first (an API key, say). Searches leave out
+    /// sources that aren't ready, rather than failing on them, so a source
+    /// most people never set up doesn't get in their way; asking one for a
+    /// particular mod still fails, with a blocker saying what it needs.
+    fn ready(&self, _settings: Option<&toml::Table>) -> bool {
+        true
+    }
+
     /// Checks that `settings` work (that an API key is valid, say) and
     /// describes what they amount to, such as the account they sign in to.
     async fn check_settings(&self, _settings: Option<&toml::Table>) -> Result<Option<String>> {

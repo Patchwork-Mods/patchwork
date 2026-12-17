@@ -9,7 +9,8 @@
 //!
 //! CurseForge answers nothing without an API key, and patchwork doesn't
 //! come with one, so users bring their own: the `api_key` setting (or
-//! `CURSEFORGE_API_KEY`), from https://console.curseforge.com.
+//! `CURSEFORGE_API_KEY`), from https://console.curseforge.com. Until
+//! there's one it isn't [ready](Source::ready), so searches leave it out.
 //!
 //! Files list the game versions and mod loaders they're for together, so
 //! for games with `[env]` axes (Minecraft's), the `version` axis picks the
@@ -933,6 +934,10 @@ impl Source for CurseForge {
 
     fn settings(&self) -> Vec<SettingSpec> {
         vec![api_key_setting()]
+    }
+
+    fn ready(&self, settings: Option<&toml::Table>) -> bool {
+        api_key(settings).is_some()
     }
 
     async fn check_settings(&self, settings: Option<&toml::Table>) -> Result<Option<String>> {

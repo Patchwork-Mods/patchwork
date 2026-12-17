@@ -5,7 +5,7 @@
 import { gameInfo, profilesOf, state } from "./state.js";
 import { openGame, showGames } from "./games.js";
 import { switchProfile } from "./profile.js";
-import { ADD_TAB, selectTab, sources } from "./browse.js";
+import { ADD_TAB, canBrowse, selectTab } from "./browse.js";
 import { listTab } from "./list.js";
 import { OVERVIEW, overviewShown, showOverview } from "./overview.js";
 import { cancelDialog } from "./dom.js";
@@ -69,7 +69,7 @@ async function restore(place) {
   if (
     place.tab === "mods" ||
     p?.lists.some((l) => listTab(l.id) === place.tab) ||
-    (place.tab === ADD_TAB && (p || sources().length))
+    (place.tab === ADD_TAB && (p || canBrowse()))
   ) {
     selectTab(place.tab);
   }

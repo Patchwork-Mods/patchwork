@@ -26,7 +26,14 @@ pub(crate) fn search_source(
         return Ok(source);
     }
     match pw.search_sources(game)?.as_slice() {
-        [] => bail!("none of {game}'s sources can be searched"),
+        [] => match pw.unready_search_sources(game)?.as_slice() {
+            [] => bail!("none of {game}'s sources can be searched"),
+            unready => bail!(
+                "{game} can only be searched on {}, which needs an API key: \
+                 set one with `patchwork config set <source>.api_key <key>`",
+                unready.join(", ")
+            ),
+        },
         [only] => Ok(only.to_string()),
         several => bail!(
             "{game} can be searched on {}; pick one with --source",

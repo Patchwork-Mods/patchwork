@@ -2349,15 +2349,30 @@ impl Patchwork {
     // Searching
 
     /// The sources that can search for `game`'s mods: ones that support
-    /// searching and that the game's definition sets up.
+    /// searching, that the game's definition sets up and that are
+    /// [ready](Source::ready).
     pub fn search_sources(&self, game: &str) -> Result<Vec<&str>> {
+        self.search_sources_ready(game, true)
+    }
+
+    /// The sources that could search for `game`'s mods but aren't
+    /// [ready](Source::ready), as they need setting up first (an API key,
+    /// say).
+    pub fn unready_search_sources(&self, game: &str) -> Result<Vec<&str>> {
+        self.search_sources_ready(game, false)
+    }
+
+    fn search_sources_ready(&self, game: &str, ready: bool) -> Result<Vec<&str>> {
         let registry = self.registry();
         let game = &registry.game(game)?.value;
+        let settings = self.settings();
         Ok(self
             .sources
             .iter()
             .filter(|(id, source)| {
-                !source.search_sorts().is_empty() && game.sources.contains_key(id.as_str())
+                !source.search_sorts().is_empty()
+                    && game.sources.contains_key(id.as_str())
+                    && source.ready(settings.source(id)) == ready
             })
             .map(|(id, _)| id.as_str())
             .collect())
