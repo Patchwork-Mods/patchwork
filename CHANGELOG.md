@@ -5,54 +5,87 @@ dialog shows, so the heading has to match the version being released.
 
 ## 0.4.0
 
-- Added Folders to the mod list
-  - Folders can be shared between a game's profiles
-  - Shared folders carry their mods' config settings
-  - You can keep personal folders of mods to not share
-  - Folders in shared profiles can be made optional, so each person picks whether to use them
-- Added ability to stop games started in patchwork
-- Right-clicking a mod, game, search result, dependency or folder shows what you can do with it
-- Settings has a new tab to show patchwork's folders (data, config, etc.)
-  - Patchwork's data can now be moved to another folder or drive, bringing over everything in it
-  - Mod files can also be moved on their own
-- Every folder in game and profile settings has an Open button
-- Now supports dependencies being links to other mod managers
-- Updated mod layout to present names more clearly
-- Changing a game's folder (or how mods are linked) while mods are deployed offers to undeploy them and deploy them again in the new place
-- Added an Activity page, showing what patchwork is doing
-- Game cards show how many mod updates are waiting in the profile you last played
-- Right-clicking a game can update all of its profiles at once
-- Profiles can be kept up to date in the background. The daemon re-deploys them when they fall behind and can update their mods all in the background
-  - Turning it on with the background daemon off offers to turn the daemon on, and the profile warns until it is
-- The game list can be sorted by name, most mods, most profiles or most updates
-- A download that broke off partway tries to continue
-- Ctrl+Z and Ctrl+Shift+Z undo and redo changes to the mod list: removing or adding mods, folders, moving, sorting, turning mods on or off and more
-- Added the concept of profile "Overviews", riffing on some of the UI for minecraft mod managers (like Prism) as we're supporting minecraft now
-- Added support for mods from GameBanana
-- Major UI overhauls
-- Settings and game settings are now pages over the window instead of pop-ups
-- Support updating game/mod loader versions and checks for compatible/incompatible mods
+A big one. Patchwork now supports Minecraft, mod lists can be split into
+folders, and most of the window has been redesigned.
 
 ### Games
+
 - Added Minecraft support
-  - Full support for mods, shader packs, texture packs, etc.
-  - Pasting a Modrinth modpack's link into New profile or Import opens a list of the pack's versions to pick from, filtered by game version, loader and channel
-- Added Celeste support using Everest
-- Added Beat Saber and BeatMods support
-  - supports Sabers, notes, avatars and platforms
-  - Custom maps from BeatSaver, with SongCore to load them
-- Added Baldur's Gate 3 support
-- HELLDIVERS 2 mods now let you pick their options and mixes in the mod's settings
-- Ignored HD2ModManager and HD2 Arsenal in the Helldivers 2 mod list
-- Mods with variants but no manifest are pointed out on the mod list, saying which variant wins
-- Fixed Modrinth and GitHub mods whose newest version is an alpha, beta or prerelease always saying they had an update that Update never installed
-- Added update channels: a profile (in its settings) or a single mod (in its Edit dialog) can choose to get betas or alphas as updates
-  - Version lists now mark which versions are betas and alphas, where the site says (Modrinth, GitHub)
-- Deep Rock Galactic now installs mint's hook (from mintfixed) alongside the mods, like mint does
-  - Fixed some mods never starting in big profiles
+  - Fabric, Quilt, Forge and NeoForge, with mods from Modrinth and CurseForge
+    (CurseForge needs an API key for now)
+  - Shader packs and resource packs, with shader settings you can
+    change in patchwork
+  - Microsoft and offline accounts
+  - Import Modrinth modpacks (paste a link to pick a version) and export
+    profiles as `.mrpack`
+  - Pick the Minecraft version and loader when making a profile, and switch
+    them later: patchwork finds versions of your mods that fit, lets you pick
+    replacements, and offers to back up your worlds first
+  - Crash reports are shown when the game crashes
+- Added Celeste, with Everest and mods from GameBanana
+- Added Beat Saber, with mods from BeatMods, custom songs from BeatSaver and
+  sabers, notes, avatars and platforms
+- Added Baldur's Gate 3
+- Added Nexus Mods to Thunderstore games that have mods there, and a handful
+  of new Thunderstore games
+- Helldivers 2 mods let you pick their options and mixes
+- Deep Rock Galactic installs mint's hook alongside the mods, fixing some mods
+  never starting in big profiles
+
+### Mods
+
+- Folders in the mod list
+  - Drag mods into them, and turn a whole folder on or off
+  - Share a folder between a game's profiles, carrying its mods' settings
+    with it, or keep it personal
+  - Folders in shared profiles can be optional, so each person picks whether
+    to use them
+- Mod settings can be synced in shared profiles, or kept as your own, and
+  sent to other people as a code
+- Dependencies can be turned off, removed or pinned to a version, and mods
+  that clash say which mods brought them in and offer ways out
+- Update channels: a profile or a single mod can choose to get betas or
+  alphas
+- Updates that have to be downloaded from the browser (like Nexus) wait in
+  Activity instead of holding up the rest, and any update can be ignored
+- Copy and paste mods between profiles, and add local files from the window
+- Mods left in a game's mod folder that patchwork didn't put there are
+  pointed out, with the option to set them aside
+- Fixed Modrinth and GitHub mods whose newest version is a prerelease always
+  saying they had an update
+
+### App
+
+- Redesigned most of the window: a new mod layout, a collapsible sidebar, a
+  profile Overview page and a new New profile page
+- Settings is now one page, covering patchwork, the game and the profile
+- Added an Activity page, showing downloads and what patchwork is doing in
+  the background
+- Undo and redo (Ctrl+Z, Ctrl+Shift+Z) for most changes to the mod list
+- Right-click menus on mods, games, folders and search results, and
+  multi-select
+- Stop a game started from patchwork, and launch it without mods
+- Profiles can be kept up to date in the background: the daemon updates and
+  re-deploys them
+- Game cards show how many updates are waiting, and right-clicking a game
+  updates all its profiles
+- Patchwork's data, or just the mod files, can be moved to another folder or
+  drive
+- Changing a game's folder while mods are deployed offers to move them
+- The Sharing page shows who you're connected to and how, and asks for a
+  nickname when sharing a profile
+- Better Wine and Proton support: DLL overrides, and patchwork can make a Wine
+  prefix when a game needs one
+- Interrupted downloads pick up where they left off
+- The update notice shows what's new
+- Patchwork's text is now ready to be translated into other languages
 
 ### Themes
+
 - Added a Minecraft theme
+- Replaced the built-in themes with Catppuccin and Gruvbox, and added a
+  Density setting
+- Reworked the game themes
 
 ## 0.3.1
 
