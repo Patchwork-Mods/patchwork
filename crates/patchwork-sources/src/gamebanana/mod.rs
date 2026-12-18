@@ -42,6 +42,7 @@ use patchwork_core::compat::EnvSupport;
 use patchwork_core::i18n::{Catalog, Message};
 use patchwork_core::order::SortField;
 use patchwork_core::search::{Category, ModSummary, SearchPage, SearchQuery, SearchSort, SortBy};
+use patchwork_core::settings::{SettingKind, SettingSpec};
 use patchwork_core::source::{
     ArtifactFormat, ArtifactLocation, Dependency, Download, FileChoice, ModSpec, Need, ResolvedMod,
     SoftDependency, Source, SourceContext, VersionReq, is_archive_name, url_parts,
@@ -821,6 +822,13 @@ impl Source for GameBanana {
 
     fn name(&self) -> String {
         "GameBanana".to_owned()
+    }
+
+    fn game_settings(&self) -> Option<Vec<SettingSpec>> {
+        Some(vec![
+            SettingSpec::new("game", tr!("gamebanana-game"), SettingKind::Number)
+                .help(tr!("gamebanana-game-help")),
+        ])
     }
 
     fn wide_images(&self) -> bool {

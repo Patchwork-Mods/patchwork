@@ -59,6 +59,8 @@ pub enum SettingKind {
     },
     /// A file or folder.
     Path,
+    /// A whole number, like a game's id on a mod site.
+    Number,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -110,7 +112,8 @@ impl SettingSpec {
             (SettingKind::Choice { choices }, toml::Value::String(s)) => {
                 choices.iter().any(|c| c.value == s)
             }
-            (SettingKind::Choice { .. } | SettingKind::Bool, _) => false,
+            (SettingKind::Number, toml::Value::Integer(_)) => true,
+            (SettingKind::Choice { .. } | SettingKind::Bool | SettingKind::Number, _) => false,
             (_, toml::Value::String(s)) => !s.trim().is_empty(),
             _ => false,
         };
@@ -119,6 +122,7 @@ impl SettingSpec {
         }
         let wanted = match &self.kind {
             SettingKind::Bool => tr!("field-toggle"),
+            SettingKind::Number => tr!("setting-number"),
             SettingKind::Choice { choices } => {
                 let values: Vec<_> = choices.iter().map(|c| c.value).collect();
                 tr!("field-choice", choices = or_list(&values))
@@ -143,6 +147,10 @@ impl SettingSpec {
                 "true" | "yes" | "on" => toml::Value::Boolean(true),
                 "false" | "no" | "off" => toml::Value::Boolean(false),
                 _ => toml::Value::String(text.to_owned()),
+            },
+            SettingKind::Number => match text.trim().parse::<i64>() {
+                Ok(n) => toml::Value::Integer(n),
+                Err(_) => toml::Value::String(text.trim().to_owned()),
             },
             _ => toml::Value::String(text.trim().to_owned()),
         };

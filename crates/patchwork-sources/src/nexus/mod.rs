@@ -623,6 +623,13 @@ impl Source for Nexus {
         vec![api_key_setting()]
     }
 
+    fn game_settings(&self) -> Option<Vec<SettingSpec>> {
+        Some(vec![
+            SettingSpec::new("game_domain", tr!("nexus-game-domain"), SettingKind::Text)
+                .help(tr!("nexus-game-domain-help")),
+        ])
+    }
+
     fn ready(&self, settings: Option<&toml::Table>) -> bool {
         api_key(settings).is_some()
     }

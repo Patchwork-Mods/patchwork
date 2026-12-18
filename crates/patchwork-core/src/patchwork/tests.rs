@@ -9205,3 +9205,56 @@ async fn a_dependency_can_be_pinned_to_a_version() {
     let lock = pw.lock(&profile, false).await.unwrap();
     assert_eq!(lib(&lock).0, "2.0");
 }
+
+/// A source a game added by hand can use, if it's told the game's number.
+struct Numbered;
+
+#[async_trait::async_trait]
+impl Source for Numbered {
+    fn id(&self) -> &str {
+        "numbered"
+    }
+
+    fn game_settings(&self) -> Option<Vec<crate::settings::SettingSpec>> {
+        Some(vec![crate::settings::SettingSpec::new(
+            "game",
+            "Game",
+            crate::settings::SettingKind::Number,
+        )])
+    }
+
+    async fn resolve(
+        &self,
+        _: &SourceContext<'_>,
+        _: &str,
+        _: Option<&str>,
+    ) -> Result<crate::source::ResolvedMod> {
+        unreachable!()
+    }
+}
+
+#[test]
+fn games_added_by_hand_get_their_sources_settings() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pw = Patchwork::builder(Paths::rooted(tmp.path()))
+        .source(Numbered)
+        .source(Keyed)
+        .open()
+        .unwrap();
+    let offered: Vec<_> = pw.game_sources().iter().map(|(id, ..)| *id).collect();
+    assert_eq!(
+        offered,
+        ["numbered"],
+        "only sources that say what they need"
+    );
+
+    let typed = |game: &str| BTreeMap::from([("game".to_owned(), game.to_owned())]);
+    let config = pw.game_source_config("numbered", &typed(" 6460 ")).unwrap();
+    assert_eq!(config["game"].as_integer(), Some(6460));
+    pw.game_source_config("numbered", &typed("celeste"))
+        .unwrap_err();
+    pw.game_source_config("numbered", &BTreeMap::new())
+        .unwrap_err();
+    pw.game_source_config("keyed", &BTreeMap::new())
+        .unwrap_err();
+}

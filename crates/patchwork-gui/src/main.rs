@@ -1369,12 +1369,35 @@ struct NewGame {
     id: String,
     name: String,
     install: Option<String>,
-    /// Thunderstore community slug, e.g. `lethal-company`.
-    thunderstore: Option<String>,
-    /// Nexus game domain, e.g. `skyrimspecialedition`.
-    nexus: Option<String>,
+    /// The sources it gets its mods from, each with what the user typed for
+    /// its [`Source::game_settings`](patchwork_core::source::Source::game_settings)
+    /// (see `game_sources`), like Thunderstore's `community`.
+    sources: std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>,
     rulesets: Vec<String>,
     link: LinkMethod,
+}
+
+/// A source a game added by hand can get its mods from, and what it needs
+/// to know about the game.
+#[derive(Serialize)]
+struct GameSource {
+    id: String,
+    name: String,
+    settings: Vec<patchwork_core::settings::SettingSpec>,
+}
+
+/// The sources Add a game offers, by name.
+#[tauri::command]
+fn game_sources(app: State<'_, App>) -> Vec<GameSource> {
+    app.pw
+        .game_sources()
+        .into_iter()
+        .map(|(id, name, settings)| GameSource {
+            id: id.to_owned(),
+            name,
+            settings,
+        })
+        .collect()
 }
 
 /// Saves a new game definition, then points it at its install folder if one
@@ -1382,19 +1405,12 @@ struct NewGame {
 #[tauri::command]
 fn create_game(app: State<'_, App>, game: NewGame) -> CmdResult<()> {
     let filled = |s: Option<String>| s.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
-    let mut sources = std::collections::BTreeMap::new();
-    if let Some(community) = filled(game.thunderstore) {
-        sources.insert(
-            "thunderstore".to_owned(),
-            toml::Table::from_iter([("community".to_owned(), community.into())]),
-        );
-    }
-    if let Some(domain) = filled(game.nexus) {
-        sources.insert(
-            "nexus".to_owned(),
-            toml::Table::from_iter([("game_domain".to_owned(), domain.into())]),
-        );
-    }
+    let sources = game
+        .sources
+        .iter()
+        .map(|(id, values)| Ok((id.clone(), app.pw.game_source_config(id, values)?)))
+        .collect::<patchwork_core::Result<_>>()
+        .map_err(msg)?;
     let mut config = toml::Table::new();
     if !game.rulesets.is_empty() {
         config.insert("rulesets".to_owned(), game.rulesets.into());
@@ -4294,6 +4310,7 @@ fn main() {
             overview,
             profile,
             create_game,
+            game_sources,
             create_profile,
             setup::new_profile_axes,
             setup::new_profile_values,

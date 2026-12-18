@@ -644,15 +644,12 @@
 				</div>
 				<fieldset class="stack">
 					<legend data-l10n-id="new-game-sources">Where its mods come from</legend>
-					<label class="field">
-						<span><span data-l10n-id="new-game-thunderstore">Thunderstore community</span> <small class="muted" data-l10n-id="new-game-thunderstore-hint">from thunderstore.io/c/<b>community</b>/</small></span>
-						<input name="thunderstore" placeholder="lethal-company" autocomplete="off">
-					</label>
-					<label class="field">
-						<span><span data-l10n-id="new-game-nexus">Nexus Mods game</span> <small class="muted" data-l10n-id="new-game-nexus-hint">from nexusmods.com/<b>game</b>/</small></span>
-						<input name="nexus" placeholder="skyrimspecialedition" autocomplete="off">
-					</label>
-					<p class="muted hint" data-l10n-id="new-game-sources-hint">Local files and URLs work for every game.</p>
+					<!-- one .new-game-source each, added with the button below (see games.js) -->
+					<div id="new-game-sources" class="stack"></div>
+					<div class="row">
+						<button type="button" id="new-game-add-source" data-l10n-id="new-game-add-source">Add a source…</button>
+					</div>
+					<p class="muted hint" data-l10n-id="new-game-sources-hint">Local files and links work for every game.</p>
 				</fieldset>
 				<fieldset class="stack">
 					<legend data-l10n-id="new-game-install-how">How mods are installed</legend>

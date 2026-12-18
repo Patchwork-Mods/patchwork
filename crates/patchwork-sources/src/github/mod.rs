@@ -543,6 +543,10 @@ impl Source for GitHub {
         vec![token_setting()]
     }
 
+    fn game_settings(&self) -> Option<Vec<SettingSpec>> {
+        Some(Vec::new())
+    }
+
     async fn check_settings(&self, settings: Option<&toml::Table>) -> Result<Option<String>> {
         if token(settings).is_none() {
             return Ok(None);

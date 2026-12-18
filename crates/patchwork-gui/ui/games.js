@@ -14,7 +14,7 @@ import {
   status,
 } from "./state.js";
 import { $, copyString, h, initials, pickFile, pickFolder } from "./dom.js";
-import { onContext } from "./menu.js";
+import { onContext, popupMenu } from "./menu.js";
 import { refresh, renderProfile, renderSidebar, switchProfile } from "./profile.js";
 import { selectTab } from "./browse.js";
 import { go } from "./nav.js";
@@ -895,9 +895,85 @@ let idEdited = false;
 const slug = (name) =>
   name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 
-function openGameDialog() {
+/** The sources a game can be given here, from game_sources (main.rs). */
+let gameSources = [];
+
+/**
+ * Adds `source` to the sources in the Add a game form: its name, what it
+ * needs to know about the game (each required) and a button to take it
+ * out again.
+ */
+function addGameSource(source) {
+  const fields = source.settings.map((setting) => {
+    const field = settingField(setting, { idPrefix: `new-game-${source.id}` });
+    const input = field.querySelector(`[name="${setting.key}"]`);
+    input.required = true;
+    if (setting.kind === "number") input.inputMode = "numeric";
+    return field;
+  });
+  const box = h(
+    "div",
+    { class: "new-game-source stack", "data-source": source.id },
+    h(
+      "div",
+      { class: "row" },
+      h("strong", {}, source.name),
+      h(
+        "button",
+        {
+          type: "button",
+          class: "new-game-remove-source",
+          onclick: () => {
+            box.remove();
+            $("#new-game-add-source").focus();
+            updateAddSource();
+          },
+        },
+        t("new-game-remove-source"),
+      ),
+    ),
+    ...(fields.length ? fields : [h("p", { class: "muted hint" }, t("new-game-source-nothing"))]),
+  );
+  $("#new-game-sources").append(box);
+  (box.querySelector("input, select") ?? box.querySelector("button")).focus();
+  updateAddSource();
+}
+
+/** The sources not in the form yet. */
+function sourcesLeft() {
+  const added = new Set([...$("#new-game-sources").children].map((el) => el.dataset.source));
+  return gameSources.filter((s) => !added.has(s.id));
+}
+
+function updateAddSource() {
+  $("#new-game-add-source").disabled = !sourcesLeft().length;
+}
+
+$("#new-game-add-source").addEventListener("click", (e) => {
+  popupMenu(
+    e.currentTarget,
+    sourcesLeft().map((source) => ({ label: source.name, run: () => addGameSource(source) })),
+  );
+});
+
+/** What the form says for each source, as create_game takes them. */
+function readGameSources() {
+  const sources = {};
+  for (const box of $("#new-game-sources").children) {
+    const source = gameSources.find((s) => s.id === box.dataset.source);
+    sources[source.id] = Object.fromEntries(
+      source.settings.map((setting) => [setting.key, box.querySelector(`[name="${setting.key}"]`).value]),
+    );
+  }
+  return sources;
+}
+
+async function openGameDialog() {
   gameForm.reset();
   idEdited = false;
+  $("#new-game-sources").replaceChildren();
+  gameSources = await invoke("game_sources").catch(() => []);
+  updateAddSource();
   $("#new-game-error").hidden = true;
   $("#new-game-rulesets").replaceChildren(
     h("span", {}, t("new-game-rulesets")),
@@ -938,8 +1014,7 @@ gameForm.addEventListener("submit", async (e) => {
     id: form.get("id"),
     name: form.get("name"),
     install: form.get("install") || null,
-    thunderstore: form.get("thunderstore") || null,
-    nexus: form.get("nexus") || null,
+    sources: readGameSources(),
     rulesets: form.getAll("rulesets"),
     link: form.get("link"),
   };

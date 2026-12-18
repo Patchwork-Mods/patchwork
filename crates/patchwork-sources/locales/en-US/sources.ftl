@@ -325,3 +325,14 @@ modio-api-key = API key
 modio-api-key-help = mod.io answers nothing without one. Make a read-only key under API Access.
 modio-access-token = Access token
 modio-access-token-help = Needed instead of an API key for games that only let signed-in players download, like Deep Rock Galactic. Make a read-only OAuth token under API Access.
+
+## What a game added by hand gives a source (Add a game)
+
+thunderstore-community = Thunderstore community
+thunderstore-community-help = The part after thunderstore.io/c/ in the game's address, like lethal-company.
+nexus-game-domain = Nexus Mods game
+nexus-game-domain-help = The part after nexusmods.com/ in the game's address, like skyrimspecialedition.
+modio-game = mod.io game
+modio-game-help = The part after mod.io/g/ in the game's address, like drg.
+gamebanana-game = GameBanana game number
+gamebanana-game-help = The number in the game's address, like 6460 for gamebanana.com/games/6460.

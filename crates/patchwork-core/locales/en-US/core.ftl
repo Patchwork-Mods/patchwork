@@ -807,9 +807,10 @@ game-bad-id = `{ $id }` isn't a valid game id; use lowercase letters, digits and
 
 ## Settings of patchwork's own, its sources' and extensions' (settings.rs).
 ## $label is what the setting's called; $should is what it should be,
-## field-toggle, field-choice or setting-text.
+## field-toggle, field-choice, setting-number or setting-text.
 
 setting-text = some text
+setting-number = a whole number
 setting-wrong = `{ $value }` won't do for “{ $label }”; it should be { $should }
 # $owner is what has the settings, like a source
 setting-not-found = { $count ->

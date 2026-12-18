@@ -9,6 +9,7 @@ use patchwork_core::changelog::{ChangelogEntry, split_markdown};
 use patchwork_core::i18n::{Catalog, Message};
 use patchwork_core::order::SortField;
 use patchwork_core::search::{Category, ModSummary, SearchPage, SearchQuery, SearchSort, SortBy};
+use patchwork_core::settings::{SettingKind, SettingSpec};
 use patchwork_core::source::{
     ArtifactFormat, ArtifactLocation, Dependency, ModSpec, Need, ResolvedMod, SoftDependency,
     Source, SourceContext, VersionReq, url_parts,
@@ -323,6 +324,17 @@ impl Source for Thunderstore {
 
     fn messages(&self) -> Option<Catalog> {
         Some(crate::MESSAGES)
+    }
+
+    fn game_settings(&self) -> Option<Vec<SettingSpec>> {
+        Some(vec![
+            SettingSpec::new(
+                "community",
+                tr!("thunderstore-community"),
+                SettingKind::Text,
+            )
+            .help(tr!("thunderstore-community-help")),
+        ])
     }
 
     async fn resolve(

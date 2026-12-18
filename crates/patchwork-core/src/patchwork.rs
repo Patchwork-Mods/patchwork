@@ -723,6 +723,38 @@ impl Patchwork {
             .collect()
     }
 
+    /// The sources a game added by hand can get its mods from, with what
+    /// each needs to know about the game (see [`Source::game_settings`]).
+    pub fn game_sources(&self) -> Vec<(&str, String, Vec<SettingSpec>)> {
+        let mut sources: Vec<_> = self
+            .sources
+            .iter()
+            .filter_map(|(id, s)| Some((id.as_str(), s.name(), s.game_settings()?)))
+            .collect();
+        sources.sort_by_key(|(_, name, _)| name.to_lowercase());
+        sources
+    }
+
+    /// The `[sources.<id>]` table for a game added by hand, from the text
+    /// the user typed for each of `source`'s [`Source::game_settings`].
+    pub fn game_source_config(
+        &self,
+        source: &str,
+        values: &BTreeMap<String, String>,
+    ) -> Result<toml::Table> {
+        let Some(specs) = self.source(source)?.game_settings() else {
+            return Err(Error::invalid(format!(
+                "source `{source}` can't be set up for a game by hand"
+            )));
+        };
+        let mut table = toml::Table::new();
+        for spec in &specs {
+            let text = values.get(spec.key).map_or("", |v| v.as_str());
+            table.insert(spec.key.to_owned(), spec.parse(text)?);
+        }
+        Ok(table)
+    }
+
     pub fn source_settings(&self, source: &str) -> Result<Vec<SettingState>> {
         let specs = self.source(source)?.settings();
         Ok(self.settings().states(source, &specs))

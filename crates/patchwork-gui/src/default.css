@@ -5922,6 +5922,17 @@ legend {
 }
 
 /* The settings dialogs' sections, titled so each stands out from the next. */
+/* A source in Add a game: its name and Remove, then its fields. */
+.new-game-source {
+  border: 1px solid var(--pw-border);
+  border-radius: var(--pw-radius);
+  padding: 8px var(--pw-gap) var(--pw-gap);
+}
+
+.new-game-source > .row > .new-game-remove-source {
+  margin-left: auto;
+}
+
 #settings-dialog fieldset {
   padding: 12px var(--pw-gap) var(--pw-gap);
   background: var(--pw-bg);

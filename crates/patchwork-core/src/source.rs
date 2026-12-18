@@ -470,6 +470,15 @@ pub trait Source: Send + Sync {
         Vec::new()
     }
 
+    /// What a game's definition gives it under `[sources.<id>]`, for
+    /// adding a game by hand (the window's Add a game): each is required,
+    /// and an empty list means it needs nothing there. `None` (the default)
+    /// if it can't be set up for a game that way, because it needs more
+    /// than a few fields or is only for one game.
+    fn game_settings(&self) -> Option<Vec<SettingSpec>> {
+        None
+    }
+
     /// The catalog of the [`Message`]s it leaves for later, like a
     /// [`SoftDependency::note`].
     fn messages(&self) -> Option<Catalog> {

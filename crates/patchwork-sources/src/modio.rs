@@ -541,6 +541,13 @@ impl Source for ModIo {
         vec![api_key_setting(), access_token_setting()]
     }
 
+    fn game_settings(&self) -> Option<Vec<SettingSpec>> {
+        Some(vec![
+            SettingSpec::new("game", tr!("modio-game"), SettingKind::Text)
+                .help(tr!("modio-game-help")),
+        ])
+    }
+
     async fn check_settings(&self, settings: Option<&toml::Table>) -> Result<Option<String>> {
         let Some(credentials) = credentials(settings) else {
             return Ok(None);
