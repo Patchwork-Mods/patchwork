@@ -1223,18 +1223,21 @@ browse-add = Add
 browse-add-to-list-title = It's installed already, because other mods need it. Add it to the main list, so you can pick its version or turn it off
 browse-add-another = Add another of its files
 # Under a mod that's installed as a dependency: its version, if known, and
-# the mods that need it, if any.
+# how many mods need it. The full list is in browse-dependency-title.
 browse-dependency =
     { $version ->
         [none] { $count ->
             [0] Installed, needed by nothing any more
-           *[other] Installed, needed by { $mods }
+            [one] Installed, needed by 1 mod
+           *[other] Installed, needed by { $count } mods
         }
        *[other] { $count ->
             [0] Installed ({ $version }), needed by nothing any more
-           *[other] Installed ({ $version }), needed by { $mods }
+            [one] Installed ({ $version }), needed by 1 mod
+           *[other] Installed ({ $version }), needed by { $count } mods
         }
     }
+browse-dependency-title = Needed by { $mods }
 browse-adding = Adding { $mod }…
 browse-added-mod = Added { $mod }
 browse-added-off = Added { $mod }, turned off

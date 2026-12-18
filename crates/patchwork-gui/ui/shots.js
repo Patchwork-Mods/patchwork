@@ -4,12 +4,12 @@
 // dev/screenshots/shoot.py takes the picture when it reads that line. The
 // data is the demo homes dev/screenshots/seed.sh makes.
 
-import { state, invokeResolving, status } from "./state.js";
+import { state, invoke, invokeResolving, status } from "./state.js";
 import { t } from "./i18n.js";
 import { deployProfile } from "./deploy.js";
 import { showGames, openGame } from "./games.js";
 import { setModsView } from "./mods.js";
-import { selectTab, ADD_TAB } from "./browse.js";
+import { selectTab, sources, ADD_TAB } from "./browse.js";
 import { SYNC_TAB } from "./sync.js";
 import { openSettingsPage } from "./settingspage.js";
 import { openActivity } from "./activity.js";
@@ -96,9 +96,22 @@ const SHOTS = {
     await openMods(LC);
     selectTab(SYNC_TAB);
   },
+  // Libraries hidden, so it shows mods people play with. MiscFixes is left
+  // out too: its picture has a swear word in it.
   browse: async () => {
     await openMods(ROR);
+    for (const source of sources()) {
+      const categories = await invoke("search_categories", { game: state.game, source });
+      const hide = categories.filter((c) => /^librar/i.test(c.name)).map((c) => c.id);
+      state.filters[source] = { only: [], hide };
+    }
+    state.search = null;
     selectTab(ADD_TAB);
+    for (let i = 0; i < 50 && !$("#results > *"); i++) await sleep(200);
+    await sleep(SETTLE_MS);
+    for (const card of document.querySelectorAll("#results > *")) {
+      if (/MiscFixes/i.test(card.textContent)) card.remove();
+    }
   },
   "context-menu": async () => {
     await openMods(LC);

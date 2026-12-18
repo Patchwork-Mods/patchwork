@@ -703,8 +703,10 @@ function renderAddState(card, item, added = addedMods()) {
     ? t("browse-dependency", {
         version: dep.version || "none",
         count: dep.neededBy.length,
-        mods: andList(dep.neededBy),
       })
+    : "";
+  note.title = dep && dep.neededBy.length
+    ? t("browse-dependency-title", { mods: andList(dep.neededBy) })
     : "";
   if (isAdded) closeOptions(card);
 }
