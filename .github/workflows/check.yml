@@ -143,11 +143,13 @@ jobs:
           tool: cargo-deny
       # The Hitman (smf) and DRG extensions use three git crates with no
       # license yet, which we can't ship. Pull requests check everything but
-      # those; a release checks each frontend as it ships, with its `release`
-      # features, which leave those extensions out. See deny.toml.
+      # those two extensions (cargo-deny's --exclude only drops workspace
+      # crates, so naming the git crates themselves does nothing); a release
+      # checks each frontend as it ships, with its `release` features, which
+      # leave those extensions out. See deny.toml.
       - name: cargo deny check
         env:
-          UNLICENSED: glacier-bin1 hitman-commons uasset_utils
+          UNLICENSED: patchwork-smf patchwork-drg
         run: |
           if [ "${{ inputs.releasing }}" = "true" ]; then
             for frontend in cli gui; do
