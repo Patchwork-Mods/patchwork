@@ -228,6 +228,13 @@ impl Paths {
         self.data.join("backups")
     }
 
+    /// What's in games' mod folders that patchwork didn't put there and the
+    /// user said to keep, one `<target key>.json` each; see
+    /// `patchwork::strays`.
+    pub fn kept_strays(&self) -> PathBuf {
+        self.data.join("kept-strays")
+    }
+
     /// What mods' config files had when patchwork first saw them, one
     /// `<game>.json` each, standing in for defaults the files don't name;
     /// see `patchwork::first_seen`.

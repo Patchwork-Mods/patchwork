@@ -13,9 +13,9 @@ use crate::changelog::{self, ChangelogEntry};
 use crate::compat::{self, GameVersions};
 use crate::conflicts::{self, Conflicts};
 use crate::deploy::{
-    self, BuildContext, Check, DeployContext, DeployPlan, DeployState, DeployTarget, Deployer,
-    DesiredState, Folders, GameFiles, InstalledMod, Os, Resolved, ResolvedRoots, RootId, RootSetup,
-    Roots, Src,
+    self, BuildContext, Check, DeployContext, DeployOp, DeployPlan, DeployState, DeployTarget,
+    Deployer, DesiredState, Folders, GameFiles, InstalledMod, Os, Resolved, ResolvedRoots, RootId,
+    RootSetup, Roots, Src,
 };
 use crate::downloads::{self, DownloadFor, DownloadRecord};
 use crate::edits::game::{UserGameFile, game_field};
@@ -3182,7 +3182,7 @@ impl Patchwork {
             return Ok(issues);
         }
         let drifted = deploy::check_files(&state, Check::Quick)?;
-        if let Some(deployed) = state.env
+        if let Some(deployed) = state.env.clone()
             && let Some(now) = env
             && deployed != now
         {
@@ -3192,6 +3192,11 @@ impl Patchwork {
         }
         if !drifted.is_empty() {
             issues.push(Issue::files_changed(&drifted));
+        }
+        let strays = self.strays_in(&target, &state.roots(), state.files.keys())?;
+        if !strays.is_empty() {
+            let name = self.registry().game(&loaded.game)?.value.name.clone();
+            issues.push(Issue::stray_mods(&name, &strays));
         }
         issues.extend(self.in_game_issue(profile)?);
         Ok(issues)
@@ -4751,6 +4756,17 @@ impl Patchwork {
         )?;
         plan.inputs = Some(inputs);
         plan.env = Some(env);
+        // mods the game would load along with these, which aren't the
+        // profile's
+        let placing = plan.ops.iter().filter_map(|op| match op {
+            DeployOp::Place { dst, .. } | DeployOp::Backup { dst } => Some(dst),
+            DeployOp::Remove { .. } => None,
+        });
+        let ours = prev.files.keys().chain(placing);
+        let strays = self.strays_in(&plan.target, &plan.roots, ours)?;
+        if !strays.is_empty() {
+            return Err(self.strays_blocker(&loaded.game, &strays)?);
+        }
         Ok(plan)
     }
 
@@ -5527,6 +5543,7 @@ mod relocate;
 mod running;
 mod sets;
 mod starting;
+mod strays;
 mod sync;
 mod sync_overview;
 mod synced_sets;
@@ -5549,6 +5566,7 @@ pub use provision::{EnvMove, NewProfileAxis, NewProfileValues, Provisioned};
 pub use relocate::{DataMove, Movable, MoveProgress};
 pub use running::{GameStatus, GameStopped, LaunchedAt};
 pub use starting::StartingFiles;
+pub(crate) use strays::{stray_names, strays_fixes};
 pub use sync::{Applied as SyncApplied, ProfileChange};
 pub use sync_overview::{ModSettings, OptionalFolder, SyncOverview, SyncedFile};
 

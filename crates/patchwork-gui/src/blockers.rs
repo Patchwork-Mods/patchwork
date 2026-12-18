@@ -240,6 +240,10 @@ pub async fn apply_fix(
             turn_on,
             enable,
         } => crate::daemon::keep_in_background(&app, install, turn_on, enable).await?,
+        Fix::SetAsideStrays { paths, .. } => {
+            app.pw.set_aside_strays(&profile()?, &paths)?;
+        }
+        Fix::KeepStrays { paths, .. } => app.pw.keep_strays(&profile()?, &paths)?,
         Fix::Deploy
         | Fix::Migrate
         | Fix::GoBack { .. }

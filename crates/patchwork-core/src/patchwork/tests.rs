@@ -7779,6 +7779,7 @@ mod keep;
 mod relocate;
 mod search;
 mod starting;
+mod strays;
 
 #[test]
 fn checkpoints_undo_and_redo_any_change() {

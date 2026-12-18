@@ -123,6 +123,16 @@ fix-import-replacing-doing = Updating { $profile }…
 # $name is a free name for a new profile, like "Survival 2"
 fix-import-as = Import as { $name }
 fix-import-as-doing = Importing as { $name }…
+fix-set-aside-strays = { $count ->
+    [one] Move it aside
+   *[other] Move them aside
+}
+fix-set-aside-strays-doing = Moving { $names } into patchwork's backups…
+fix-keep-strays = { $count ->
+    [one] Keep it
+   *[other] Keep them
+}
+fix-keep-strays-doing = Keeping { $names }…
 
 ## Issues: problems with a profile, shown in its warnings (issue.rs and
 ## where they're found). Names of mods and the like are in `backticks`.
@@ -1127,6 +1137,19 @@ env-unknown-version = unknown version
 ## Whether a game is running (see running.rs)
 
 game-running = { $game } is running.
+strays = { $count ->
+    [one] { $game } also loads { $names }, which isn't in this profile.
+   *[other] { $game } also loads { $names }, which aren't in this profile.
+}
+strays-title = { $count ->
+    [one] A mod that isn't in this profile
+   *[other] Mods that aren't in this profile
+}
+strays-detail = { $count ->
+    [one] { $names } is in { $folders }, but patchwork didn't put it there: it was most likely copied in by hand or left by another mod manager. { $game } loads everything in that folder, so it would load it along with this profile's mods. Move it aside to keep it in patchwork's backups, where you can get it back from, or keep it where it is.
+   *[other] { $names } are in { $folders }, but patchwork didn't put them there: they were most likely copied in by hand or left by another mod manager. { $game } loads everything in those folders, so it would load them along with this profile's mods. Move them aside to keep them in patchwork's backups, where you can get them back from, or keep them where they are.
+}
+strays-not-set-up = The game isn't set up here, so there's nothing to move.
 game-running-title = { $game } is running
 game-running-detail = Patchwork can't change { $game }'s files while it's running. Close it and try again, or stop it from here: anything it hasn't saved will be lost.
 game-already-running = { $game } is already running.

@@ -130,6 +130,10 @@ pub enum IssueKind {
     /// The profile includes a shared set that isn't on this machine:
     /// removed, or the profile came from another one.
     MissingSet { set: String },
+    /// Mods in the game's mod folders that patchwork didn't put there
+    /// (`paths`, as [`Dest`]s are written), which the game loads with the
+    /// profile's; see [`crate::deploy::strays`].
+    StrayMods { paths: Vec<String> },
     /// Someone the profile's synced with suggested calling it `name`,
     /// which the person can take or not; see
     /// [`Naming`](crate::profile::Naming).
@@ -531,6 +535,28 @@ impl Issue {
             kind: IssueKind::FilesChanged { missing, changed },
             other_fixes: Vec::new(),
             fix: Some(Fix::Deploy),
+        }
+    }
+
+    /// `strays` in game `game`'s (its name's) mod folders; see
+    /// [`IssueKind::StrayMods`].
+    pub fn stray_mods(game: &str, strays: &[Dest]) -> Self {
+        let names = crate::patchwork::stray_names(strays);
+        let mut fixes = crate::patchwork::strays_fixes(strays).into_iter();
+        Issue {
+            severity: Severity::Warning,
+            mods: Vec::new(),
+            message: tr!(
+                "strays",
+                count = strays.len(),
+                names = and_list_more(&names, 3),
+                game = game
+            ),
+            kind: IssueKind::StrayMods {
+                paths: strays.iter().map(Dest::to_string).collect(),
+            },
+            fix: fixes.next(),
+            other_fixes: fixes.collect(),
         }
     }
 }

@@ -687,3 +687,55 @@ pub(crate) fn undeploy(
     finish(pw, &plan, dry_run)?;
     Ok(())
 }
+
+#[derive(clap::Args)]
+pub(crate) struct Strays {
+    /// Move them into patchwork's backups.
+    #[arg(long, conflicts_with = "keep")]
+    set_aside: bool,
+    /// Leave them where they are, and stop pointing them out.
+    #[arg(long)]
+    keep: bool,
+    /// Which ones, as listed; all of them if none are given.
+    paths: Vec<String>,
+}
+
+/// `patchwork strays`.
+pub(crate) fn strays(pw: &Patchwork, explicit: &Option<String>, args: Strays) -> Result<()> {
+    let (profile, loaded) = selected(pw, explicit)?;
+    let found: Vec<String> = pw
+        .stray_mods(&profile)?
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    let paths = match args.paths.is_empty() {
+        true => found,
+        false => args.paths,
+    };
+    if args.set_aside {
+        if paths.is_empty() {
+            println!("nothing to set aside");
+            return Ok(());
+        }
+        let dir = pw.set_aside_strays(&profile, &paths)?;
+        for path in &paths {
+            println!("set aside {path}");
+        }
+        println!("they're in {}", dir.display());
+    } else if args.keep {
+        pw.keep_strays(&profile, &paths)?;
+        for path in &paths {
+            println!("keeping {path}");
+        }
+    } else if paths.is_empty() {
+        println!(
+            "nothing in {}'s mod folders that patchwork didn't put there",
+            loaded.label()
+        );
+    } else {
+        for path in &paths {
+            println!("{path}");
+        }
+    }
+    Ok(())
+}

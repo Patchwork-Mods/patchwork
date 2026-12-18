@@ -348,6 +348,20 @@ pub enum Fix {
     /// Import the profile being imported as a new one called `name`, which
     /// isn't taken. Only the frontend that's importing can apply it.
     ImportAs { name: String },
+    /// Move `paths` (as [`Dest`](crate::deploy::Dest)s are written, named
+    /// `names`), mods in the game's mod folders that patchwork didn't put
+    /// there, into the backups; see
+    /// [`Patchwork::set_aside_strays`](crate::Patchwork::set_aside_strays).
+    SetAsideStrays {
+        paths: Vec<String>,
+        names: Vec<String>,
+    },
+    /// Leave `paths` (named `names`) where they are and stop pointing them
+    /// out; see [`Patchwork::keep_strays`](crate::Patchwork::keep_strays).
+    KeepStrays {
+        paths: Vec<String>,
+        names: Vec<String>,
+    },
 }
 
 impl Fix {
@@ -416,6 +430,10 @@ impl Fix {
                 tr!("fix-import-replacing", profile = profile_name(profile))
             }
             Fix::ImportAs { name } => tr!("fix-import-as", name = name.as_str()),
+            Fix::SetAsideStrays { names, .. } => {
+                tr!("fix-set-aside-strays", count = names.len())
+            }
+            Fix::KeepStrays { names, .. } => tr!("fix-keep-strays", count = names.len()),
         }
     }
 
@@ -485,6 +503,12 @@ impl Fix {
                 )
             }
             Fix::ImportAs { name } => tr!("fix-import-as-doing", name = name.as_str()),
+            Fix::SetAsideStrays { names, .. } => {
+                tr!("fix-set-aside-strays-doing", names = and_list(names))
+            }
+            Fix::KeepStrays { names, .. } => {
+                tr!("fix-keep-strays-doing", names = and_list(names))
+            }
         }
     }
 
@@ -604,6 +628,14 @@ impl Fix {
             Fix::ImportReplacing { .. } => "patchwork profile import <input> --replace".to_owned(),
             Fix::ImportAs { name } => {
                 format!("patchwork profile import <input> --name {}", quoted(name))
+            }
+            Fix::SetAsideStrays { paths, .. } => {
+                let paths: Vec<_> = paths.iter().map(|p| quoted(p)).collect();
+                on(format!("strays --set-aside {}", paths.join(" ")))
+            }
+            Fix::KeepStrays { paths, .. } => {
+                let paths: Vec<_> = paths.iter().map(|p| quoted(p)).collect();
+                on(format!("strays --keep {}", paths.join(" ")))
             }
             Fix::KeepInBackground {
                 install,

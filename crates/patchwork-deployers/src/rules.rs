@@ -6,7 +6,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use globset::{Glob, GlobBuilder, GlobMatcher, GlobSet, GlobSetBuilder};
 use patchwork_core::config::ConfigDef;
 use patchwork_core::deploy::{
-    DeployContext, Deployer, DesiredState, Dest, InstalledMod, Placement,
+    DeployContext, Deployer, DesiredState, Dest, InstalledMod, ModFolders, Placement,
 };
 use patchwork_core::hash::ContentHash;
 use patchwork_core::relpath::RelPath;
@@ -71,6 +71,18 @@ use serde::Deserialize;
 /// A ruleset can also say which files are config, with `[[config]]` as in a
 /// game definition (see [`patchwork_core::config::ConfigDef`]); games that
 /// use it get those too.
+///
+/// A ruleset or a game can name the folders the game loads every mod in
+/// (`mod_folders`, as destinations are written), so that what's there that
+/// patchwork didn't put there is pointed out, and what mods make in them
+/// while the game runs (`generated`, globs ignoring case, matched against
+/// those folders' entries), which isn't (see
+/// [`patchwork_core::deploy::ModFolders`]):
+///
+/// ```toml
+/// mod_folders = ["BepInEx/plugins"]
+/// generated = ["BepInEx/plugins/MMHOOK"]
+/// ```
 pub struct RulesDeployer;
 
 const UNMATCHED: &str = "unmatched";
@@ -99,6 +111,10 @@ struct Config {
     #[serde(default)]
     unmatched: Unmatched,
     root: Option<RootConfig>,
+    #[serde(default)]
+    mod_folders: Vec<String>,
+    #[serde(default)]
+    generated: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -120,6 +136,28 @@ struct Ruleset {
     /// Which files are config; see [`patchwork_core::config`].
     #[serde(default)]
     config: Vec<ConfigDef>,
+    /// See [`ModFolders::folders`].
+    #[serde(default)]
+    mod_folders: Vec<String>,
+    /// See [`ModFolders::generated`].
+    #[serde(default)]
+    generated: Vec<String>,
+}
+
+/// What the rulesets a game uses say besides their rules.
+#[derive(Default)]
+struct Extras {
+    config: Vec<ConfigDef>,
+    mod_folders: Vec<String>,
+    generated: Vec<String>,
+}
+
+fn add_new<T: PartialEq>(out: &mut Vec<T>, items: Vec<T>) {
+    for item in items {
+        if !out.contains(&item) {
+            out.push(item);
+        }
+    }
 }
 
 #[derive(Deserialize, Default, PartialEq)]
@@ -318,26 +356,27 @@ impl RulesDeployer {
         Ok(())
     }
 
-    /// The `[[config]]` of every ruleset `config` uses, directly or through
+    /// What every ruleset `config` uses says besides its rules (its
+    /// `[[config]]`, `mod_folders` and `generated`), directly or through
     /// another, in the order their rules are tried.
-    fn config_defs<'a>(
+    fn extras<'a>(
         &self,
         lookup: &impl Fn(&str) -> Option<&'a toml::Table>,
         config: &Config,
-    ) -> Result<Vec<ConfigDef>> {
-        let mut defs = Vec::new();
+    ) -> Result<Extras> {
+        let mut extras = Extras::default();
         let included = config.rules.iter().filter_map(|r| r.ruleset.as_deref());
         for id in included.chain(config.rulesets.iter().map(String::as_str)) {
-            self.ruleset_config(lookup, id, &mut defs, 0)?;
+            self.ruleset_extras(lookup, id, &mut extras, 0)?;
         }
-        Ok(defs)
+        Ok(extras)
     }
 
-    fn ruleset_config<'a>(
+    fn ruleset_extras<'a>(
         &self,
         lookup: &impl Fn(&str) -> Option<&'a toml::Table>,
         id: &str,
-        out: &mut Vec<ConfigDef>,
+        out: &mut Extras,
         depth: usize,
     ) -> Result<()> {
         if depth > 8 {
@@ -349,15 +388,19 @@ impl RulesDeployer {
             .map_err(|e| self.error(format!("bad ruleset `{id}`: {e}")))?;
         for rule in &ruleset.rules {
             if let Some(id) = &rule.ruleset {
-                self.ruleset_config(lookup, id, out, depth + 1)?;
+                self.ruleset_extras(lookup, id, out, depth + 1)?;
             }
         }
-        for def in ruleset.config {
-            if !out.contains(&def) {
-                out.push(def);
-            }
-        }
+        add_new(&mut out.config, ruleset.config);
+        add_new(&mut out.mod_folders, ruleset.mod_folders);
+        add_new(&mut out.generated, ruleset.generated);
         Ok(())
+    }
+
+    fn game_config(&self, ctx: &DeployContext<'_>) -> Result<Config> {
+        toml::Value::Table(ctx.config.clone())
+            .try_into()
+            .map_err(|e| self.error(format!("bad config for {}: {e}", ctx.game.id)))
     }
 
     fn include<'a>(
@@ -685,11 +728,29 @@ impl Deployer for RulesDeployer {
     }
 
     fn config_files(&self, ctx: &DeployContext<'_>) -> Result<Vec<ConfigDef>> {
-        let config: Config = toml::Value::Table(ctx.config.clone())
-            .try_into()
-            .map_err(|e| self.error(format!("bad config for {}: {e}", ctx.game.id)))?;
+        let config = self.game_config(ctx)?;
         let lookup = |id: &str| ctx.registry.data("rulesets", id).map(|e| &e.value);
-        self.config_defs(&lookup, &config)
+        Ok(self.extras(&lookup, &config)?.config)
+    }
+
+    fn mod_folders(&self, ctx: &DeployContext<'_>) -> Result<ModFolders> {
+        let config = self.game_config(ctx)?;
+        let lookup = |id: &str| ctx.registry.data("rulesets", id).map(|e| &e.value);
+        let mut extras = self.extras(&lookup, &config)?;
+        add_new(&mut extras.mod_folders, config.mod_folders);
+        add_new(&mut extras.generated, config.generated);
+        let folders = extras
+            .mod_folders
+            .iter()
+            .map(|f| {
+                f.parse::<Dest>()
+                    .map_err(|e| self.error(format!("bad mod folder `{f}`: {e}")))
+            })
+            .collect::<Result<_>>()?;
+        Ok(ModFolders {
+            folders,
+            generated: extras.generated,
+        })
     }
 
     fn plan(&self, ctx: &DeployContext<'_>, mods: &[InstalledMod]) -> Result<DesiredState> {

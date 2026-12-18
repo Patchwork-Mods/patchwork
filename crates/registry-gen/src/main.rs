@@ -756,7 +756,10 @@ fn melonloader_ruleset(
     ids.sort_by_key(|id| id.to_lowercase());
     ids.dedup();
     let mods = toml_list(&ids);
-    let mut out = format!("{HEADER}\n{comment}{}", nexus_include("nexus-melonloader"));
+    let mut out = format!(
+        "{HEADER}\n{comment}{MELONLOADER_MOD_FOLDERS}{}",
+        nexus_include("nexus-melonloader")
+    );
     for (files, skip) in rules {
         out += &format!("[[rules]]\nmods = {mods}\nfiles = {}\n", toml_str(files));
         if *skip {
@@ -767,6 +770,12 @@ fn melonloader_ruleset(
     out += MELONLOADER_CONFIG;
     Ok(out.trim_end().to_owned() + "\n")
 }
+
+/// The folders MelonLoader loads every mod in, so patchwork points out
+/// mods there it didn't put there.
+const MELONLOADER_MOD_FOLDERS: &str = "# MelonLoader loads everything in these, so patchwork points out what's\n\
+# there that it didn't put there.\n\
+mod_folders = [\"Mods\", \"Plugins\"]\n\n";
 
 /// Every version of MelonLoader keeps all of its mods' settings in one
 /// TOML file, which patchwork shows on the Config tab.
@@ -811,6 +820,7 @@ fn generate_loader_ruleset(schema: &Schema) -> Result<String> {
          # contents of a loader pack's root folder go in the game directory, and\n\
          # the rest of the pack is left out.\n\n"
     );
+    out += BEPINEX_MOD_FOLDERS;
     out += &nexus_include("nexus-bepinex");
     out += "# Matched by folder rather than by name, so a pack from a local zip works too.\n";
     out += &format!(
@@ -840,6 +850,15 @@ fn nexus_include(ruleset: &str) -> String {
          [[rules]]\nruleset = \"{ruleset}\"\n\n"
     )
 }
+
+/// The folders BepInEx loads every mod in, so patchwork points out mods
+/// there it didn't put there, and what HookGenPatcher makes in them.
+/// They're here rather than in `bepinex.toml` for the same reason as
+/// [`BEPINEX_CONFIG`].
+const BEPINEX_MOD_FOLDERS: &str = "# BepInEx loads everything in these, so patchwork points out what's there\n\
+# that it didn't put there, except what HookGenPatcher makes as the game starts.\n\
+mod_folders = [\"BepInEx/plugins\", \"BepInEx/patchers\", \"BepInEx/monomod\"]\n\
+generated = [\"BepInEx/plugins/MMHOOK\"]\n\n";
 
 /// BepInEx's config files. They're here rather than in `bepinex.toml` so
 /// that games with install rules of their own, which include this ruleset

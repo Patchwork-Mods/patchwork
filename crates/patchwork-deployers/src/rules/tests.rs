@@ -586,11 +586,18 @@ fn rulesets_say_which_files_are_config_through_includes() {
     ];
     let lookup = |id: &str| tables.iter().find(|(t, _)| *t == id).map(|(_, t)| t);
     let config: Config = toml::from_str("rulesets = [\"outer\", \"bepinex\"]").unwrap();
-    let defs = RulesDeployer.config_defs(&lookup, &config).unwrap();
+    let extras = RulesDeployer.extras(&lookup, &config).unwrap();
+    let defs = &extras.config;
     let formats: Vec<&str> = defs.iter().map(|d| d.format.as_str()).collect();
     // included ones first, as their rules are, and each only once
     assert_eq!(formats, ["bepinex.cfg", "a.ini"]);
     assert_eq!(defs[0].files[0].as_str(), "BepInEx/config/**/*.cfg");
+    // so do the folders BepInEx loads every mod in
+    assert_eq!(
+        extras.mod_folders,
+        ["BepInEx/plugins", "BepInEx/patchers", "BepInEx/monomod"]
+    );
+    assert_eq!(extras.generated, ["BepInEx/plugins/MMHOOK"]);
 }
 
 #[test]

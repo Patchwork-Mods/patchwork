@@ -250,6 +250,89 @@ pub trait Deployer: Send + Sync {
     fn config_files(&self, _ctx: &DeployContext<'_>) -> Result<Vec<ConfigDef>> {
         Ok(Vec::new())
     }
+
+    /// The folders the game loads whatever's in them from, so that mods
+    /// put there some other way are pointed out; see [`strays`].
+    fn mod_folders(&self, _ctx: &DeployContext<'_>) -> Result<ModFolders> {
+        Ok(ModFolders::default())
+    }
+}
+
+/// Folders a game loads every mod in, whatever put it there, like
+/// BepInEx's `plugins`: a mod copied in by hand or left by another mod
+/// manager is loaded along with the profile's, though it isn't in it. See
+/// [`Deployer::mod_folders`].
+#[derive(Debug, Clone, Default)]
+pub struct ModFolders {
+    pub folders: Vec<Dest>,
+    /// Globs, ignoring case, matched against what's in `folders` (as
+    /// [`Dest`]s are written), for what mods make there themselves while
+    /// the game runs, like HookGenPatcher's `BepInEx/plugins/MMHOOK`. Those
+    /// aren't strays.
+    pub generated: Vec<String>,
+}
+
+/// What's directly in `folders` that patchwork didn't put there: anything
+/// that isn't one of `ours`, or a folder with one of them in it, and isn't
+/// [`ModFolders::generated`]. Names are compared ignoring case, as the
+/// games that have these folders mostly run on Windows. Folders that aren't
+/// there, or are in a root that isn't, have nothing in them.
+pub fn strays<'a>(
+    roots: &Roots,
+    folders: &ModFolders,
+    ours: impl IntoIterator<Item = &'a Dest>,
+) -> Result<Vec<Dest>> {
+    let key = |d: &Dest| (d.root.clone(), d.path.as_str().to_lowercase());
+    let mut known = std::collections::HashSet::new();
+    for dest in ours {
+        let mut at = Some(dest.clone());
+        while let Some(d) = at {
+            if !known.insert(key(&d)) {
+                break;
+            }
+            at = d.parent();
+        }
+    }
+    let mut generated = globset::GlobSetBuilder::new();
+    for glob in &folders.generated {
+        let glob = globset::GlobBuilder::new(glob)
+            .case_insensitive(true)
+            .literal_separator(true)
+            .build()
+            .map_err(|e| Error::invalid(format!("bad `generated` glob `{glob}`: {e}")))?;
+        generated.add(glob);
+    }
+    let generated = generated
+        .build()
+        .map_err(|e| Error::invalid(e.to_string()))?;
+    let mut found = Vec::new();
+    for folder in &folders.folders {
+        let Ok(dir) = roots.path(folder) else {
+            continue;
+        };
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e).at(&dir),
+        };
+        for entry in entries {
+            let entry = entry.at(&dir)?;
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                continue;
+            };
+            let Ok(path) = RelPath::new(&format!("{}/{name}", folder.path)) else {
+                continue;
+            };
+            let dest = Dest::new(folder.root.clone(), path);
+            if known.contains(&key(&dest)) || generated.is_match(dest.to_string()) {
+                continue;
+            }
+            found.push(dest);
+        }
+    }
+    found.sort();
+    Ok(found)
 }
 
 /// What [`Deployer::build`] gets to work with.

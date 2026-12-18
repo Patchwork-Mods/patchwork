@@ -237,6 +237,11 @@ enum Command {
     /// is accepted: if the mod comes to need something else, that's
     /// pointed out again.
     Accept(deps::Accept),
+    /// List mods in the game's mod folders that patchwork didn't put there
+    /// (copied in by hand, or left by another mod manager), which the game
+    /// loads along with the profile's. Deploying stops while there are
+    /// any, until they're set aside or kept.
+    Strays(deploy::Strays),
     /// Lock a mod without one of its dependencies, which its source says
     /// it needs but it doesn't: a page can list a dependency by mistake,
     /// like a NeoForge build listing Fabric API. The dependency is left
@@ -552,6 +557,7 @@ async fn run(cli: Cli) -> Result<()> {
         Command::SoftDeps { name, missing } => deps::soft_deps(&pw, &cli.profile, name, missing)?,
         Command::Ignore(args) => deps::ignore(&pw, &cli.profile, args)?,
         Command::Accept(args) => deps::accept(&pw, &cli.profile, args)?,
+        Command::Strays(args) => deploy::strays(&pw, &cli.profile, args)?,
         Command::Without(args) => deps::without(&pw, &cli.profile, args)?,
         Command::Replace(args) => deps::replace(&pw, &cli.profile, args).await?,
         Command::Priority { name, priority } => mods::priority(&pw, &cli.profile, name, priority)?,
