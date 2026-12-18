@@ -1170,7 +1170,9 @@ fn profile_detail(pw: &Patchwork, id: String) -> CmdResult<ProfileDetail> {
     let waiting_updates = pw.waiting_updates(&r).map_err(msg)?;
     let deploy_status = match pw.deploy_status(&r).map_err(msg)? {
         // deploying would do the queued updates
-        DeployStatus::Deployed if !waiting_updates.is_empty() => DeployStatus::Stale,
+        DeployStatus::Deployed | DeployStatus::Unchecked if !waiting_updates.is_empty() => {
+            DeployStatus::Stale
+        }
         status => status,
     };
     let has_changes = pw.has_changes(&r).map_err(msg)?;
@@ -4340,6 +4342,7 @@ fn main() {
             setup::set_profile_instance,
             keep::set_keep_up_to_date,
             keep::keep_up_to_date_now,
+            keep::check_deployed,
             setup::set_profile_runner_setting,
             setup::tool_output,
             setup::capture,

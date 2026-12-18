@@ -3,6 +3,7 @@
 //! pauses while the app's open, so the app runs passes itself: when the
 //! games are shown, and when asked to from a card's menu.
 
+use patchwork_core::DeployStatus;
 use patchwork_core::Error;
 use patchwork_core::keep::{KeepOutcome, KeepUpToDate};
 use patchwork_core::profile::ProfileRef;
@@ -79,4 +80,43 @@ pub async fn keep_up_to_date_now(
         });
     }
     Ok(Some(passes))
+}
+
+/// Where a profile stands once [`check_deployed`] has checked it.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Checked {
+    id: String,
+    deploy_status: DeployStatus,
+}
+
+/// Settles whether each of `ids` that's deployed but `unchecked` (a new
+/// patchwork or registry since its deploy) would deploy anything new; see
+/// [`patchwork_core::Patchwork::check_deployed`]. One that wouldn't is
+/// recorded as deployed. Nothing's checked while a deploy or a pass is
+/// running, since it'd be at the same files: then it's `None`, and the
+/// window asks again next time it shows them.
+#[tauri::command]
+pub async fn check_deployed(
+    app: State<'_, App>,
+    ids: Vec<String>,
+) -> CmdResult<Option<Vec<Checked>>> {
+    let profiles = ids
+        .iter()
+        .map(|id| profile_ref(id))
+        .collect::<CmdResult<Vec<_>>>()?;
+    let Some(job) = Job::try_start(&app) else {
+        return Ok(None);
+    };
+    let _work = app.work.start()?;
+    let mut checked = Vec::new();
+    for (id, profile) in ids.into_iter().zip(profiles) {
+        let deploy_status = match app.pw.check_deployed(&profile, &job.0).await {
+            Ok(status) => status,
+            Err(Error::Cancelled) => break,
+            Err(e) => return Err(msg(e)),
+        };
+        checked.push(Checked { id, deploy_status });
+    }
+    Ok(Some(checked))
 }

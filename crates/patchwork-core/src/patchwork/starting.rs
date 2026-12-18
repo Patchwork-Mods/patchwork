@@ -331,6 +331,7 @@ impl Patchwork {
             }
         }
         state.inputs = None;
+        state.profile_inputs = None;
         fsutil::write_json(&path, &state)
     }
 }

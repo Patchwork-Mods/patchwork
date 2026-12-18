@@ -451,6 +451,8 @@ profile-state-stale-title =
         [yes] ; Play deploys it first
        *[no] {""}
     }
+profile-state-checking = Checking what's deployed…
+profile-state-checking-title = Patchwork has changed since this profile was deployed, so it's checking whether deploying again would change anything
 profile-state-deployed = Deployed
 profile-state-deployed-title = What's in the game is this profile as it is now
 profile-state-other = { $profile } is deployed

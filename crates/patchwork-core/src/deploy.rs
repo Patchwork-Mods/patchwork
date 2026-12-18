@@ -510,6 +510,11 @@ pub struct DeployState {
     /// without working out a whole plan.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inputs: Option<ContentHash>,
+    /// [`DeployPlan::profile_inputs`] of the last deploy that finished, so
+    /// a change to patchwork or the registry alone (which might well
+    /// deploy the same files) can be told from a change to the profile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_inputs: Option<ContentHash>,
     /// [`DeployPlan::env`] of the last deploy that finished.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub env: Option<GameEnv>,
@@ -531,6 +536,7 @@ impl DeployState {
             files: BTreeMap::new(),
             created_dirs: BTreeSet::new(),
             inputs: None,
+            profile_inputs: None,
             env: None,
             baseline: None,
         };
@@ -618,6 +624,11 @@ pub struct DeployPlan {
     /// A hash of everything that went into the plan, recorded in the
     /// [`DeployState`] once it's applied. `None` for undeploying.
     pub inputs: Option<ContentHash>,
+    /// A hash of the part of `inputs` that's the profile's own: its mods,
+    /// their order and settings, where they go, the deployer's settings and
+    /// its fingerprint of the game's files, without patchwork's version or
+    /// the registry. `None` for undeploying.
+    pub profile_inputs: Option<ContentHash>,
     /// The game install the plan was made for, recorded like `inputs` so
     /// it's possible to tell when the game has changed since.
     pub env: Option<GameEnv>,
@@ -711,6 +722,7 @@ pub fn plan(
         unchanged,
         warnings,
         inputs: None,
+        profile_inputs: None,
         env: None,
         automatic: false,
     })
@@ -788,6 +800,7 @@ pub fn apply(
     // Only set again once everything's done, so a deploy that failed
     // partway is never mistaken for a current one.
     state.inputs = None;
+    state.profile_inputs = None;
     state.env = None;
 
     for op in &plan.ops {
@@ -880,6 +893,7 @@ pub fn apply(
 
     remove_empty_dirs(roots, &mut state.created_dirs);
     state.inputs = plan.inputs;
+    state.profile_inputs = plan.profile_inputs;
     state.env = plan.env.clone();
     Ok(())
 }

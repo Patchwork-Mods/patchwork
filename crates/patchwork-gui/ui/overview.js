@@ -17,7 +17,7 @@
 
 import { activity, gameInfo, invoke, profilesOf, state } from "./state.js";
 import { $, ago, h } from "./dom.js";
-import { openProfileMenu, switchProfile } from "./profile.js";
+import { checkDeployed, openProfileMenu, switchProfile } from "./profile.js";
 import { tabCounts } from "./kinds.js";
 import { go } from "./nav.js";
 import { gameArt, showGames } from "./games.js";
@@ -92,10 +92,12 @@ function readiness(d) {
   if (!d) return ["", "", ""];
   if (d.errors) return ["error", t("overview-problems", { count: d.errors }), t("overview-problems-title")];
   const warnings = { warnings: d.warnings ?? 0 };
-  if (d.deployStatus === "deployed" && !d.hasChanges) {
+  // an unchecked one is being checked, and most likely is
+  const deployed = d.deployStatus === "deployed" || d.deployStatus === "unchecked";
+  if (deployed && !d.hasChanges) {
     return ["ready", t("overview-ready", warnings), t("overview-ready-title")];
   }
-  if (d.deployStatus === "deployed" || d.deployStatus === "stale") {
+  if (deployed || d.deployStatus === "stale") {
     return ["stale", t("overview-stale", warnings), t("overview-stale-title")];
   }
   return ["", t("overview-not-deployed", warnings), t("overview-not-deployed-title")];
@@ -188,6 +190,14 @@ export function renderOverview() {
       if (fetch !== fetches || page.hidden || state.game !== game.id) return;
       for (const c of cards) details.set(c.id, c);
       drawCards(game);
+      // those deployed before patchwork or the registry changed, which
+      // likely still are
+      const unchecked = cards.filter((c) => c.deployStatus === "unchecked").map((c) => c.id);
+      if (unchecked.length) {
+        checkDeployed(unchecked).then((checked) => {
+          if (checked?.some((c) => c.deployStatus !== "unchecked")) renderOverview();
+        });
+      }
     })
     .catch((e) => console.warn("couldn't read the profiles' cards:", e));
 }

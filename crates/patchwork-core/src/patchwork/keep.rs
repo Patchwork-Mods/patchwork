@@ -263,7 +263,7 @@ impl Patchwork {
                     .map(|p| p.label());
                 return Ok(KeepOutcome::Paused { deployed });
             }
-            DeployStatus::Stale | DeployStatus::Deployed => {}
+            DeployStatus::Stale | DeployStatus::Unchecked | DeployStatus::Deployed => {}
         }
         // updates made while the game was running, still to deploy
         let mut updated = match before.map(|r| &r.outcome) {
@@ -346,7 +346,9 @@ impl Patchwork {
             }
             notes.skipped = Some(couldnt);
         }
-        if self.deploy_status(profile)? == DeployStatus::Deployed {
+        // a new patchwork or registry that deploys the same files is
+        // recorded as deployed without deploying
+        if self.check_deployed(profile, cancel).await? == DeployStatus::Deployed {
             return Ok(KeepOutcome::UpToDate);
         }
         if self.game_running(&target)? != Some(false) {

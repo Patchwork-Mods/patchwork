@@ -141,9 +141,56 @@ export function showProfile(profile, { keepMods = false, keepSearch = false } = 
   }
   renderSidebar();
   renderProfile({ keepMods });
+  if (profile.deployStatus === "unchecked") checkDeploy(profile.id);
   refreshDetails();
   loadConflicts();
   loadModConfigs();
+}
+
+// Profiles whose deploy is being checked, so showing one again meanwhile
+// doesn't check it twice.
+const checking = new Set();
+
+/**
+ * Has each of profiles `ids` whose deploy is `unchecked` (patchwork or the
+ * registry changed since it was deployed) checked in the background: one
+ * that would deploy the same files is recorded as deployed (see
+ * check_deployed in keep.rs). Resolves to each one's `{ id, deployStatus }`
+ * now, leaving out any already being checked, or to null if a deploy or
+ * another check is running, so it couldn't.
+ */
+export async function checkDeployed(ids) {
+  ids = ids.filter((id) => !checking.has(id));
+  if (!ids.length) return [];
+  for (const id of ids) checking.add(id);
+  try {
+    return await invoke("check_deployed", { ids });
+  } catch (e) {
+    console.warn("couldn't check what's deployed:", e);
+    return [];
+  } finally {
+    for (const id of ids) checking.delete(id);
+  }
+}
+
+/**
+ * Checks the open profile `id`'s unchecked deploy and shows what it comes
+ * to, trying again in a while if something else was at the game's files.
+ */
+async function checkDeploy(id) {
+  const checked = await checkDeployed([id]);
+  const p = state.profile;
+  if (p?.id !== id || p.deployStatus !== "unchecked") return;
+  if (checked === null) {
+    setTimeout(() => {
+      if (state.profile === p && p.deployStatus === "unchecked") checkDeploy(id);
+    }, 5000);
+    return;
+  }
+  const found = checked.find((c) => c.id === id);
+  if (!found) return;
+  p.deployStatus = found.deployStatus;
+  renderProfile({ keepMods: true });
 }
 
 /**
@@ -158,7 +205,10 @@ export function renderDeploy(p) {
   deploy.textContent = busy ? (state.job.cancelled ? t("job-cancelling") : t("cancel")) : t("profile-deploy");
   deploy.title = busy ? t("job-cancel-title") : "";
   deploy.disabled = busy ? state.job.cancelled : !p?.install || !!state.job;
-  deploy.classList.toggle("primary", !state.job && !!p?.install && p.deployStatus !== "deployed");
+  deploy.classList.toggle(
+    "primary",
+    !state.job && !!p?.install && p.deployStatus !== "deployed" && p.deployStatus !== "unchecked",
+  );
   $("#deploy-menu").hidden = !p;
   $("#deploy-menu").inert = !!state.job;
   const files = p?.gameFiles ?? 0;
@@ -248,6 +298,11 @@ function deployText(p) {
     title: t("profile-state-stale-title", { play }),
   };
   switch (p.deployStatus) {
+    case "unchecked":
+      // being checked (see checkDeploy)
+      return p.hasChanges
+        ? stale
+        : { state: "deployed", text: t("profile-state-checking"), title: t("profile-state-checking-title") };
     case "deployed":
       return p.hasChanges
         ? stale

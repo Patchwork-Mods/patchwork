@@ -2291,6 +2291,60 @@ async fn profiles_from_before_local_mod_ids_are_migrated() {
 }
 
 #[tokio::test]
+async fn a_new_patchwork_is_checked_rather_than_called_stale() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mods = tmp.path().join("mods/Cool.pak");
+    fs::create_dir_all(mods.parent().unwrap()).unwrap();
+    fs::write(&mods, "v1").unwrap();
+    let pw = with_local_files(&tmp.path().join("a"));
+    set_up_game(&pw, tmp.path());
+    let profile = pw.create_profile("my-game", "default").unwrap();
+    pw.add_mod(&profile, local_spec(&mods), None, true)
+        .await
+        .unwrap();
+    pw.apply(&pw.plan_deploy(&profile).await.unwrap()).unwrap();
+    assert_eq!(pw.deploy_status(&profile).unwrap(), DeployStatus::Deployed);
+    let target = DeployTarget::Game("my-game".into());
+    let file = pw.deploy_state_file(&target);
+    let tamper = |profile_too: bool| {
+        let mut state = pw.deploy_state(&target).unwrap();
+        state.inputs = Some(ContentHash::of(b"another patchwork"));
+        if profile_too {
+            state.profile_inputs = None;
+        }
+        fsutil::write_json(&file, &state).unwrap();
+    };
+
+    // what a new patchwork or registry looks like: the deploy's inputs
+    // change, the profile's own don't
+    tamper(false);
+    assert_eq!(pw.deploy_status(&profile).unwrap(), DeployStatus::Unchecked);
+    // deploying would change nothing, so that's recorded
+    assert_eq!(
+        pw.check_deployed(&profile, &Cancel::never()).await.unwrap(),
+        DeployStatus::Deployed
+    );
+    assert_eq!(pw.deploy_status(&profile).unwrap(), DeployStatus::Deployed);
+    let state = pw.deploy_state(&target).unwrap();
+    assert_eq!(state.profile.as_deref(), Some(profile.to_string().as_str()));
+    assert!(state.profile_inputs.is_some());
+
+    // a deploy from before the profile's own inputs were recorded is stale
+    tamper(true);
+    assert_eq!(pw.deploy_status(&profile).unwrap(), DeployStatus::Stale);
+    assert_eq!(
+        pw.check_deployed(&profile, &Cancel::never()).await.unwrap(),
+        DeployStatus::Stale
+    );
+    pw.apply(&pw.plan_deploy(&profile).await.unwrap()).unwrap();
+    assert_eq!(pw.deploy_status(&profile).unwrap(), DeployStatus::Deployed);
+
+    // and so is a change to the profile
+    pw.set_enabled(&profile, "Cool", false).unwrap();
+    assert_eq!(pw.deploy_status(&profile).unwrap(), DeployStatus::Stale);
+}
+
+#[tokio::test]
 async fn a_game_update_shows_up_as_stale_and_an_issue() {
     let tmp = tempfile::tempdir().unwrap();
     let pw = Patchwork::builder(Paths::rooted(tmp.path()))

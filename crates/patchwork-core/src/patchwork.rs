@@ -4729,7 +4729,7 @@ impl Patchwork {
         if deployer.builds(&ctx) {
             cancel.check()?;
             let (built, built_warnings) = self.build(
-                deployer, &ctx, &target, inputs, &prev, &mods, &resolved, &lists,
+                deployer, &ctx, &target, inputs.all, &prev, &mods, &resolved, &lists,
             )?;
             placements.extend(built);
             warnings.extend(built_warnings);
@@ -4739,7 +4739,7 @@ impl Patchwork {
             &loaded,
             &ctx,
             &target,
-            inputs,
+            inputs.all,
             &prev,
             &resolved,
             &mut placements,
@@ -4754,7 +4754,8 @@ impl Patchwork {
             link,
             check,
         )?;
-        plan.inputs = Some(inputs);
+        plan.inputs = Some(inputs.all);
+        plan.profile_inputs = Some(inputs.profile);
         plan.env = Some(env);
         // mods the game would load along with these, which aren't the
         // profile's
@@ -4774,12 +4775,15 @@ impl Patchwork {
     /// what was recorded at the last deploy rather than a whole plan, so
     /// it's cheap and never touches the network.
     ///
-    /// Anything that might change what's deployed (enabling, reordering or
-    /// updating mods, or a changed game definition or ruleset) makes it
+    /// A change to the profile that might change what's deployed
+    /// (enabling, reordering or updating mods, say) makes it
     /// [`DeployStatus::Stale`], even when the files would come out the same.
     /// So does the game changing, as far as [`GameEnv`] can tell, and
     /// deployed files changing or going missing, as far as a
-    /// [`Check::Quick`] can tell.
+    /// [`Check::Quick`] can tell, or the deployer's fingerprint of the
+    /// game's files. A change to patchwork or the registry alone makes it
+    /// [`DeployStatus::Unchecked`] instead, for
+    /// [`Patchwork::check_deployed`] to settle.
     pub fn deploy_status(&self, profile: &ProfileRef) -> Result<DeployStatus> {
         let loaded = self.load_profile(profile)?;
         let target = self.deploy_target(&loaded)?;
@@ -4847,16 +4851,64 @@ impl Patchwork {
         let same_game = state.env.as_ref().is_none_or(|env| {
             Some(env) == GameEnv::for_profile(game, Some(root), &loaded).as_ref()
         });
-        Ok(
-            if inputs == recorded
-                && same_game
-                && deploy::check_files(&state, Check::Quick)?.is_empty()
-            {
-                DeployStatus::Deployed
-            } else {
-                DeployStatus::Stale
-            },
-        )
+        if !same_game || !deploy::check_files(&state, Check::Quick)?.is_empty() {
+            return Ok(DeployStatus::Stale);
+        }
+        Ok(if inputs.all == recorded {
+            DeployStatus::Deployed
+        } else if state.profile_inputs == Some(inputs.profile) {
+            DeployStatus::Unchecked
+        } else {
+            DeployStatus::Stale
+        })
+    }
+
+    /// [`Patchwork::deploy_status`], with [`DeployStatus::Unchecked`]
+    /// settled: it works out what deploying would do and, if that's
+    /// nothing, records that what's deployed is current, without touching
+    /// the game, so it's [`DeployStatus::Deployed`]. Otherwise, or if it
+    /// can't tell (the game's running, say, or there's something to sort
+    /// out first, which deploying will raise), it's
+    /// [`DeployStatus::Stale`].
+    ///
+    /// Working it out locks the profile like deploying does, which can use
+    /// the network, and keeps settings the game changed in its config
+    /// files.
+    pub async fn check_deployed(
+        &self,
+        profile: &ProfileRef,
+        cancel: &Cancel,
+    ) -> Result<DeployStatus> {
+        let status = self.deploy_status(profile)?;
+        if status != DeployStatus::Unchecked {
+            return Ok(status);
+        }
+        let target = self.deploy_target(&self.load_profile(profile)?)?;
+        let before = self.deploy_state(&target)?;
+        let plan = match self
+            .plan_deploy_checked(profile, Check::Quick, cancel)
+            .await
+        {
+            Ok(plan) => plan,
+            Err(Error::Cancelled) => return Err(Error::Cancelled),
+            Err(_) => return Ok(DeployStatus::Stale),
+        };
+        if !plan.is_noop() {
+            return Ok(DeployStatus::Stale);
+        }
+        let mut state = self.deploy_state(&plan.target)?;
+        // something deployed meanwhile
+        if state.inputs != before.inputs || state.profile != before.profile {
+            return self.deploy_status(profile);
+        }
+        state.inputs = plan.inputs;
+        state.profile_inputs = plan.profile_inputs;
+        state.env = plan.env.clone();
+        fsutil::write_json(&self.deploy_state_file(&plan.target), &state)?;
+        // in case locking again changed the lockfile, which deploying
+        // would have recorded too
+        self.save_deployed(profile, true)?;
+        self.deploy_status(profile)
     }
 
     /// `locked`'s files as they're packed, from the store, with the kind
@@ -5127,6 +5179,11 @@ pub enum DeployStatus {
     /// This profile is deployed, but deploying again would change something,
     /// or the game has changed since (say, by updating).
     Stale,
+    /// This profile is deployed and hasn't changed since, but patchwork or
+    /// the registry has, so deploying again might
+    /// change something or nothing; [`Patchwork::check_deployed`] finds
+    /// out.
+    Unchecked,
     /// This profile is deployed as it is now.
     Deployed,
 }
@@ -5366,11 +5423,59 @@ fn kind_of<'a>(loaded: &'a Profile, locked: &'a LockedMod) -> Option<&'a str> {
         .or(locked.kind.as_deref())
 }
 
-/// Hashes everything a deploy depends on, for [`DeployPlan::inputs`].
+/// What [`deploy_inputs`] comes to: a hash of everything a deploy depends
+/// on ([`DeployPlan::inputs`]) and of the profile's own part of it
+/// ([`DeployPlan::profile_inputs`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct DeployInputs {
+    all: ContentHash,
+    profile: ContentHash,
+}
+
+/// Hashes [`DeployInputs`], each field into `all`, and the profile's own
+/// into `profile` too.
+struct InputsHasher {
+    all: blake3::Hasher,
+    profile: blake3::Hasher,
+}
+
+impl InputsHasher {
+    fn put(hasher: &mut blake3::Hasher, bytes: &[u8]) {
+        hasher.update(&(bytes.len() as u64).to_le_bytes());
+        hasher.update(bytes);
+    }
+
+    /// Something patchwork, the registry or the game brings to a deploy.
+    fn other(&mut self, bytes: &[u8]) {
+        Self::put(&mut self.all, bytes);
+    }
+
+    /// Something of the profile's own.
+    fn own(&mut self, bytes: &[u8]) {
+        Self::put(&mut self.all, bytes);
+        Self::put(&mut self.profile, bytes);
+    }
+
+    fn finish(&self) -> DeployInputs {
+        DeployInputs {
+            all: self.all.finalize().into(),
+            profile: self.profile.finalize().into(),
+        }
+    }
+}
+
+/// Hashes everything a deploy depends on, for [`DeployPlan::inputs`], and
+/// the profile's own part of it, for [`DeployPlan::profile_inputs`].
 ///
 /// Deployers can read any registry data, so all of it is included rather
 /// than only what this game uses. Patchwork's version stands in for changes
-/// to the deployers themselves.
+/// to the deployers themselves. Those and the game's definition aren't the
+/// profile's own: a change to them alone often deploys the same files, so
+/// [`Patchwork::deploy_status`] has it checked rather than calling the
+/// deploy stale. The user's deployer settings and the deployer's
+/// fingerprint of the game's files count as the profile's, since they're
+/// changed to deploy differently, and a deployer gives one to say when
+/// deploying again is needed.
 #[allow(clippy::too_many_arguments)]
 fn deploy_inputs(
     profile: &ProfileRef,
@@ -5382,57 +5487,56 @@ fn deploy_inputs(
     loaded: &Profile,
     ext_on: &[&str],
     fingerprint: Option<ContentHash>,
-) -> ContentHash {
+) -> DeployInputs {
     let mods = &loaded.mods;
-    let mut hasher = blake3::Hasher::new();
-    let mut field = |bytes: &[u8]| {
-        hasher.update(&(bytes.len() as u64).to_le_bytes());
-        hasher.update(bytes);
+    let mut h = InputsHasher {
+        all: blake3::Hasher::new(),
+        profile: blake3::Hasher::new(),
     };
-    field(env!("CARGO_PKG_VERSION").as_bytes());
-    field(profile.to_string().as_bytes());
-    field(game.to_string().as_bytes());
+    h.other(env!("CARGO_PKG_VERSION").as_bytes());
+    h.own(profile.to_string().as_bytes());
+    h.other(game.to_string().as_bytes());
     // Only when there are any, so deploys from before they existed don't
     // all look stale.
     if !deployer_settings.is_empty() {
-        field(deployer_settings.to_string().as_bytes());
+        h.own(deployer_settings.to_string().as_bytes());
     }
     // The game root on its own, as it was before there were others, so
     // existing deploys don't all look stale.
     for (id, path) in roots.iter() {
         if !id.is_game() {
-            field(id.as_str().as_bytes());
+            h.own(id.as_str().as_bytes());
         }
-        field(path.as_os_str().as_encoded_bytes());
+        h.own(path.as_os_str().as_encoded_bytes());
     }
     // Only when there is one, so deploys from before fingerprints existed
     // don't all look stale.
     if let Some(fingerprint) = fingerprint {
-        field(fingerprint.to_string().as_bytes());
+        h.own(fingerprint.to_string().as_bytes());
     }
     for (kind, id, hash) in registry.data_hashes() {
-        field(kind.as_bytes());
-        field(id.as_bytes());
-        field(hash.to_string().as_bytes());
+        h.other(kind.as_bytes());
+        h.other(id.as_bytes());
+        h.other(hash.to_string().as_bytes());
     }
     for m in order {
-        field(m.key().as_bytes());
-        field(m.name.as_bytes());
-        field(m.hash.to_string().as_bytes());
-        field(format!("{:?}", m.format).as_bytes());
-        field(m.artifact.file_name().as_bytes());
+        h.own(m.key().as_bytes());
+        h.own(m.name.as_bytes());
+        h.own(m.hash.to_string().as_bytes());
+        h.own(format!("{:?}", m.format).as_bytes());
+        h.own(m.artifact.file_name().as_bytes());
         // Only when the profile says, so deploys from before it could
         // don't all look stale (the source's is in the lockfile's hash).
         if let Some(kind) = loaded.find(&m.name).and_then(|p| p.kind.as_deref()) {
-            field(b"kind");
-            field(kind.as_bytes());
+            h.own(b"kind");
+            h.own(kind.as_bytes());
         }
     }
     // Only when there are any, so deploys from before they existed don't
     // all look stale.
     if !loaded.config.is_empty() {
-        field(b"config");
-        field(
+        h.own(b"config");
+        h.own(
             toml::Value::try_from(&loaded.config)
                 .map(|v| v.to_string())
                 .unwrap_or_default()
@@ -5448,20 +5552,20 @@ fn deploy_inputs(
         .collect();
     for id in ext_on {
         if let Some(state) = loaded.ext.get(*id) {
-            field(b"ext");
-            field(id.as_bytes());
-            field(state.to_string().as_bytes());
+            h.own(b"ext");
+            h.own(id.as_bytes());
+            h.own(state.to_string().as_bytes());
         }
         for m in &deployed {
             if let Some(state) = m.ext.get(*id) {
-                field(b"mod-ext");
-                field(m.name.as_bytes());
-                field(id.as_bytes());
-                field(state.to_string().as_bytes());
+                h.own(b"mod-ext");
+                h.own(m.name.as_bytes());
+                h.own(id.as_bytes());
+                h.own(state.to_string().as_bytes());
             }
         }
     }
-    hasher.finalize().into()
+    h.finish()
 }
 
 /// Tells the user that mod `name` lists `unsure` (by name) but its source
