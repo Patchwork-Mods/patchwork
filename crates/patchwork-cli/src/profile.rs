@@ -10,12 +10,14 @@ use patchwork_core::keep::{KeepOutcome, KeepUpToDate, SkippedUpdate};
 use patchwork_core::{ImportOptions, Patchwork};
 
 use crate::common::selected;
+use crate::help;
 
 #[derive(Subcommand)]
 pub(crate) enum ProfileCommand {
-    /// Create a profile (as <game>/<name>, quoted if the name has spaces) and
-    /// switch to it.
+    /// Make a profile, and switch to it.
     New {
+        /// The profile, as `<game>/<name>` (in quotes if the name has
+        /// spaces). `patchwork game list` lists the games' ids.
         profile: String,
         /// What it picks for one of the game's env axes, as `<axis>=<value>`
         /// (`version=1.21.1`, `loader=neoforge`); may be given more than
@@ -27,27 +29,49 @@ pub(crate) enum ProfileCommand {
     },
     /// List profiles.
     List,
-    /// Switch to a profile.
-    Use { profile: String },
-    /// Delete a profile, along with its lockfile and its deploy history. A
-    /// deployed profile has to be undeployed first.
-    Remove { profile: String },
-    /// Rename a profile; it stays for the same game. A synced one is only
-    /// renamed for you (and your linked computers) unless you suggest the
-    /// name to everyone it's shared with; each of them is asked whether to
-    /// take it. Renaming it to the name someone suggested takes it, and to
-    /// its own name keeps that.
-    Rename {
+    /// Switch to a profile, so other commands act on it.
+    Use {
+        /// The profile, as `<game>/<name>`.
         profile: String,
+    },
+    /// Delete a profile, with its lockfile and deploy history.
+    ///
+    /// A deployed profile has to be undeployed first.
+    Remove {
+        /// The profile, as `<game>/<name>`.
+        profile: String,
+    },
+    /// Rename a profile.
+    ///
+    /// It stays a profile for the same game. A synced one is only renamed
+    /// for you (and your linked computers), unless you `--suggest` the name
+    /// to everyone it's shared with; each of them is asked whether to take
+    /// it. Renaming it to the name someone suggested takes it, and to its
+    /// own name keeps that.
+    Rename {
+        /// The profile, as `<game>/<name>`.
+        profile: String,
+        /// Its new name, without the game.
         name: String,
         /// Suggest the name to everyone the profile's shared with.
         #[arg(long)]
         suggest: bool,
     },
     /// Copy a profile, mods and all, to a new name for the same game.
-    Copy { profile: String, name: String },
-    /// Export the profile to share it (see `profile formats`).
+    Copy {
+        /// The profile, as `<game>/<name>`.
+        profile: String,
+        /// The copy's name, without the game.
+        name: String,
+    },
+    /// Export the profile to share it.
+    #[command(after_help = help::examples(&[
+        ("Export it as a patchwork zip", "patchwork profile export"),
+        ("As an r2modman profile", "patchwork profile export --format r2modman"),
+        ("As a list of links, printed", "patchwork profile export --format urls"),
+    ]))]
     Export {
+        /// The format, from `patchwork profile formats`.
         #[arg(short, long, default_value = "patchwork")]
         format: String,
         /// Where to write it; `-` for stdout. Files default to
@@ -55,11 +79,18 @@ pub(crate) enum ProfileCommand {
         #[arg(short, long)]
         output: Option<PathBuf>,
     },
-    /// Import a profile from a file, a code or a list of links (`-` reads
-    /// stdin), and switch to it.
+    /// Import a profile from a file, a code or a list of links, and switch to it.
+    #[command(after_help = help::examples(&[
+        ("Import an r2modman profile", "patchwork profile import ~/Downloads/friends.r2z"),
+        ("Import a Modrinth modpack from its page", "patchwork profile import https://modrinth.com/modpack/fabulously-optimized --game minecraft"),
+        ("Import a file of mod links, for a game", "patchwork profile import - --game lethal-company < links.txt"),
+    ]))]
     Import {
+        /// A file, a Thunderstore profile code, a modpack's link, or a list
+        /// of links; `-` reads it from stdin.
         input: String,
-        /// Worked out from the input if not given.
+        /// The format, from `patchwork profile formats`; worked out from the
+        /// input if not given.
         #[arg(short, long)]
         format: Option<String>,
         /// The game it's for, if the format doesn't say.
@@ -79,12 +110,14 @@ pub(crate) enum ProfileCommand {
     },
     /// List the formats profiles can be exported to and imported from.
     Formats,
-    /// Show or set how the profile is kept up to date in the background,
-    /// on this computer only: `off`, `deploy` (deploy it again whenever
-    /// it's out of date) or `update` (also move mods that follow the
-    /// latest version to their newest first). The daemon does it while
-    /// it's running and the app's closed, never while the game is.
+    /// Show or set how the profile is kept up to date in the background.
+    ///
+    /// On this computer only. The daemon does it while it's running and the
+    /// app's closed, never while the game is.
     Keep {
+        /// `off`; `deploy` to deploy it again whenever it's out of date; or
+        /// `update` to also move mods that aren't pinned to their newest
+        /// versions first. Without it, shows what's set.
         level: Option<KeepUpToDate>,
         /// Keep it up to date now, once, rather than waiting for the
         /// daemon.

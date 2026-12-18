@@ -30,18 +30,22 @@ const STATUS_WAIT: std::time::Duration = std::time::Duration::from_secs(8);
 
 #[derive(Subcommand)]
 pub(crate) enum SyncCommand {
-    /// Link another of your own computers to this one: every profile on
-    /// either, including ones made later, is kept in step on both. Prints a
-    /// ticket to `join` with there, then keeps everything in step until
-    /// stopped with Ctrl-C.
+    /// Link another of your computers, so both have every profile.
+    ///
+    /// Every profile on either, including ones made later, is kept in step
+    /// on both. Prints a ticket to give `sync join` on the other computer,
+    /// then keeps everything in step until stopped with Ctrl-C.
     Link,
-    /// Stop linking this computer to your others. Profiles synced so far
-    /// stay synced; stop each with `leave`.
+    /// Stop linking this computer to your others.
+    ///
+    /// Profiles synced so far stay synced; stop each with `sync leave`.
     Unlink,
-    /// Share the profile with friends, printing a ticket for them to
-    /// `join` with, then keep it in step until stopped with Ctrl-C. Anyone
-    /// with the ticket can add, remove and change mods, and every change
-    /// goes to everyone.
+    /// Share the profile with friends.
+    ///
+    /// Prints a ticket for them to give `sync join`, then keeps the profile
+    /// in step until stopped with Ctrl-C. Anyone with the ticket can add,
+    /// remove and change mods, and every change goes to everyone, unless
+    /// it's `--read-only`.
     Share {
         /// Let others follow the profile instead: they get your mods and
         /// your changes, and can add mods of their own, which stay on their
@@ -55,60 +59,89 @@ pub(crate) enum SyncCommand {
         #[arg(long)]
         hide_addresses: bool,
     },
-    /// Join a profile someone shared, or link this computer to another of
-    /// yours, with the ticket from `share` or `link`. The other computer
-    /// has to be online. Mods are downloaded, but not deployed.
-    Join { ticket: String },
+    /// Join a shared profile, or link to another of your computers.
+    ///
+    /// Takes the ticket from `sync share` or `sync link`. The other
+    /// computer has to be online. Mods are downloaded, but not deployed.
+    Join {
+        /// The ticket `sync share` or `sync link` printed.
+        ticket: String,
+    },
     /// List the profiles this computer syncs.
     List,
-    /// Stop syncing the profile here. It stays as it is, here and
-    /// elsewhere, and linked computers no longer pick it up.
+    /// Stop syncing the profile here.
+    ///
+    /// It stays as it is, here and elsewhere, and linked computers no longer
+    /// pick it up.
     Leave,
-    /// List the other computers that can change the profile, by the id
-    /// each prints with `patchwork sync id`, and the name you gave each.
+    /// List the other computers that can change the profile.
+    ///
+    /// By the id each prints with `sync id`, and the name you gave each
+    /// (see `sync name`).
     Peers,
-    /// Show who the profile is synced with, or with `--computers` your
-    /// other computers, and how each is connected: directly or through a
-    /// relay, the round trip, and when it was last seen. Waits a few
-    /// seconds for them to connect.
+    /// Show who the profile is synced with, and how each is connected.
+    ///
+    /// Or with `--computers`, your other computers. Shows whether each is
+    /// connected directly or through a relay, the round trip, and when it
+    /// was last seen. Waits a few seconds for them to connect.
     Status {
         /// Your other computers, rather than a profile's.
         #[arg(long)]
         computers: bool,
     },
-    /// Show or set how this computer connects to others, for every
-    /// profile: `any` (directly where it can, through a relay where it
-    /// can't), `direct` (never through a relay) or `relay` (only through
-    /// relays, so others don't see your IP address).
-    Connect { how: Option<ConnectArg> },
-    /// Give another computer a name to know it by here (see `peers`), or
-    /// forget its name if none is given. Names aren't synced.
-    Name { id: String, name: Vec<String> },
-    /// Show or set the name you go by, which the people you sync profiles
-    /// with see on settings you send them (see `settings --send-to`), or
-    /// go by none with `--clear`.
-    Me {
+    /// Show or set how this computer connects to others.
+    ///
+    /// For every profile.
+    Connect {
+        /// `any`: directly where it can, through a relay where it can't;
+        /// `direct`: never through a relay; `relay`: only through relays,
+        /// so others don't see your IP address.
+        #[arg(hide_possible_values = true)]
+        how: Option<ConnectArg>,
+    },
+    /// Give another computer a name to know it by here.
+    ///
+    /// Names aren't synced.
+    Name {
+        /// The computer's id, from `sync peers`.
+        id: String,
+        /// The name; without it, its name is forgotten.
         name: Vec<String>,
+    },
+    /// Show or set the name others see on settings you send them.
+    ///
+    /// The people you sync profiles with see it on settings you send (see
+    /// `settings --send-to`).
+    Me {
+        /// The name to go by.
+        name: Vec<String>,
+        /// Go by no name.
         #[arg(long, conflicts_with = "name")]
         clear: bool,
     },
-    /// Stop the computers with these ids (see `peers`) syncing the profile
-    /// with anyone else. Everyone else moves to a new document, which
-    /// they're told about when they're next online; whoever follows the
-    /// profile needs a new ticket.
+    /// Remove computers from a shared profile.
+    ///
+    /// They stop syncing it with anyone else. Everyone else moves to a new
+    /// document, which they're told about when they're next online;
+    /// whoever follows the profile needs a new ticket.
     Remove {
+        /// The computers' ids, from `sync peers`.
         #[arg(required = true)]
         ids: Vec<String>,
     },
-    /// Keep every synced profile in step until stopped with Ctrl-C. Changes
-    /// from other machines are saved and downloaded, never deployed.
+    /// Keep every synced profile in step until stopped with Ctrl-C.
+    ///
+    /// Changes from other computers are saved and downloaded, never
+    /// deployed.
     Run,
     /// Print the id other computers know this one by.
     Id,
-    /// Give this computer a new id, e.g. if its old one got out alongside
-    /// its addresses. Profiles stay synced, and the others are told the old
-    /// id is gone the next time this one syncs. Tickets handed out before
-    /// still work, but only while someone else syncing it is online.
+    /// Give this computer a new id.
+    ///
+    /// For when its old one got out alongside its addresses, say. Profiles
+    /// stay synced, and the others are told the old id is gone the next
+    /// time this one syncs. Tickets handed out before still work, but only
+    /// while someone else syncing the profile is online.
     ResetId,
 }
 

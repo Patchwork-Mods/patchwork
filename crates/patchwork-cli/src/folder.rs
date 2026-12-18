@@ -11,21 +11,25 @@ use crate::common::selected;
 pub(crate) enum FolderCommand {
     /// List the profile's folders and what's in each.
     List,
-    /// Make a folder, and put mods in it. It goes where the first of them
-    /// is in the load order; a folder's mods are always kept together.
+    /// Make a folder, and put mods in it.
+    ///
+    /// It goes where the first of them is in the load order; a folder's
+    /// mods are always kept together.
     Add {
+        /// The folder's name.
         name: String,
         /// Mods to put in it.
         mods: Vec<String>,
     },
-    /// List the folders of the game's other profiles, which `use` can add
-    /// to this one.
+    /// List the folders the game's other profiles have, for `folder use`.
     Others,
-    /// Use a folder another profile of the game has in this one too, as the
-    /// same folder: adding, removing or reordering its mods changes it in
-    /// every profile that has it, while turning them on or off is each
-    /// profile's own.
+    /// Use another profile's folder in this one too.
+    ///
+    /// It's the same folder in both: adding, removing or reordering its
+    /// mods changes it in every profile that has it, while turning them on
+    /// or off is each profile's own.
     Use {
+        /// The folder, by name (see `folder others`).
         folder: String,
         /// The profile it's from, by name, if more than one has a folder
         /// called that.
@@ -40,48 +44,83 @@ pub(crate) enum FolderCommand {
         #[arg(long, conflicts_with = "copy")]
         personal: bool,
     },
-    /// Of a synced profile's folder that someone you share it with changed
-    /// while other profiles had it too: save it as it is now for every
-    /// profile that has it.
-    Everywhere { folder: String },
-    /// Of a synced profile's folder that someone you share it with changed
-    /// while other profiles had it too: keep it as it is now only in this
-    /// profile, leaving it as it was in the others.
-    Keep { folder: String },
-    /// Rename a folder. A shared one is renamed in every profile that has it.
-    Rename { folder: String, name: String },
-    /// Remove a folder. Its mods stay in the profile, where they are.
-    Remove { folder: String },
-    /// Put a mod in a folder, at its end, or with no folder take it out of
-    /// the one it's in.
-    Put {
+    /// Save someone's change to a shared folder in every profile that has it.
+    ///
+    /// For when someone you sync a profile with changes a folder that other
+    /// profiles of yours share. `folder keep` keeps the change to this
+    /// profile instead.
+    Everywhere {
+        /// The folder, by name.
+        folder: String,
+    },
+    /// Keep someone's change to a shared folder to this profile.
+    ///
+    /// For when someone you sync a profile with changes a folder that other
+    /// profiles of yours share. The folder stays as it was in the others.
+    /// `folder everywhere` saves the change in all of them instead.
+    Keep {
+        /// The folder, by name.
+        folder: String,
+    },
+    /// Rename a folder, in every profile that shares it.
+    Rename {
+        /// The folder, by name.
+        folder: String,
+        /// Its new name.
         name: String,
+    },
+    /// Remove a folder, leaving its mods where they are.
+    Remove {
+        /// The folder, by name.
+        folder: String,
+    },
+    /// Put a mod at the end of a folder, or take it out of its folder.
+    Put {
+        /// The mod, by name.
+        name: String,
+        /// The folder; without it, the mod is taken out of the one it's in.
         folder: Option<String>,
     },
-    /// Keep mods of a synced profile to yourself: they go in its Personal
-    /// folder, and are synced only to your own linked computers.
+    /// Keep mods of a synced profile to yourself.
+    ///
+    /// They go in its Personal folder, and are synced only to your own
+    /// linked computers. `folder publish` puts them back.
     Personal {
+        /// The mods, by name.
         #[arg(required = true)]
         mods: Vec<String>,
     },
-    /// Move personal mods back into what's synced, for everyone.
+    /// Share personal mods with everyone who has the profile again.
     Publish {
+        /// The mods, by name.
         #[arg(required = true)]
         mods: Vec<String>,
     },
-    /// Make a synced profile's folder optional: everyone gets its mods,
-    /// but each person turns them on for themselves (with `on`). They stay
-    /// as they are for you.
-    Optional { folder: String },
-    /// Make an optional folder required again: everyone gets its mods on
-    /// or off as you have them.
-    Required { folder: String },
-    /// Enable every mod in a folder. In an optional folder, that's only
-    /// for you.
-    On { folder: String },
-    /// Disable every mod in a folder. In an optional folder, that's only
-    /// for you.
-    Off { folder: String },
+    /// Make a synced profile's folder optional, for each person to turn on.
+    ///
+    /// Everyone gets its mods, but each person turns them on for themselves
+    /// (with `folder on`). They stay as they are for you.
+    Optional {
+        /// The folder, by name.
+        folder: String,
+    },
+    /// Make an optional folder required again.
+    ///
+    /// Everyone gets its mods on or off as you have them.
+    Required {
+        /// The folder, by name.
+        folder: String,
+    },
+    /// Turn on every mod in a folder (in an optional one, just for you).
+    On {
+        /// The folder, by name.
+        folder: String,
+    },
+    /// Turn off every mod in a folder (in an optional one, just for you).
+    Off {
+        /// The folder, by name.
+        folder: String,
+    },
 }
 
 pub(crate) fn run(pw: &Patchwork, command: FolderCommand, explicit: &Option<String>) -> Result<()> {

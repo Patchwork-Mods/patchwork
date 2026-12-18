@@ -219,10 +219,13 @@ pub(crate) fn choose_file<'a>(
 
 #[derive(clap::Args)]
 pub(crate) struct Add {
+    /// The mod: `source:id`, a link, or a file.
+    #[arg(value_name = "MOD")]
     spec: String,
     /// What to call the mod in this profile.
     #[arg(long)]
     name: Option<String>,
+    /// Add it pinned to this version (see `patchwork pin`).
     #[arg(long)]
     version: Option<String>,
     /// Add it without enabling it.
@@ -282,6 +285,7 @@ pub(crate) async fn add(pw: &Patchwork, explicit: &Option<String>, args: Add) ->
 
 #[derive(clap::Args)]
 pub(crate) struct Search {
+    /// What to search for.
     text: Vec<String>,
     /// Which source to search. Needed if the game has more than one.
     #[arg(short, long)]
@@ -309,6 +313,7 @@ pub(crate) struct Search {
     /// show every kind.
     #[arg(short, long = "kind")]
     kinds: Vec<String>,
+    /// Which page of results to show.
     #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..))]
     page: u32,
     /// List the categories and sorts instead of searching.
@@ -554,6 +559,7 @@ pub(crate) async fn versions(
 #[derive(clap::Args)]
 pub(crate) struct ChannelArgs {
     /// `release`, `beta` or `alpha`; without it, the channel is shown.
+    #[arg(hide_possible_values = true)]
     channel: Option<Channel>,
     /// Set it for this mod alone, in place of the profile's.
     #[arg(long = "mod", value_name = "NAME")]
@@ -743,9 +749,10 @@ pub(crate) fn priority(
 
 #[derive(clap::Args)]
 pub(crate) struct Sort {
-    /// name, source, tags, dependencies, dependents or updated, optionally with
-    /// `:desc`. Repeat to break ties with the next key.
-    #[arg(short, long = "by", required = true)]
+    /// What to sort by: `name`, `source`, `tags`, `dependencies`,
+    /// `dependents` or `updated`, with `:desc` after it to reverse it.
+    /// Repeat to break ties with the next.
+    #[arg(short, long = "by", value_name = "KEY", required = true)]
     by: Vec<SortKey>,
     /// With `--by tags`, the tags to put first, most important first.
     /// Repeat or separate with commas.

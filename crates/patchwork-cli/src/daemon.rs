@@ -10,8 +10,7 @@ use crate::open;
 
 #[derive(Subcommand)]
 pub(crate) enum DaemonCommand {
-    /// Say whether the daemon's set up and running, and what it's done
-    /// lately.
+    /// Say whether the daemon's set up and running, and what it's done lately.
     Status,
     /// Have the daemon start whenever you log in, and start it now.
     Install,
@@ -25,25 +24,42 @@ pub(crate) enum DaemonCommand {
     Tasks,
     /// Turn the daemon on, so it runs whichever of its tasks are on.
     On,
-    /// Turn the daemon off, so it runs none of its tasks; each keeps its
-    /// own setting for when it's back on.
+    /// Turn the daemon off, so it runs none of its tasks.
+    ///
+    /// Each task keeps its own setting for when it's back on.
     Off,
     /// Turn one of the daemon's tasks on.
-    Enable { task: String },
-    /// Turn one of the daemon's tasks off.
-    Disable { task: String },
-    /// Say how long a periodic task leaves between runs, such as `6h`, or
-    /// with `default` go back to its own schedule.
-    Every { task: String, every: String },
-    /// Turn a task's desktop notifications on or off, such as the update
-    /// check's for mods you follow (`patchwork follow`).
-    Notify {
+    Enable {
+        /// The task, from `daemon tasks`.
         task: String,
-        #[arg(value_parser = ["on", "off"])]
+    },
+    /// Turn one of the daemon's tasks off.
+    Disable {
+        /// The task, from `daemon tasks`.
+        task: String,
+    },
+    /// Say how often a periodic task runs.
+    Every {
+        /// The task, from `daemon tasks`.
+        task: String,
+        /// How long to leave between runs, like `6h` or `30m`; `default`
+        /// goes back to the task's own schedule.
+        every: String,
+    },
+    /// Turn a task's desktop notifications on or off.
+    ///
+    /// Such as the update check's, for mods you follow (see `patchwork
+    /// follow`).
+    Notify {
+        /// The task, from `daemon tasks`.
+        task: String,
+        /// `on` or `off`.
+        #[arg(value_name = "on|off", value_parser = ["on", "off"], hide_possible_values = true)]
         on: String,
     },
-    /// Run the daemon here until it's stopped. This is what `install` has
-    /// the system run.
+    /// Run the daemon here until it's stopped.
+    ///
+    /// This is what `daemon install` has the system run.
     Run,
 }
 

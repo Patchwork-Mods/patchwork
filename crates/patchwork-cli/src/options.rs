@@ -434,6 +434,7 @@ fn truncate(text: &str, max: usize) -> String {
 
 #[derive(clap::Args)]
 pub(crate) struct Options {
+    /// The mod, by name.
     name: String,
     /// Which choices, for mods with more than one kind: their id, or the
     /// last part of it (`installer` for `fomod.installer`).
@@ -511,122 +512,187 @@ pub(crate) struct Settings {
     /// ones the game made that are named like it.
     #[arg(long = "mod", value_name = "NAME", conflicts_with = "file")]
     of: Option<String>,
-    /// Set a setting, as `SETTING=VALUE`, or `GROUP/SETTING=VALUE` if
-    /// more than one group has it. Repeat for more; they're saved.
-    #[arg(long = "set", value_name = "SETTING=VALUE", requires = "file")]
+    /// Set a setting; repeat for more.
+    ///
+    /// As `SETTING=VALUE`, or `GROUP/SETTING=VALUE` if more than one group
+    /// has it. They're saved.
+    #[arg(
+        long = "set",
+        value_name = "SETTING=VALUE",
+        requires = "file",
+        help_heading = "Changing settings"
+    )]
     sets: Vec<String>,
-    /// Forget the settings changed in the file, so it's deployed as it is
-    /// (or as the shared folders the profile includes have it).
-    #[arg(long, requires = "file", conflicts_with = "sets")]
+    /// Forget the settings changed in the file.
+    ///
+    /// So it's deployed as it is (or as the shared folders the profile
+    /// includes have it).
+    #[arg(
+        long,
+        requires = "file",
+        conflicts_with = "sets",
+        help_heading = "Changing settings"
+    )]
     reset: bool,
-    /// Where --set and --reset save: `profile`, or a shared folder the
-    /// profile includes, by name, for every profile that includes it, or
-    /// for a synced profile `personal`, only on your own computers and over
-    /// the profile's own. By default, on a synced profile it's `personal`
-    /// (settings that are synced go in the profile either way); otherwise
-    /// it's the shared folder the file's mod is in, if it's in one.
-    #[arg(long, value_name = "profile|personal|FOLDER", requires = "file")]
+    /// Where --set and --reset save.
+    ///
+    /// `profile`; a shared folder the profile includes, by name, for every
+    /// profile that includes it; or, for a synced profile, `personal`: only
+    /// on your own computers, over the profile's own.
+    ///
+    /// By default, on a synced profile it's `personal` (settings that are
+    /// synced go in the profile either way); otherwise it's the shared
+    /// folder the file's mod is in, if it's in one.
+    #[arg(
+        long,
+        value_name = "profile|personal|FOLDER",
+        requires = "file",
+        help_heading = "Changing settings"
+    )]
     to: Option<String>,
-    /// For a synced profile, keep settings in sync for everyone: the whole
-    /// file, or a GROUP, a SETTING or GROUP/SETTING. Everyone gets the
-    /// value you have now, over their own. Repeat for more.
+    /// Keep settings in sync for everyone on a synced profile.
+    ///
+    /// The whole file, or a GROUP, a SETTING or GROUP/SETTING. Everyone
+    /// gets the value you have now, over their own. Repeat for more.
     #[arg(
         long = "sync",
         value_name = "WHAT",
         num_args = 0..=1,
         default_missing_value = "",
-        requires = "file"
+        requires = "file",
+        help_heading = "Syncing settings"
     )]
     sync: Vec<String>,
-    /// Stop keeping settings in sync: the whole file, or a GROUP, a
-    /// SETTING or GROUP/SETTING, like within a file that's synced. The
-    /// profile's values stay as its defaults. Repeat for more.
+    /// Stop keeping settings in sync.
+    ///
+    /// The whole file, or a GROUP, a SETTING or GROUP/SETTING, like within
+    /// a file that's synced. The profile's values stay as its defaults.
+    /// Repeat for more.
     #[arg(
         long = "stop-syncing",
         value_name = "WHAT",
         num_args = 0..=1,
         default_missing_value = "",
-        requires = "file"
+        requires = "file",
+        help_heading = "Syncing settings"
     )]
     stop_syncing: Vec<String>,
-    /// For a synced profile, make your own values the profile's defaults:
-    /// for the whole file, or a GROUP, a SETTING or GROUP/SETTING.
-    /// Everyone who hasn't changed them gets them, and you follow the
-    /// profile's like them. Repeat for more.
+    /// Make your own values the synced profile's defaults.
+    ///
+    /// For the whole file, or a GROUP, a SETTING or GROUP/SETTING. Everyone
+    /// who hasn't changed them gets them, and you follow the profile's like
+    /// them. Repeat for more.
     #[arg(
         long = "make-default",
         value_name = "WHAT",
         num_args = 0..=1,
         default_missing_value = "",
-        requires = "file"
+        requires = "file",
+        help_heading = "Syncing settings"
     )]
     make_default: Vec<String>,
-    /// Make what the game changed synced settings to on this computer
-    /// everyone's: in FILE, or in every file. Without it, deploying puts
-    /// the profile's values back (see `deploy --put-back`).
-    #[arg(long, conflicts_with_all = ["sets", "reset", "sync", "stop_syncing", "make_default"])]
+    /// Give everyone what the game changed synced settings to here.
+    ///
+    /// In FILE, or in every file. Without it, deploying puts the profile's
+    /// values back (see `deploy --put-back`).
+    #[arg(
+        long,
+        conflicts_with_all = ["sets", "reset", "sync", "stop_syncing", "make_default"],
+        help_heading = "Syncing settings"
+    )]
     share_in_game: bool,
-    /// Print a code to send settings to someone, which they take with
-    /// --take: the whole FILE, or a GROUP, a SETTING or GROUP/SETTING in
-    /// it, as you have them. Repeat for more. With --mod instead of FILE,
-    /// every setting of the mod's you've changed.
+    /// Print a code to send settings to someone, who takes it with --take.
+    ///
+    /// The whole FILE, or a GROUP, a SETTING or GROUP/SETTING in it, as you
+    /// have them. Repeat for more. With --mod instead of FILE, every
+    /// setting of the mod's you've changed.
     #[arg(
         long = "send",
         value_name = "WHAT",
         num_args = 0..=1,
         default_missing_value = "",
-        conflicts_with_all = ["sets", "reset", "sync", "stop_syncing", "make_default", "share_in_game"]
+        conflicts_with_all = ["sets", "reset", "sync", "stop_syncing", "make_default", "share_in_game"],
+        help_heading = "Sending settings"
     )]
     send: Vec<String>,
     /// A note to send with --send's settings.
-    #[arg(long, value_name = "TEXT", requires = "send")]
+    #[arg(
+        long,
+        value_name = "TEXT",
+        requires = "send",
+        help_heading = "Sending settings"
+    )]
     note: Option<String>,
-    /// Send --send's settings over sync rather than printing a code: to
-    /// `everyone` on the profile, to one person who can change it, by the
-    /// name they go by, or, on a profile you follow, to `owners`, whoever
-    /// shares it, as a suggestion for everyone. They go the next time
-    /// patchwork, `patchwork sync` or background sync runs, and reach each
-    /// computer when it's online.
-    #[arg(long, value_name = "WHO", requires = "send")]
+    /// Send --send's settings over sync, rather than printing a code.
+    ///
+    /// To `everyone` on the profile; to one person who can change it, by
+    /// the name they go by; or, on a profile you follow, to `owners`,
+    /// whoever shares it, as a suggestion for everyone. They go the next
+    /// time patchwork, `patchwork sync` or background sync runs, and reach
+    /// each computer when it's online.
+    #[arg(
+        long,
+        value_name = "WHO",
+        requires = "send",
+        help_heading = "Sending settings"
+    )]
     send_to: Option<String>,
-    /// How --send's code is written: `plain` (letters and digits, the
-    /// default), `emoji` (40% shorter) or `compact` (CJK characters, 57%
-    /// shorter). Some apps count an emoji as two characters.
+    /// How --send's code is written: `plain`, `emoji` or `compact`.
+    ///
+    /// `plain` is letters and digits, the default; `emoji` is 40% shorter;
+    /// `compact` (CJK characters) is 57% shorter. Some apps count an emoji
+    /// as two characters.
     #[arg(
         long,
         value_name = "STYLE",
         requires = "send",
-        conflicts_with = "send_to"
+        conflicts_with = "send_to",
+        hide_possible_values = true,
+        help_heading = "Sending settings"
     )]
     style: Option<CodeStyle>,
-    /// List the settings people sent you over sync that you haven't taken
-    /// or dismissed yet.
-    #[arg(long, conflicts_with_all = ["file", "of", "sets", "reset", "sync", "stop_syncing", "make_default", "share_in_game", "send", "take"])]
-    inbox: bool,
-    /// Take settings sent over sync, by the id --inbox lists, as your own,
-    /// like --take.
-    #[arg(long, value_name = "ID", conflicts_with_all = ["file", "of", "sets", "reset", "sync", "stop_syncing", "make_default", "share_in_game", "send", "take", "inbox"])]
-    take_sent: Option<uuid::Uuid>,
-    /// With --take-sent, for a suggestion from someone who follows the
-    /// profile: keep the settings in sync for everyone instead.
-    #[arg(long, requires = "take_sent")]
-    for_everyone: bool,
-    /// Put away settings sent over sync, by the id --inbox lists, without
-    /// taking them.
-    #[arg(long, value_name = "ID", conflicts_with_all = ["file", "of", "sets", "reset", "sync", "stop_syncing", "make_default", "share_in_game", "send", "take", "inbox", "take_sent"])]
-    dismiss_sent: Option<uuid::Uuid>,
-    /// Take the settings in a code someone sent (from --send, or Copy as
-    /// code in the window) as your own: on a synced profile, only on your
-    /// computers. Settings that are synced, or that the profile's mods
-    /// don't have, are left out.
+    /// Take the settings in a code someone sent, as your own.
+    ///
+    /// From --send, or Copy as code in the app. On a synced profile, they're
+    /// only taken on your computers. Settings that are synced, or that the
+    /// profile's mods don't have, are left out.
     #[arg(
         long,
         value_name = "CODE",
-        conflicts_with_all = ["file", "of", "sets", "reset", "sync", "stop_syncing", "make_default", "share_in_game", "send"]
+        conflicts_with_all = ["file", "of", "sets", "reset", "sync", "stop_syncing", "make_default", "share_in_game", "send"],
+        help_heading = "Sending settings"
     )]
     take: Option<String>,
+    /// List settings people sent you over sync, that you haven't taken or
+    /// put away.
+    #[arg(
+        long,
+        conflicts_with_all = ["file", "of", "sets", "reset", "sync", "stop_syncing", "make_default", "share_in_game", "send", "take"],
+        help_heading = "Sending settings"
+    )]
+    inbox: bool,
+    /// Take settings sent over sync as your own, by the id --inbox lists.
+    #[arg(
+        long,
+        value_name = "ID",
+        conflicts_with_all = ["file", "of", "sets", "reset", "sync", "stop_syncing", "make_default", "share_in_game", "send", "take", "inbox"],
+        help_heading = "Sending settings"
+    )]
+    take_sent: Option<uuid::Uuid>,
+    /// With --take-sent, keep a follower's suggestion in sync for everyone.
+    #[arg(long, requires = "take_sent", help_heading = "Sending settings")]
+    for_everyone: bool,
+    /// Put away settings sent over sync without taking them, by the id
+    /// --inbox lists.
+    #[arg(
+        long,
+        value_name = "ID",
+        conflicts_with_all = ["file", "of", "sets", "reset", "sync", "stop_syncing", "make_default", "share_in_game", "send", "take", "inbox", "take_sent"],
+        help_heading = "Sending settings"
+    )]
+    dismiss_sent: Option<uuid::Uuid>,
     /// With --take or --take-sent, only show what would be taken.
-    #[arg(long)]
+    #[arg(long, help_heading = "Sending settings")]
     dry_run: bool,
 }
 
@@ -989,8 +1055,9 @@ fn find_spot(form: &Form, what: &str, sync: bool) -> Result<Spot> {
 
 #[derive(clap::Args)]
 pub(crate) struct Env {
-    /// Which axis; all of them if left out.
+    /// Which axis, like `version` or `loader`; all of them if left out.
     axis: Option<String>,
+    /// What to pick for it; without it, what's picked is shown.
     value: Option<String>,
     /// Go back to the game's default.
     #[arg(long, requires = "axis", conflicts_with = "value")]

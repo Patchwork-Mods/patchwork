@@ -72,6 +72,7 @@ pub(crate) fn print_conflicts(conflicts: &Conflicts, only: Option<&str>) {
 
 #[derive(clap::Args)]
 pub(crate) struct Supports {
+    /// The mod, by name.
     name: String,
     /// Version ranges, any of which will do: `1.5.97`, `1.6.*`,
     /// `">=1.6.640 <1.7"`.
@@ -119,6 +120,7 @@ pub(crate) fn supports(pw: &Patchwork, explicit: &Option<String>, args: Supports
 
 #[derive(clap::Args)]
 pub(crate) struct Kind {
+    /// The mod, by name.
     name: String,
     /// One of the game's kinds of mod, like `resourcepack`; without it,
     /// the ones the game has are listed.
@@ -277,7 +279,9 @@ pub(crate) fn soft_deps(
 
 #[derive(clap::Args)]
 pub(crate) struct Ignore {
+    /// The mod that lists it, by name.
     name: String,
+    /// The soft dependency, by name or `source:id`, as `soft-deps` lists it.
     dependency: String,
     /// Point it out again.
     #[arg(long)]
@@ -317,9 +321,9 @@ pub(crate) fn ignore(pw: &Patchwork, explicit: &Option<String>, args: Ignore) ->
 
 #[derive(clap::Args)]
 pub(crate) struct Accept {
-    /// The mod with the requirement.
+    /// The mod with the requirement, by name or `source:id`.
     name: String,
-    /// The dependency it's about.
+    /// The dependency it's about, by name or `source:id`.
     dependency: String,
     /// Point it out again.
     #[arg(long)]
@@ -412,7 +416,9 @@ pub(crate) fn without(pw: &Patchwork, explicit: &Option<String>, args: Without) 
 
 #[derive(clap::Args)]
 pub(crate) struct Replace {
+    /// The mod to stand in, by name.
     name: String,
+    /// The dependencies, by name as `deps` lists them, or as `source:id`.
     dependencies: Vec<String>,
     /// Stop it standing in for the dependencies given, or for all of
     /// them if none are.

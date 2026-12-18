@@ -12,23 +12,40 @@ use patchwork_core::launch::{self};
 use patchwork_core::locate::Locator;
 
 use crate::common::{field_changes, game_install, print_fields, print_setting};
+use crate::help;
 
 #[derive(Subcommand)]
 pub(crate) enum GameCommand {
-    /// List known games.
+    /// List the games patchwork knows, and where each is installed.
     List,
     /// Show a game's definition.
-    Show { id: String },
-    /// Tell patchwork where a game is installed.
-    SetPath { id: String, path: PathBuf },
-    /// Install what a game needs in its folder before its mods work, like
-    /// Celeste's Everest, or update it to the newest version (or another
-    /// with `--version`). Without `--install`, says whether it's installed.
+    Show {
+        /// The game's id, from `patchwork game list`.
+        id: String,
+    },
+    /// Say where a game is installed.
+    SetPath {
+        /// The game's id, from `patchwork game list`.
+        id: String,
+        /// The game's folder.
+        path: PathBuf,
+    },
+    /// Install what a game needs before its mods work, like Celeste's Everest.
+    ///
+    /// Without `--install`, says whether it's installed. With it, installs
+    /// it, or updates it to the newest version (or another, with
+    /// `--version`).
+    ///
     /// This changes the game's own files, which undeploying doesn't take
     /// back out. A profile can pick the version it uses with `env` (for
     /// Celeste, `patchwork env everest 1.6722.0`), and deploying it asks for
     /// that version to be installed.
+    #[command(after_help = help::examples(&[
+        ("See whether Everest is installed, then install it", "patchwork game setup celeste"),
+        ("", "patchwork game setup celeste --install"),
+    ]))]
     Setup {
+        /// The game's id, from `patchwork game list`.
         id: String,
         /// Install it (or update it), rather than only saying whether it's
         /// installed.
@@ -44,45 +61,87 @@ pub(crate) enum GameCommand {
         #[arg(long, requires = "install")]
         version: Option<String>,
     },
-    /// Look for where games are installed: in every Steam library, and by
-    /// GOG Galaxy, the Epic Games Launcher, Heroic and Legendary. Give a
-    /// game to look for only that one.
+    /// Find installed games.
+    ///
+    /// Looks in every Steam library, and in GOG Galaxy, the Epic Games
+    /// Launcher, Heroic and Legendary. Only lists what it finds, unless
+    /// given `--set`.
+    #[command(after_help = help::examples(&[
+        ("Set up every game that's found", "patchwork game detect --set"),
+        ("Look for one game", "patchwork game detect skyrim-se"),
+    ]))]
     Detect {
+        /// The game to look for, by id; every game if left out.
         id: Option<String>,
         /// Use what's found, if it's in one place. Without a game, this sets
         /// up every game that's found and isn't set up yet.
         #[arg(long)]
         set: bool,
     },
-    /// List a game's settings: how mods are linked into it, its deployer's
-    /// settings, how it's started, and where its other folders are.
-    Settings { id: String },
-    /// List what can run a game, and what each one's settings are.
-    Runners { id: String },
-    /// Change one of a game's settings (see `game settings`). `prefix` is
-    /// the Wine prefix a Windows game runs in, `root.<id>` moves one of its
-    /// other folders, `launch` is the way to start it by default (see
-    /// `launch --list`), `exe` is the program its usual way of starting
-    /// runs (a path from here, or in the game's folder), `runner` is what
-    /// to run it with, `dll_overrides` are Wine DLL overrides of your own,
-    /// written as `WINEDLLOVERRIDES` takes them (`dxgi=n,b;mscoree=`), and
-    /// `runner.<runner>.<setting>` changes a runner's setting (see `game
-    /// runners`).
-    Set {
+    /// List a game's settings.
+    ///
+    /// How mods are linked into it, its deployer's settings, how it's
+    /// started, and where its other folders are. `patchwork game set`
+    /// changes them.
+    Settings {
+        /// The game's id, from `patchwork game list`.
         id: String,
+    },
+    /// List what can run a game, and each one's settings.
+    Runners {
+        /// The game's id, from `patchwork game list`.
+        id: String,
+    },
+    /// Change one of a game's settings.
+    ///
+    /// `patchwork game settings` lists them, and `patchwork game unset` goes
+    /// back to the game's own.
+    #[command(after_help = format!("{}\n\n{}", help::list("Settings", &[
+        ("prefix", "The Wine prefix a Windows game runs in"),
+        ("root.<id>", "Where one of the game's other folders is"),
+        ("launch", "The way to start it by default (see `patchwork launch --list`)"),
+        ("exe", "The program it starts, in the game's folder or from here"),
+        ("runner", "What to run it with (see `patchwork game runners`)"),
+        ("dll_overrides", "Wine DLL overrides of your own, as `WINEDLLOVERRIDES` takes them"),
+        ("runner.<runner>.<setting>", "One of a runner's settings (see `patchwork game runners`)"),
+        ("...", "And the deployer's, as `patchwork game settings` lists them"),
+    ]), help::examples(&[
+        ("Run a game in a Wine prefix of your own", "patchwork game set skyrim-se prefix ~/Games/prefixes/skyrim"),
+        ("Override DLLs for a game run in Wine", "patchwork game set skyrim-se dll_overrides \"dxgi=n,b;mscoree=\""),
+    ])))]
+    Set {
+        /// The game's id, from `patchwork game list`.
+        id: String,
+        /// The setting.
         key: String,
+        /// What to set it to.
         value: String,
     },
     /// Go back to what the game's definition says for a setting.
-    Unset { id: String, key: String },
-    /// Make a new Wine prefix for a Windows game and run it there from now
-    /// on. It goes in patchwork's data folder unless you give a folder; a
-    /// prefix that's there already is used as it is.
-    MakePrefix { id: String, path: Option<PathBuf> },
-    /// Change how a game is shown: its name, picture or color. Changes go
-    /// in your own file for it, `<config>/games/<id>.toml`. With no
-    /// changes, lists what can be changed.
+    Unset {
+        /// The game's id, from `patchwork game list`.
+        id: String,
+        /// The setting, as `patchwork game settings` lists it.
+        key: String,
+    },
+    /// Make a new Wine prefix for a Windows game, and run it there from now on.
+    ///
+    /// A prefix that's there already is used as it is.
+    MakePrefix {
+        /// The game's id, from `patchwork game list`.
+        id: String,
+        /// Where to make it; in patchwork's data folder if left out.
+        path: Option<PathBuf>,
+    },
+    /// Change how a game is shown: its name, picture or color.
+    ///
+    /// Changes go in your own file for it, `<config>/games/<id>.toml`.
+    /// With no changes, lists what can be changed.
+    #[command(after_help = help::examples(&[
+        ("Give a game a shorter name", "patchwork game edit skyrim-se --set name=Skyrim"),
+    ]))]
     Edit {
+        /// The game's id, from `patchwork game list`.
         id: String,
         /// Change a field, as FIELD=VALUE.
         #[arg(long, value_name = "FIELD=VALUE")]

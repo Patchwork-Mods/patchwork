@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::Result;
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use patchwork_core::Patchwork;
 use patchwork_core::event::{Event, Reporter};
 use patchwork_core::paths::Paths;
@@ -16,6 +16,7 @@ mod deploy;
 mod deps;
 mod folder;
 mod game;
+mod help;
 mod launch;
 mod mods;
 mod options;
@@ -36,10 +37,31 @@ use crate::selfupdate::self_update;
 use crate::sync::SyncCommand;
 
 #[derive(Parser)]
-#[command(name = "patchwork", version, about = "A universal mod manager")]
-struct Cli {
-    /// Profile to act on, as <game>/<name>. Defaults to the current profile.
-    #[arg(short, long, global = true)]
+#[command(
+    name = "patchwork",
+    version,
+    about = "A mod manager for many games, with profiles you can share and sync",
+    styles = help::STYLES,
+    after_long_help = help::examples(&[
+        ("Find where your games are installed", "patchwork game detect --set"),
+        ("Make a profile for a game, and switch to it", "patchwork profile new lethal-company/main"),
+        ("Find a mod, and add it", "patchwork search more company"),
+        ("", "patchwork add thunderstore:notnotnotswipez-MoreCompany"),
+        ("Put the profile's mods in the game, and start it", "patchwork deploy"),
+        ("", "patchwork launch"),
+        ("More about any command", "patchwork help add"),
+    ]),
+)]
+pub(crate) struct Cli {
+    /// The profile to act on, as <game>/<name>, rather than the current one
+    /// (see `profile use`).
+    #[arg(
+        short,
+        long,
+        global = true,
+        value_name = "GAME/NAME",
+        help_heading = "Global options"
+    )]
     profile: Option<String>,
 
     #[command(subcommand)]
@@ -48,114 +70,256 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Manage games.
-    #[command(subcommand)]
+    /// Find games, say where they're installed, and change their settings.
+    #[command(subcommand, after_help = help::examples(&[
+        ("Find installed games, and set up the ones found", "patchwork game detect --set"),
+        ("Say where a game is yourself", "patchwork game set-path skyrim-se ~/Games/Skyrim"),
+        ("See a game's settings", "patchwork game settings skyrim-se"),
+    ]))]
     Game(GameCommand),
-    /// Manage profiles.
-    #[command(subcommand)]
+    /// Make, switch between, copy, import and export profiles.
+    ///
+    /// A profile is a list of mods for one game, named `<game>/<name>`. The
+    /// one you're using (see `profile use`) is what other commands act on,
+    /// unless they're given `--profile`.
+    #[command(subcommand, after_help = help::examples(&[
+        ("Make a profile, and switch to it", "patchwork profile new lethal-company/main"),
+        ("A Minecraft profile for a version and loader", "patchwork profile new minecraft/survival --env version=1.21.1 --env loader=fabric"),
+        ("Switch to another profile", "patchwork profile use \"lethal-company/with friends\""),
+        ("Import an r2modman profile", "patchwork profile import ~/Downloads/friends.r2z"),
+    ]))]
     Profile(ProfileCommand),
-    /// Settings for sources, such as API keys.
-    #[command(subcommand)]
+    /// Settings for mod sources, such as API keys.
+    ///
+    /// Some sources need an API key before they can be searched or
+    /// downloaded from, like Nexus Mods and CurseForge.
+    #[command(subcommand, after_help = help::examples(&[
+        ("See every source's settings", "patchwork config list"),
+        ("Set Nexus Mods' API key (you're asked for it)", "patchwork config set nexus.api_key"),
+        ("Check that it works", "patchwork config check nexus"),
+    ]))]
     Config(ConfigCommand),
-    /// Sign in, for games patchwork starts itself (Minecraft), or list
-    /// your accounts.
+    /// Sign in to the accounts games need, like Minecraft's.
+    ///
+    /// For games patchwork starts itself. With no command, lists your
+    /// accounts.
+    #[command(after_help = help::examples(&[
+        ("Sign in with a Microsoft account", "patchwork account add microsoft"),
+        ("Play offline under a name", "patchwork account add minecraft.offline --name Steve"),
+    ]))]
     Account {
         #[command(subcommand)]
         command: Option<AccountCommand>,
     },
-    /// Add a mod to the profile, as `source:id`, a link to its page (or a
-    /// download) or a path to a local mod. If the mod has several files
-    /// to pick from, like a GitHub release's, asks which.
+    /// Add a mod to the profile.
+    ///
+    /// Give the mod as `source:id` (`patchwork search` shows each mod's), a
+    /// link to its page or to a download, or a local file. If it has
+    /// several files to pick from, like a GitHub release, you're asked
+    /// which.
+    #[command(after_help = help::examples(&[
+        ("By its id, as `patchwork search` shows it", "patchwork add thunderstore:notnotnotswipez-MoreCompany"),
+        ("From a link to its page", "patchwork add https://modrinth.com/mod/sodium"),
+        ("From a GitHub repo (asks which of its release's files)", "patchwork add https://github.com/owner/repo"),
+        ("From a file you downloaded", "patchwork add ~/Downloads/SomeMod.zip"),
+    ]))]
     Add(mods::Add),
-    /// Search a source for mods for the profile's game. With no text, lists
-    /// its most popular (or, with --sort, newest, ...) mods.
+    /// Search for mods for the profile's game.
+    ///
+    /// With no text, lists the most popular mods (or the newest, and so on,
+    /// with `--sort`). Each result shows the `source:id` to give `patchwork
+    /// add`.
+    #[command(after_help = help::examples(&[
+        ("Search by name", "patchwork search more company"),
+        ("The newest mods on one source", "patchwork search --source thunderstore --sort newest"),
+        ("Only one kind of mod", "patchwork search --kind shader"),
+        ("List a source's categories and sorts", "patchwork search --source modrinth --list-categories"),
+    ]))]
     Search(mods::Search),
-    /// Remove a mod from the profile. A dependency (see `patchwork deps`)
-    /// is removed by the mods that need it going without it.
-    Remove { name: String },
-    /// Enable a mod, or a dependency that was turned off.
-    Enable { name: String },
-    /// Disable a mod without removing it. A dependency (see `patchwork
-    /// deps`) can be turned off too: it stays locked, but isn't deployed.
-    Disable { name: String },
-    /// Freeze a mod at a version, so updates leave it alone. A dependency
-    /// (see `patchwork deps`) can be pinned too: every mod that needs it
-    /// gets that version.
-    Pin { name: String, version: String },
-    /// Let a pinned mod or dependency follow the newest version again.
-    Unpin { name: String },
-    /// Get a desktop notification when a mod has a new version (from the
-    /// daemon's update check), or with no name list the mods you follow.
-    Follow { name: Option<String> },
+    /// Remove a mod from the profile.
+    ///
+    /// Removing a dependency (see `patchwork deps`) means every mod that
+    /// needs it goes without it.
+    Remove {
+        /// The mod or dependency, by name.
+        name: String,
+    },
+    /// Turn a mod on, or a dependency that was turned off.
+    Enable {
+        /// The mod or dependency, by name.
+        name: String,
+    },
+    /// Turn a mod off without removing it.
+    ///
+    /// A dependency (see `patchwork deps`) can be turned off too: it stays
+    /// locked, but isn't deployed.
+    Disable {
+        /// The mod or dependency, by name.
+        name: String,
+    },
+    /// Keep a mod at one version, so updates leave it alone.
+    ///
+    /// `patchwork versions` lists the versions there are. A dependency (see
+    /// `patchwork deps`) can be pinned too: every mod that needs it gets
+    /// that version.
+    Pin {
+        /// The mod or dependency, by name.
+        name: String,
+        /// The version, as `patchwork versions` lists it.
+        version: String,
+    },
+    /// Let a pinned mod or dependency update again.
+    Unpin {
+        /// The mod or dependency, by name.
+        name: String,
+    },
+    /// Get a notification when a mod has a new version.
+    ///
+    /// With no mod, lists the ones you follow. Notifications come from the
+    /// daemon's update check (see `patchwork daemon`).
+    Follow {
+        /// The mod, by name.
+        name: Option<String>,
+    },
     /// Stop getting notifications for a mod's new versions.
-    Unfollow { name: String },
-    /// List the versions a mod can be pinned to, newest first, marking the
-    /// one it gets when it isn't pinned and each beta or alpha.
-    Versions { name: String },
-    /// Show or set the least stable versions mods move to on their own:
-    /// `release` (the default), `beta` or `alpha`. Sets the profile's, or
-    /// with `--mod` one mod's, e.g. `channel beta --mod Sodium`.
+    Unfollow {
+        /// The mod, by name.
+        name: String,
+    },
+    /// List the versions a mod can be pinned to.
+    ///
+    /// Newest first, marking the one it gets when it isn't pinned, and each
+    /// beta or alpha.
+    Versions {
+        /// The mod or dependency, by name.
+        name: String,
+    },
+    /// Show or set whether mods update to betas or alphas.
+    ///
+    /// A channel is the least stable kind of version mods move to on their
+    /// own: `release` (the default), `beta` or `alpha`. This sets the
+    /// profile's, or with `--mod`, one mod's.
+    #[command(after_help = help::examples(&[
+        ("Let the profile's mods update to betas", "patchwork channel beta"),
+        ("Let one mod update to alphas", "patchwork channel alpha --mod Sodium"),
+        ("Have it follow the profile's channel again", "patchwork channel --mod Sodium --reset"),
+    ]))]
     Channel(mods::ChannelArgs),
-    /// Show which versions of the game a mod works with, or say so in place
-    /// of what its source says, e.g. `supports EngineFixes 1.5.97 ">=1.6.640"`.
+    /// Show or set which versions of the game a mod works with.
+    ///
+    /// Setting them replaces what the mod's source says.
+    #[command(after_help = help::examples(&[
+        ("Say a mod works with 1.5.97, or 1.6.640 and newer", "patchwork supports EngineFixes 1.5.97 \">=1.6.640\""),
+        ("Go back to what its source says", "patchwork supports EngineFixes --reset"),
+    ]))]
     Supports(deps::Supports),
-    /// Show what kind of mod one is (which says where its files go), or say
-    /// so in place of what its source says, e.g. `kind Faithful
-    /// resourcepack`.
+    /// Show or set what kind of mod one is, which decides where it goes.
+    ///
+    /// Setting it replaces what the mod's source says.
+    #[command(after_help = help::examples(&[
+        ("See the kinds the game has", "patchwork kind Faithful"),
+        ("Treat a mod as a resource pack", "patchwork kind Faithful resourcepack"),
+    ]))]
     Kind(deps::Kind),
-    /// Show what the profile picks about the game it runs (its mod loader,
-    /// say), or pick it, e.g. `env loader fabric`. Picking relocks every
-    /// mod to suit.
+    /// Show or pick what the profile runs on, like its game version or loader.
+    ///
+    /// Each game has its own axes: Minecraft's are `version` and `loader`,
+    /// for example. Picking a value relocks every mod to suit it, so try
+    /// `--dry-run` first to see what would change.
+    #[command(after_help = help::examples(&[
+        ("Show what the profile runs on", "patchwork env"),
+        ("See the loaders, and how many of the profile's mods are ready for each", "patchwork env loader --list"),
+        ("See what switching would do, then switch", "patchwork env version 1.21.4 --dry-run"),
+        ("", "patchwork env version 1.21.4"),
+        ("Switch, using Embeddium in place of Sodium", "patchwork env loader neoforge --replace Sodium=modrinth:embeddium"),
+    ]))]
     Env(options::Env),
-    /// Show whether the profile is deployed to an instance (a folder of its
-    /// own) or to the game's folder, or pick, e.g. `instance on`. Only for
-    /// games that have instances, and only for this machine.
+    /// Show or pick whether the profile is deployed to a folder of its own.
+    ///
+    /// A profile deployed to an instance gets a folder of its own, rather
+    /// than going in the game's folder. Only for games that have instances
+    /// (Minecraft, say), and only on this computer.
     Instance {
         /// `on` or `off`.
-        #[arg(value_parser = clap::builder::BoolishValueParser::new())]
+        #[arg(
+            value_name = "on|off",
+            value_parser = clap::builder::BoolishValueParser::new(),
+            hide_possible_values = true
+        )]
         value: Option<bool>,
         /// Go back to the game's default.
         #[arg(long, conflicts_with = "value")]
         reset: bool,
     },
-    /// Show the profile's starting files (what a modpack brings besides its
-    /// mods, like its settings), which are copied into a new instance where
-    /// it hasn't a file already, or `copy` them in again where they're
-    /// missing, or `forget` them (what's in the instance stays).
+    /// Show, copy in again or forget the profile's starting files.
+    ///
+    /// Starting files are what a modpack brings besides its mods, like its
+    /// settings. They're copied into a new instance wherever it doesn't
+    /// have the file already.
     StartingFiles {
+        /// What to do with them; without it, they're listed.
         #[arg(value_enum)]
         action: Option<options::StartingFilesAction>,
     },
-    /// Show the profile's own settings for what starts it in its instance
-    /// (Java's memory, say), or change one, e.g. `runner memory 6G`. Only
-    /// for this machine; what isn't set here is the game's (see `game
-    /// runners`).
+    /// Show or change what starts the profile, like Java's memory.
+    ///
+    /// These are the profile's own settings for what starts it in its
+    /// instance, on this computer only. What isn't set here is the game's
+    /// (see `patchwork game runners`).
+    #[command(after_help = help::examples(&[
+        ("Give Minecraft 6 GB", "patchwork runner memory 6G"),
+        ("Go back to the game's setting", "patchwork runner memory --reset"),
+    ]))]
     Runner {
+        /// The setting; without it, they're all listed.
         key: Option<String>,
+        /// What to set it to; without it, it's shown.
         value: Option<String>,
         /// Go back to the game's setting.
         #[arg(long, requires = "key", conflicts_with = "value")]
         reset: bool,
     },
-    /// Show the choices to make about a mod, like the options in its FOMOD
-    /// installer, and which are picked, or pick them. Until some are picked,
-    /// mods get the defaults, like the options an installer recommends.
-    #[command(alias = "installer")]
+    /// Show or pick a mod's options, like its FOMOD installer's.
+    ///
+    /// Until some are picked, a mod gets the defaults, like the options its
+    /// installer recommends.
+    #[command(alias = "installer", after_help = help::examples(&[
+        ("See the choices, and what's picked", "patchwork options \"Some Mod\""),
+        ("Pick an option in a group", "patchwork options \"Some Mod\" --pick \"Textures=2K\""),
+        ("Go back to the defaults", "patchwork options \"Some Mod\" --reset"),
+    ]))]
     Options(options::Options),
-    /// Show or change settings in config files, like the ones BepInEx
-    /// makes for each mod. Without a file, lists the config files there
-    /// are. The profile keeps only the settings you change, and deploying
-    /// applies them; settings changed in game are kept too.
+    /// Show or change settings in mods' config files.
+    ///
+    /// Config files are the ones mods and their loaders make, like the one
+    /// BepInEx makes for each mod. Without a file, lists the config files
+    /// there are.
+    ///
+    /// The profile keeps only the settings you change, and deploying
+    /// applies them. Settings changed in game are kept too. On a synced
+    /// profile, settings can be kept in sync for everyone, and sent to
+    /// people as a code or over sync.
+    #[command(after_help = help::examples(&[
+        ("List the config files, or just one mod's", "patchwork settings"),
+        ("", "patchwork settings --mod MoreCompany"),
+        ("Show a file's settings, then change one", "patchwork settings MoreCompany.cfg"),
+        ("", "patchwork settings MoreCompany.cfg --set General/MaxPlayers=16"),
+        ("Send a file's settings to someone as a code", "patchwork settings MoreCompany.cfg --send"),
+        ("Take settings someone sent you", "patchwork settings --take <code>"),
+    ]))]
     Settings(options::Settings),
     /// Show a mod's changelog, newest first.
     Changelog {
+        /// The mod, by name.
         name: String,
         /// Only show what's changed since the version it's locked at.
         #[arg(long)]
         new: bool,
     },
-    /// List the mods in the profile, in the order they've been put in.
-    /// That's the load order, apart from mods given a priority.
+    /// List the profile's mods, in load order.
+    ///
+    /// Mods are listed in the order they're in, which is the load order
+    /// apart from mods given a priority (`--load-order` applies those too).
     List {
         /// Only list mods matching this, best match first. Mods are found by
         /// name, and by author and description once their details have been
@@ -166,38 +330,71 @@ enum Command {
         #[arg(long, conflicts_with = "query")]
         load_order: bool,
     },
-    /// Group the profile's mods in folders, to show them together and turn
-    /// them on or off at once.
-    #[command(subcommand)]
+    /// Group mods into folders, to turn them on or off together.
+    ///
+    /// A folder can be shared between a game's profiles (`folder use`). In
+    /// a synced profile, mods can be kept to yourself (`folder personal`),
+    /// and a folder can be made optional, so each person turns it on for
+    /// themselves (`folder optional`).
+    #[command(subcommand, after_help = help::examples(&[
+        ("Make a folder with two mods in it", "patchwork folder add \"Quality of life\" ShipLoot LateCompany"),
+        ("Turn every mod in it off", "patchwork folder off \"Quality of life\""),
+        ("Use another profile's folder in this one too", "patchwork folder others"),
+        ("", "patchwork folder use \"Quality of life\""),
+    ]))]
     Folder(folder::FolderCommand),
-    /// Shared sets: lists of mods several profiles of a game include, each
-    /// shown in them as a linked folder.
+    /// Manage the sets behind folders that several profiles share.
+    ///
+    /// `patchwork folder use` makes a set when it adds another profile's
+    /// folder to this one. Each profile that includes the set shows it as a
+    /// linked folder, and it goes once only one profile has it.
     #[command(subcommand)]
     Set(set::SetCommand),
-    /// Move a mod in the profile's order, which is the load order among
-    /// mods with the same priority. Later mods win when two provide the
-    /// same file; a mod's dependencies always load before it regardless.
-    /// A mod in a folder stays with the rest of it; `folder put` takes it
-    /// out.
+    /// Move a mod in the load order.
+    ///
+    /// When two mods provide the same file, the later one wins. This order
+    /// counts among mods with the same priority (see `patchwork priority`),
+    /// and a mod's dependencies always load before it. A mod in a folder
+    /// stays with the rest of the folder; `folder put` takes it out.
+    #[command(after_help = help::examples(&[
+        ("Move a mod to the bottom, so it wins over the rest", "patchwork move \"Better Textures\" --bottom"),
+        ("Put one mod after another", "patchwork move ModB --after ModA"),
+        ("Move it to third place, as `patchwork list` counts", "patchwork move ModB --to 3"),
+    ]))]
     Move {
+        /// The mod, by name.
         name: String,
         #[command(flatten)]
         to: MoveTo,
     },
-    /// Show or set a mod's priority, 0 unless set. Mods with a higher
-    /// priority load later, so they win when two provide the same file,
-    /// wherever they are in the list; mods with the same priority go by
-    /// their place in it. Setting it doesn't move the mod in the list.
+    /// Show or set a mod's priority, which wins over its place in the list.
+    ///
+    /// Priorities start at 0. Mods with a higher priority load later, so
+    /// they win when two provide the same file, wherever they are in the
+    /// list; mods with the same priority go by their place in it. Setting a
+    /// priority doesn't move the mod in the list.
+    #[command(after_help = help::examples(&[
+        ("Have a mod win over every mod below priority 10", "patchwork priority \"Better Textures\" 10"),
+    ]))]
     Priority {
+        /// The mod, by name.
         name: String,
         /// The new priority; can be negative.
         #[arg(allow_negative_numbers = true)]
         priority: Option<i32>,
     },
-    /// Show or change how a mod is shown: its name, picture, description,
-    /// author, page, tags and notes, in place of what its source says.
-    /// With no options, lists each with its source's value and any change.
+    /// Show or change a mod's name, picture, description and other details.
+    ///
+    /// Changes replace what the mod's source says: its name, picture,
+    /// description, author, page, tags and notes. With no options, lists
+    /// each, with its source's value and any change.
+    #[command(after_help = help::examples(&[
+        ("Rename a mod in this profile", "patchwork edit SomeMod --set name=\"Better Name\""),
+        ("Give it tags", "patchwork edit SomeMod --set tags=ui,library"),
+        ("Go back to its source's name", "patchwork edit SomeMod --reset name"),
+    ]))]
     Edit {
+        /// The mod, by name.
         name: String,
         /// Change a field, like `--set name="Better Name"`. Tags are
         /// separated by commas.
@@ -207,18 +404,25 @@ enum Command {
         #[arg(long, value_name = "FIELD")]
         reset: Vec<String>,
     },
-    /// List the dependencies the profile's mods brought in, and which mods
-    /// need each. Only locked mods count.
+    /// List the dependencies the profile's mods brought in.
+    ///
+    /// Shows which mods need each one. Only locked mods count (see
+    /// `patchwork lock`).
     #[command(alias = "dependencies")]
     Deps {
         /// List the profile's own mods too, with what needs them.
         #[arg(long)]
         all: bool,
     },
-    /// List what a mod lists that patchwork didn't install with it, because
-    /// its source says it's optional or doesn't say whether it's needed
-    /// (Nexus Mods' requirements, say), and whether the profile has each.
-    #[command(name = "soft-deps")]
+    /// List dependencies that weren't installed, being optional or unclear.
+    ///
+    /// These are what a mod lists that patchwork didn't install with it:
+    /// its source says they're optional, or doesn't say whether they're
+    /// needed (Nexus Mods' requirements, say). Shows whether the profile
+    /// has each. Add the ones you want, and `patchwork ignore` the rest.
+    #[command(name = "soft-deps", after_help = help::examples(&[
+        ("What mods list that the profile doesn't have", "patchwork soft-deps --missing"),
+    ]))]
     SoftDeps {
         /// The mod; without one, every mod that lists any.
         name: Option<String>,
@@ -226,35 +430,56 @@ enum Command {
         #[arg(long)]
         missing: bool,
     },
-    /// Stop pointing out one of a mod's soft dependencies (see `patchwork
-    /// soft-deps`), given by name or `source:id`, because you've got it
-    /// some other way or don't want it.
+    /// Stop pointing out one of a mod's soft dependencies.
+    ///
+    /// For one you've got some other way, or don't want (see `patchwork
+    /// soft-deps`).
+    #[command(after_help = help::examples(&[
+        ("Stop pointing out SKSE for SkyUI", "patchwork ignore SkyUI \"Skyrim Script Extender (SKSE64)\""),
+        ("Point it out again", "patchwork ignore SkyUI nexus:30379 --undo"),
+    ]))]
     Ignore(deps::Ignore),
-    /// Stop warning that a mod needs a version of a dependency that isn't
-    /// the one locked, because it works with that one anyway (a mod's page
-    /// can pin a dependency to whatever was out when it was uploaded). Both
-    /// are given by name or `source:id`. Only the requirement as it is now
-    /// is accepted: if the mod comes to need something else, that's
-    /// pointed out again.
+    /// Stop warning that a dependency's version isn't the one a mod asks for.
+    ///
+    /// For when the mod works with the locked version anyway: a mod's page
+    /// can pin a dependency to whatever was out when it was uploaded.
+    ///
+    /// Only the requirement as it is now is accepted: if the mod comes to
+    /// need something else, you're told again.
     Accept(deps::Accept),
-    /// List mods in the game's mod folders that patchwork didn't put there
-    /// (copied in by hand, or left by another mod manager), which the game
-    /// loads along with the profile's. Deploying stops while there are
-    /// any, until they're set aside or kept.
+    /// List mods in the game's folders that patchwork didn't put there.
+    ///
+    /// These were copied in by hand, or left by another mod manager, and
+    /// the game loads them along with the profile's mods. Deploying stops
+    /// while there are any, until they're set aside (`--set-aside`) or kept
+    /// (`--keep`).
     Strays(deploy::Strays),
-    /// Lock a mod without one of its dependencies, which its source says
-    /// it needs but it doesn't: a page can list a dependency by mistake,
-    /// like a NeoForge build listing Fabric API. The dependency is left
-    /// out, and shown with the mod's soft dependencies.
+    /// Lock a mod without a dependency it lists by mistake.
+    ///
+    /// For a dependency the mod's source says it needs but it doesn't: a
+    /// NeoForge build listing Fabric API, say. The dependency is left out,
+    /// and shown with the mod's soft dependencies. Lock the profile again
+    /// afterwards.
+    #[command(after_help = help::examples(&[
+        ("Leave Fabric API out of a NeoForge mod", "patchwork without \"Some Mod\" modrinth:fabric-api"),
+        ("", "patchwork lock"),
+    ]))]
     Without(deps::Without),
-    /// Have a mod stand in for a dependency other mods need, like a fork of
-    /// it, so mods that need it get this one and it isn't downloaded. The
-    /// dependency is given by its name in `patchwork deps` or as
-    /// `source:id`. Without any, shows what the mod stands in for.
+    /// Have a mod stand in for a dependency, like a fork of it.
+    ///
+    /// Mods that need the dependency get this mod instead, and the
+    /// dependency isn't downloaded. With no dependency given, shows what
+    /// the mod stands in for.
+    #[command(after_help = help::examples(&[
+        ("Add a fork, and use it in place of the original", "patchwork add thunderstore:SomeoneElse-R2API_Core"),
+        ("", "patchwork replace SomeoneElse-R2API_Core RiskofThunder-R2API_Core"),
+        ("Go back to the original", "patchwork replace SomeoneElse-R2API_Core --undo"),
+    ]))]
     Replace(deps::Replace),
-    /// Put things in the profile's mods in an order of their own, apart from
-    /// the mods' order, for games that have them: Skyrim's plugins (.esp,
-    /// .esm and .esl files), say.
+    /// Order a game's own lists, like Skyrim's plugins.
+    ///
+    /// Some games load things in an order of their own, apart from the
+    /// mods' order: Skyrim's plugins (.esp, .esm and .esl files), say.
     #[command(alias = "plugins")]
     Order {
         /// Which list, for games with more than one: its id, or the last
@@ -264,9 +489,10 @@ enum Command {
         #[command(subcommand)]
         action: OrderCommand,
     },
-    /// Run something an extension offers for the profile's game, like
-    /// sorting Skyrim's plugins with LOOT. Without an id, list what there
-    /// is. Only locked mods count.
+    /// Run something an extension offers, like sorting plugins with LOOT.
+    ///
+    /// Without an id, lists what there is for the profile's game. Only
+    /// locked mods count.
     Action {
         /// Which: its id, or the last part of it (`sort` for `loot.sort`).
         id: Option<String>,
@@ -274,18 +500,36 @@ enum Command {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Show which mods provide the same files, and whose copy of each is
-    /// deployed: the one latest in the load order. Only locked mods count.
+    /// Show which mods provide the same files, and whose copy wins.
+    ///
+    /// The mod latest in the load order wins. Only locked mods count.
     Conflicts {
         /// List this mod's files that clash with other mods', rather than
         /// how many each mod has.
         name: Option<String>,
     },
-    /// Sort the profile's mods. Mods that tie keep their order.
+    /// Sort the profile's mods by name, source, tags and more.
+    ///
+    /// Mods that tie keep their order. Give `--by` more than once to break
+    /// ties with the next key.
+    #[command(after_help = help::examples(&[
+        ("Libraries first, then by name", "patchwork sort --by tags --tag library --by name"),
+        ("See the order it would make, without saving it", "patchwork sort --by updated:desc --dry-run"),
+    ]))]
     Sort(mods::Sort),
-    /// Resolve and fetch every mod in the profile.
+    /// Work out and download the exact file for every mod, or update them.
+    ///
+    /// Locking picks a version and file for each mod and its dependencies,
+    /// saves them in the profile's lockfile, and downloads them. Deploying
+    /// locks first, so this is mostly for updating: `--update` moves every
+    /// mod that isn't pinned to its newest version.
+    #[command(after_help = help::examples(&[
+        ("Update every mod, then put the updates in the game", "patchwork lock --update"),
+        ("", "patchwork deploy"),
+        ("Update one mod", "patchwork lock --update-mod Sodium"),
+    ]))]
     Lock {
-        /// Re-resolve mods that are already locked.
+        /// Move every mod that isn't pinned to its newest version.
         #[arg(long)]
         update: bool,
         /// Use the file this mod is downloaded as now, when it changed since
@@ -299,7 +543,9 @@ enum Command {
         #[arg(long, value_name = "MOD", conflicts_with = "update")]
         update_mod: Vec<String>,
     },
-    /// Deploy the profile's enabled mods to the game.
+    /// Put the profile's enabled mods in the game.
+    ///
+    /// Locks the profile first if it needs it.
     Deploy {
         /// Show what would change without changing anything.
         #[arg(long)]
@@ -315,23 +561,37 @@ enum Command {
         #[arg(long)]
         put_back: bool,
     },
-    /// Keep what tools (DynDOLOD, Nemesis, Synthesis, BodySlide...) wrote
-    /// into the game's folder since the profile was deployed, as a mod, and
-    /// deploy again. Without a name, just lists what would be kept.
+    /// Keep what tools wrote into the game's folder, as a mod.
+    ///
+    /// For tools like DynDOLOD, Nemesis, Synthesis and BodySlide: keeps
+    /// what they wrote into the game's folder since the profile was
+    /// deployed, as a mod, then deploys again. Without a name, only lists
+    /// what would be kept. `patchwork tool` runs a tool and does this too.
     Capture {
         /// The mod to keep the files in. It's added to the end of the
         /// profile, or added to if it was captured into before.
         name: Option<String>,
     },
-    /// Run a tool (DynDOLOD, Nemesis, Synthesis, BodySlide...) for the
-    /// profile, deploying it first if it needs it, and keep what it writes
-    /// into the game's folder as a mod, as `capture` does. A Windows tool
-    /// runs in the game's Wine prefix.
+    /// Run a tool like DynDOLOD or BodySlide, and keep what it writes as a mod.
+    ///
+    /// Deploys the profile first if it needs it. What the tool writes into
+    /// the game's folder is kept as a mod, as `patchwork capture` does. A
+    /// Windows tool runs in the game's Wine prefix.
+    #[command(after_help = help::examples(&[
+        ("Run BodySlide, keeping what it makes in \"BodySlide Output\"", "patchwork tool ~/Tools/BodySlide/BodySlide.exe"),
+    ]))]
     Tool(deploy::Tool),
     /// List the profile's past deploys and what changed in each.
     History,
-    /// Put the profile's mods and their versions back how they were at a
-    /// past deploy, from `patchwork history`. Deploy afterwards to apply it.
+    /// Put the profile's mods back how they were at a past deploy.
+    ///
+    /// Puts back the mods and their versions, from `patchwork history`.
+    /// Deploy afterwards to apply it.
+    #[command(after_help = help::examples(&[
+        ("Undo every change since the last deploy", "patchwork rollback"),
+        ("Go back to deploy 3, as `patchwork history` numbers them", "patchwork rollback 3 --dry-run"),
+        ("", "patchwork rollback 3"),
+    ]))]
     Rollback {
         /// Which deploy. Defaults to the last one, undoing every change
         /// since.
@@ -340,61 +600,95 @@ enum Command {
         #[arg(long)]
         dry_run: bool,
         /// What to do with shared sets the profile included then that have
-        /// changed since: put them back as they were, for every profile
-        /// that includes them; copy them in as they were, as folders of
-        /// the profile's own; or keep them as they are.
+        /// changed since.
         #[arg(long, value_enum)]
         sets: Option<deploy::Sets>,
     },
-    /// Start the profile's game, deploying the profile first if it isn't
-    /// deployed as it is now, and in an instance of its own, setting the
-    /// game up there first if it isn't (see `provision`).
+    /// Start the profile's game.
+    ///
+    /// Deploys the profile first if it isn't deployed as it is now. For a
+    /// profile with an instance of its own, the game is set up there first
+    /// if it isn't (see `patchwork provision`).
     Launch(launch::Launch),
-    /// Set the game itself up in the profile's instance as the profile
-    /// picks with `env` (Minecraft and its mod loader), for games patchwork
-    /// can start itself. Files that are already there aren't downloaded
-    /// again.
+    /// Set the game itself up in the profile's instance.
+    ///
+    /// Installs the game as the profile picks with `env` (Minecraft and its
+    /// mod loader, say), for games patchwork starts itself. Files that are
+    /// already there aren't downloaded again.
     Provision,
-    /// Remove everything patchwork deployed to a game, or to the profile's
-    /// instance if it has one.
+    /// Take everything patchwork deployed back out of the game.
+    ///
+    /// From the game's folder, or the profile's instance if it has one.
+    /// Game files that mods replaced are put back.
     Undeploy {
-        /// Defaults to wherever the profile is deployed to.
+        /// The game to undeploy, by id; defaults to wherever the profile is
+        /// deployed to.
         game: Option<String>,
+        /// Show what would be removed without removing anything.
         #[arg(long)]
         dry_run: bool,
     },
-    /// Stop the game, if it's running where the profile's deployed to (its
-    /// instance, or the game's folder), or in a game's folder. It's closed
-    /// straight away: anything it hasn't saved is lost.
+    /// Stop the game, if it's running.
+    ///
+    /// Stops it where the profile's deployed to (its instance or the game's
+    /// folder), or in a game's folder. It's closed straight away: anything
+    /// it hasn't saved is lost.
     Stop {
-        /// Defaults to wherever the profile is deployed to.
+        /// The game to stop, by id; defaults to wherever the profile is
+        /// deployed to.
         game: Option<String>,
     },
-    /// Use a file you downloaded yourself for a mod that has to be
-    /// downloaded from its page, then lock again.
+    /// Use a file you downloaded yourself for a mod.
+    ///
+    /// For mods that have to be downloaded from their page in a browser.
+    /// Locks the profile again afterwards.
     Provide {
         /// The mod, by its name in the profile or as `source:id`.
         name: String,
+        /// The file you downloaded.
         file: PathBuf,
     },
-    /// Download the file a link from your browser is for, like the `nxm://`
-    /// links Nexus's "Mod Manager Download" button hands out.
-    Link { link: String },
-    /// Show the current profile, what's deployed, and whether the game's
-    /// running.
+    /// Download what a link from your browser is for, like Nexus's nxm:// links.
+    ///
+    /// Such as the links Nexus Mods' "Mod Manager Download" button hands
+    /// out.
+    Link {
+        /// The link, like `nxm://...`.
+        link: String,
+    },
+    /// Show the current profile, what's deployed, and whether the game's running.
     Status,
-    /// Keep profiles in step with your other computers, share them with
-    /// friends, or let others follow them. On its own, syncs every synced
-    /// profile once with whoever's online.
+    /// Sync profiles with your other computers, or share them with friends.
+    ///
+    /// On its own, syncs every synced profile once with whoever's online.
+    /// Changes from elsewhere are downloaded, but never deployed without
+    /// you.
+    #[command(after_help = help::examples(&[
+        ("Share the profile with friends, who can all change it", "patchwork sync share"),
+        ("Join with the ticket a friend sent", "patchwork sync join <ticket>"),
+        ("Let others follow the profile, without changing it", "patchwork sync share --read-only"),
+        ("Keep every profile the same on all your computers", "patchwork sync link"),
+    ]))]
     Sync {
         #[command(subcommand)]
         command: Option<SyncCommand>,
     },
-    /// The daemon, which does things in the background while neither the
-    /// app nor the CLI is running, such as keeping synced profiles in step.
-    #[command(subcommand)]
+    /// Do things in the background: sync, update checks and redeploys.
+    ///
+    /// The daemon does these while neither the app nor the CLI is running.
+    /// `patchwork daemon tasks` lists what it does.
+    #[command(subcommand, after_help = help::examples(&[
+        ("Start the daemon now, and whenever you log in", "patchwork daemon install"),
+        ("See what it's doing", "patchwork daemon status"),
+        ("Check for mod updates every 6 hours", "patchwork daemon every updates 6h"),
+    ]))]
     Daemon(DaemonCommand),
-    /// Show where patchwork keeps its files, or move its data folder.
+    /// Show where patchwork keeps its files, move them, or clean up.
+    #[command(after_help = help::examples(&[
+        ("Move everything to a bigger drive", "patchwork data move /mnt/games/patchwork"),
+        ("See how much old mod files take, then remove them", "patchwork data clean --dry-run"),
+        ("", "patchwork data clean"),
+    ]))]
     Data {
         #[command(subcommand)]
         command: Option<DataCommand>,
@@ -442,7 +736,8 @@ fn maybe_needed(name: &str, missing: &[String]) -> String {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let cli = Cli::parse();
+    let matches = help::grouped(Cli::command()).get_matches();
+    let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
     let profile = cli.profile.clone();
     match run(cli).await {
         Ok(()) => ExitCode::SUCCESS,

@@ -14,16 +14,20 @@ use patchwork_core::{GameInstall, Patchwork};
 #[derive(clap::Args)]
 #[group(required = true, multiple = false)]
 pub(crate) struct MoveTo {
+    /// Move it to the start.
     #[arg(long)]
     top: bool,
+    /// Move it to the end.
     #[arg(long)]
     bottom: bool,
-    /// The position to move it to, counting from 1 as `list` does.
-    #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
+    /// Move it to this place, counting from 1 as `list` does.
+    #[arg(long, value_name = "PLACE", value_parser = clap::value_parser!(u32).range(1..))]
     to: Option<u32>,
-    #[arg(long)]
+    /// Move it to just before this one.
+    #[arg(long, value_name = "NAME")]
     before: Option<String>,
-    #[arg(long)]
+    /// Move it to just after this one.
+    #[arg(long, value_name = "NAME")]
     after: Option<String>,
 }
 

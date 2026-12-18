@@ -14,24 +14,32 @@ use patchwork_core::cancel::Cancel;
 pub(crate) enum AccountCommand {
     /// List your accounts (the default with no command).
     List,
-    /// Sign in. Takes the kind of account, like `minecraft.microsoft` (or
-    /// just `microsoft`, or the extension, `minecraft`, if only one of its
-    /// kinds can be added now), which can be left out when there's only
-    /// one.
+    /// Sign in.
     Add {
+        /// The kind of account, like `minecraft.microsoft`: or just
+        /// `microsoft`, or the game's, `minecraft`, if only one of its kinds
+        /// can be added now. Can be left out when there's only one.
         kind: Option<String>,
         /// The name, for kinds of account that are only a name (like
         /// `minecraft.offline`); asked for if it's left out.
         #[arg(long)]
         name: Option<String>,
     },
-    /// Sign out of an account, by name or id.
-    Remove { account: String },
-    /// Make an account, by name or id, the one games start with.
-    Default { account: String },
-    /// Check an account (by name or id, or the default ones) still works,
-    /// refreshing its sign-in if it has run out.
-    Check { account: Option<String> },
+    /// Sign out of an account.
+    Remove {
+        /// The account, by name or id.
+        account: String,
+    },
+    /// Make an account the one games start with.
+    Default {
+        /// The account, by name or id.
+        account: String,
+    },
+    /// Check an account still works, refreshing its sign-in if it ran out.
+    Check {
+        /// The account, by name or id; the default ones if left out.
+        account: Option<String>,
+    },
 }
 
 /// The extensions that have accounts.

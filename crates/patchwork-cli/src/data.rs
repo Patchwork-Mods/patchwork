@@ -15,12 +15,13 @@ use crate::open;
 
 #[derive(Subcommand)]
 pub(crate) enum DataCommand {
-    /// Move the data folder (profiles, mods' files, backups and what's
-    /// deployed) somewhere else, such as a bigger drive, bringing over what's
-    /// in it. What's deployed stays deployed. The folder can be a new one, or
-    /// one with other things in, as long as none of them have the same names
-    /// as what's in the data folder.
+    /// Move the data folder somewhere else, such as a bigger drive.
+    ///
+    /// Brings over everything in it: profiles, mods' files, backups and
+    /// what's deployed, which stays deployed.
     Move {
+        /// Where to: a new folder, or one with other things in, as long as
+        /// none of them have the same names as what's in the data folder.
         to: PathBuf,
         /// Move only mods' files, which are most of the data folder's
         /// size. To put them back, move them to where `patchwork data`
@@ -31,9 +32,11 @@ pub(crate) enum DataCommand {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Remove mods' files that nothing uses any more: mods taken out of
-    /// every profile, and old versions of updated ones. Going back to an
-    /// older deploy downloads what it needs again; local mods are kept.
+    /// Remove mods' files that nothing uses any more.
+    ///
+    /// Those of mods taken out of every profile, and old versions of
+    /// updated ones. Going back to an older deploy downloads what it needs
+    /// again; local mods are kept.
     Clean {
         /// Only say how much it would remove.
         #[arg(long)]

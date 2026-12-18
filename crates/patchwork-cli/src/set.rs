@@ -12,10 +12,12 @@ use crate::common::selected;
 pub(crate) enum SetCommand {
     /// List the game's sets, and which profiles include each.
     List,
-    /// Include a set in the profile, as a linked folder. Changing what's in
-    /// it changes the set, for every profile that includes it; only turning
-    /// its mods on or off is the profile's own.
+    /// Include a set in the profile, as a linked folder.
+    ///
+    /// Changing what's in it changes the set, for every profile that
+    /// includes it; only turning its mods on or off is the profile's own.
     Include {
+        /// The set, by name (see `set list`).
         set: String,
         /// The profile's own mod it goes after; after all of them if left
         /// out.
@@ -26,26 +28,48 @@ pub(crate) enum SetCommand {
         #[arg(long)]
         personal: bool,
     },
-    /// Copy a set's mods into the profile as an ordinary folder of its own,
-    /// rather than including it, so changing them doesn't change the set.
-    Copy { set: String },
-    /// Stop the profile including a set. Its mods stay as an ordinary
-    /// folder of the profile's own, unless `--remove`. A set only one
-    /// profile has left is that one's own folder again.
+    /// Copy a set's mods into the profile as a folder of its own.
+    ///
+    /// Unlike including it, changing them afterwards doesn't change the
+    /// set.
+    Copy {
+        /// The set, by name (see `set list`).
+        set: String,
+    },
+    /// Stop the profile including a set.
+    ///
+    /// Its mods stay, as a folder of the profile's own, unless `--remove`.
+    /// A set only one profile has left becomes that one's own folder again.
     Unlink {
+        /// The set, by name.
         set: String,
         /// Take the set's mods out of the profile too.
         #[arg(long)]
         remove: bool,
     },
-    /// Keep a set the profile includes just for you: its mods aren't
-    /// synced to everyone who has the profile, only to your own computers.
-    Personal { set: String },
+    /// Keep a set the profile includes just for you.
+    ///
+    /// Its mods aren't synced to everyone who has the profile, only to your
+    /// own computers.
+    Personal {
+        /// The set, by name.
+        set: String,
+    },
     /// Rename a set, for every profile that includes it.
-    Rename { set: String, name: String },
-    /// Delete a set left over from before sets went once no profile had
-    /// them. No profile can still include it.
-    Remove { set: String },
+    Rename {
+        /// The set, by name.
+        set: String,
+        /// Its new name.
+        name: String,
+    },
+    /// Delete a set that no profile includes.
+    ///
+    /// Sets go by themselves once no profile has them; this is for ones
+    /// left over from older versions of patchwork, from before they did.
+    Remove {
+        /// The set, by name.
+        set: String,
+    },
 }
 
 pub(crate) fn run(pw: &Patchwork, command: SetCommand, explicit: &Option<String>) -> Result<()> {

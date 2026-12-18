@@ -27,7 +27,7 @@ dialog shows, so the heading has to match the version being released.
 - The game list can be sorted by name, most mods, most profiles or most updates
 - A download that broke off partway tries to continue
 - Ctrl+Z and Ctrl+Shift+Z undo and redo changes to the mod list: removing or adding mods, folders, moving, sorting, turning mods on or off and more
-- Added the concept of profile "Overviews", riffing on some of the UI for miencraft mod managers (like Prism) as we're supporting minecraft now
+- Added the concept of profile "Overviews", riffing on some of the UI for minecraft mod managers (like Prism) as we're supporting minecraft now
 - Added support for mods from GameBanana
 - Major UI overhauls
 - Settings and game settings are now pages over the window instead of pop-ups

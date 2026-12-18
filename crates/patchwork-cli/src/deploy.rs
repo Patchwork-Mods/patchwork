@@ -20,18 +20,26 @@ use crate::common::{MoveTo, selected, severity};
 pub(crate) enum OrderCommand {
     /// List what's in the list, in order, from the profile's locked mods.
     List,
-    /// Move something in the list. Some things always come before others
-    /// (Skyrim's masters before other plugins), so they stay among their
-    /// own kind.
+    /// Move something in the list.
+    ///
+    /// Some things always come before others (Skyrim's masters before other
+    /// plugins), so they stay among their own kind.
     Move {
+        /// What to move, as `order list` shows it.
         name: String,
         #[command(flatten)]
         to: MoveTo,
     },
     /// Turn something in the list on.
-    Enable { name: String },
-    /// Leave something's files in place but turn it off.
-    Disable { name: String },
+    Enable {
+        /// What to turn on, as `order list` shows it.
+        name: String,
+    },
+    /// Turn something in the list off, leaving its files in place.
+    Disable {
+        /// What to turn off, as `order list` shows it.
+        name: String,
+    },
 }
 
 pub(crate) fn status(pw: &Patchwork, explicit: &Option<String>) -> Result<()> {
@@ -467,7 +475,7 @@ pub(crate) struct Tool {
     /// Show how it would be run without running it.
     #[arg(long)]
     dry_run: bool,
-    /// The tool's exe.
+    /// The tool's program.
     exe: PathBuf,
     /// Arguments for the tool.
     #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
@@ -580,8 +588,11 @@ pub(crate) fn history(pw: &Patchwork, explicit: &Option<String>) -> Result<()> {
 /// `patchwork rollback --sets`; see [`SetsThen`].
 #[derive(Clone, Copy, clap::ValueEnum)]
 pub(crate) enum Sets {
+    /// Put them back as they were, for every profile that includes them.
     Restore,
+    /// Copy them in as they were, as folders of the profile's own.
     Copy,
+    /// Keep them as they are.
     Keep,
 }
 

@@ -13,14 +13,26 @@ use crate::common::print_setting;
 pub(crate) enum ConfigCommand {
     /// List the settings sources take, and what they're set to.
     List,
-    /// Change a setting, given as <source>.<key>, e.g. `nexus.api_key`.
+    /// Change a setting.
+    ///
     /// Leave out the value to type it in instead, which keeps secrets out
     /// of your shell's history.
-    Set { name: String, value: Option<String> },
+    Set {
+        /// The setting, as `<source>.<key>`, like `nexus.api_key`.
+        name: String,
+        /// What to set it to; asked for if left out.
+        value: Option<String>,
+    },
     /// Clear a setting.
-    Unset { name: String },
-    /// Check that a source's settings work, e.g. that its API key is valid.
-    Check { source: String },
+    Unset {
+        /// The setting, as `<source>.<key>`, like `nexus.api_key`.
+        name: String,
+    },
+    /// Check that a source's settings work, like that its API key is valid.
+    Check {
+        /// The source, like `nexus`.
+        source: String,
+    },
 }
 
 pub(crate) async fn run(pw: &Patchwork, command: ConfigCommand) -> Result<()> {
