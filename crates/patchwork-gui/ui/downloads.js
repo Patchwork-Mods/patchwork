@@ -39,6 +39,7 @@ import { $, h, openExternal } from "./dom.js";
 import { openProfile } from "./profile.js";
 import { lang, t } from "./i18n.js";
 import { megabytes } from "./locations.js";
+import { keep, kept } from "./activitystore.js";
 
 /**
  * The pending downloads. Each is `{ pending, profile, done }` (`profile`
@@ -76,26 +77,16 @@ let history = [];
 /** The profiles being locked again by Retry, by id. */
 const retrying = new Set();
 
-const SETTLED_KEY = "patchwork.downloadsSettled";
 /** By profile id, when its failed downloads were last dealt with (it was
  * locked again, or they were dismissed): failures before then aren't
- * pointed out. */
-const settled = (() => {
-  try {
-    return JSON.parse(localStorage.getItem(SETTLED_KEY) ?? "{}") ?? {};
-  } catch {
-    return {};
-  }
-})();
+ * pointed out. Kept in patchwork's data folder (see activitystore.js). */
+const settled = kept.settled && typeof kept.settled === "object" ? kept.settled : {};
 
 /** Notes that profile `id`'s failed downloads so far have been dealt with. */
 function settle(id) {
   settled[id] = new Date().toISOString();
-  try {
-    localStorage.setItem(SETTLED_KEY, JSON.stringify(settled));
-  } catch {
-    // only means they're pointed out again after a restart
-  }
+  // failing only means they're pointed out again after a restart
+  keep({ settled });
   showHistory();
 }
 

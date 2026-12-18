@@ -57,7 +57,7 @@
 // those. A newer event just like the last one of its kind about the same thing (a
 // sync warning the same again, say) moves that one up rather than adding
 // another, so the same news doesn't come twice. The latest events are kept
-// across restarts in localStorage.
+// across restarts in patchwork's data folder (see activitystore.js).
 
 import { activity, errorText, invoke, state } from "./state.js";
 import { $, ago, h } from "./dom.js";
@@ -67,56 +67,35 @@ import { issueAction, openProfile } from "./profile.js";
 import { go, reopens } from "./nav.js";
 import { revealMod } from "./mods.js";
 import { lang, t } from "./i18n.js";
+import { keep, kept } from "./activitystore.js";
 
 /** How many events are kept. */
 const KEPT = 100;
-const STORE_KEY = "patchwork.activity";
-/** When the page was last open, for whether other sources' entries are news. */
-const SEEN_KEY = "patchwork.activitySeen";
 /** How long before a deploy's (or sync's) outcome the warnings it repeats
  * may have been said. */
 const WARNINGS_FOR = 30 * 60 * 1000;
 
-let seenAt = (() => {
-  try {
-    // the Downloads page's, from before it was part of Activity
-    return Number(localStorage.getItem(SEEN_KEY) ?? localStorage.getItem("patchwork.downloadsSeen")) || Date.now();
-  } catch {
-    return Date.now();
-  }
-})();
+/** When the page was last open, for whether other sources' entries are news. */
+let seenAt = Number(kept.seen) || Date.now();
 /** What `seenAt` was when the page was opened, so what was news then stays
  * marked while it's open. */
 let shownSince = seenAt;
 
 function markSeen() {
   seenAt = Date.now();
-  try {
-    localStorage.setItem(SEEN_KEY, String(seenAt));
-  } catch {
-    // only means failures stand out again next time
-  }
+  // failing only means failures stand out again next time
+  keep({ seen: seenAt });
 }
 
 /** Which of Recent the page shows: "all" or "failed". */
 let filter = "all";
 
 /** The events, newest first. */
-let events = (() => {
-  try {
-    const kept = JSON.parse(localStorage.getItem(STORE_KEY) ?? "[]");
-    return Array.isArray(kept) ? kept : [];
-  } catch {
-    return [];
-  }
-})();
+let events = Array.isArray(kept.events) ? kept.events : [];
 
 function save() {
-  try {
-    localStorage.setItem(STORE_KEY, JSON.stringify(events));
-  } catch {
-    // only means they're gone after a restart
-  }
+  // failing only means they're gone after a restart
+  keep({ events });
 }
 
 /** Profile `id` as the game list has it, or undefined (also before the
@@ -208,15 +187,8 @@ function sourced() {
 
 const RANK = { error: 0, warning: 1, notice: 2 };
 
-const ALL_KEY = "patchwork.activityAllProfiles";
 /** Whether a profile's Activity shows every profile's problems. */
-let showAll = (() => {
-  try {
-    return localStorage.getItem(ALL_KEY) === "1";
-  } catch {
-    return false;
-  }
-})();
+let showAll = kept.allProfiles === true;
 
 /** Whose problems show: null for the open profile's (and the app's), or
  * every profile's, `{ game }` for one game's only. */
@@ -644,6 +616,12 @@ function renderProblems() {
   all.hidden = !state.profile;
   $("#activity-all-profiles").checked = showAll;
 }
+
+$("#activity-all-profiles").addEventListener("change", (e) => {
+  showAll = e.target.checked;
+  keep({ allProfiles: showAll });
+  activity.changed();
+});
 
 // Recent.
 //

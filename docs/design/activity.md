@@ -148,7 +148,8 @@ activity.event({ kind: "deploy", profile, message, warnings, failed, action })
 - daemon.js's `daemon_missed` becomes events at start (no dialog).
 - `run()`'s error goes into an `error` event as well as the status text.
 
-Events are kept in memory, plus `localStorage` for the last ~50 so a
+Events are kept in memory, plus `<data>/activity.json` for the last 100
+(see ui/activitystore.js) so a
 restart doesn't lose them. Downloads already have their own history in
 the core (`download_history`), so Recent merges it in rather than
 copying it. Nothing new is needed in the core or main.rs for phases 1–3.
@@ -208,7 +209,7 @@ Each step can ship on its own.
    downloads, one line per profile with Retry. A failed download stops
    being one once a later try of that mod works, its profile is locked
    again through Retry or after browser downloads, or it's dismissed
-   (`patchwork.downloadsSettled` in localStorage). Needs you holds
+   (`settled` in `<data>/activity.json`). Needs you holds
    `#activity-problems` and `#downloads-waiting`. Only the open profile's
    problems (and ones with no profile) show, on the page and in `⚠ n`.
    The button shows "Activity" only when it has nothing else to show. A
@@ -236,7 +237,7 @@ Each step can ship on its own.
    The scope follows where you are: the game list shows every game's
    profiles, a game's overview that game's, and a profile its own, or
    everyone's with "Show all profiles" (`#activity-all-profiles` in the
-   page's header, remembered in localStorage). The button's `⚠ n` counts
+   page's header, remembered in `<data>/activity.json`). The button's `⚠ n` counts
    what the page would show. Every-profile problems are grouped per
    profile (`li.activity-group`), the app's first, then the open
    profile's (live from profile.js), then the rest by game and name, each

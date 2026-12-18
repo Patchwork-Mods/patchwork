@@ -8,6 +8,7 @@ macro_rules! tr {
 }
 
 mod accounts;
+mod activity;
 mod blockers;
 mod changelog;
 mod cli;
@@ -4441,6 +4442,8 @@ fn main() {
             set_launch_option,
             lock_profile,
             provide_download,
+            activity::activity_state,
+            activity::save_activity,
             download_history,
             clear_download_history,
             links::handle_links,
