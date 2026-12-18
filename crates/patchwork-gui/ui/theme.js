@@ -701,6 +701,21 @@ async function savePrefs(change, label, where = inSettings) {
   renderModeNote();
 }
 
+/** Saves `change` to [theme] and applies it, without recording it to undo,
+ *  resolving to what puts the old values back. For shots.js. */
+export async function swapThemePrefs(change) {
+  prefs = (await invoke("theme_list")).prefs;
+  const before = Object.fromEntries(Object.keys(change).map((key) => [key, prefs[key] ?? null]));
+  const set = async (values) => {
+    prefs = { ...prefs, ...values };
+    await run("set_theme_prefs", { prefs });
+    cache.clear();
+    await applyTheme(document.body.dataset.game || null);
+  };
+  await set(change);
+  return () => set(before);
+}
+
 /** Saves `change` to [theme] again, for undo and redo, and shows it `where`
  *  it was made. */
 async function restorePrefs(change, where) {

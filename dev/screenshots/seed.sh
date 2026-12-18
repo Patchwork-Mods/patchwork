@@ -6,10 +6,12 @@
 # usage: dev/screenshots/seed.sh [--no-build]
 #
 # Wipes and remakes both homes. Needs the network (it downloads the mods).
-# Games are found the usual way (`game detect`), so the library shows what's
-# installed here. Silksong gets an empty stand-in folder in place of the game
-# (target/screenshots/games/silksong), which shoot.py deploys to; real game
-# folders are never deployed to.
+# The library shows a fixed set of games (GAMES below), not what's installed
+# here: each gets an empty stand-in folder (target/screenshots/games/<id>)
+# in place of the game, so the shots come out the same on any machine.
+# shoot.py deploys Silksong's profile to its stand-in; real game folders are
+# never touched. (shoot.py also hides the real Steam and launchers from the
+# window, so it doesn't find more as it starts.)
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -34,9 +36,20 @@ add() {
     for mod in "$@"; do a add -p "$profile" "$mod"; done
 }
 
+# The library's "Installed": a spread of what patchwork mods, the ones the
+# profiles below are for included.
+GAMES=(
+    lethal-company hollow-knight-silksong risk-of-rain-2 baldurs-gate-3
+    skyrim-se fallout-4 valheim cult-of-the-lamb content-warning peak repo
+    subnautica dyson-sphere-program celeste
+)
+
 echo "== games"
-a game detect >/dev/null
-b game detect >/dev/null
+for game in "${GAMES[@]}"; do
+    mkdir -p "$base/games/$game"
+    a game set-path "$game" "$base/games/$game" >/dev/null
+done
+b game set-path lethal-company "$base/games/lethal-company" >/dev/null
 a sync me Alex
 b sync me Sam
 
@@ -88,8 +101,6 @@ a folder optional "${lc[@]}" Cosmetics
 a folder personal "${lc[@]}" AinaVT-LethalConfig
 
 echo "== Hollow Knight: Silksong"
-mkdir -p "$base/games/silksong"
-a game set-path hollow-knight-silksong "$base/games/silksong"
 a profile new "hollow-knight-silksong/Second playthrough"
 add "hollow-knight-silksong/Second playthrough" \
     thunderstore:silksong_modding-ModMenu \
@@ -101,6 +112,28 @@ add "hollow-knight-silksong/Second playthrough" \
     thunderstore:RatherChaotic-SilksongCustomizer \
     thunderstore:cometcake575-SimpleEnemyRando \
     thunderstore:SSMP-SSMP
+# more profiles, for the game overview's shot
+a profile new "hollow-knight-silksong/Co-op with SSMP"
+add "hollow-knight-silksong/Co-op with SSMP" \
+    thunderstore:SSMP-SSMP \
+    thunderstore:silksong_modding-ModMenu \
+    thunderstore:XiaohaiMod-ShowDamage_HealthBar
+a profile new "hollow-knight-silksong/Enemy randomizer"
+add "hollow-knight-silksong/Enemy randomizer" \
+    thunderstore:cometcake575-SimpleEnemyRando \
+    thunderstore:homothety-Benchwarp \
+    thunderstore:x753-FreeCompass
+
+echo "== Risk of Rain 2: Monsoon with friends"
+a profile new "risk-of-rain-2/Monsoon with friends"
+add "risk-of-rain-2/Monsoon with friends" \
+    thunderstore:TeamMoonstorm-Starstorm2 \
+    thunderstore:KingEnderBrine-ProperSave \
+    thunderstore:DropPod-LookingGlass \
+    thunderstore:EnforcerGang-Enforcer \
+    thunderstore:Paladin_Alliance-PaladinMod \
+    thunderstore:MagnusMagnuson-BiggerBazaar \
+    thunderstore:AceOfShades-QuickRestart
 
 echo "== downloading"
 a profile list | sed -E 's/^[* ] //' | while read -r profile; do

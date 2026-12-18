@@ -15,6 +15,7 @@ import { openSettingsPage } from "./settingspage.js";
 import { openActivity } from "./activity.js";
 import { askSwitch } from "./envswitch.js";
 import { closeMenus } from "./menu.js";
+import { swapThemePrefs } from "./theme.js";
 
 const core = window.__TAURI__.core;
 const log = (line) => core.invoke("bench_log", { line });
@@ -35,7 +36,17 @@ const profileId = (game, name) => {
 const LC = ["lethal-company", "Friday night LC"];
 const SS = ["hollow-knight-silksong", "Second playthrough"];
 const FO = ["minecraft", "Fabulously Optimized"];
-const PROFILES = [LC, SS, FO, ["minecraft", "Create with friends"], ["minecraft", "Vanilla+ survival"]];
+const ROR = ["risk-of-rain-2", "Monsoon with friends"];
+const PROFILES = [
+  LC,
+  SS,
+  ["hollow-knight-silksong", "Co-op with SSMP"],
+  ["hollow-knight-silksong", "Enemy randomizer"],
+  FO,
+  ["minecraft", "Create with friends"],
+  ["minecraft", "Vanilla+ survival"],
+  ROR,
+];
 
 /** Opens a profile's mods, as clicking it in the sidebar would. */
 async function openMods([game, name], view = "list") {
@@ -61,12 +72,13 @@ const SHOTS = {
   library: async () => {
     await showGames();
   },
-  "minecraft-overview": async () => {
-    await openGame("minecraft");
-    noGameTheme();
+  profiles: async () => {
+    await openGame("hollow-knight-silksong");
   },
+  // Lethal Company has no game theme, so this one shows Sorbet, in light mode.
   folders: async () => {
     await openMods(LC);
+    return await swapThemePrefs({ theme: "sorbet", mode: "light" });
   },
   "theme-cards": async () => {
     await openMods(SS, "cards");
@@ -85,7 +97,7 @@ const SHOTS = {
     selectTab(SYNC_TAB);
   },
   browse: async () => {
-    await openMods(SS);
+    await openMods(ROR);
     selectTab(ADD_TAB);
   },
   "context-menu": async () => {

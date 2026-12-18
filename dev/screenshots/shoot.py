@@ -50,9 +50,7 @@ friend = subprocess.Popen(
     stderr=subprocess.DEVNULL,
 )
 # The window keeps some things (Activity, sort orders) in WebKit's storage,
-# under the data folder, so it gets one of its own, emptied each time. Steam
-# is in the real one, so it's pointed at.
-xdg_data = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+# under the data folder, so it gets one of its own, emptied each time.
 webdata = os.path.join(base, "webview")
 shutil.rmtree(webdata, ignore_errors=True)
 env = dict(
@@ -62,8 +60,10 @@ env = dict(
     XDG_DATA_HOME=os.path.join(webdata, "data"),
     XDG_CACHE_HOME=os.path.join(webdata, "cache"),
 )
-if "PATCHWORK_STEAM_PATH" not in env and os.path.isdir(os.path.join(xdg_data, "Steam")):
-    env["PATCHWORK_STEAM_PATH"] = os.path.join(xdg_data, "Steam")
+# Nowhere to look for games, so the library is seed.sh's games alone and
+# not what's installed here (the window looks for new ones as it starts).
+for store in ("STEAM", "HEROIC", "LEGENDARY", "EPIC"):
+    env[f"PATCHWORK_{store}_PATH"] = ""
 gui = subprocess.Popen([args.binary], env=env, stderr=subprocess.PIPE, stdout=subprocess.DEVNULL, text=True)
 log = open(os.path.join(base, "gui.log"), "w")
 taken, failed = [], False
