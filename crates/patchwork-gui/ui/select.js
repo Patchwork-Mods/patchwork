@@ -27,9 +27,12 @@
 // started in, or, started outside them, the kind it touches first.
 //
 // Selected mods get the class `selected`; the box is `.selection-box`.
+// What goes with the selection (what the selected mods need, or what needs
+// the selected dependencies; see relatedTo() in ties.js) gets `related`.
 
 import { $, h } from "./dom.js";
 import { state } from "./state.js";
+import { relatedTo } from "./ties.js";
 import { closeMenus, popupMenu } from "./menu.js";
 import { t } from "./i18n.js";
 
@@ -183,6 +186,14 @@ export function showSelection() {
   }
   for (const li of document.querySelectorAll(DEPENDENCIES)) {
     li.classList.toggle("selected", kind === "dependencies" && selected.has(li.dataset.key));
+  }
+  const names =
+    kind === "dependencies"
+      ? (state.profile?.dependencies ?? []).filter((d) => selected.has(d.key)).map((d) => d.name)
+      : [...selected];
+  const related = names.length ? relatedTo(names) : new Set();
+  for (const li of document.querySelectorAll(`${ITEMS}, ${DEPENDENCIES}`)) {
+    li.classList.toggle("related", related.has(li.dataset.name) && !li.classList.contains("selected"));
   }
   const bar = $("#mods-selection");
   bar.hidden = selected.size < 2;

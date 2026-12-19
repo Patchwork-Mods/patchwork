@@ -64,6 +64,7 @@ import { ADD_TAB, selectTab } from "./browse.js";
 import { MODS_TAB, modsOnTab, shownKindTab, tabOf } from "./kinds.js";
 import { go } from "./nav.js";
 import { andList, andListParts, lang, t, translate } from "./i18n.js";
+import { bringsIn, forMods, neededByOf, needsOf, standsInFor, stillNeeding } from "./ties.js";
 
 // The Mods tab shows mods either as cards, like a source's search results,
 // or as a denser list of rows that each expand to show the rest.
@@ -679,9 +680,9 @@ function rowDetails(m, item, onRemove) {
       "div",
       { class: "facts muted" },
       tagsMark(m),
-      tiesMark(m),
       facts.flatMap((f, i) => (i ? [" · ", f] : [f])),
     ),
+    modTies(m),
     m.softDependencies?.length > 0 && h("h4", { class: "requirements-title" }, t("mods-also-lists")),
     requirementsList(m),
     h(
@@ -1053,11 +1054,10 @@ function worksWith(m) {
  * nothing when it has no ties.
  */
 function tiesMark(m) {
-  const deps = state.profile?.dependencies ?? [];
   const groups = [
-    ["needs", deps.filter((d) => d.neededBy.includes(m.name) && !d.replacedBy).map((d) => d.name)],
-    ["needed-by", deps.find((d) => d.key === m.key)?.neededBy ?? []],
-    ["stands-in-for", deps.filter((d) => d.replacedBy === m.name).map((d) => d.name)],
+    ["needs", needsOf(m.name)],
+    ["needed-by", neededByOf(m.name)],
+    ["stands-in-for", standsInFor(m.name)],
   ].filter(([, names]) => names.length > 0);
   if (groups.length === 0) return null;
   const label = groups.map(([tie, names]) => t("mods-ties", { tie, mods: names.join(", ") })).join("; ");
@@ -1352,6 +1352,7 @@ function cardMore(m, item, settings) {
       gameVersionsButton(m),
     ),
     h("div", { class: "facts muted" }, facts.map((f) => h("div", {}, f))),
+    modTies(m),
   ];
 }
 
@@ -1680,10 +1681,33 @@ async function loadChanges(box, m, placed) {
   placed();
 }
 
+/**
+ * Says under the remove dialog's question which of `mods` (as they're
+ * leaving together) other mods still need, so stay installed as
+ * dependencies, or hides the note if none do. Returns how many do.
+ */
+function noteKept(mods) {
+  const leaving = mods.map((m) => m.name);
+  const kept = mods
+    .map((m) => ({ name: m.name, by: stillNeeding(m.name, leaving) }))
+    .filter((k) => k.by.length);
+  const note = $("#remove-note");
+  note.hidden = !kept.length;
+  if (mods.length === 1) {
+    const by = kept[0]?.by ?? [];
+    note.textContent = t("remove-kept", { mod: mods[0].name, mods: andList(by), count: by.length });
+  } else {
+    const names = kept.map((k) => k.name);
+    note.textContent = t("remove-kept-many", { mods: andList(names), count: names.length });
+  }
+  return kept.length;
+}
+
 /** Asks before taking a mod out of the profile; resolves to whether to go ahead. */
 function confirmRemove(m) {
   const dialog = $("#remove-dialog");
   const folder = folderOf(m);
+  const kept = noteKept([m]) > 0;
   dialog.querySelector("h2").textContent = t("remove-title");
   $("#remove-summary").textContent =
     folder?.linked && !folder.personal
@@ -1694,7 +1718,9 @@ function confirmRemove(m) {
           synced: folder.syncedIn?.length ?? 0,
           people: new Intl.ListFormat(lang).format(folder.syncedIn ?? []),
         })
-      : t("remove-summary", { mod: m.name, profile: state.profile.label });
+      : kept
+        ? t("remove-summary-kept", { mod: m.name, profile: state.profile.label })
+        : t("remove-summary", { mod: m.name, profile: state.profile.label });
   dialog.returnValue = "";
   dialog.showModal();
   return new Promise((resolve) =>
@@ -1708,7 +1734,7 @@ function confirmRemove(m) {
 function confirmRemoveAll(mods) {
   const dialog = $("#remove-dialog");
   const shared = mods.filter((m) => folderOf(m)?.linked && !folderOf(m).personal);
-  const one = mods.length === 1;
+  noteKept(mods);
   dialog.querySelector("h2").textContent = t("remove-title-many", { count: mods.length });
   $("#remove-summary").textContent = t("remove-summary-many", {
     count: mods.length,
@@ -2005,8 +2031,9 @@ export async function renderMods(all) {
       onToggle: (e) => toggleMod(m, e.target),
       onRemove: async () => {
         if (!(await confirmRemove(m))) return;
+        const kept = stillNeeding(m.name, [m.name]).length > 0;
         await run("remove_mod", { id, name: m.name });
-        status(t("mods-removed", { count: 1, mod: m.name }));
+        status(kept ? t("mods-moved-to-deps", { mod: m.name }) : t("mods-removed", { count: 1, mod: m.name }));
         await refresh();
       },
       onVersion: async (version) => {
@@ -2110,13 +2137,7 @@ function dependencyRow(d) {
               : null,
           issueMark(d),
         ),
-        h(
-          "span",
-          { class: "needed-by" },
-          d.neededBy.length
-            ? t("deps-needed-by", { mods: andList(neededByGroups(d).flatMap((g) => g.names)) })
-            : t("deps-unneeded"),
-        ),
+        dependencyFor(d, { capped: true }),
       ),
     );
   };
@@ -2265,41 +2286,148 @@ function neededByGroups(d) {
 }
 
 /**
- * What an open dependency row shows under it: each group of what needs it
- * (see neededByGroups()), every name a link that brings it into view.
+ * What an open dependency row shows under it: which of the profile's mods
+ * it's for and through what, then each group of what needs it (see
+ * neededByGroups()), every name a link that brings it into view.
  */
 function neededByDetails(d) {
   if (!d.neededBy.length) return [h("p", { class: "muted" }, t("deps-unneeded"))];
-  return neededByGroups(d).map(({ id, names }) => {
-    const list = h("span", { "data-l10n-name": "mods" });
-    const line = h(
-      "p",
-      {
-        class: "needed-by-group",
-        "data-l10n-id": id,
-        "data-l10n-args": JSON.stringify({ mods: andList(names), count: names.length }),
-      },
-      list,
-    );
-    translate(line);
-    list.replaceChildren(
-      ...andListParts(names).map((part) =>
-        part.type === "element"
-          ? h(
-              "button",
-              {
-                type: "button",
-                class: "link needed-by-mod",
-                title: t("deps-show-mod-title", { mod: part.value }),
-                onclick: () => revealMod(part.value),
+  const groups = neededByGroups(d).map(({ id, names }) => tieLine("p", "needed-by-group", id, { mods: names }));
+  // which of the profile's mods it's there for in the end, if that isn't
+  // just what needs it
+  return forMods(d.name).through.length ? [dependencyFor(d), ...groups] : groups;
+}
+
+/** How many names a line of ties shows before "and N more". */
+const TIES_SHOWN = 3;
+
+/**
+ * Message `id` in a `tag` of class `cls`, with each list of names in
+ * `lists` (by the name of its placeable, like `mods`) as links that bring
+ * that mod or dependency into view. The message marks each list with a
+ * `<span data-l10n-name="…">`, and gets the list joined and its `count`.
+ * With `capped`, a list longer than TIES_SHOWN shows its first few and an
+ * "N more" link that shows the rest in its place.
+ */
+function tieLine(tag, cls, id, lists, { capped = false } = {}) {
+  const spans = Object.fromEntries(Object.keys(lists).map((name) => [name, h("span", { "data-l10n-name": name })]));
+  // "and 1 more" says no less than the name itself
+  const cut = (names) => (capped && names.length > TIES_SHOWN + 1 ? names.slice(0, TIES_SHOWN) : names);
+  const items = (names) => {
+    const shown = cut(names);
+    return shown.length < names.length ? [...shown, t("ties-more", { count: names.length - shown.length })] : shown;
+  };
+  const args = Object.fromEntries(Object.entries(lists).map(([name, names]) => [name, andList(items(names))]));
+  args.count = Object.values(lists)[0].length;
+  const line = h(
+    tag,
+    { class: cls, "data-l10n-id": id, "data-l10n-args": JSON.stringify(args) },
+    ...Object.values(spans),
+  );
+  translate(line);
+  for (const [name, names] of Object.entries(lists)) {
+    const shown = cut(names);
+    let i = 0;
+    spans[name].replaceChildren(
+      ...andListParts(items(names)).map((part) => {
+        if (part.type !== "element") return part.value;
+        const mod = shown[i++];
+        if (mod === undefined) {
+          // the "N more" at the end: the whole line again, uncapped
+          return h(
+            "button",
+            {
+              type: "button",
+              class: "link ties-more",
+              title: t("ties-more-title"),
+              onclick: (e) => {
+                e.stopPropagation();
+                line.replaceWith(tieLine(tag, cls, id, lists));
               },
-              part.value,
-            )
-          : part.value,
-      ),
+            },
+            part.value,
+          );
+        }
+        return h(
+          "button",
+          {
+            type: "button",
+            class: "link needed-by-mod",
+            title: t("deps-show-mod-title", { mod }),
+            onclick: (e) => {
+              // it may sit on a row's head, which opens the row when clicked
+              e.stopPropagation();
+              revealMod(mod);
+            },
+          },
+          part.value,
+        );
+      }),
     );
-    return line;
-  });
+  }
+  return line;
+}
+
+/**
+ * The line under a dependency's name: which of the profile's own mods it's
+ * there for, the first few with `capped`. The dependencies it's needed
+ * through are only said in full, on the open row.
+ */
+function dependencyFor(d, { capped = false } = {}) {
+  const { mods, through } = forMods(d.name);
+  if (!mods.length) return h("span", { class: "needed-by" }, t("deps-unneeded"));
+  return through.length && !capped
+    ? tieLine("p", "needed-by-group", "deps-for-through", { mods, via: through })
+    : tieLine(capped ? "span" : "p", capped ? "needed-by" : "needed-by-group", "deps-for", { mods }, { capped });
+}
+
+/**
+ * "Through them, also brings in N more dependencies", for what mod `name`
+ * brings in through what it needs (see bringsIn()): the count is a link
+ * that lists them in its place.
+ */
+function bringsInLine(names) {
+  const more = h(
+    "button",
+    {
+      type: "button",
+      class: "link ties-more",
+      "data-l10n-name": "more",
+      title: t("ties-more-title"),
+      onclick: (e) => {
+        e.stopPropagation();
+        line.replaceWith(tieLine("p", "tie-line", "mods-ties-brings-in", { mods: names }));
+      },
+    },
+  );
+  const line = h(
+    "p",
+    {
+      class: "tie-line",
+      "data-l10n-id": "mods-ties-brings-in-count",
+      "data-l10n-args": JSON.stringify({ count: names.length }),
+    },
+    more,
+  );
+  translate(line);
+  return line;
+}
+
+/**
+ * What a profile's mod is tied to, for its expanded row and its card: what
+ * it needs, what that brings in, what needs it and what it stands in for,
+ * each name a link to its row. Null when it has no ties.
+ */
+function modTies(m) {
+  const line = (id, names) => names.length && tieLine("p", "tie-line", id, { mods: names }, { capped: true });
+  const brought = bringsIn(m.name);
+  const lines = [
+    line("mods-ties-needs", needsOf(m.name)),
+    brought.length && bringsInLine(brought),
+    line("mods-ties-needed-by", neededByOf(m.name)),
+    line("mods-ties-stands-in-for", standsInFor(m.name)),
+  ].filter(Boolean);
+  return lines.length ? h("div", { class: "mod-ties" }, lines) : null;
 }
 
 /**
@@ -2404,6 +2532,7 @@ setDependencyHandlers({
  */
 async function removeDependency(d) {
   const dialog = $("#remove-dialog");
+  $("#remove-note").hidden = true;
   dialog.querySelector("h2").textContent = t("deps-remove-title");
   $("#remove-summary").textContent = t("deps-remove-summary", {
     mod: d.name,

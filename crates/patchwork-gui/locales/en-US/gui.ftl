@@ -644,6 +644,22 @@ mods-likes =
        *[other] { $shown } likes
     }
 mods-also-lists = It also lists
+# What a mod is tied to, on its open row or its card; each name is a link
+# that brings that mod or dependency into view.
+mods-ties-needs = Needs <span data-l10n-name="mods">{ $mods }</span>
+mods-ties-brings-in = Through them, also brings in <span data-l10n-name="mods">{ $mods }</span>
+# In place of that list until it's clicked: the count is the link.
+mods-ties-brings-in-count = Through them, also brings in <span data-l10n-name="more">{ $count ->
+        [one] one more dependency
+       *[other] { $count } more dependencies
+    }</span>
+# The last item of a shortened list of mods ("A, B, C and 4 more"), a
+# link that shows the rest.
+ties-more = { $count } more
+ties-more-title = Show them all
+mods-ties-needed-by = Needed by <span data-l10n-name="mods">{ $mods }</span>
+mods-ties-stands-in-for = Stands in for <span data-l10n-name="mods">{ $mods }</span>
+mods-moved-to-deps = Took { $mod } off the list; it stays installed as a dependency
 mods-remove = Remove
 mods-remove-title = Remove { $mod }
 mods-edit = Edit
@@ -858,7 +874,11 @@ deps-remove-summary =
     }
 deps-removing = Removing { $mod }…
 deps-removed = Removed { $mod }
-deps-needed-by = Needed by { $mods }
+# Under a dependency's name: which of the profile's own mods it's there
+# for (the first few, then ties-more); each name is a link to that mod.
+# With $via, on the open row, the dependencies it's needed through.
+deps-for = For <span data-l10n-name="mods">{ $mods }</span>
+deps-for-through = For <span data-l10n-name="mods">{ $mods }</span>, through <span data-l10n-name="via">{ $via }</span>
 deps-needed-by-mods =
     { $count ->
         [one] Needed by the mod <span data-l10n-name="mods">{ $mods }</span>
@@ -889,6 +909,20 @@ deps-bulk-enabled = Turned on { $count } dependencies
 deps-bulk-disabled = Turned off { $count } dependencies
 # Removing mods, in a dialog that asks first.
 remove-summary = Remove { $mod } from { $profile }? Its files leave the game on the next deploy.
+# Removing a mod other mods still need: it's only taken off the list.
+remove-summary-kept = Take { $mod } off the list in { $profile }?
+# $mods are what still needs it.
+remove-kept =
+    { $count ->
+        [one] { $mods } needs it, so it stays installed and moves to Dependencies, where it follows the version { $mods } needs. To take it out for good, remove it there.
+       *[other] { $mods } need it, so it stays installed and moves to Dependencies, where it follows the version they need. To take it out for good, remove it there.
+    }
+# $mods are the ones being removed that other mods still need.
+remove-kept-many =
+    { $count ->
+        [one] { $mods } stays installed, in Dependencies, since other mods need it.
+       *[other] { $mods } stay installed, in Dependencies, since other mods need them.
+    }
 # $profiles are the profiles the folder's in; $synced how many people it's
 # also shared with, $people who.
 remove-summary-shared =

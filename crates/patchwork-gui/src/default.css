@@ -2141,6 +2141,46 @@ button.link.needed-by-mod:is(:hover, :focus-visible) {
   text-decoration: underline;
 }
 
+/* "4 more" at the end of a shortened list of them, which shows the rest:
+   a link that looks like one, since it does something else. */
+button.link.ties-more {
+  font: inherit;
+  font-family: inherit !important;
+  color: var(--pw-link);
+  text-align: inherit;
+  text-decoration: none;
+}
+
+button.link.ties-more:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
+
+/* What a mod needs, brings in, is needed by and stands in for, on its open
+   row and its card: each name a link (see button.link.needed-by-mod). */
+.mod-ties {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--pw-muted);
+}
+
+.mod-ties .tie-line {
+  margin: 0;
+}
+
+/* What goes with the selection: the dependencies of the selected mods, or
+   the mods that need the selected dependencies. A bar down the side, so it
+   reads apart from the selection itself. */
+.mod-row.related {
+  box-shadow: inset 3px 0 0 var(--pw-accent);
+}
+
+.mod-card.related {
+  outline: 1px dashed color-mix(in srgb, var(--pw-accent) 70%, transparent);
+  outline-offset: 1px;
+}
+
 /* After the name of a dependency that's turned off, or only disabled mods
    need. */
 .dependency-off {
