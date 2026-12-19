@@ -109,15 +109,29 @@ pub fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
 pub struct StateLock(#[allow(dead_code)] File);
 
 impl StateLock {
+    /// Waits a moment for a lock that's only just been let go of: a lock
+    /// belongs to the open file, and a process another thread is starting
+    /// holds a copy of every open file until it runs its program. So a lock
+    /// dropped while another thread spawns stays held until that child gets
+    /// that far, which under load (tests running side by side) can be a
+    /// while.
     pub fn acquire(path: &Path) -> Result<Self> {
+        const WAIT: std::time::Duration = std::time::Duration::from_millis(500);
+        const EVERY: std::time::Duration = std::time::Duration::from_millis(10);
         if let Some(dir) = path.parent() {
             fs::create_dir_all(dir).at(dir)?;
         }
         let file = File::create(path).at(path)?;
-        match file.try_lock() {
-            Ok(()) => Ok(Self(file)),
-            Err(fs::TryLockError::WouldBlock) => Err(Error::Busy(path.to_owned())),
-            Err(fs::TryLockError::Error(e)) => Err(e).at(path),
+        let start = std::time::Instant::now();
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Ok(Self(file)),
+                Err(fs::TryLockError::WouldBlock) if start.elapsed() < WAIT => {
+                    std::thread::sleep(EVERY)
+                }
+                Err(fs::TryLockError::WouldBlock) => return Err(Error::Busy(path.to_owned())),
+                Err(fs::TryLockError::Error(e)) => return Err(e).at(path),
+            }
         }
     }
 }
