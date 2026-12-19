@@ -1010,17 +1010,18 @@ async fn machines_that_leave_stop_being_listed() {
         .expect("A never saw C");
         b_node.leave(&b, &profile).await.unwrap();
         c_node.leave(&c, &profile).await.unwrap();
-        tokio::time::timeout(TIMEOUT, async {
-            loop {
-                let found = a_node.connections(Some(&profile)).await.unwrap();
-                if !listed(&found, b_id) && !listed(&found, c_id) {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(100)).await;
+        let since = std::time::Instant::now();
+        loop {
+            let found = a_node.connections(Some(&profile)).await.unwrap();
+            if !listed(&found, b_id) && !listed(&found, c_id) {
+                break;
             }
-        })
-        .await
-        .expect("A still lists a machine that left");
+            assert!(
+                since.elapsed() < TIMEOUT,
+                "A still lists a machine that left (B {b_id}, C {c_id}): {found:?}"
+            );
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
     };
     tokio::select! {
         result = a_node.run(&a, |_| {}) => panic!("stopped running: {result:?}"),

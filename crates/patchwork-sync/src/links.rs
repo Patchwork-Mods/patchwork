@@ -28,6 +28,10 @@ use serde::{Deserialize, Serialize};
 /// only shown to the minute or so.
 const SEEN_SAVED_EVERY: Duration = Duration::from_secs(60);
 
+/// How long after a machine says it's left a document its swarm saying
+/// it's there is taken to be from before it left.
+const GOODBYE_OUTLASTS: Duration = Duration::from_secs(5);
+
 /// Which ways this machine may reach others, for every profile it syncs.
 /// It's kept in `<data>/sync/network.toml` and read when the node starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -256,6 +260,8 @@ struct SeenState {
     saved: Option<std::time::Instant>,
     /// Whether there's something newer than the file.
     dirty: bool,
+    /// When each machine said it left each document, while it's recent.
+    goodbyes: HashMap<(NamespaceId, PublicKey), std::time::Instant>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -334,12 +340,27 @@ impl Seen {
     /// machines have been seen in here.
     pub(crate) fn left(&self, doc: NamespaceId, peer: PublicKey) {
         let mut state = self.state.lock().unwrap();
+        let now = std::time::Instant::now();
+        state
+            .goodbyes
+            .retain(|_, at| now.duration_since(*at) < GOODBYE_OUTLASTS);
+        state.goodbyes.insert((doc, peer), now);
         let doc = doc.to_string();
         if !state.times.docs.contains_key(&doc) {
             return;
         }
         Self::mark_left(&mut state, doc, peer);
         self.save(&mut state);
+    }
+
+    /// Whether `peer` said it left `doc` only moments ago, so news of it
+    /// in the swarm is from before.
+    pub(crate) fn just_left(&self, doc: NamespaceId, peer: PublicKey) -> bool {
+        let state = self.state.lock().unwrap();
+        state
+            .goodbyes
+            .get(&(doc, peer))
+            .is_some_and(|at| at.elapsed() < GOODBYE_OUTLASTS)
     }
 
     /// Stops listing `peer` for `doc` until it's back in its swarm, as if
@@ -615,6 +636,9 @@ mod tests {
         // its swarm saying it's gone doesn't bring it back
         seen.saw(doc, peer, Timestamp::now());
         assert!(Seen::load(tmp.path()).left_of(&doc).contains(&peer));
+        // what the swarm says just after is from before it left
+        assert!(seen.just_left(doc, peer));
+        assert!(!seen.just_left(NamespaceId::from(&[4; 32]), peer));
         seen.back(doc, peer);
         assert!(Seen::load(tmp.path()).left_of(&doc).is_empty());
         // forgetting one doesn't need it to have been seen

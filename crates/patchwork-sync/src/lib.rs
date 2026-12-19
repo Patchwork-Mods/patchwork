@@ -667,12 +667,14 @@ impl Node {
         {
             self.say_goodbyes(&doc, synced.writable).await;
         }
-        self.drop_doc(Watched::Profile(profile.uuid), synced.namespace()?)
-            .await?;
-        pw.stop_sync(profile)?;
+        // off the list before its document closes, so `run` starting it
+        // meanwhile can tell it's been left
         let mut list = read_list(&self.dir)?;
         list.profiles.retain(|s| s.profile != profile.uuid);
         self.save_list(&list)?;
+        self.drop_doc(Watched::Profile(profile.uuid), synced.namespace()?)
+            .await?;
+        pw.stop_sync(profile)?;
         if let Some(devices) = self.devices_doc().await? {
             let key = format!("{DEVICE_PROFILE}{}", profile.uuid);
             self.write(&devices, vec![(key, REMOVED.to_vec())]).await?;
@@ -776,6 +778,9 @@ impl Node {
         let neighbours = self.neighbours.clone();
         let seen = self.seen.clone();
         events.inspect(move |event| match event {
+            // gossip can say a machine's joined just after it said
+            // goodbye, from before it left
+            Ok(LiveEvent::NeighborUp(peer)) if seen.just_left(id, *peer) => {}
             Ok(LiveEvent::NeighborUp(peer)) => {
                 neighbours.up(id, *peer);
                 seen.saw(id, *peer, Timestamp::now());
@@ -998,12 +1003,20 @@ impl Node {
             if synced.moved {
                 continue;
             }
-            let doc = self.open(&synced).await?;
-            self.watch(Watched::Profile(synced.profile), &doc).await?;
-            // what's changed here goes out first, so the first sync takes
-            // it rather than it waiting on gossip
-            on_sync(self.sync_profile(pw, &synced).await);
-            self.start(&doc).await?;
+            let started = async {
+                let doc = self.open(&synced).await?;
+                self.watch(Watched::Profile(synced.profile), &doc).await?;
+                // what's changed here goes out first, so the first sync
+                // takes it rather than it waiting on gossip
+                on_sync(self.sync_profile(pw, &synced).await);
+                self.start(&doc).await
+            };
+            if let Err(e) = started.await {
+                // left while this was starting, which closed its document
+                if self.synced_profile(&synced.reference())?.is_some() {
+                    return Err(e);
+                }
+            }
         }
         loop {
             let watched = tokio::select! {
