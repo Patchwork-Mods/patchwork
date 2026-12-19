@@ -302,6 +302,15 @@ overview-kind-count =
 overview-no-mods = No mods yet
 overview-play-title = Open { $profile } and play it
 overview-new = New profile
+# The button that picks how the profiles on a game's home page (and in the
+# sidebar) are ordered; $sort is one of the overview-sort-* names
+overview-sort-button = Sort: { $sort }
+overview-sort-button-title = The order the profiles are in. Drag a profile to put them in your own.
+overview-sort-name = Name
+overview-sort-played = Last played
+overview-sort-manual = Your order
+overview-sort-manual-title = The order you dragged them into
+overview-sorted-manual = Profiles are in your order now. Pick another in Sort.
 overview-new-note = Empty, imported, or shared with you
 overview-profiles =
     { $count ->
@@ -752,6 +761,24 @@ mods-version-label = Version of { $mod }
 mods-version-title = Auto follows the latest version its channel allows; pick one to freeze the mod at it
 mods-version-auto = Auto
 mods-version-auto-is = Auto ({ $version })
+# Right-clicking a version dropdown (or Version in several mods' menu)
+mods-lock-current-one = Lock to { $version }
+mods-lock-current =
+    { $count ->
+        [0] Lock to current version
+        [one] Lock to current version
+       *[other] Lock { $count } mods to their current versions
+    }
+mods-lock-current-title = Stay at the version that's installed now, rather than updating
+mods-set-auto =
+    { $count ->
+        [0] Set to Auto
+        [one] Set to Auto
+       *[other] Set { $count } mods to Auto
+    }
+mods-set-auto-title = Follow the latest version again
+mods-bulk-locked = Locked { $count } mods to their current versions
+mods-bulk-set-auto = Set { $count } mods to Auto
 mods-version-unavailable = { $version } (unavailable)
 mods-pinning = Pinning { $mod } to { $version }…
 mods-unpinning = Unpinning { $mod }…
@@ -3125,3 +3152,9 @@ switch-backup = Copy { $folders } into patchwork's backups first
 switch-backing-up = Backing up { $folders }…
 # $path is the folder they were copied to
 switch-backed-up = Backed up { $folders } to { $path }
+
+## F5 (refreshkey.js)
+
+refresh-busy = Refreshing…
+refresh-done = Refreshed
+refresh-settings-typing = Not refreshed: something you typed here isn't saved yet. Press Enter to save it, then refresh.

@@ -572,6 +572,30 @@ pub struct ThemePrefs {
     pub rest: toml::Table,
 }
 
+/// What a game's profiles are ordered by.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ProfileSort {
+    /// Their names, A to Z.
+    #[default]
+    Name,
+    /// Most recently played first; never played last, by name.
+    Played,
+    /// As the user dragged them (`ProfileOrder::ids`), new ones last.
+    Manual,
+}
+
+/// A game's profiles' order, in `gui.toml`'s `[profile_order.<game>]`.
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProfileOrder {
+    pub sort: ProfileSort,
+    /// The profiles' ids in the order they were dragged to, for `Manual`.
+    /// Kept when another sort is picked, to go back to.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ids: Vec<String>,
+}
+
 /// `<config>/gui.toml`: the app's own preferences. Unknown keys are left
 /// alone so newer versions can add some.
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -585,6 +609,10 @@ pub struct GuiPrefs {
     /// `source:id`.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub hidden_mods: BTreeMap<String, BTreeMap<String, bool>>,
+    /// How each game's profiles are ordered, in the sidebar and on its
+    /// home page, by game id.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub profile_order: BTreeMap<String, ProfileOrder>,
     pub theme: ThemePrefs,
     #[serde(flatten)]
     pub rest: toml::Table,

@@ -28,6 +28,7 @@ import "./activity.js";
 import "./progress.js";
 import "./selfupdate.js";
 import "./cli.js";
+import "./refreshkey.js";
 import "./settings.js";
 import "./sync.js";
 import "./setup.js";

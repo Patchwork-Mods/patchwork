@@ -350,12 +350,13 @@ function flip(els, change, start = (el) => el.getBoundingClientRect()) {
 /**
  * Moves `item` to where `over` is in the page, and slides the mods between
  * them from where they were to where they are now; the rest stay put.
+ * The overview's profile cards move this way too (overview.js).
  *
  * It's those mods that move in the page, not `item`: taking out the one
  * being dragged, even to put it straight back, would end the pointer
  * capture that's dragging it.
  */
-function moveTo(item, over) {
+export function moveTo(item, over) {
   const kids = [...item.parentElement.children].filter((el) => !el.classList.contains("drag-ghost"));
   const from = kids.indexOf(item);
   const to = kids.indexOf(over);

@@ -185,9 +185,13 @@ const contexts = new WeakMap();
  * adds Copy at the top, and a link outside anything with a menu gets one
  * to open or copy it.
  */
-export function onContext(el, items) {
+export function onContext(el, items, { alone = false } = {}) {
   contexts.set(el, items);
+  if (alone) alones.add(el);
 }
+
+/** What's given a menu with `alone`: its menu has none of its parents' items. */
+const alones = new WeakSet();
 
 document.addEventListener("contextmenu", (e) => {
   // something showed a menu of its own, like the profiles in the sidebar
@@ -200,6 +204,7 @@ document.addEventListener("contextmenu", (e) => {
   for (let el = e.target; el; el = el.parentElement) {
     const items = contexts.get(el);
     if (items) groups.push(items());
+    if (items && alones.has(el)) break;
   }
   // a mod's links are to its page and its author's, which its menu opens
   const a = !groups.length && e.target.closest?.("a[href]");

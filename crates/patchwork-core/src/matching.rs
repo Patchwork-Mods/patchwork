@@ -12,6 +12,11 @@
 //! misspelling, like "risk on rain", or a word still being typed, like "risk
 //! of re", doesn't hide everything. Mods matching more of the words go first,
 //! as search engines do (Meilisearch's matching strategies, say).
+//!
+//! A name can also be typed as its initials: "ror2" for Risk of Rain 2,
+//! "jei" for Just Enough Items, "gta" or "gta5" for Grand Theft Auto V. A
+//! word with a number in it can skip some of them too, so "r2" finds Risk of
+//! Rain 2 as well.
 
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
@@ -52,7 +57,7 @@ pub fn rank(mods: &[ModText], query: &str) -> Vec<usize> {
     let mut scored = Vec::new();
     for (i, m) in mods.iter().enumerate() {
         let fields = [
-            Field::new(3.0, Some(m.name)),
+            Field::name(3.0, m.name),
             Field::new(2.0, m.author),
             Field::new(1.0, m.summary),
         ];
@@ -91,6 +96,9 @@ struct Field {
     words: Vec<String>,
     /// The words run together, for matching across the gaps between them.
     joined: String,
+    /// A name's initials, each way of writing them (see [`initials`]); none
+    /// for other fields.
+    initials: Vec<String>,
 }
 
 impl Field {
@@ -101,8 +109,92 @@ impl Field {
             weight,
             words,
             joined,
+            initials: Vec::new(),
         }
     }
+
+    /// A name, which can be found by its initials as well.
+    fn name(weight: f64, text: &str) -> Self {
+        Field {
+            initials: initials(text),
+            ..Field::new(weight, Some(text))
+        }
+    }
+}
+
+/// The ways of writing `name`'s initials: the first letter of each word,
+/// with numbers kept whole ("ror2"), and, if any word after the first is a
+/// Roman numeral, with it as a number instead ("gta5" as well as "gtav").
+/// Apostrophes don't split words, so Baldur's Gate 3 is "bg3". A name of
+/// one word has none, as its initial is just the start of the word.
+fn initials(name: &str) -> Vec<String> {
+    let words = words(&name.replace(['\'', '’'], ""));
+    if words.len() < 2 {
+        return Vec::new();
+    }
+    let initial = |w: &String| -> String {
+        if w.chars().all(|c| c.is_ascii_digit()) {
+            w.clone()
+        } else {
+            w.chars().take(1).collect()
+        }
+    };
+    let plain: String = words.iter().map(initial).collect();
+    let numbered: String = words
+        .iter()
+        .enumerate()
+        .map(|(i, w)| match roman(w) {
+            Some(n) if i > 0 => n.to_string(),
+            _ => initial(w),
+        })
+        .collect();
+    if numbered == plain {
+        vec![plain]
+    } else {
+        vec![plain, numbered]
+    }
+}
+
+/// The number `word` is as a Roman numeral, from II to XX (I is more often
+/// the word than the number).
+fn roman(word: &str) -> Option<u32> {
+    const NUMERALS: [&str; 19] = [
+        "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii", "xiii", "xiv", "xv",
+        "xvi", "xvii", "xviii", "xix", "xx",
+    ];
+    NUMERALS
+        .iter()
+        .position(|n| *n == word)
+        .map(|i| i as u32 + 2)
+}
+
+/// How well `term` matches as initials, from 0 to 1: all of them, the
+/// start of them, or (for a term with a number in it) some of them in
+/// order, starting with the first ("r2" for "ror2").
+fn initials_match(term: &str, initials: &[String]) -> f64 {
+    if term.chars().count() < 2 {
+        return 0.0;
+    }
+    let digits = term.chars().any(|c| c.is_ascii_digit());
+    let mut best: f64 = 0.0;
+    for written in initials {
+        if written == term {
+            return 1.0;
+        }
+        if written.starts_with(term) {
+            best = best.max(0.8);
+        } else if digits && written.chars().next() == term.chars().next() && in_order(term, written)
+        {
+            best = best.max(0.6);
+        }
+    }
+    best
+}
+
+/// Whether `part`'s characters are all in `whole`, in the same order.
+fn in_order(part: &str, whole: &str) -> bool {
+    let mut rest = whole.chars();
+    part.chars().all(|c| rest.any(|w| w == c))
 }
 
 /// Lowercase words without accents, also splitting camelCase
@@ -132,7 +224,10 @@ fn words(text: &str) -> Vec<String> {
 /// How well one typed word matches a field, from 0 to 1.
 fn word_match(term: &str, field: &Field) -> f64 {
     let len = term.chars().count();
-    let mut best: f64 = 0.0;
+    let mut best: f64 = initials_match(term, &field.initials);
+    if best == 1.0 {
+        return best;
+    }
     // short words only match the start of a word, or "a" would match everything
     if len >= 3 && field.joined.contains(term) {
         best = 0.6;

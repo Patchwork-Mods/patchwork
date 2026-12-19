@@ -34,13 +34,14 @@ import { gameArt } from "./games.js";
 import { leaveOverview, overviewShown, renderOverview, showOverview } from "./overview.js";
 import { andList, t } from "./i18n.js";
 
-/** Reloads everything, staying on whichever screen and profile is open. */
-export async function refresh() {
+/** Reloads everything, staying on whichever screen and profile is open.
+ *  `options` are showProfile()'s, for the open profile. */
+export async function refresh(options) {
   state.overview = await run("overview");
   for (const warning of state.overview.warnings) console.warn(warning);
   if (state.game && gameInfo(state.game)) {
     renderSidebar();
-    if (state.profile) await openProfile(state.profile.id);
+    if (state.profile) await openProfile(state.profile.id, options);
     else if (!overviewShown()) renderProfile();
   } else {
     await showGames();
@@ -126,9 +127,10 @@ export async function openProfile(id, options) {
  * Shows a profile, as loaded or as returned by a command that changed it.
  * With `keepMods`, the mods on screen are left as they are, for a change
  * that's already showing on them. With `keepSearch`, the Add mods tab's
- * search stays, for a profile made to add one of its mods to.
+ * search stays, for a profile made to add one of its mods to. With
+ * `force`, every mod's versions are fetched again, out of date or not (F5).
  */
-export function showProfile(profile, { keepMods = false, keepSearch = false } = {}) {
+export function showProfile(profile, { keepMods = false, keepSearch = false, force = false } = {}) {
   leaveOverview();
   state.profile = profile;
   // The sidebar counts come from the overview, which commands that return
@@ -142,7 +144,7 @@ export function showProfile(profile, { keepMods = false, keepSearch = false } = 
   renderSidebar();
   renderProfile({ keepMods });
   if (profile.deployStatus === "unchecked") checkDeploy(profile.id);
-  refreshDetails();
+  refreshDetails({ force });
   loadConflicts();
   loadModConfigs();
 }

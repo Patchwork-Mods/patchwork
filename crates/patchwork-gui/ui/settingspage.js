@@ -176,6 +176,22 @@ export function profileChanged() {
   renderNav();
 }
 
+/**
+ * Fills the showing part in again from what's saved (F5), unless a text box
+ * in it has typing that isn't saved yet, which that would lose. Gives
+ * whether it did.
+ */
+export async function reloadSettings() {
+  if (!dialog.open) return false;
+  const typing = [...dialog.querySelectorAll("input, textarea")].some(
+    (el) => !["checkbox", "radio", "range", "color", "button"].includes(el.type) && el.value !== el.defaultValue,
+  );
+  if (typing) return false;
+  loaded.delete(shown.scope);
+  await show(shown.scope, shown.tab);
+  return true;
+}
+
 /** Says the nav's names again, after a part's name changes. */
 export function renameScopes() {
   if (dialog.open) renderNav();

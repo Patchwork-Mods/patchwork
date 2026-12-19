@@ -73,9 +73,10 @@ function showSummary(key, summary) {
   summaryViews.get(key)?.();
 }
 
-/** Has main.rs fetch whatever's out of date about the open profile's mods. */
-export function refreshDetails() {
-  run("refresh_details", { id: state.profile.id }).catch(() => {});
+/** Has main.rs fetch whatever's out of date about the open profile's mods
+ *  (with `force`, every mod's versions, out of date or not, as F5 asks). */
+export function refreshDetails({ force = false } = {}) {
+  run("refresh_details", { id: state.profile.id, force }).catch(() => {});
 }
 
 listen("patchwork://details", ({ payload: e }) => {

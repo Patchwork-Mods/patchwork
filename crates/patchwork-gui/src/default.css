@@ -1474,9 +1474,30 @@ body[data-screen="game"][data-view="overview"] #sidebar {
   stroke-linejoin: round;
 }
 
+/* drawn like a .menu's summary */
+#overview-sort {
+  margin-left: auto;
+  font-size: 12px;
+  padding: 2px 10px;
+  border: 1px solid var(--pw-border);
+  border-radius: var(--pw-radius);
+  background: var(--pw-surface);
+  color: inherit;
+  cursor: pointer;
+}
+
+#overview-sort::after {
+  content: " ▾";
+  color: var(--pw-muted);
+}
+
+#overview-sort:hover,
+#overview-sort[aria-expanded="true"] {
+  border-color: var(--pw-accent);
+}
+
 #overview-settings {
   display: inline-flex;
-  margin-left: auto;
   padding: 4px;
   border: none;
   background: none;
@@ -1519,6 +1540,20 @@ body[data-screen="game"][data-view="overview"] #sidebar {
 
 .profile-card:hover {
   border-color: var(--pw-accent);
+}
+
+/* being dragged to another place (overview.js): it follows the pointer
+   above the rest, which slide out of its way (by script, not transitions) */
+.profile-card.dragging {
+  position: relative;
+  z-index: 5;
+  cursor: grabbing;
+  border-color: var(--pw-accent);
+  box-shadow: var(--pw-shadow-md);
+}
+
+.profile-grid.dragging {
+  user-select: none;
 }
 
 .profile-card p {

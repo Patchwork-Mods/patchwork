@@ -1130,6 +1130,12 @@ function searchNow() {
   search().catch(() => {});
 }
 
+/** Runs the Add mods tab's search again (F5), if it's showing one. */
+export function searchAgain() {
+  if (state.tab !== ADD_TAB || !sources().length || asLink(box.value)) return;
+  searchNow();
+}
+
 /** What's in the box changed; called by addlink.js. */
 export function browseChanged() {
   clearTimeout(typing);

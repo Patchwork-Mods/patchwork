@@ -838,6 +838,7 @@ function bulkMenu() {
       label: t("mods-bulk-update", { count: updatable.length, mod: updatable[0].name }),
       run: () => updateMods(updatable),
     },
+    mods.some((m) => m.version || (m.versioned && m.locked)) && { label: t("mods-menu-version"), items: pinItems(mods) },
     "-",
     { label: t("mods-menu-folder"), items: folderItemsForAll(mods) },
     followable.some((m) => !m.followed) && { label: t("mods-bulk-follow"), run: () => follow(true) },
@@ -1764,7 +1765,62 @@ function versionSelect(m, onVersion) {
   select.addEventListener("pointerdown", fillAll);
   fillVersions(select, m);
   versionSelects.set(m.key, select);
+  // a dependency's (see dependencyPick()) has its own menu, on its row
+  if (state.profile?.mods.includes(m)) onContext(select, () => versionMenu(m), { alone: true });
   return select;
+}
+
+/**
+ * The menu on a mod's version dropdown: lock it at the version it's on, or
+ * set it back to Auto. On one of several selected mods, it's for all of
+ * them (pinning each to its own version).
+ */
+function versionMenu(m) {
+  const mods = inSelection(m.name) ? selectedMods() : [m];
+  if (!inSelection(m.name) && !isSelected(m.name)) clearSelection();
+  return pinItems(mods);
+}
+
+/** "Lock to current version" and "Set to Auto" for those of `mods` they'd change. */
+function pinItems(mods) {
+  const lockable = mods.filter((m) => m.versioned && !m.version && m.locked);
+  const pinned = mods.filter((m) => m.version);
+  const one = mods.length === 1;
+  return [
+    {
+      label: one && lockable.length
+        ? t("mods-lock-current-one", { version: shownVersion(lockable[0], lockable[0].locked) })
+        : t("mods-lock-current", { count: lockable.length }),
+      title: t("mods-lock-current-title"),
+      disabled: !lockable.length,
+      run: () => setVersions(lockable.map((m) => [m, m.locked])),
+    },
+    {
+      label: t("mods-set-auto", { count: one ? 1 : pinned.length }),
+      title: t("mods-set-auto-title"),
+      disabled: !pinned.length,
+      run: () => setVersions(pinned.map((m) => [m, null])),
+    },
+  ];
+}
+
+/** Pins each of `picks` (`[mod, version]`, null for Auto) at once. */
+async function setVersions(picks) {
+  if (!picks.length) return;
+  const count = picks.length;
+  const [first, version] = picks[0];
+  if (count === 1) {
+    status(version ? t("mods-pinning", { mod: first.name, version }) : t("mods-unpinning", { mod: first.name }));
+  }
+  const auto = version == null;
+  const profile = await run("set_versions", {
+    id: state.profile.id,
+    versions: picks.map(([m, v]) => [m.name, v]),
+  });
+  showProfile(profile);
+  if (count === 1) {
+    status(version ? t("mods-pinned", { mod: first.name, version }) : t("mods-unpinned", { mod: first.name }));
+  } else status(auto ? t("mods-bulk-set-auto", { count }) : t("mods-bulk-locked", { count }));
 }
 
 /**

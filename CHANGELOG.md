@@ -3,6 +3,13 @@
 Each release's section is its GitHub release notes and what the app's update
 dialog shows, so the heading has to match the version being released.
 
+## 0.4.1
+
+- Pressing F5 or Ctrl+r now refreshes the page that you're using
+- Improved game search for initials, so "ror2" will now find "risk of rain 2"
+- Added ability to sort and reorder profiles in overview
+- Added version selection to the right-click menu
+
 ## 0.4.0
 
 A big one. Patchwork now supports Minecraft, mod lists can be split into

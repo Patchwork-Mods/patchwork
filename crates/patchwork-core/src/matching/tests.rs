@@ -99,3 +99,33 @@ fn names_count_for_more_than_authors_and_authors_than_descriptions() {
         ["Evaisa Tools", "LethalLib", "Tweaks"]
     );
 }
+
+#[test]
+fn initials_are_written_each_way() {
+    assert_eq!(initials("Risk of Rain 2"), ["ror2"]);
+    assert_eq!(initials("Grand Theft Auto V"), ["gtav", "gta5"]);
+    assert_eq!(initials("Baldur's Gate 3"), ["bg3"]);
+    assert!(initials("Minecraft").is_empty());
+}
+
+#[test]
+fn names_are_found_by_their_initials() {
+    let games = [
+        named("Lethal Company"),
+        named("Risk of Rain 2"),
+        named("Grand Theft Auto V"),
+        named("Baldur's Gate 3"),
+        named("Risk of Rain Returns"),
+    ];
+    assert_eq!(found(&games, "ror2"), ["Risk of Rain 2"]);
+    assert_eq!(found(&games, "r2"), ["Risk of Rain 2"]);
+    assert_eq!(found(&games, "gta"), ["Grand Theft Auto V"]);
+    assert_eq!(found(&games, "gta5"), ["Grand Theft Auto V"]);
+    assert_eq!(found(&games, "gtav"), ["Grand Theft Auto V"]);
+    assert_eq!(found(&games, "bg3"), ["Baldur's Gate 3"]);
+    // the start of the initials, best when it's all of them
+    assert_eq!(
+        found(&games, "ror"),
+        ["Risk of Rain 2", "Risk of Rain Returns"]
+    );
+}

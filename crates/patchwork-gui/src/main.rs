@@ -273,6 +273,9 @@ struct Overview {
     last_profiles: BTreeMap<String, String>,
     /// Games pinned to the top of the game picker, by id; see `gui.toml`.
     favorites: BTreeSet<String>,
+    /// How each game's profiles are ordered, by game id; a game that isn't
+    /// here is by name. `profiles` are in that order already.
+    profile_sorts: BTreeMap<String, themes::ProfileSort>,
     /// Shared rule sets a new game's deployer can use.
     rulesets: Vec<String>,
     warnings: Vec<String>,
@@ -664,7 +667,7 @@ async fn overview(app: State<'_, App>) -> CmdResult<Overview> {
         warnings.push(format!("couldn't read when profiles were played: {e:#}"));
         BTreeMap::new()
     });
-    let profiles = pw
+    let mut profiles: Vec<ProfileInfo> = pw
         .profiles()
         .map_err(msg)?
         .into_iter()
@@ -677,12 +680,12 @@ async fn overview(app: State<'_, App>) -> CmdResult<Overview> {
             profile_info(pw, r, p, sync, played)
         })
         .collect();
-    let favorites = themes::GuiPrefs::load(&pw.paths().config)
-        .map(|p| p.favorites)
-        .unwrap_or_else(|e| {
-            warnings.push(e);
-            BTreeSet::new()
-        });
+    let prefs = themes::GuiPrefs::load(&pw.paths().config).unwrap_or_else(|e| {
+        warnings.push(e);
+        themes::GuiPrefs::default()
+    });
+    sort_profiles(&mut profiles, &prefs.profile_order);
+    let favorites = prefs.favorites;
     Ok(Overview {
         background: background_off(pw).map(patchwork_daemon::autodeploy::background_blocker),
         games,
@@ -695,9 +698,49 @@ async fn overview(app: State<'_, App>) -> CmdResult<Overview> {
             .map(|(game, p)| (game, p.to_string()))
             .collect(),
         favorites,
+        profile_sorts: prefs
+            .profile_order
+            .iter()
+            .map(|(game, order)| (game.clone(), order.sort))
+            .collect(),
         rulesets: registry.data_ids("rulesets").map(str::to_owned).collect(),
         warnings,
     })
+}
+
+/// Puts each game's profiles in the order picked for it (see
+/// [`themes::ProfileOrder`]), games apart (their order among each other
+/// doesn't matter: the window lists one game's at a time).
+fn sort_profiles(profiles: &mut [ProfileInfo], orders: &BTreeMap<String, themes::ProfileOrder>) {
+    use themes::ProfileSort;
+    let by_name = |a: &ProfileInfo, b: &ProfileInfo| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then_with(|| a.name.cmp(&b.name))
+    };
+    profiles.sort_by(|a, b| {
+        a.game.cmp(&b.game).then_with(|| {
+            let Some(order) = orders.get(&a.game) else {
+                return by_name(a, b);
+            };
+            match order.sort {
+                ProfileSort::Name => by_name(a, b),
+                // newest first, never played last
+                ProfileSort::Played => b.played.cmp(&a.played).then_with(|| by_name(a, b)),
+                ProfileSort::Manual => {
+                    let at = |p: &ProfileInfo| {
+                        order
+                            .ids
+                            .iter()
+                            .position(|id| *id == p.id)
+                            .unwrap_or(usize::MAX)
+                    };
+                    at(a).cmp(&at(b)).then_with(|| by_name(a, b))
+                }
+            }
+        })
+    });
 }
 
 /// Steam's portrait library art for an app, used for games with no `image`.
@@ -2595,10 +2638,11 @@ async fn conflicts(app: State<'_, App>, id: String) -> CmdResult<Vec<UiModConfli
 }
 
 /// Starts fetching whatever's out of date about the profile's mods' versions
-/// and summaries in the background; see details.rs.
+/// and summaries in the background; see details.rs. With `force`, every
+/// version list is fetched again, out of date or not (F5).
 #[tauri::command]
-async fn refresh_details(handle: AppHandle, id: String) -> CmdResult<()> {
-    details::refresh(&handle, &profile_ref(&id)?)
+async fn refresh_details(handle: AppHandle, id: String, force: Option<bool>) -> CmdResult<()> {
+    details::refresh(&handle, &profile_ref(&id)?, force.unwrap_or(false))
 }
 
 /// The ids of the games on the game picker whose names match `query`, best
@@ -2651,6 +2695,24 @@ async fn set_version(
     let _work = app.work.start()?;
     let r = profile_ref(&id)?;
     app.pw.set_version(&r, &name, version).map_err(msg)?;
+    lock_queueing(&handle, &app.pw, &r, &[]).await?;
+    profile_detail(&app.pw, id)
+}
+
+/// Pins several mods at once, each to its version (or with none, back to
+/// Auto), then locks the profile once, as [`set_version`] does for one.
+#[tauri::command]
+async fn set_versions(
+    handle: AppHandle,
+    app: State<'_, App>,
+    id: String,
+    versions: Vec<(String, Option<String>)>,
+) -> CmdResult<ProfileDetail> {
+    let _work = app.work.start()?;
+    let r = profile_ref(&id)?;
+    for (name, version) in versions {
+        app.pw.set_version(&r, &name, version).map_err(msg)?;
+    }
     lock_queueing(&handle, &app.pw, &r, &[]).await?;
     profile_detail(&app.pw, id)
 }
@@ -4076,6 +4138,29 @@ fn set_favorite(app: State<'_, App>, game: String, favorite: bool) -> CmdResult<
     Ok(file.save(config)?)
 }
 
+/// Orders `game`'s profiles by `sort`, keeping any order they were dragged
+/// to for going back to it.
+#[tauri::command]
+fn set_profile_sort(app: State<'_, App>, game: String, sort: themes::ProfileSort) -> CmdResult<()> {
+    let config = &app.pw.paths().config;
+    let mut file = themes::GuiPrefs::load(config)?;
+    file.profile_order.entry(game).or_default().sort = sort;
+    Ok(file.save(config)?)
+}
+
+/// Puts `game`'s profiles in the order `ids` (dragged on its home page), and
+/// orders them that way from now on.
+#[tauri::command]
+fn set_profile_order(app: State<'_, App>, game: String, ids: Vec<String>) -> CmdResult<()> {
+    let config = &app.pw.paths().config;
+    let mut file = themes::GuiPrefs::load(config)?;
+    *file.profile_order.entry(game).or_default() = themes::ProfileOrder {
+        sort: themes::ProfileSort::Manual,
+        ids,
+    };
+    Ok(file.save(config)?)
+}
+
 #[tauri::command]
 fn theme_list(app: State<'_, App>) -> ThemeList {
     let (catalog, prefs, mut problems) = load_themes(&app);
@@ -4420,6 +4505,7 @@ fn main() {
             find_games,
             find_mods,
             set_version,
+            set_versions,
             set_replaces,
             set_game_versions,
             set_mod_kind,
@@ -4469,6 +4555,8 @@ fn main() {
             theme_list,
             set_theme_prefs,
             set_favorite,
+            set_profile_sort,
+            set_profile_order,
             set_mod_hidden,
             selfupdate::check_for_update,
             selfupdate::install_update,

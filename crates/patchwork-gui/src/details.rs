@@ -202,10 +202,11 @@ fn known_update(pw: &Patchwork, job: &Job) -> Option<String> {
     pw.known_update(&job.lookup, loaded.channel_of(m), m, lock.as_ref())
 }
 
-/// Starts fetching whatever's stale about `profile`'s mods, and stops any
-/// earlier refresh from starting more fetches. Fetches already in flight
-/// carry on, and aren't started again.
-pub fn refresh(handle: &AppHandle, profile: &ProfileRef) -> CmdResult<()> {
+/// Starts fetching whatever's stale about `profile`'s mods (with `force`,
+/// every version list, stale or not, as F5 asks), and stops any earlier
+/// refresh from starting more fetches. Fetches already in flight carry on,
+/// and aren't started again.
+pub fn refresh(handle: &AppHandle, profile: &ProfileRef, force: bool) -> CmdResult<()> {
     let app = handle.state::<App>();
     let pw = &app.pw;
     let loaded = pw.load_profile(profile).map_err(msg)?;
@@ -238,7 +239,7 @@ pub fn refresh(handle: &AppHandle, profile: &ProfileRef) -> CmdResult<()> {
                 || pw
                     .known_summary(&job.game, &job.source, &job.id)
                     .is_none_or(|s| s.is_stale(known.as_ref()));
-            if versioned && known.as_ref().is_none_or(KnownVersions::is_stale) {
+            if versioned && (force || known.as_ref().is_none_or(KnownVersions::is_stale)) {
                 versions.push_back(job.clone());
             }
             if summary_stale {
@@ -268,7 +269,7 @@ pub fn refresh(handle: &AppHandle, profile: &ProfileRef) -> CmdResult<()> {
             let known = versioned
                 .then(|| pw.known_versions(&job.lookup, &job.source, &job.id))
                 .flatten();
-            if versioned && known.as_ref().is_none_or(KnownVersions::is_stale) {
+            if versioned && (force || known.as_ref().is_none_or(KnownVersions::is_stale)) {
                 versions.push_back(job.clone());
             }
             let stale = outdated.contains(&job.mod_id())
