@@ -229,7 +229,10 @@ function fillSettings(button, m) {
 
 /**
  * A mod's settings for its list row: a chip for each, named, so it's plain
- * what's there without opening anything. Empty while it has none.
+ * what's there without opening anything. While the row's closed, only the
+ * ones changed here keep their chips (.quiet ones are hidden, see
+ * default.css), and one gear stands for the rest, opening one or a menu
+ * of them. Empty while it has none.
  */
 export function settingsChips(m) {
   const el = h("span", { class: "setting-chips" });
@@ -239,13 +242,37 @@ export function settingsChips(m) {
 }
 
 function fillChips(el, m) {
+  const all = settingsOf(m);
+  const rest = all.filter((s) => !s.edited);
+  const gear =
+    rest.length > 0 &&
+    h(
+      "button",
+      {
+        type: "button",
+        class: "setting-chips-more",
+        title:
+          rest.length === 1
+            ? t("config-button-one", { mod: m.name, setting: rest[0].label, about: rest[0].about })
+            : t("config-button-many", { mod: m.name, settings: rest.map((s) => s.label).join(", ") }),
+        "aria-haspopup": rest.length > 1 ? "menu" : null,
+        onclick: (e) => {
+          // it sits on a list row, which expands when clicked
+          e.stopPropagation();
+          if (rest.length === 1) rest[0].open();
+          else openMenu(e.currentTarget, rest);
+        },
+      },
+      gearIcon(),
+    );
+  if (gear) gear.setAttribute("aria-label", gear.title);
   el.replaceChildren(
-    ...settingsOf(m).map((s) =>
+    ...all.map((s) =>
       h(
         "button",
         {
           type: "button",
-          class: s.edited ? "setting-chip edited" : "setting-chip",
+          class: s.edited ? "setting-chip edited" : "setting-chip quiet",
           title: s.about,
           "aria-label": t("config-chip-label", { mod: m.name, setting: s.label }),
           onclick: (e) => {
@@ -258,6 +285,7 @@ function fillChips(el, m) {
         h("span", {}, s.label),
       ),
     ),
+    ...(gear ? [gear] : []),
   );
 }
 

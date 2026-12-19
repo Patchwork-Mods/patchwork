@@ -16,6 +16,7 @@ import { autosave } from "./autosave.js";
 import { openPage } from "./page.js";
 import { reopens } from "./nav.js";
 import { t } from "./i18n.js";
+import { advanced, onAdvanced } from "./advanced.js";
 
 const dialog = $("#settings-dialog");
 const groups = $("#settings-nav-groups");
@@ -23,7 +24,9 @@ const groups = $("#settings-nav-groups");
 /**
  * Each part, by name ("app", "game", "profile"), in the nav's order:
  * `{ root, sections(context), title(context), load(context) }`, where
- * `sections` lists `[key, message id]` for its nav, `title` is its
+ * `sections` lists `[key, message id]` for its nav (or `[key, message id,
+ * { advanced: true }]` for one only listed while Settings → Advanced is
+ * on, or while it's showing, say opened by a blocker's fix), `title` is its
  * name there and `load` fills it in for `context`.
  */
 const scopes = new Map();
@@ -48,6 +51,13 @@ export function defineScope(name, spec) {
     lastTab.set(name, e.detail);
     renderNav();
   });
+}
+
+/** Part `spec`'s sections the nav lists now; see `scopes`. */
+function listed(spec, name) {
+  return spec
+    .sections(context)
+    .filter(([tab, , opts]) => !opts?.advanced || advanced() || (shown.scope === name && shown.tab === tab));
 }
 
 /** Whether part `name` has anything to be about in `context`. */
@@ -101,7 +111,12 @@ export function openSettingsHere() {
 async function show(scope, tab) {
   const spec = scopes.get(scope);
   const sections = spec.sections(context);
-  tab = [tab, lastTab.get(scope)].find((key) => sections.some(([k]) => k === key)) ?? sections[0][0];
+  // asked for by name, any; where it was left, only one that's listed
+  const left = listed(spec, scope);
+  tab =
+    [tab].find((key) => sections.some(([k]) => k === key)) ??
+    [lastTab.get(scope)].find((key) => left.some(([k]) => k === key)) ??
+    left[0][0];
   if (!loaded.has(scope)) {
     loaded.add(scope);
     try {
@@ -111,13 +126,13 @@ async function show(scope, tab) {
       throw err;
     }
   }
-  const left = shown.scope;
+  const before = shown.scope;
   for (const [name, other] of scopes) other.root.hidden = name !== scope;
   shown = { scope, tab };
   lastTab.set(scope, tab);
   autosave(spec.root).selectTab(tab);
   renderNav();
-  if (left !== scope) dialog.dispatchEvent(new CustomEvent("scope", { detail: scope }));
+  if (before !== scope) dialog.dispatchEvent(new CustomEvent("scope", { detail: scope }));
   dialog.scrollTop = 0;
 }
 
@@ -135,7 +150,7 @@ function renderNav() {
       "div",
       { class: "settings-nav-group", "data-scope": name },
       h("h3", { class: "settings-nav-title", title }, title),
-      ...spec.sections(context).map(([tab, id]) =>
+      ...listed(spec, name).map(([tab, id]) =>
         h(
           "button",
           {
@@ -196,6 +211,11 @@ export async function reloadSettings() {
 export function renameScopes() {
   if (dialog.open) renderNav();
 }
+
+// sections come and go with Advanced
+onAdvanced(() => {
+  if (dialog.open) renderNav();
+});
 
 dialog.querySelector(".settings-nav .back").addEventListener("click", () => dialog.close());
 dialog.addEventListener("close", () => loaded.clear());

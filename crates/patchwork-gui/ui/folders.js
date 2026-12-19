@@ -29,7 +29,7 @@
 // of the selection with them; or as files from outside the window, which
 // are added and put in the folder they're dropped on (see addfile.js).
 
-import { $, chevronIcon, folderIcon, folderMoveIcon, h } from "./dom.js";
+import { $, chevronIcon, folderIcon, h } from "./dom.js";
 import { errorText, invoke, run, state, status } from "./state.js";
 import { showProfile } from "./profile.js";
 import { dragHandle, saveOrder } from "./reorder.js";
@@ -600,19 +600,6 @@ async function takeOut(names, next, before) {
   if (state.profile?.id !== id) return;
   showProfile(profile);
   status(names.length === 1 ? t("folder-took-out", { mod: names[0] }) : t("folder-took-out-many", { count: names.length }));
-}
-
-/**
- * A button that pops up where mod `m` can go: the profile's other folders,
- * out of its own, or a new one.
- */
-export function folderButton(m, iconAction) {
-  return iconAction(folderMoveIcon(), t("folder-button"), {
-    class: "mod-folder-button",
-    title: t("folder-button-title"),
-    "aria-haspopup": "menu",
-    onclick: (e) => popupMenu(e.currentTarget, folderItems(m)),
-  });
 }
 
 /** What can be done with a mod's folder, for its folder button's menu and its right-click one. */

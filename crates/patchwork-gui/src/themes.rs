@@ -613,6 +613,10 @@ pub struct GuiPrefs {
     /// home page, by game id.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub profile_order: BTreeMap<String, ProfileOrder>,
+    /// Shows the controls and settings few people need (Settings →
+    /// Patchwork → Advanced); see advanced.js.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub advanced: bool,
     pub theme: ThemePrefs,
     #[serde(flatten)]
     pub rest: toml::Table,

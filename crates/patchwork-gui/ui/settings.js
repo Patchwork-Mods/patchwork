@@ -19,6 +19,7 @@ import { renderAccounts } from "./accounts.js";
 import { autosave } from "./autosave.js";
 import { defineScope, openSettingsPage } from "./settingspage.js";
 import { lang, t } from "./i18n.js";
+import { advanced, setAdvanced } from "./advanced.js";
 
 /** What to say under a field about where its value came from. */
 function originNote(setting) {
@@ -332,6 +333,31 @@ languageSelect.addEventListener("change", () =>
     .catch(() => {}),
 );
 
+// Advanced, which shows the controls and settings few people need; see
+// advanced.js.
+
+const advancedBox = $("#app-advanced");
+
+/** Turns Advanced on or off, and shows the box saying so. */
+async function showAdvanced(on) {
+  await setAdvanced(on);
+  advancedBox.checked = on;
+}
+
+advancedBox.addEventListener("change", () => {
+  const on = advancedBox.checked;
+  saving.change(
+    t("autosave-label-advanced"),
+    async () => {
+      await setAdvanced(on);
+      return { undo: () => showAdvanced(!on), redo: () => showAdvanced(on) };
+    },
+    { tab: "advanced" },
+  )
+    // put back as it is, if saving it failed
+    .then(() => (advancedBox.checked = advanced()));
+});
+
 /** The sources' settings being filled in, since the page last opened. */
 let sourcesShown = Promise.resolve();
 
@@ -343,6 +369,7 @@ function load() {
   $("#links-state").textContent = t("settings-checking");
   $("#links-handle").hidden = true;
   saving.hideError();
+  advancedBox.checked = advanced();
   const loads = [
     renderAccounts(),
     sourcesShown,
@@ -367,12 +394,13 @@ defineScope("app", {
     ["daemon", "settings-tab-daemon"],
     ["folders", "settings-tab-folders"],
     ["appearance", "settings-tab-appearance"],
+    ["advanced", "settings-tab-advanced"],
   ],
   load,
 });
 
 /** Opens Settings on Patchwork's own, on `tab` if given ("accounts",
- * "computers", "daemon", "folders" or "appearance"), otherwise where it
+ * "computers", "daemon", "folders", "appearance" or "advanced"), otherwise where it
  * was last left. */
 export function openSettings(tab) {
   return openSettingsPage({ scope: "app", tab });

@@ -4138,6 +4138,21 @@ fn set_favorite(app: State<'_, App>, game: String, favorite: bool) -> CmdResult<
     Ok(file.save(config)?)
 }
 
+/// Whether Settings → Advanced is on; see advanced.js.
+#[tauri::command]
+fn advanced(app: State<'_, App>) -> CmdResult<bool> {
+    Ok(themes::GuiPrefs::load(&app.pw.paths().config)?.advanced)
+}
+
+/// Turns Settings → Advanced on or off.
+#[tauri::command]
+fn set_advanced(app: State<'_, App>, on: bool) -> CmdResult<()> {
+    let config = &app.pw.paths().config;
+    let mut file = themes::GuiPrefs::load(config)?;
+    file.advanced = on;
+    Ok(file.save(config)?)
+}
+
 /// Orders `game`'s profiles by `sort`, keeping any order they were dragged
 /// to for going back to it.
 #[tauri::command]
@@ -4555,6 +4570,8 @@ fn main() {
             theme_list,
             set_theme_prefs,
             set_favorite,
+            advanced,
+            set_advanced,
             set_profile_sort,
             set_profile_order,
             set_mod_hidden,

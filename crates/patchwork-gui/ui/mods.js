@@ -21,11 +21,9 @@ import {
   externalIcon,
   h,
   initials,
-  folderOpenIcon,
-  gamepadIcon,
-  historyIcon,
   link,
   linkIcon,
+  moreIcon,
   openExternal,
   pencilIcon,
   tagIcon,
@@ -36,13 +34,14 @@ import { isHidden, modQuery, modTags, renderTagFilterCount } from "./toolbar.js"
 import { markUpdates, updateMod, updateModNow, updateMods } from "./deploy.js";
 import { renderEntries, showChangelog } from "./changelog.js";
 import { dragHandle, dragging } from "./reorder.js";
-import { arrange, intoFolder, folderButton, folderItems, folderItemsForAll, folderOf, folderSection, modBundle, refreshFolder, saveTop } from "./folders.js";
+import { arrange, intoFolder, folderItems, folderItemsForAll, folderOf, folderSection, modBundle, refreshFolder, saveTop } from "./folders.js";
 import { conflictMark } from "./conflicts.js";
 import { describeVersions, gameVersionsOf, showGameVersions } from "./gameversions.js";
 import { requirementsList, requirementsMark } from "./requirements.js";
 import { settingsButton, settingsChips, settingsOf } from "./config.js";
 import { sendMine } from "./send.js";
-import { onContext } from "./menu.js";
+import { onContext, popupMenu } from "./menu.js";
+import { advanced, advancedOnly, onAdvanced } from "./advanced.js";
 import {
   clearSelection,
   dependencyInSelection,
@@ -189,13 +188,16 @@ export function revealMod(name) {
  * A bell that follows the mod when clicked, so the daemon's update check
  * sends a desktop notification when a new version is out, or stops
  * following it. Mods are followed by source and id, so in every profile
- * that has them. Filled in while followed; otherwise it only shows while
- * the mod is hovered or focused (see .follow-toggle in default.css).
+ * that has them. Filled in while followed; otherwise it only shows with
+ * Settings → Advanced on (the mod's menu has Follow either way), and then
+ * only while the mod is hovered or focused (see .follow-toggle in
+ * default.css).
  */
 function followToggle(m) {
   if (!m.versioned && !m.followed) return null;
   const button = h("button", { type: "button", class: "follow-toggle" }, bellIcon());
   const show = () => {
+    advancedOnly(button, m.followed);
     button.setAttribute("aria-pressed", String(!!m.followed));
     button.title = m.followed ? t("mods-followed-title") : t("mods-follow-title");
     button.setAttribute("aria-label", t("mods-follow-label", { mod: m.name }));
@@ -348,6 +350,7 @@ function closePriority({ save }) {
   open.el.remove();
   open.chip.classList.remove("open");
   open.chip.setAttribute("aria-expanded", "false");
+  open.chip.toggleAttribute("data-in-use", (open.m.priority ?? 0) !== 0);
   if (save) {
     const n = parsePriority(open.field.value);
     if (n != null) savePriority(open.m, n);
@@ -425,6 +428,8 @@ function openPriority(chip, m, typed) {
   priorityPopover = { el, chip, m, field };
   chip.classList.add("open");
   chip.setAttribute("aria-expanded", "true");
+  // shown while it's open, for the menu's Priority with Advanced off
+  chip.setAttribute("data-in-use", "");
   placePopover(el, chip);
   field.focus();
   if (typed == null) field.select();
@@ -484,8 +489,8 @@ function priorityIcon() {
 
 /**
  * A mod's priority, as a small chip: a faint pair of arrows while it's 0
- * (only showing on hovering its row or card), and a pill saying "+2" or
- * "−1" once it's set. Clicking it opens a popover to change it; the arrow
+ * (only with Settings → Advanced on, and on a card only while it's
+ * hovered), and a pill saying "+2" or "−1" once it's set. Clicking it opens a popover to change it; the arrow
  * keys change it directly (Page Up and Down by 10), Delete resets it, and
  * typing a number opens the popover with it.
  */
@@ -502,8 +507,10 @@ function priorityInput(m) {
   // what the arrow keys have it at, saved once they stop for a moment
   let pending = null;
   let timer = null;
+  advancedOnly(chip);
   const show = (n) => {
     chip.classList.toggle("set", n !== 0);
+    chip.toggleAttribute("data-in-use", n !== 0 || chip.classList.contains("open"));
     chip.replaceChildren(n ? signed(n) : priorityIcon());
     chip.setAttribute("aria-valuenow", String(n));
     chip.setAttribute(
@@ -570,7 +577,8 @@ function modRow(m, { movable, onToggle, onRemove, onVersion }) {
   const head = h("div", { class: "row-head" });
   let item;
   // unlike h(), replaceChildren() would show false and undefined as text
-  const fillDetails = () => details.replaceChildren(...rowDetails(m, item, onRemove).filter(Boolean));
+  const fillDetails = () =>
+    details.replaceChildren(...rowDetails(m, item, onRemove, menuButton(m, row, { onRemove, onVersion })).filter(Boolean));
   const fill = () => {
     item = cardItem(m);
     head.replaceChildren(
@@ -657,7 +665,7 @@ function modRow(m, { movable, onToggle, onRemove, onVersion }) {
 }
 
 /** What an expanded list row shows below its first line. */
-function rowDetails(m, item, onRemove) {
+function rowDetails(m, item, onRemove, menu) {
   const summary = m.summary?.summary?.trim();
   const count = (n, id) =>
     n != null && h("span", { title: n.toLocaleString(lang) }, t(id, { count: n, shown: compact(n) }));
@@ -670,8 +678,8 @@ function rowDetails(m, item, onRemove) {
       ),
     count(item.downloads, "mods-downloads"),
     count(item.rating, "mods-likes"),
-    // plain, to select and copy; the page has a button of its own below
-    h("span", { class: "source-id" }, `${m.source}:${m.shownId}`),
+    // plain, to select and copy, with Advanced on; the menu has Copy ID
+    advanced() && h("span", { class: "source-id" }, `${m.source}:${m.shownId}`),
     worksWith(m),
   ].filter(Boolean);
   return [
@@ -701,10 +709,7 @@ function rowDetails(m, item, onRemove) {
           t("mods-menu-view-on", { source: sourceName(m.source) }),
         ),
       editButton(m),
-      showFilesButton(m),
-      folderButton(m, iconAction),
-      changelogButton(m),
-      gameVersionsButton(m),
+      menu,
       iconAction(trashIcon(), t("mods-remove"), {
         class: "danger",
         title: t("mods-remove-title", { mod: m.name }),
@@ -1189,8 +1194,9 @@ function cardPeek(card) {
 // strip of it showing, to open up room above the footer: icon buttons to
 // edit it, for its settings, changelog and the like, and its source id (a
 // link to its page). The footer itself stays put, so the switch doesn't move
-// out from under the pointer. The bell to follow it sits by its tags in the footer. The remove button and
-// the handle to drag it by sit on the strip that still shows.
+// out from under the pointer. The bell to follow it sits by its tags in the footer. The "…" button
+// (its menu, Remove and all) and the handle to drag it by sit on the strip
+// that still shows.
 function modCard(m, { movable, onToggle, onRemove, onVersion }) {
   const cover = h("div", { class: "card-cover" });
   const body = h("div", { class: "card-body" });
@@ -1274,17 +1280,8 @@ function modCard(m, { movable, onToggle, onRemove, onVersion }) {
     cover,
     h("div", { class: "card-slot" }, sheet, footer),
     movable && modHandle(m, movable),
-    h(
-      "button",
-      {
-        class: "remove",
-        title: t("mods-remove-title", { mod: m.name }),
-        "aria-label": t("mods-remove-title", { mod: m.name }),
-        onclick: onRemove,
-      },
-      trashIcon(),
-    ),
   );
+  card.append(menuButton(m, card, { onRemove, onVersion }));
   onContext(card, () => contextMenu(m, card, { onRemove, onVersion }));
   // The sheet rises as far as the room above its footer needs, up to the
   // strip of picture left showing; CSS raises it while hovered or focused.
@@ -1311,29 +1308,25 @@ function editButton(m) {
   });
 }
 
-/** Shows what changed in each of its versions, for a mod that has them. */
-function changelogButton(m) {
-  return m.versioned && iconAction(historyIcon(), t("mods-changelog"), { onclick: () => showChangelog(m) });
-}
-
 /** Opens the folder a mod's files are in, in the game; see show_mod_files. */
 function showFiles(m) {
   invoke("show_mod_files", { profile: state.profile.id, name: m.name }).catch((e) => status(errorText(e), true));
 }
 
-/** Shows a mod's files in the file manager. */
-function showFilesButton(m) {
-  return iconAction(folderOpenIcon(), t("mods-show-files"), {
-    title: t("mods-show-files-title"),
-    onclick: () => showFiles(m),
-  });
-}
-
-/** Says which versions of the game it works with. */
-function gameVersionsButton(m) {
-  return iconAction(gamepadIcon(), t("mods-game-versions"), {
-    title: t("mods-game-versions-title"),
-    onclick: () => showGameVersions(m),
+/**
+ * The "…" button on an open row (`el`) and a card's corner: the mod's menu,
+ * the same as right-clicking it, for what doesn't have a button of its own.
+ */
+function menuButton(m, el, actions) {
+  return iconAction(moreIcon(), t("mods-more"), {
+    class: "mod-menu-button",
+    title: t("mods-more-title", { mod: m.name }),
+    "aria-haspopup": "menu",
+    onclick: (e) => {
+      // it sits on a list row, which expands when clicked
+      e.stopPropagation();
+      popupMenu(e.currentTarget, contextMenu(m, el, actions));
+    },
   });
 }
 
@@ -1341,16 +1334,8 @@ function gameVersionsButton(m) {
 function cardMore(m, item, settings) {
   const facts = [sourceLink(m, item), worksWith(m)].filter(Boolean);
   return [
-    h(
-      "div",
-      { class: "card-actions" },
-      editButton(m),
-      showFilesButton(m),
-      folderButton(m, iconAction),
-      settings,
-      changelogButton(m),
-      gameVersionsButton(m),
-    ),
+    // the rest are in its menu, from the "…" in its corner
+    h("div", { class: "card-actions" }, editButton(m), settings),
     h("div", { class: "facts muted" }, facts.map((f) => h("div", {}, f))),
     modTies(m),
   ];
@@ -2653,3 +2638,6 @@ export function renderModsSoon() {
     else if (state.profile) renderMods(state.profile.mods);
   });
 }
+
+// what an open row shows changes with Advanced (see rowDetails())
+onAdvanced(renderModsSoon);

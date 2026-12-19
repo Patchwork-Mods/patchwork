@@ -661,12 +661,14 @@ mods-ties-needed-by = Needed by <span data-l10n-name="mods">{ $mods }</span>
 mods-ties-stands-in-for = Stands in for <span data-l10n-name="mods">{ $mods }</span>
 mods-moved-to-deps = Took { $mod } off the list; it stays installed as a dependency
 mods-remove = Remove
+# The "…" button on an open mod row and in a card's corner. It opens the
+# same menu as right-clicking the mod.
+mods-more = More
+mods-more-title = More for { $mod }: everything else you can do with it, as right-clicking it shows
 mods-remove-title = Remove { $mod }
 mods-edit = Edit
 mods-edit-title = Edit: change its name, picture, description, tags or notes
 mods-changelog = Changelog
-mods-game-versions = Game versions
-mods-game-versions-title = Game versions: say which versions of the game it works with
 mods-tags-label = Tags: { $tags }
 mods-works-with = Works with { $versions }
 mods-works-with-set = Set in the profile
@@ -749,8 +751,6 @@ mods-menu-latest = Latest
 mods-menu-latest-is = Latest ({ $version })
 mods-menu-edit = Edit…
 mods-menu-show-files = Show files
-mods-show-files = Show files
-mods-show-files-title = Show files: open the folder its files are in, in the game
 mods-menu-settings = Settings
 # One of a mod's settings pages, like its config, which opens a dialog.
 mods-menu-opens = { $label }…
@@ -1034,8 +1034,6 @@ folder-turned =
         }
     }
 # A mod's button for putting it in a folder.
-folder-button = Move to folder
-folder-button-title = Move to folder: group it with other mods in this profile, or take it out of its folder
 folder-share-everyone = Share with everyone
 folder-keep-personal =
     { $devices ->
@@ -2008,6 +2006,10 @@ settings-sidebar-picture = Game picture in the sidebar
 settings-sidebar-picture-note = Shown in place of the game's name. The collapsed sidebar always shows it.
 settings-reduce-motion = Reduce motion
 settings-reduce-motion-note = Also on when your system asks for it.
+settings-tab-advanced = Advanced
+settings-advanced = Advanced
+settings-advanced-show = Show advanced options
+settings-advanced-note = Brings back controls and settings that most people don't need, like each mod's priority, how files are deployed and games' Wine settings. A setting you've changed shows either way, and a mod's right-click menu always has everything.
 settings-game-themes = Game themes
 settings-game-themes-on = Full: the game's own theme replaces yours
 settings-game-themes-accent = Accent only: yours, in the game's color
@@ -2050,6 +2052,7 @@ autosave-label-game-themes = game themes setting
 autosave-label-reduce-motion = reduce motion setting
 autosave-label-sidebar-picture = sidebar picture setting
 autosave-label-density = density setting
+autosave-label-advanced = advanced options setting
 autosave-label-theme-options = { $theme } options
 autosave-label-theme-option = { $theme } { LOWER($option) }
 

@@ -88,6 +88,12 @@
   display: none !important;
 }
 
+/* Controls and settings few people need, unless Settings → Advanced is on
+   or one's in use anyway; see advanced.js. */
+:root:not([data-advanced]) [data-advanced-only]:not([data-in-use]) {
+  display: none !important;
+}
+
 body {
   margin: 0;
   height: 100vh;
@@ -2586,6 +2592,7 @@ select.mod-version {
    time, like .follow-toggle. */
 :is(
   .result:not(:hover) .remove,
+  .result:not(:hover) .mod-menu-button,
   .result:not(:hover, .dragging) .drag-handle,
   .result:not(:hover, .hidden-mod) .hide-toggle,
   .game-grid li:not(:hover) .edit-game,
@@ -3512,7 +3519,8 @@ span.mod-version {
   white-space: nowrap;
 }
 
-.result .remove {
+.result .remove,
+.mod-card .mod-menu-button {
   position: absolute;
   top: 6px;
   right: 6px;
@@ -3529,6 +3537,11 @@ span.mod-version {
 .result .remove:hover {
   color: var(--pw-danger);
   border-color: var(--pw-danger);
+}
+
+.mod-card .mod-menu-button:hover {
+  color: var(--pw-text);
+  border-color: var(--pw-border);
 }
 
 .result .remove svg {
@@ -3998,14 +4011,14 @@ body.dragging-mod .mod-card .card-more-room>.card-more {
   overflow-wrap: anywhere;
 }
 
-/* The remove button and drag handle sit on the strip of picture that still
+/* The "…" button and drag handle sit on the strip of picture that still
    shows, above the sheet. */
-.mod-card .remove,
+.mod-card .mod-menu-button,
 .mod-card .drag-handle {
   z-index: 1;
 }
 
-.mod-card .remove {
+.mod-card .mod-menu-button {
   background: var(--pw-surface);
 }
 
@@ -4060,7 +4073,8 @@ body.dragging-mod .mod-card .card-more-room>.card-more {
   display: none;
 }
 
-.setting-chip {
+.setting-chip,
+.setting-chips-more {
   flex: none;
   max-width: 100%;
   display: inline-flex;
@@ -4083,7 +4097,8 @@ body.dragging-mod .mod-card .card-more-room>.card-more {
   white-space: nowrap;
 }
 
-.setting-chip svg {
+.setting-chip svg,
+.setting-chips-more svg {
   flex: none;
   width: 11px;
   height: 11px;
@@ -4094,9 +4109,21 @@ body.dragging-mod .mod-card .card-more-room>.card-more {
   stroke-linejoin: round;
 }
 
-.setting-chip:hover {
+.setting-chip:hover,
+.setting-chips-more:hover {
   color: var(--pw-text);
   border-color: var(--pw-muted);
+}
+
+/* The settings not changed here have one gear between them while the row
+   is closed, and chips of their own once it's open. */
+.setting-chips-more {
+  padding: 0 4px;
+}
+
+.mod-row:not(.expanded) .setting-chip.quiet,
+.mod-row.expanded .setting-chips-more {
+  display: none;
 }
 
 .setting-chip.edited {

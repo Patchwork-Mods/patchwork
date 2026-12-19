@@ -195,11 +195,13 @@ body:not([data-sidebar="collapsed"]) #game-banner {
 }
 
 .result .remove,
+.mod-card .mod-menu-button,
 .result .drag-handle {
   top: 12px;
 }
 
-.result .remove {
+.result .remove,
+.mod-card .mod-menu-button {
   right: 12px;
 }
 

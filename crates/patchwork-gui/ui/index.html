@@ -894,6 +894,17 @@
 								</div>
 								<p id="appearance-problems" class="error" hidden></p>
 							</fieldset>
+							<!-- Shows the controls and settings few people need; see
+							     advanced.js. Its section is always listed, so it can be
+							     turned back off, and is where options for them go. -->
+							<fieldset id="advanced" class="stack" data-panel="advanced">
+								<legend data-l10n-id="settings-advanced">Advanced</legend>
+								<div class="field">
+									<label class="row checkbox-after"><span data-l10n-id="settings-advanced-show">Show advanced options</span>
+										<input type="checkbox" id="app-advanced"></label>
+									<small class="muted" data-l10n-id="settings-advanced-note">Brings back controls and settings that most people don't need, like each mod's priority, how files are deployed and games' Wine settings. A setting you've changed shows either way, and a mod's right-click menu always has everything.</small>
+								</div>
+							</fieldset>
 							<p id="settings-error" class="error settings-error" hidden></p>
 						</form>
 					</section>
