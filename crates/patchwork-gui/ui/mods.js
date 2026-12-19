@@ -2077,13 +2077,6 @@ $("#dependencies").addEventListener("toggle", () => {
   } catch {}
 });
 
-// a row's Replace menu closes when you click elsewhere
-document.addEventListener("click", (e) => {
-  for (const menu of document.querySelectorAll("#dependencies-list details.menu[open]")) {
-    if (!menu.contains(e.target)) menu.open = false;
-  }
-});
-
 /**
  * Lists the dependencies, the ones whose names match `query` if there is
  * one, counting only those; with none matching, the section is hidden.
@@ -2146,12 +2139,14 @@ function dependencyRow(d) {
     else expandedDependencies.delete(d.key);
     row.classList.toggle("expanded", open);
     arrow.setAttribute("aria-expanded", String(open));
-    details.replaceChildren(...(open ? neededByDetails(d) : []));
+    details.replaceChildren(...(open ? [...neededByDetails(d), dependencyActions(d, row)] : []));
     details.hidden = !open;
   };
   head.addEventListener("click", () => setExpanded(!expandedDependencies.has(d.key)));
   const settings = !d.replacedBy && settingsButton(d);
   settings?.classList.add("icon-action");
+  // Adding it to the list and replacing it are on the open row and in its
+  // menu; closed, it shows only its switch and version, as a mod's row does.
   const actions = d.replacedBy
     ? [
         h("span", { class: "muted" }, t("deps-replaced-by", { mod: d.replacedBy })),
@@ -2180,16 +2175,6 @@ function dependencyRow(d) {
             onchange: (e) => toggleDependency(d, e.target),
           }),
         ),
-        h(
-          "button",
-          {
-            type: "button",
-            title: t("deps-add-title"),
-            onclick: (e) => addDependency(d, e.target),
-          },
-          t("deps-add"),
-        ),
-        replaceMenu(d),
         d.versioned
           ? versionSelect(dependencyPick(d), (version) => setDependencyVersion(d, version))
           : h("span", { class: "mod-version muted", title: d.version ?? "" }, d.version ?? ""),
@@ -2206,53 +2191,119 @@ function dependencyRow(d) {
     ...actions,
   );
   setExpanded(expandedDependencies.has(d.key));
-  onContext(row, () => {
-    if (dependencyInSelection(d.key)) return dependencyBulkMenu();
-    if (!dependencyIsSelected(d.key)) clearSelection();
-    const url = d.summary?.url;
-    return [
-      d.replacedBy
-        ? { label: t("deps-stop-replacing"), run: () => row.querySelector("button")?.click() }
-        : { label: t("deps-add"), run: () => row.querySelector("button")?.click() },
-      !d.replacedBy && {
+  onContext(row, () => dependencyContextMenu(d, row));
+  return row;
+}
+
+/**
+ * What right-clicking dependency `d`'s `row` offers: what can be done with
+ * all the selected dependencies, if it's one of them, or otherwise only
+ * with it (see dependencyMenu()).
+ */
+function dependencyContextMenu(d, row) {
+  if (dependencyInSelection(d.key)) return dependencyBulkMenu();
+  if (!dependencyIsSelected(d.key)) clearSelection();
+  return dependencyMenu(d, row);
+}
+
+/** What can be done with dependency `d`, whose row is `row`. */
+function dependencyMenu(d, row) {
+  const url = d.summary?.url;
+  return [
+    d.replacedBy
+      ? { label: t("deps-stop-replacing"), run: () => stopReplacing(d) }
+      : { label: t("deps-add"), title: t("deps-add-title"), run: () => addDependency(d) },
+    !d.replacedBy &&
+      state.profile.mods.length > 0 && {
         label: t("deps-replace"),
+        title: t("deps-replace-title"),
         items: state.profile.mods.map((m) => ({ label: m.name, run: () => replaceWith(d, m) })),
       },
-      !d.replacedBy && {
-        label: d.disabled ? t("mods-menu-enable") : t("mods-menu-disable"),
-        run: () => {
-          const input = row.querySelector(".switch input");
-          input.checked = !input.checked;
-          toggleDependency(d, input);
-        },
+    !d.replacedBy && {
+      label: d.disabled ? t("mods-menu-enable") : t("mods-menu-disable"),
+      run: () => {
+        const input = row.querySelector(".switch input");
+        input.checked = !input.checked;
+        toggleDependency(d, input);
       },
-      d.versioned &&
-        d.versions?.length > 0 && {
-          label: t("mods-menu-version"),
-          items: [
-            {
-              label: d.version && !d.pinned ? t("mods-menu-latest-is", { version: shownVersion(d, d.version) }) : t("mods-menu-latest"),
-              checked: !d.pinned,
-              run: () => setDependencyVersion(d, null),
-            },
-            "-",
-            ...d.versions.map((v) => ({
-              label: versionLabel(v),
-              checked: v.number === d.pinned,
-              run: () => setDependencyVersion(d, v.number),
-            })),
-          ],
-        },
-      ...(d.replacedBy ? [] : settingsItems(settingsOf(d))),
-      "-",
-      url && { label: t("mods-menu-view-on", { source: sourceName(d.source) }), title: url, run: () => openExternal(url) },
-      { label: t("mods-menu-copy-id"), run: () => copyString(d.key, t("mods-copied-id", { id: d.key })) },
-      !d.replacedBy && d.neededBy.length > 0 && "-",
-      !d.replacedBy &&
-        d.neededBy.length > 0 && { label: t("mods-menu-remove"), danger: true, run: () => removeDependency(d) },
-    ];
+    },
+    d.versioned &&
+      d.versions?.length > 0 && {
+        label: t("mods-menu-version"),
+        items: [
+          {
+            label: d.version && !d.pinned ? t("mods-menu-latest-is", { version: shownVersion(d, d.version) }) : t("mods-menu-latest"),
+            checked: !d.pinned,
+            run: () => setDependencyVersion(d, null),
+          },
+          "-",
+          ...d.versions.map((v) => ({
+            label: versionLabel(v),
+            checked: v.number === d.pinned,
+            run: () => setDependencyVersion(d, v.number),
+          })),
+        ],
+      },
+    ...(d.replacedBy ? [] : settingsItems(settingsOf(d))),
+    "-",
+    url && { label: t("mods-menu-view-on", { source: sourceName(d.source) }), title: url, run: () => openExternal(url) },
+    { label: t("mods-menu-copy-id"), run: () => copyString(d.key, t("mods-copied-id", { id: d.key })) },
+    !d.replacedBy && d.neededBy.length > 0 && "-",
+    !d.replacedBy &&
+      d.neededBy.length > 0 && { label: t("mods-menu-remove"), danger: true, run: () => removeDependency(d) },
+  ];
+}
+
+/**
+ * The buttons at the bottom of dependency `d`'s open row: its page, Add to
+ * list, "…" for the rest of its menu, and Remove, as an open mod row has.
+ */
+function dependencyActions(d, row) {
+  const url = d.summary?.url;
+  const more = iconAction(moreIcon(), t("mods-more"), {
+    class: "mod-menu-button",
+    title: t("mods-more-title", { mod: d.name }),
+    "aria-haspopup": "menu",
+    onclick: (e) => {
+      e.stopPropagation();
+      popupMenu(e.currentTarget, dependencyContextMenu(d, row));
+    },
   });
-  return row;
+  return h(
+    "div",
+    { class: "row-actions" },
+    url &&
+      h(
+        "button",
+        {
+          type: "button",
+          class: "page-button",
+          title: t("mods-open-page", { url }),
+          onclick: () => openExternal(url),
+        },
+        externalIcon(),
+        t("mods-menu-view-on", { source: sourceName(d.source) }),
+      ),
+    !d.replacedBy &&
+      h(
+        "button",
+        {
+          type: "button",
+          class: "page-button",
+          title: t("deps-add-title"),
+          onclick: (e) => addDependency(d, e.currentTarget),
+        },
+        t("deps-add"),
+      ),
+    more,
+    !d.replacedBy &&
+      d.neededBy.length > 0 &&
+      iconAction(trashIcon(), t("mods-remove"), {
+        class: "danger",
+        title: t("mods-remove-title", { mod: d.name }),
+        onclick: () => removeDependency(d),
+      }),
+  );
 }
 
 /** The dependency rows that are open, by key, kept as the list is redrawn. */
@@ -2539,33 +2590,6 @@ async function removeDependency(d) {
   } catch {}
 }
 
-/** A menu of the profile's mods, to pick one to stand in for `d`. */
-function replaceMenu(d) {
-  const menu = h(
-    "details",
-    { class: "menu" },
-    h("summary", { title: t("deps-replace-title") }, t("deps-replace")),
-  );
-  const items = h("div", { class: "menu-items" });
-  for (const m of state.profile.mods) {
-    items.append(
-      h(
-        "button",
-        {
-          type: "button",
-          onclick: () => {
-            menu.open = false;
-            replaceWith(d, m).catch(() => {});
-          },
-        },
-        m.name,
-      ),
-    );
-  }
-  menu.append(items);
-  return menu;
-}
-
 /** Sets what mod `m` stands in for, and shows the profile it's locked with. */
 async function setReplaces(m, replaces, doing, done) {
   const { id } = state.profile;
@@ -2587,7 +2611,7 @@ function replaceWith(d, m) {
 async function stopReplacing(d, button) {
   const m = state.profile.mods.find((m) => m.name === d.replacedBy);
   if (!m) return;
-  button.disabled = true;
+  if (button) button.disabled = true;
   try {
     await setReplaces(
       m,
@@ -2596,13 +2620,13 @@ async function stopReplacing(d, button) {
       t("deps-restored", { dependency: d.name }),
     );
   } catch {
-    button.disabled = false;
+    if (button) button.disabled = false;
   }
 }
 
 /** Adds a dependency to the profile's own mods. */
 async function addDependency(d, button) {
-  button.disabled = true;
+  if (button) button.disabled = true;
   const { id } = state.profile;
   status(t("deps-adding", { mod: d.name }));
   try {
@@ -2611,7 +2635,7 @@ async function addDependency(d, button) {
     status(t("deps-added", { mod: added.name }));
     if (state.profile?.id === id) showProfile(added.profile);
   } catch {
-    button.disabled = false;
+    if (button) button.disabled = false;
   }
 }
 

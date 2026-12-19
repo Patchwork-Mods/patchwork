@@ -2114,8 +2114,7 @@ dialog button.danger-text {
   margin-top: var(--pw-gap);
 }
 
-/* A dependency's row: like a mod's, but with who needs it under its name,
-   and buttons to add or replace it after the switch. */
+/* A dependency's row: like a mod's, with who needs it under its name. */
 .dependency-row .needed-by {
   font-size: 12px;
   color: var(--pw-muted);
@@ -2196,12 +2195,6 @@ button.link.ties-more:is(:hover, :focus-visible) {
 
 .dependency-row.replaced .row-head {
   opacity: 0.6;
-}
-
-.dependency-row .menu-items {
-  left: auto;
-  right: 0;
-  min-width: 200px;
 }
 
 .menu[aria-busy="true"] summary {
