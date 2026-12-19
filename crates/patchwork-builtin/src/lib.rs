@@ -21,9 +21,11 @@ macro_rules! tr {
 }
 
 mod bepinex;
+mod built_for;
 mod plain;
 
 pub use bepinex::BepInExConfig;
+pub use built_for::BuiltFor;
 use patchwork_core::Builder;
 use patchwork_core::ext::{Extension, Registrar};
 use patchwork_deployers::RulesDeployer;
@@ -104,7 +106,8 @@ impl Extension for Generic {
             .format(UrlList)
             .config_format("ini", IniConfig)
             .config_format("json", JsonConfig)
-            .config_format("toml", TomlConfig);
+            .config_format("toml", TomlConfig)
+            .check("built-for", BuiltFor);
     }
 }
 

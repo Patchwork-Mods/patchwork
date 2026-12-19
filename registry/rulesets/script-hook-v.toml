@@ -1,0 +1,58 @@
+# Install rules for GTA V's script mods, for both Legacy and Enhanced.
+#
+# Script Hook V (ScriptHookV.dll, with dinput8.dll, an ASI loader) goes
+# next to the game's exe and loads every .asi there. Script Hook V .NET is
+# one of those .asi files, and it loads scripts (.dll, .cs, .vb) from
+# `scripts`. Neither has an installer: mods say to copy their files into
+# the game folder, or into `scripts`.
+#
+# Mods that change the game's own archives (.rpf, .oiv packages, add-on
+# dlcpacks, replaced models and textures) aren't placed: no rule matches
+# them, so deploying says which files were left out.
+
+# The game loads every script in here, so patchwork points out what it
+# didn't put there. Scripts write their own settings and logs beside
+# themselves as the game runs, which isn't counted.
+mod_folders = ["scripts"]
+generated = ["scripts/*.{ini,log,xml,json,txt,cfg}"]
+
+# A `scripts` folder anywhere in the mod, as it is.
+[[rules]]
+folder = "scripts"
+to = "scripts/{path}"
+
+# Scripts as source, which Script Hook V .NET compiles itself.
+[[rules]]
+files = "**/*.{cs,vb}"
+to = "scripts/{file}"
+
+# A mod with an .asi (Script Hook V's own zip, trainers, menus, Script Hook
+# V .NET) goes in the game folder as it's laid out from its top (see the
+# games' `[deployer.root]`), with whatever folders of its own it has. Its
+# readmes stay out of the game folder.
+[[rules]]
+has = "**/*.asi"
+files = "*.{txt,md,pdf,url,htm,html,rtf}"
+skip = true
+
+[[rules]]
+has = "**/*.asi"
+files = "**"
+to = "{path}"
+
+# A script without a `scripts` folder or an .asi is a Script Hook V .NET
+# script, with its settings beside it.
+[[rules]]
+files = "**/*.dll"
+to = "scripts/{file}"
+
+[[rules]]
+has = "**/*.dll"
+files = "**/*.{ini,xml,json}"
+to = "scripts/{file}"
+
+# Settings: Script Hook V's, Script Hook V .NET's and the ASI mods' beside
+# the exe, and scripts' own.
+[[config]]
+files = ["*.ini", "scripts/*.ini"]
+format = "generic.ini"

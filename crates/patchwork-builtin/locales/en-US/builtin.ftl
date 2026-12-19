@@ -28,3 +28,9 @@ toml-invalid = it isn't valid TOML: { $error }
 toml-not-a-table = `{ $key }` is a setting, not a table
 # The settings at the top of an INI file, before any [section]
 ini-top-of-file = Top of the file
+
+## Checks
+
+# A mod (like GTA V's Script Hook V) that only loads in the game versions
+# up to the one it was built for, when the game has updated past it
+built-for-older-game = { $name } is built for version { $built } of the game, and the game is at { $game } now: it won't load until { $name } is updated for it.

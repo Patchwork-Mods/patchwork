@@ -1,0 +1,44 @@
+schema = 1
+id = "gta-v"
+name = "Grand Theft Auto V Legacy"
+description = "The original PC release of GTA V. Takes Script Hook V script mods (ASI plugins and Script Hook V .NET scripts); mods that change the game's archives (.rpf, .oiv) aren't supported yet."
+
+[sources.nexus]
+game_domain = "gta5"
+
+[deployer]
+kind = "rules"
+rulesets = ["script-hook-v"]
+
+# Zips often wrap the mod in a folder or two (its name, `bin`, or a whole
+# `Grand Theft Auto V`), so start from the folder that holds what goes next
+# to the exe.
+[deployer.root]
+markers = ["*.asi", "scripts", "ScriptHookV.dll", "dinput8.dll"]
+
+# Mods only load in Story Mode, and BattlEye, which GTA Online needs, won't
+# start under Proton, so the game starts without it.
+[launch.story]
+name = "Story Mode (no BattlEye)"
+args = ["-nobattleye"]
+default = true
+
+# Steam starts the game through PlayGTAV.exe and the Rockstar launcher,
+# which runs GTA5.exe. Script Hook V's dinput8.dll is next to it, so on
+# Linux patchwork has Proton load it instead of Wine's own.
+[detect]
+steam = [271590]
+folder = "Grand Theft Auto V"
+exe = ["GTA5.exe", "PlayGTAV.exe"]
+
+[[detect.version]]
+kind = "exe"
+file = "GTA5.exe"
+
+# Script Hook V is built for one game version at a time, and stops loading
+# after each update until it's updated too. Its DLL's version is the game
+# version it's for, so patchwork says when the game has moved past it.
+[ext.generic.built-for]
+name = "Script Hook V"
+file = "ScriptHookV.dll"
+exe = "GTA5.exe"

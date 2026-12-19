@@ -17,6 +17,7 @@ fn registry_ruleset(id: &str) -> Option<toml::Table> {
         "nexus-melonloader" => {
             include_str!("../../../../registry/rulesets/nexus-melonloader.toml")
         }
+        "script-hook-v" => include_str!("../../../../registry/rulesets/script-hook-v.toml"),
         _ => return None,
     };
     Some(toml::from_str(text).unwrap())
@@ -418,7 +419,13 @@ fn deploy_kind(
     files: &[&str],
 ) -> Result<(Vec<String>, Vec<String>)> {
     let config: Config = toml::from_str(config).unwrap();
-    let setup = RulesDeployer.setup(config, &|_| None)?;
+    let tables: Vec<_> = config
+        .rulesets
+        .iter()
+        .filter_map(|id| Some((id.clone(), registry_ruleset(id)?)))
+        .collect();
+    let lookup = |id: &str| tables.iter().find(|(t, _)| t == id).map(|(_, t)| t);
+    let setup = RulesDeployer.setup(config, &lookup)?;
     let m = InstalledMod {
         name: "Cool".to_owned(),
         source: "local".to_owned(),
@@ -1067,4 +1074,102 @@ fn minecraft_kinds() {
     );
     // old mods were zips
     assert_eq!(to(Some("mod"), &["Old.zip"]), [dst("mods/Old.zip")]);
+}
+
+const GTA_V: &str = r#"
+rulesets = ["script-hook-v"]
+
+[root]
+markers = ["*.asi", "scripts", "ScriptHookV.dll", "dinput8.dll"]
+"#;
+
+/// GTA V's script mods, laid out as they're found on Nexus and elsewhere.
+#[test]
+fn gta_v_script_mods() {
+    let cases: &[(&[&str], &[&str])] = &[
+        // Script Hook V's own zip: its bin folder goes next to the exe.
+        (
+            &[
+                "ScriptHookV_1.0/bin/ScriptHookV.dll",
+                "ScriptHookV_1.0/bin/dinput8.dll",
+                "ScriptHookV_1.0/bin/NativeTrainer.asi",
+            ],
+            &["NativeTrainer.asi", "ScriptHookV.dll", "dinput8.dll"],
+        ),
+        // Script Hook V .NET, with its own scripts folder.
+        (
+            &[
+                "ScriptHookVDotNet.asi",
+                "ScriptHookVDotNet3.dll",
+                "ScriptHookVDotNet.ini",
+                "README.md",
+                "scripts/LemonUI.SHVDN3.dll",
+            ],
+            &[
+                "ScriptHookVDotNet.asi",
+                "ScriptHookVDotNet.ini",
+                "ScriptHookVDotNet3.dll",
+                "scripts/LemonUI.SHVDN3.dll",
+            ],
+        ),
+        // An ASI menu with a folder of its own beside it.
+        (
+            &["Menyoo/Menyoo.asi", "Menyoo/menyooStuff/Spooner/a.xml"],
+            &["Menyoo.asi", "menyooStuff/Spooner/a.xml"],
+        ),
+        // Scripts, in a scripts folder or none, as dlls or source.
+        (
+            &["Mod/scripts/Cool.dll", "Mod/scripts/Cool/data.json"],
+            &["scripts/Cool.dll", "scripts/Cool/data.json"],
+        ),
+        (
+            &["Cool 1.2/Cool.dll", "Cool 1.2/Cool.ini"],
+            &["scripts/Cool.dll", "scripts/Cool.ini"],
+        ),
+        (&["Cool.cs"], &["scripts/Cool.cs"]),
+    ];
+    for (files, expected) in cases {
+        let mut dsts: Vec<_> = tops(GTA_V, files)
+            .into_iter()
+            .map(|d| d.split_once(" -> ").unwrap().1.to_owned())
+            .collect();
+        dsts.sort();
+        let mut expected: Vec<_> = expected
+            .iter()
+            .map(|e| format!("{:?}", Dest::game(RelPath::new(e).unwrap())))
+            .collect();
+        expected.sort();
+        assert_eq!(dsts, expected, "{files:?}");
+    }
+}
+
+/// Script Hook V's readme, outside its bin folder, is left out, and deploying
+/// says so.
+#[test]
+fn gta_v_script_hook_readme() {
+    let (dsts, warnings) = deploy(
+        GTA_V,
+        &[
+            "ScriptHookV_1.0/bin/ScriptHookV.dll",
+            "ScriptHookV_1.0/bin/dinput8.dll",
+            "ScriptHookV_1.0/readme.txt",
+        ],
+    )
+    .unwrap();
+    assert_eq!(dsts.len(), 2, "{dsts:?}");
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+}
+
+/// Mods that change the game's archives aren't placed, and deploying says so.
+#[test]
+fn gta_v_leaves_out_archive_mods() {
+    for files in [
+        &["Car.oiv"][..],
+        &["dlcpacks/car/dlc.rpf"],
+        &["Replace/adder.yft", "Replace/adder.ytd"],
+    ] {
+        let (dsts, warnings) = deploy(GTA_V, files).unwrap();
+        assert!(dsts.is_empty(), "{files:?}: {dsts:?}");
+        assert_eq!(warnings.len(), 1, "{files:?}: {warnings:?}");
+    }
 }
