@@ -29,6 +29,7 @@ import { gameArt, showGames } from "./games.js";
 import { openNewProfile } from "./profilestart.js";
 import { lang, t } from "./i18n.js";
 import { moveTo } from "./reorder.js";
+import { undoable } from "./undo.js";
 
 const page = $("#profile-overview");
 
@@ -123,7 +124,7 @@ function card(p) {
       onclick: (e) => {
         if (!e.target.closest("button")) open();
       },
-      onpointerdown: (e) => pressCard(e, p),
+      onpointerdown: (e) => pressProfile(e, p),
     },
     h(
       "div",
@@ -224,9 +225,10 @@ sortButton.addEventListener("click", () => {
   );
 });
 
-// Dragging a card to another place: it follows the pointer, and once it's
-// over another card it takes that one's place, the others sliding along.
-// Let go, the profiles are in the user's own order from then on.
+// Dragging a card (or a profile in the sidebar, which goes up and down
+// only) to another place: it follows the pointer, and once it's over
+// another one it takes that one's place, the others sliding along. Let
+// go, the profiles are in the user's own order from then on.
 
 /** How far the pointer has to move before a press is a drag. */
 const DRAG_FROM = 6;
@@ -236,11 +238,19 @@ let drag = null;
 /** Set once a drag ends, so the click that ends it doesn't open the card. */
 let dragged = false;
 
-const cardsOf = (grid) => [...grid.querySelectorAll(":scope > .profile-card[data-profile]")];
+/** Whether a profile's being dragged, so its list isn't drawn again meanwhile. */
+export const draggingProfile = () => !!drag?.moving;
 
-function pressCard(e, p) {
-  if (e.button !== 0 || drag || e.target.closest("button") || profilesOf(p.game).length < 2) return;
+const cardsOf = (grid) => [...grid.querySelectorAll(":scope > [data-profile]")];
+
+/** The sidebar's list, where profiles only move up and down. */
+const upDown = (list) => list.id === "profiles";
+
+/** Pressing a profile's card, or its button in the sidebar (`e.currentTarget`). */
+export function pressProfile(e, p) {
   const el = e.currentTarget;
+  const button = e.target.closest("button");
+  if (e.button !== 0 || drag || (button && button !== el) || profilesOf(p.game).length < 2) return;
   drag = { el, p, id: e.pointerId, x0: e.clientX, y0: e.clientY, moving: false, tx: 0, ty: 0 };
 }
 
@@ -261,17 +271,19 @@ function follow(e) {
   const { el } = drag;
   const grid = el.parentElement;
   const before = places(grid);
+  const vertical = upDown(grid);
   const over = cardsOf(grid).find((c) => {
     if (c === el) return false;
     const r = before.get(c);
-    return e.clientX >= r.x && e.clientX < r.x + r.w && e.clientY >= r.y && e.clientY < r.y + r.h;
+    const across = vertical || (e.clientX >= r.x && e.clientX < r.x + r.w);
+    return across && e.clientY >= r.y && e.clientY < r.y + r.h;
   });
   // the cards between slide over, by hand rather than with transitions
   // (see reorder.js), so they don't jump or flicker in WebKitGTK
   if (over) moveTo(el, over);
   // under the pointer, wherever its place is now
   const home = places(grid).get(el);
-  drag.tx = e.clientX - drag.x0 - (home.x - drag.home.x);
+  drag.tx = vertical ? 0 : e.clientX - drag.x0 - (home.x - drag.home.x);
   drag.ty = e.clientY - drag.y0 - (home.y - drag.home.y);
   el.style.transform = `translate(${drag.tx}px, ${drag.ty}px)`;
 }
@@ -305,7 +317,7 @@ function endDrag(e, cancelled = false) {
   if (!grid) return;
   const ids = cardsOf(grid).map((c) => c.dataset.profile);
   if (cancelled || ids.join("\n") === order.join("\n")) {
-    if (cancelled) renderOverview();
+    if (cancelled) renderSidebar();
     return;
   }
   const game = p.game;
@@ -313,11 +325,23 @@ function endDrag(e, cancelled = false) {
   invoke("set_profile_order", { game, ids })
     .then(reordered)
     .then(() => {
-      if (was !== "manual") status(t("overview-sorted-manual"));
+      undoable(t("undo-change-profile-order"), {
+        // as they were: in the order they showed, sorted as they were
+        undo: async () => {
+          await invoke("set_profile_order", { game, ids: order });
+          if (was !== "manual") await invoke("set_profile_sort", { game, sort: was });
+          await reordered();
+        },
+        redo: async () => {
+          await invoke("set_profile_order", { game, ids });
+          await reordered();
+        },
+      });
+      status(was !== "manual" ? t("overview-sorted-manual") : t("overview-reordered", { profile: p.name }));
     })
     .catch((err) => {
       status(errorText(err), true);
-      renderOverview();
+      renderSidebar();
     });
 }
 

@@ -21,6 +21,12 @@
 // can't be undone once what it changed has been changed some other way
 // (by a sync, say, or a settings dialog, which keep their own undo; see
 // autosave.js), so the undo says so and it's dropped.
+//
+// A change to what checkpoints don't keep (gui.toml, like the order of a
+// game's profiles) says how to take itself back instead: `undoable(label,
+// { undo, redo })` records it once it's made. It goes in the history of
+// where the user is: the open profile, or with none (the game's
+// overview), the game.
 
 import { $ } from "./dom.js";
 import { errorText, state, status, undoHooks } from "./state.js";
@@ -97,7 +103,11 @@ const KEPT = 100;
 
 const call = (command, args) => window.__TAURI__.core.invoke(command, args);
 
-/** Each profile's history, as `{ done, undone }` of `{ n, label }`, the latest of each last. */
+/**
+ * Each profile's (or game's: see `here`) history, as `{ done, undone }` of
+ * `{ n, label }`, or `{ label, undo, redo }` for one that says how to take
+ * itself back, the latest of each last.
+ */
 const histories = new Map();
 
 function history(id) {
@@ -109,9 +119,23 @@ function history(id) {
   return h;
 }
 
+/** The history Ctrl+Z goes by: the open profile's, or with none, the game's. */
+const here = () => state.profile?.id ?? (state.game ? `game:${state.game}` : null);
+
 /** Lets undo.rs drop what it kept for `changes`. */
 function forget(changes) {
-  if (changes.length) call("forget_changes", { changes: changes.map((c) => c.n) }).catch(() => {});
+  const kept = changes.filter((c) => c.n != null).map((c) => c.n);
+  if (kept.length) call("forget_changes", { changes: kept }).catch(() => {});
+}
+
+/**
+ * Records a change already made that checkpoints don't keep, called
+ * `label`, in the history of where the user is: `undo()` and `redo()`
+ * take it back and make it again (and draw it).
+ */
+export function undoable(label, { undo, redo }) {
+  const id = here();
+  if (id) record(id, { label, undo, redo });
 }
 
 /** The change running now, which the next waits for. */
@@ -185,7 +209,7 @@ function record(id, c) {
 
 /** Undoes (or with `redo`, redoes) the open profile's latest change. */
 export function step(redo) {
-  const id = state.profile?.id;
+  const id = here();
   if (!id) return;
   const next = running.then(async () => {
     const h = history(id);
@@ -196,7 +220,8 @@ export function step(redo) {
       return;
     }
     try {
-      await call("undo_change", { n: c.n, redo });
+      if (c.n == null) await (redo ? c.redo() : c.undo());
+      else await call("undo_change", { n: c.n, redo });
     } catch (e) {
       // changed since, so it never can be
       forget([c]);
@@ -204,7 +229,7 @@ export function step(redo) {
       return;
     }
     to.push(c);
-    if (state.profile?.id === id) {
+    if (c.n != null && state.profile?.id === id) {
       await openProfile(id, { keepSearch: true }).catch(() => {});
       refreshList();
     }
@@ -220,7 +245,7 @@ export function step(redo) {
  */
 function offerUndo(isError) {
   const button = $("#undo");
-  const c = !isError && fresh && state.profile && history(state.profile.id).done.at(-1);
+  const c = !isError && fresh && here() && history(here()).done.at(-1);
   fresh = false;
   button.hidden = !c;
   if (c) button.title = t("undo-title", { change: c.label });

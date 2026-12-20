@@ -1304,6 +1304,19 @@ body:not([data-sidebar="collapsed"]) #game-link.has-banner #game-art {
   font-weight: 600;
 }
 
+/* being dragged to another place (overview.js), as a profile card is */
+#profiles button.dragging {
+  position: relative;
+  z-index: 5;
+  cursor: grabbing;
+  background: var(--pw-surface);
+  box-shadow: var(--pw-shadow-md);
+}
+
+#profiles.dragging {
+  user-select: none;
+}
+
 /* For games whose profiles have folders of their own, what each runs with
    (like "fabric · 1.21.1") goes under its name, with the count on the
    right of both. */

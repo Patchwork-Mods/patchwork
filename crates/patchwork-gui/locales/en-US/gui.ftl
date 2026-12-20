@@ -311,6 +311,7 @@ overview-sort-played = Last played
 overview-sort-manual = Your order
 overview-sort-manual-title = The order you dragged them into
 overview-sorted-manual = Profiles are in your order now. Pick another in Sort.
+overview-reordered = Moved { $profile }
 overview-new-note = Empty, imported, or shared with you
 overview-profiles =
     { $count ->
@@ -1564,6 +1565,7 @@ undo-change-tag-filter = the filter
 undo-change-dismiss-update = dismissing an update to { $mod }
 undo-change-update = updating mods
 undo-change-reorder = moving mods
+undo-change-profile-order = moving profiles
 undo-change-sort = sorting the mods
 undo-change-list = rearranging the list
 undo-change-action = sorting the list

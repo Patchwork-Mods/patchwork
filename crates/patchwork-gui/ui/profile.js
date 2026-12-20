@@ -31,7 +31,7 @@ import { showGameVersions } from "./gameversions.js";
 import { freeName, nameProblem, openNewProfile, profileStarter } from "./profilestart.js";
 import { renderNotices } from "./requirements.js";
 import { gameArt } from "./games.js";
-import { leaveOverview, overviewShown, renderOverview, showOverview } from "./overview.js";
+import { draggingProfile, leaveOverview, overviewShown, pressProfile, renderOverview, showOverview } from "./overview.js";
 import { andList, t } from "./i18n.js";
 
 /** Reloads everything, staying on whichever screen and profile is open.
@@ -67,13 +67,17 @@ export function renderSidebar() {
   const summaries = game.ownFolders;
   // with none yet, the Mods tab has the same box, bigger
   $("#new-profile").hidden = !ps.length;
+  // drawn once it's let go (see overview.js)
+  if (draggingProfile()) return renderOverview();
   $("#profiles").replaceChildren(
     ...ps.map((p) =>
       h(
         "button",
         {
           "aria-current": String(p.id === current),
+          "data-profile": p.id,
           onclick: () => go(() => switchProfile(p.id)),
+          onpointerdown: (e) => pressProfile(e, p),
           oncontextmenu: (e) => openProfileMenu(e, p),
           title: p.name,
         },
