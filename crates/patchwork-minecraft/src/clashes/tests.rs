@@ -11,7 +11,7 @@ use super::*;
 use crate::Minecraft;
 
 /// Writes a jar at `dir/<name>.jar` holding `files`.
-fn jar(dir: &Path, name: &str, files: &[(&str, &str)]) -> PathBuf {
+pub(crate) fn jar(dir: &Path, name: &str, files: &[(&str, &str)]) -> PathBuf {
     let path = dir.join(format!("{name}.jar"));
     let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
     for (name, text) in files {
@@ -23,7 +23,7 @@ fn jar(dir: &Path, name: &str, files: &[(&str, &str)]) -> PathBuf {
 }
 
 /// Stands in for Minecraft's `rules` deployer, which isn't in this crate.
-struct Rules;
+pub(crate) struct Rules;
 
 impl Deployer for Rules {
     fn kind(&self) -> &str {
@@ -42,7 +42,7 @@ impl Deployer for Rules {
     }
 }
 
-fn fabric_mod(id: &str, version: &str, extra: &str) -> String {
+pub(crate) fn fabric_mod(id: &str, version: &str, extra: &str) -> String {
     format!(r#"{{"schemaVersion": 1, "id": "{id}", "version": "{version}"{extra}}}"#)
 }
 
@@ -109,6 +109,7 @@ fn reads_what_each_loader_says() {
         versionRange = "[1.20.1]"
         "#,
         Some("Manifest-Version: 1.0\nImplementation-Version: 0.3.31\n"),
+        Loader::Forge,
     );
     assert_eq!(metas.len(), 1);
     assert_eq!(metas[0].version.as_deref(), Some("0.3.31"));

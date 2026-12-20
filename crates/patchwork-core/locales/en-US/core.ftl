@@ -133,6 +133,22 @@ fix-keep-strays = { $count ->
    *[other] Keep them
 }
 fix-keep-strays-doing = Keeping { $names }…
+# $id is the id the game knows a mod by, like "irons_lib"
+fix-add-needed = Find and add { $id }
+fix-add-needed-doing = Looking for { $id }…
+# $name is a mod found for a missing id, $source where, like "Modrinth"
+fix-add-found = Add { $name } from { $source }
+fix-add-found-doing = Adding { $name }…
+# $text is what's searched for, like "irons_lib"
+fix-search-mods = Search for { $text }
+fix-search-mods-doing = Searching for { $text }…
+# for a mod a mod's own files say they need, when the game works without it
+fix-not-needed = It's not needed
+# $mods is a list of mod names, $count how many
+fix-not-needed-doing = { $count ->
+    [one] Noting that { $mods } doesn't need { $id }…
+   *[other] Noting that { $mods } don't need { $id }…
+}
 
 ## Issues: problems with a profile, shown in its warnings (issue.rs and
 ## where they're found). Names of mods and the like are in `backticks`.
@@ -551,6 +567,16 @@ game-id-taken = there's already a game with the id `{ $id }`
 not-a-mod-spec = `{ $spec }` isn't a path or a `source:id`
 unknown-link = `{ $link }` isn't a link patchwork recognizes
 mod-already-there = { $profile } already has that mod
+# $id is the id the game knows a mod by, like "irons_lib"; $mods the mods
+# that need it
+needed-not-found = Couldn't find a mod called { $id } for this profile
+needed-not-found-title = Couldn't find { $id }
+needed-not-found-detail =
+    { $count ->
+        [0] No mod going by { $id } has a file for what this profile runs on. Search for it to pick one yourself.
+        [one] { $mods } needs { $id }, but no mod going by that name has a file for what this profile runs on. Search for it to pick one yourself.
+       *[other] { $mods } need { $id }, but no mod going by that name has a file for what this profile runs on. Search for it to pick one yourself.
+    }
 mod-name-taken = { $profile } already has a mod named `{ $name }`; pick another with --name
 replace-no-dependency = no dependency named `{ $name }` is locked; give it as `source:id`
 replace-itself = `{ $name }` can't replace itself

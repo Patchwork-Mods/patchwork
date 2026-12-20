@@ -352,6 +352,7 @@ pub(super) fn bundled_lock(c: &Content) -> LockedMod {
         dependencies: Vec::new(),
         replaced: Default::default(),
         without: Vec::new(),
+        added: Vec::new(),
         requires: Default::default(),
         soft_dependencies: Vec::new(),
         incompatible: Default::default(),

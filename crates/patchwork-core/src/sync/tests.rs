@@ -45,6 +45,7 @@ fn locked(id: &str, version: &str, deps: &[&str]) -> LockedMod {
         kind: None,
         replaced: Default::default(),
         without: Vec::new(),
+        added: Vec::new(),
     }
 }
 
@@ -279,6 +280,38 @@ fn accepted_requirements_survive_the_trip_and_their_removal() {
     sync(&mut a, &mut b, &mut clock);
     for m in [&a, &b] {
         assert_eq!(m.profile.accepts.keys().collect::<Vec<_>>(), ["test:Two"]);
+    }
+}
+
+#[test]
+fn dependencies_added_survive_the_trip_and_their_removal() {
+    let (mut a, mut b, mut clock) = pair(&["One"]);
+    let with = std::collections::BTreeSet::from(["test:lib".to_owned()]);
+    a.profile.with.insert("test:One".to_owned(), with.clone());
+    sync(&mut a, &mut b, &mut clock);
+    assert_eq!(b.profile.with["test:One"], with);
+
+    b.profile.with.clear();
+    sync(&mut a, &mut b, &mut clock);
+    for m in [&a, &b] {
+        assert!(m.profile.with.is_empty());
+    }
+}
+
+#[test]
+fn what_mods_dont_need_survives_the_trip_and_its_removal() {
+    let (mut a, mut b, mut clock) = pair(&["One"]);
+    let ids = std::collections::BTreeSet::from(["irons_lib".to_owned()]);
+    a.profile
+        .not_needed
+        .insert("test:One".to_owned(), ids.clone());
+    sync(&mut a, &mut b, &mut clock);
+    assert_eq!(b.profile.not_needed["test:One"], ids);
+
+    b.profile.not_needed.clear();
+    sync(&mut a, &mut b, &mut clock);
+    for m in [&a, &b] {
+        assert!(m.profile.not_needed.is_empty());
     }
 }
 

@@ -9,7 +9,10 @@
 // Optional ones are listed but never counted. So are required ones the
 // profile goes without (`leftOut`: its source lists them, the user said it
 // was by mistake), which can be put back. They come from `softDependencies`
-// on each mod in main.rs, which is empty until the mod's been locked.
+// on each mod in main.rs, which is empty until the mod's been locked. So
+// are mods its own files say it needs that the user said it doesn't (the
+// profile's `notNeeded`, from an issue's "It's not needed"), which can be
+// pointed out again.
 
 import { $, h, link } from "./dom.js";
 import { activity, listen, run, state, status } from "./state.js";
@@ -48,8 +51,57 @@ export function requirementsMark(m) {
 /** A mod's soft dependencies as a list, for its expanded row and the dialog. */
 export function requirementsList(m) {
   const soft = m.softDependencies ?? [];
-  if (!soft.length) return null;
-  return h("ul", { class: "requirements" }, soft.map((d) => requirementRow(m, d)));
+  const rows = [...soft.map((d) => requirementRow(m, d)), ...notNeededRows(m)];
+  if (!rows.length) return null;
+  return h("ul", { class: "requirements" }, rows);
+}
+
+/** The ids the user said mod `m` (`{ key }`) doesn't need, though its files say it does. */
+export const notNeededOf = (m) => state.profile?.notNeeded?.[m.key] ?? [];
+
+/**
+ * What the user said mod `m` (a profile's mod or a dependency, `{ key,
+ * name }`) doesn't need, though its own files say it does, as rows to
+ * point out again; for a dependency's row, as a list of its own.
+ */
+export function notNeededRows(m) {
+  return notNeededOf(m).map((need) =>
+    h(
+      "li",
+      { class: "ignored", "data-need": need },
+      h(
+        "div",
+        { class: "requirement-head" },
+        h("span", { class: "requirement-name" }, need),
+        h("span", { class: "requirement-need left-out" }, t("requirements-not-needed")),
+        h(
+          "span",
+          { class: "requirement-actions" },
+          h(
+            "button",
+            {
+              type: "button",
+              title: t("requirements-needed-again-title", { mod: m.name, need }),
+              onclick: (e) => setNeeded(m, need, e.target),
+            },
+            t("requirements-needed-again"),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/** Has `need` pointed out for `m` again while it's missing. */
+async function setNeeded(m, need, button) {
+  button.disabled = true;
+  try {
+    const profile = await run("set_needed", { id: state.profile.id, need, keys: [m.key] });
+    status(t("requirements-needed-again-done", { mod: m.name, need }));
+    changed(profile);
+  } catch {
+    button.disabled = false;
+  }
 }
 
 function requirementRow(m, d) {
@@ -163,6 +215,7 @@ function fillDialog() {
     unsureToo && t("requirements-intro-unsure"),
     optionalToo && t("requirements-intro-optional"),
     leftOutToo && t("requirements-intro-left-out"),
+    notNeededOf(m).length > 0 && t("requirements-intro-not-needed"),
     t("requirements-intro"),
   ].filter(Boolean);
   $("#requirements-body").replaceChildren(h("p", { class: "muted" }, intro.join(" ")), requirementsList(m));

@@ -85,11 +85,11 @@ pub use patchwork::{
     FoundUpdates, GameInstall, GameSetupStatus, GameStatus, GameStopped, GameUpdate, HISTORY_LIMIT,
     HistoryEntry, ImportOptions, Imported, InstanceContents, KnownSummary, KnownVersions,
     LaunchedAt, ListInfo, Lookup, MigrationOutcome, MigrationPlan, ModAction, ModMigration,
-    ModOptionsInfo, ModOptionsView, ModSettings, Movable, MoveProgress, NewProfileAxis,
-    NewProfileValues, OptionalFolder, Patchwork, ProfileChange, ProfileRunner, Provisioned,
-    Readiness, Received, Replacement, ReplacementCheck, SaveTo, SentFileView, SentSettingView,
-    SentState, SentView, SetUp, SharedSetting, StartingFiles, StoreCleanup, SyncApplied,
-    SyncOverview, SyncedFile, ToolRan, UpdateFailure, Updated,
+    ModOptionsInfo, ModOptionsView, ModSettings, Movable, MoveProgress, NeededAdded,
+    NewProfileAxis, NewProfileValues, OptionalFolder, Patchwork, ProfileChange, ProfileRunner,
+    Provisioned, Readiness, Received, Replacement, ReplacementCheck, SaveTo, SentFileView,
+    SentSettingView, SentState, SentView, SetUp, SharedSetting, StartingFiles, StoreCleanup,
+    SyncApplied, SyncOverview, SyncedFile, ToolRan, UpdateFailure, Updated,
 };
 
 /// The HTTP client every request shares, so connections to a host are kept

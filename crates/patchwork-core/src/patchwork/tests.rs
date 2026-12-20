@@ -1319,6 +1319,7 @@ async fn a_mod_is_told_only_about_versions_not_yet_seen() {
             kind: None,
             replaced: Default::default(),
             without: Vec::new(),
+            added: Vec::new(),
         }],
     };
     let auto_update = || {
@@ -2227,6 +2228,7 @@ async fn profiles_from_before_local_mod_ids_are_migrated() {
         kind: None,
         replaced: Default::default(),
         without: Vec::new(),
+        added: Vec::new(),
     };
     let mut loaded = pw.load_profile(&profile).unwrap();
     loaded.mods = vec![local_mod(&file), local_mod(&imported), local_mod(&unlocked)];
@@ -4391,6 +4393,99 @@ async fn checks_can_be_turned_off_by_name() {
     let profile = pw.create_profile("my-game", "default").unwrap();
     assert!(pw.plan_deploy(&profile).await.unwrap().warnings.is_empty());
     assert!(pw.issues(&profile).unwrap().is_empty());
+}
+
+/// Warns about each mod it finds in the files to install.
+struct Installed;
+
+impl crate::check::Check for Installed {
+    fn check(
+        &self,
+        _: &crate::check::CheckContext<'_>,
+        mods: &[InstalledMod],
+    ) -> Vec<crate::check::Problem> {
+        mods.iter()
+            .map(|m| crate::check::Problem::warning(format!("{} is here", m.name)))
+            .collect()
+    }
+}
+
+struct Seen;
+
+impl Extension for Seen {
+    fn id(&self) -> &'static str {
+        "seen"
+    }
+
+    fn register(&self, ext: &mut crate::ext::Registrar<'_>) {
+        ext.check("installed", Installed);
+    }
+}
+
+#[tokio::test]
+async fn mods_are_locked_ahead_so_checks_see_them() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pw = Patchwork::builder(Paths::rooted(tmp.path()))
+        .source(OwnFiles {
+            url: None,
+            link_url: None,
+            downloads: Default::default(),
+        })
+        .deployer(NoDeployer)
+        .extension(Seen)
+        .open()
+        .unwrap();
+    let mut game = new_game("my-game", "none");
+    game.sources.insert("own".to_owned(), toml::Table::new());
+    game.ext.insert("seen".to_owned(), toml::Table::new());
+    pw.add_game(game).unwrap();
+    let profile = pw.create_profile("my-game", "default").unwrap();
+    let add = |id: &str| {
+        let spec = ModSpec {
+            source: "own".to_owned(),
+            id: id.to_owned(),
+            version: None,
+        };
+        pw.add_mod(&profile, spec, None, true)
+    };
+    add("a").await.unwrap();
+    let messages = |pw: &Patchwork| -> Vec<String> {
+        pw.issues(&profile)
+            .unwrap()
+            .into_iter()
+            .map(|i| i.message)
+            .collect()
+    };
+
+    // nothing for a game that isn't set up here, whose mods aren't downloaded
+    assert!(pw.to_lock_ahead(&profile).unwrap().is_empty());
+    let game_dir = tmp.path().join("game");
+    fs::create_dir_all(&game_dir).unwrap();
+    pw.set_game_path("my-game", &game_dir).unwrap();
+    assert_eq!(pw.to_lock_ahead(&profile).unwrap(), ["own:a"]);
+
+    // a mod to download from the browser leaves it for deploying to ask for
+    assert!(pw.lock_ahead(&profile).await.unwrap().is_none());
+    assert!(pw.load_lock(&profile).unwrap().is_none());
+    let wanted = pending(pw.lock(&profile, false).await.unwrap_err());
+    let file = tmp.path().join("a.txt");
+    fs::write(&file, "a").unwrap();
+    pw.provide(&wanted[0].file, &file).unwrap();
+    assert!(pw.lock_ahead(&profile).await.unwrap().is_some());
+    assert!(pw.to_lock_ahead(&profile).unwrap().is_empty());
+    assert_eq!(messages(&pw), ["a is here"]);
+
+    // a mod added since isn't checked until it's locked, which waits on its
+    // download without holding up the rest
+    add("b").await.unwrap();
+    assert_eq!(pw.to_lock_ahead(&profile).unwrap(), ["own:b"]);
+    assert!(pw.lock_ahead(&profile).await.unwrap().is_none());
+    let wanted = pending(pw.lock(&profile, false).await.unwrap_err());
+    fs::write(&file, "b").unwrap();
+    pw.provide(&wanted[0].file, &file).unwrap();
+    pw.lock_ahead(&profile).await.unwrap().unwrap();
+    assert_eq!(messages(&pw), ["a is here", "b is here"]);
+    assert!(pw.lock_ahead(&profile).await.unwrap().is_none());
 }
 
 /// Config files of `[section]`s and `key = value` lines, where values are
@@ -9257,4 +9352,246 @@ fn games_added_by_hand_get_their_sources_settings() {
         .unwrap_err();
     pw.game_source_config("keyed", &BTreeMap::new())
         .unwrap_err();
+}
+
+#[tokio::test]
+async fn a_profile_can_add_a_dependency_a_mods_source_doesnt_list() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (pw, _) = dependencies_game(tmp.path());
+    let profile = pw.create_profile("my-game", "default").unwrap();
+    for id in ["other", "lib"] {
+        pw.add_mod(&profile, deps_spec(id), None, true)
+            .await
+            .unwrap();
+    }
+    pw.lock(&profile, false).await.unwrap();
+
+    // `other`'s source lists nothing, `lib`'s lists `base` already
+    let keys = ["deps:other".to_owned(), "deps:lib".to_owned()];
+    pw.set_with(&profile, &keys, "deps:base", true).unwrap();
+    let lock = pw.lock(&profile, false).await.unwrap();
+    let find = |lock: &crate::lock::Lockfile, name: &str| {
+        lock.mods.iter().find(|m| m.name == name).cloned()
+    };
+    let other = find(&lock, "other").unwrap();
+    assert_eq!(other.dependencies, ["deps:base"]);
+    assert_eq!(other.added, ["deps:base"]);
+    assert!(find(&lock, "lib").unwrap().added.is_empty());
+    let loaded = pw.load_profile(&profile).unwrap();
+    let base = lock
+        .dependency_info(&loaded)
+        .into_iter()
+        .find(|d| d.key == "deps:base")
+        .unwrap();
+    assert_eq!(base.added_to, ["other"]);
+    assert_eq!(base.needed_by.len(), 2);
+
+    // removing it takes it off `other`, and `lib` goes without it
+    pw.remove_dependency(&profile, "deps:base").unwrap();
+    let loaded = pw.load_profile(&profile).unwrap();
+    assert!(!loaded.with.contains_key("deps:other"));
+    assert!(loaded.without["deps:lib"].contains("deps:base"));
+    let lock = pw.lock(&profile, false).await.unwrap();
+    assert!(find(&lock, "base").is_none());
+    assert!(find(&lock, "other").unwrap().dependencies.is_empty());
+}
+
+#[tokio::test]
+async fn mods_found_for_what_a_profiles_files_need_are_kept() {
+    use super::needed::{Candidate, fit_env};
+    use crate::check::Problem;
+    use crate::fix::Fix;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (pw, _) = dependencies_game(tmp.path());
+    let profile = pw.create_profile("my-game", "default").unwrap();
+    pw.add_mod(&profile, deps_spec("other"), None, true)
+        .await
+        .unwrap();
+    pw.lock(&profile, false).await.unwrap();
+    let env = pw.env_of(&pw.load_profile(&profile).unwrap()).unwrap();
+    let needing = |id: &str| {
+        let mut issue = Issue::check("x", "x.needs", Problem::error("needs it").needing(id));
+        issue.fix = Some(Fix::AddNeeded {
+            id: id.to_owned(),
+            mods: vec!["other".to_owned()],
+            found: None,
+        });
+        issue
+    };
+    let base = Candidate {
+        source: "deps".to_owned(),
+        id: "base".to_owned(),
+        name: "Base".to_owned(),
+    };
+    pw.record_needed(
+        &profile,
+        fit_env(env.as_ref()),
+        [
+            ("base_lib".to_owned(), Some(base)),
+            ("nowhere_lib".to_owned(), None),
+        ],
+        &BTreeMap::new(),
+        None,
+    )
+    .unwrap();
+
+    // what was found is named, what wasn't is searched for
+    let mut issues = vec![
+        needing("base_lib"),
+        needing("nowhere_lib"),
+        needing("new_lib"),
+    ];
+    pw.with_needed_found(&profile, env.as_ref(), &mut issues)
+        .unwrap();
+    let Some(Fix::AddNeeded {
+        found: Some(found), ..
+    }) = &issues[0].fix
+    else {
+        panic!("{:?}", issues[0].fix);
+    };
+    assert_eq!((found.id.as_str(), found.name.as_str()), ("base", "Base"));
+    assert_eq!(
+        issues[0].fix.as_ref().unwrap().label(),
+        format!("Add Base from {}", found.source_name)
+    );
+    assert_eq!(
+        issues[1].fix,
+        Some(Fix::SearchMods {
+            text: "nowhere lib".to_owned()
+        })
+    );
+    assert!(matches!(
+        issues[2].fix,
+        Some(Fix::AddNeeded { found: None, .. })
+    ));
+
+    // running on something else, it's looked for again
+    let other_env = crate::environment::GameEnv {
+        version: Some("other".to_owned()),
+        ..Default::default()
+    };
+    assert!(
+        pw.needed_found(&profile, Some(&other_env))
+            .unwrap()
+            .is_empty()
+    );
+
+    // adding it adds what was found, as a dependency of what needs it
+    let added = pw
+        .add_needed(&profile, "base_lib", &["other".to_owned()])
+        .await
+        .unwrap();
+    assert_eq!(added.id, "base");
+    let loaded = pw.load_profile(&profile).unwrap();
+    assert!(loaded.with["deps:other"].contains("deps:base"));
+}
+
+/// Says each mod goes by the ids in `0`, by its `id`.
+struct GoesBy(BTreeMap<&'static str, &'static [&'static str]>);
+
+impl crate::check::Check for GoesBy {
+    fn check(
+        &self,
+        _: &crate::check::CheckContext<'_>,
+        _: &[InstalledMod],
+    ) -> Vec<crate::check::Problem> {
+        Vec::new()
+    }
+
+    fn ids(&self, mods: &[InstalledMod]) -> Vec<(usize, Vec<String>)> {
+        mods.iter()
+            .enumerate()
+            .filter_map(|(i, m)| {
+                let ids = self.0.get(m.id.as_str())?;
+                Some((i, ids.iter().map(|id| (*id).to_owned()).collect()))
+            })
+            .collect()
+    }
+}
+
+#[tokio::test]
+async fn mods_seen_going_by_an_id_are_found_by_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (pw, _) = dependencies_game(tmp.path());
+    let profile = pw.create_profile("my-game", "default").unwrap();
+    pw.add_mod(&profile, deps_spec("other"), None, true)
+        .await
+        .unwrap();
+    let installed = |source: &str, id: &str, name: &str| InstalledMod {
+        name: name.to_owned(),
+        source: source.to_owned(),
+        id: id.to_owned(),
+        version: None,
+        hash: ContentHash::of(id.as_bytes()),
+        files: Vec::new(),
+        kind: None,
+        ext: Default::default(),
+    };
+    let check = GoesBy(BTreeMap::from([
+        ("base", &["config_api", "config_api_provided"][..]),
+        ("mine", &["config_api"][..]),
+    ]));
+    // seen in another profile's files, under a name that says nothing of
+    // the id; a local mod isn't remembered
+    pw.learn_ids(
+        "my-game",
+        &check,
+        &[
+            installed("deps", "base", "Base"),
+            installed(super::local::LOCAL, "mine", "Mine"),
+        ],
+    );
+    let known = pw.known_ids("my-game");
+    assert_eq!(known.len(), 2);
+    assert_eq!(known["config_api"].len(), 1);
+    assert_eq!(known["config_api"][0].name, "Base");
+
+    // seeing it again changes nothing, and a new name is taken
+    let file = pw.known_ids_file("my-game");
+    let before = fs::read_to_string(&file).unwrap();
+    pw.learn_ids("my-game", &check, &[installed("deps", "base", "Base")]);
+    assert_eq!(fs::read_to_string(&file).unwrap(), before);
+    pw.learn_ids("my-game", &check, &[installed("deps", "base", "Base API")]);
+    assert_eq!(pw.known_ids("my-game")["config_api"][0].name, "Base API");
+
+    // so it's what's added for that id, though no search finds it
+    let added = pw
+        .add_needed(&profile, "config_api", &["other".to_owned()])
+        .await
+        .unwrap();
+    assert_eq!((added.source.as_str(), added.id.as_str()), ("deps", "base"));
+    let loaded = pw.load_profile(&profile).unwrap();
+    assert!(loaded.with["deps:other"].contains("deps:base"));
+}
+
+#[test]
+fn ids_found_as_nothing_remember_what_was_tried() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (pw, _) = dependencies_game(tmp.path());
+    let profile = pw.create_profile("my-game", "default").unwrap();
+    let tried = BTreeMap::from([(
+        "gone".to_owned(),
+        std::collections::BTreeSet::from(["deps:old".to_owned()]),
+    )]);
+    pw.record_needed(&profile, None, [("gone".to_owned(), None)], &tried, None)
+        .unwrap();
+    let (found, was_tried) = pw.needed_looked(&profile, None).unwrap();
+    assert_eq!(found["gone"], None);
+    assert_eq!(was_tried, tried);
+    // once it's found, what was tried is forgotten
+    let base = super::needed::Candidate {
+        source: "deps".to_owned(),
+        id: "base".to_owned(),
+        name: "Base".to_owned(),
+    };
+    pw.record_needed(
+        &profile,
+        None,
+        [("gone".to_owned(), Some(base))],
+        &BTreeMap::new(),
+        None,
+    )
+    .unwrap();
+    assert!(pw.needed_looked(&profile, None).unwrap().1.is_empty());
 }

@@ -1875,6 +1875,7 @@ mod tests {
             dependencies: Vec::new(),
             replaced: Default::default(),
             without: Vec::new(),
+            added: Vec::new(),
             requires: Default::default(),
             soft_dependencies: Vec::new(),
             incompatible: Default::default(),

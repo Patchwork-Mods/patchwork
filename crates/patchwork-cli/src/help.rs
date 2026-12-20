@@ -61,6 +61,7 @@ pub(crate) const GROUPS: &[(&str, &[&str])] = &[
             "ignore",
             "accept",
             "without",
+            "not-needed",
             "replace",
         ],
     ),

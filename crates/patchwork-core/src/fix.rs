@@ -141,6 +141,19 @@ impl SetsThen {
     }
 }
 
+/// The mod a [`Fix::AddNeeded`] would add, as it was found on one of the
+/// game's sources.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NeededMatch {
+    pub source: String,
+    pub id: String,
+    /// What it's called on its source.
+    pub name: String,
+    /// What the source is called, like Modrinth.
+    pub source_name: String,
+}
+
 /// Something that clears a [`Blocker`] or deals with an issue. Fixes about
 /// "the profile" are about the one the command that failed was working on;
 /// the rest say what they're about.
@@ -362,6 +375,28 @@ pub enum Fix {
         paths: Vec<String>,
         names: Vec<String>,
     },
+    /// Find the mod the game knows as `id` (a Minecraft mod's `modId`),
+    /// which the profile's mods `mods` (by name) need, on the game's
+    /// sources, and add it to them as a dependency; see
+    /// [`Patchwork::add_needed`](crate::Patchwork::add_needed). `found` is
+    /// what it was found as already, if it's been looked for (see
+    /// [`Patchwork::look_for_needed`](crate::Patchwork::look_for_needed)),
+    /// so the button can say what it adds.
+    AddNeeded {
+        id: String,
+        mods: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        found: Option<NeededMatch>,
+    },
+    /// Search the game's sources for `text`, to pick a mod to add. Only a
+    /// frontend can do this.
+    SearchMods { text: String },
+    /// Say that the profile's mods `mods` (by name) don't need the mod the
+    /// game knows as `id`, though their files say they do (the game comes
+    /// with it, say, or another mod provides it), so it isn't pointed out
+    /// for them again; see
+    /// [`Patchwork::set_not_needed`](crate::Patchwork::set_not_needed).
+    NotNeeded { id: String, mods: Vec<String> },
 }
 
 impl Fix {
@@ -434,6 +469,16 @@ impl Fix {
                 tr!("fix-set-aside-strays", count = names.len())
             }
             Fix::KeepStrays { names, .. } => tr!("fix-keep-strays", count = names.len()),
+            Fix::AddNeeded {
+                found: Some(found), ..
+            } => tr!(
+                "fix-add-found",
+                name = found.name.as_str(),
+                source = found.source_name.as_str()
+            ),
+            Fix::AddNeeded { id, .. } => tr!("fix-add-needed", id = id.as_str()),
+            Fix::SearchMods { text } => tr!("fix-search-mods", text = text.as_str()),
+            Fix::NotNeeded { .. } => tr!("fix-not-needed"),
         }
     }
 
@@ -509,6 +554,17 @@ impl Fix {
             Fix::KeepStrays { names, .. } => {
                 tr!("fix-keep-strays-doing", names = and_list(names))
             }
+            Fix::AddNeeded {
+                found: Some(found), ..
+            } => tr!("fix-add-found-doing", name = found.name.as_str()),
+            Fix::AddNeeded { id, .. } => tr!("fix-add-needed-doing", id = id.as_str()),
+            Fix::SearchMods { text } => tr!("fix-search-mods-doing", text = text.as_str()),
+            Fix::NotNeeded { id, mods } => tr!(
+                "fix-not-needed-doing",
+                id = id.as_str(),
+                mods = and_list(mods),
+                count = mods.len()
+            ),
         }
     }
 
@@ -637,6 +693,9 @@ impl Fix {
                 let paths: Vec<_> = paths.iter().map(|p| quoted(p)).collect();
                 on(format!("strays --keep {}", paths.join(" ")))
             }
+            Fix::AddNeeded { id, .. } => on(format!("add --needed {}", quoted(id))),
+            Fix::SearchMods { text } => on(format!("search {}", quoted(text))),
+            Fix::NotNeeded { id, .. } => on(format!("not-needed {}", quoted(id))),
             Fix::KeepInBackground {
                 install,
                 turn_on,

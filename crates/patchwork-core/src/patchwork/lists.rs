@@ -96,7 +96,8 @@ impl Patchwork {
         let files = GameFiles::new(&root, &state);
         let (mods, _) = self.installed(&loaded, game, Some(&files), &order)?;
         let mut list = self.make_list(&loaded, id, hook, &ctx, &files, &mods)?;
-        let problems = self.list_problems(game, hook.ext, &files, &list, &mods);
+        let env = self.env_of(&loaded)?;
+        let problems = self.list_problems(game, env.as_ref(), hook.ext, &files, &list, &mods);
         list.problems.extend(problems);
         Ok(list)
     }

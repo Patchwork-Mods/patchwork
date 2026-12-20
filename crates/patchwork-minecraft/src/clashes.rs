@@ -6,13 +6,14 @@
 //! say it in the jar, where the mod loader reads it: a `breaks` (or an
 //! `incompatible`) one stops the game starting at all.
 //!
-//! What a jar says is read once per file and kept, since checks run each
-//! time a profile is shown.
+//! What a jar says is read once per file and kept ([`Jars`], which the
+//! `minecraft.needs` check shares), since checks run each time a profile
+//! is shown.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap};
 use std::fs::File;
-use std::io::{BufReader, Read};
+use std::io::{BufReader, Cursor, Read, Seek};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -23,21 +24,62 @@ use serde_json::Value;
 /// The `minecraft.clashes` check.
 #[derive(Default)]
 pub struct Clashes {
-    /// What each jar says, by where it is in the store.
-    known: Mutex<HashMap<PathBuf, Arc<Vec<Meta>>>>,
+    jars: Arc<Jars>,
+}
+
+impl Clashes {
+    /// The check, reading jars through `jars`.
+    pub(crate) fn new(jars: Arc<Jars>) -> Self {
+        Self { jars }
+    }
+}
+
+/// What mods' jars say, read once per file and kept, by where it is in the
+/// store.
+#[derive(Default)]
+pub(crate) struct Jars {
+    known: Mutex<HashMap<PathBuf, Arc<Jar>>>,
+}
+
+/// What a jar says.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(crate) struct Jar {
+    /// What each of its metadata files says.
+    pub(crate) metas: Vec<Meta>,
+    /// The ids of the mods in the jars it carries inside it (Fabric's
+    /// `META-INF/jars`, Forge's and NeoForge's `META-INF/jarjar`, or any
+    /// other, which a mod may load itself), and in theirs, which are loaded
+    /// with it.
+    pub(crate) bundled: Vec<String>,
+}
+
+/// Which mod loader reads a metadata file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Loader {
+    Fabric,
+    Quilt,
+    /// `META-INF/mods.toml`, which NeoForge reads too when there's no
+    /// `neoforge.mods.toml`.
+    Forge,
+    NeoForge,
 }
 
 /// What one of a jar's metadata files says: a jar for several loaders has
 /// one for each.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Meta {
+pub(crate) struct Meta {
+    /// Which loader reads it.
+    pub(crate) loader: Loader,
     /// The mod's id and the ids it provides.
-    ids: Vec<String>,
+    pub(crate) ids: Vec<String>,
     /// Its version, if it says one (and not a placeholder its build didn't
     /// fill in).
     version: Option<String>,
     /// The mods it doesn't work with.
     against: Vec<Against>,
+    /// The ids of the mods it needs, without which the mod loader won't
+    /// start the game (the game and the loader's own included).
+    pub(crate) needs: Vec<String>,
 }
 
 /// A mod a [`Meta`] says it doesn't work with.
@@ -64,12 +106,12 @@ enum Versions {
 
 impl Check for Clashes {
     fn check(&self, _: &CheckContext<'_>, mods: &[InstalledMod]) -> Vec<Problem> {
-        let all: Vec<(&InstalledMod, Arc<Vec<Meta>>)> =
-            mods.iter().map(|m| (m, self.metas(m))).collect();
+        let all: Vec<(&InstalledMod, Vec<Arc<Jar>>)> =
+            mods.iter().map(|m| (m, self.jars.of(m))).collect();
         // which mods have each id, with their versions
         let mut by_id: HashMap<&str, Vec<(usize, Option<&str>)>> = HashMap::new();
-        for (i, (m, metas)) in all.iter().enumerate() {
-            for meta in metas.iter() {
+        for (i, (m, jars)) in all.iter().enumerate() {
+            for meta in jars.iter().flat_map(|j| &j.metas) {
                 let version = meta.version.as_deref().or(m.version.as_deref());
                 for id in &meta.ids {
                     by_id.entry(id).or_default().push((i, version));
@@ -80,8 +122,9 @@ impl Check for Clashes {
         let mut seen = BTreeSet::new();
         // hard ones first, so a pair that's both is said as the worse
         for hard in [true, false] {
-            for (i, (m, metas)) in all.iter().enumerate() {
-                for against in metas.iter().flat_map(|meta| &meta.against) {
+            for (i, (m, jars)) in all.iter().enumerate() {
+                let metas = jars.iter().flat_map(|j| &j.metas);
+                for against in metas.flat_map(|meta| &meta.against) {
                     if against.hard != hard {
                         continue;
                     }
@@ -131,16 +174,16 @@ fn problem(name: &str, with: &str, version: Option<&str>, hard: bool) -> Problem
     problem.about_mod(name).about_mod(with).as_clash()
 }
 
-impl Clashes {
-    /// What mod `m`'s jars say, read once.
-    fn metas(&self, m: &InstalledMod) -> Arc<Vec<Meta>> {
+impl Jars {
+    /// What each of mod `m`'s jars says, read once.
+    pub(crate) fn of(&self, m: &InstalledMod) -> Vec<Arc<Jar>> {
         let mut all = Vec::new();
         for file in &m.files {
             if !file.rel.as_str().to_ascii_lowercase().ends_with(".jar") {
                 continue;
             }
             let known = self.known.lock().unwrap().get(&file.src).cloned();
-            let metas = known.unwrap_or_else(|| {
+            let jar = known.unwrap_or_else(|| {
                 let read = Arc::new(read_jar(&file.src));
                 self.known
                     .lock()
@@ -148,19 +191,28 @@ impl Clashes {
                     .insert(file.src.clone(), read.clone());
                 read
             });
-            all.extend(metas.iter().cloned());
+            all.push(jar);
         }
-        Arc::new(all)
+        all
     }
 }
 
+/// How deep jars inside jars are looked into.
+const BUNDLED_DEPTH: usize = 3;
+
 /// What the jar at `path` says, or nothing if it can't be read.
-fn read_jar(path: &Path) -> Vec<Meta> {
+fn read_jar(path: &Path) -> Jar {
     let Ok(file) = File::open(path) else {
-        return Vec::new();
+        return Jar::default();
     };
-    let Ok(mut zip) = zip::ZipArchive::new(BufReader::new(file)) else {
-        return Vec::new();
+    read_zip(BufReader::new(file), BUNDLED_DEPTH)
+}
+
+/// What the jar `reader` reads says, looking `depth` jars deep into the
+/// jars it carries.
+fn read_zip(reader: impl Read + Seek, depth: usize) -> Jar {
+    let Ok(mut zip) = zip::ZipArchive::new(reader) else {
+        return Jar::default();
     };
     let mut read = |name: &str| -> Option<String> {
         let mut entry = zip.by_name(name).ok()?;
@@ -172,12 +224,37 @@ fn read_jar(path: &Path) -> Vec<Meta> {
     metas.extend(read("fabric.mod.json").and_then(|t| fabric(&t)));
     metas.extend(read("quilt.mod.json").and_then(|t| quilt(&t)));
     let manifest = read("META-INF/MANIFEST.MF");
-    for name in ["META-INF/neoforge.mods.toml", "META-INF/mods.toml"] {
+    for (name, loader) in [
+        ("META-INF/neoforge.mods.toml", Loader::NeoForge),
+        ("META-INF/mods.toml", Loader::Forge),
+    ] {
         if let Some(text) = read(name) {
-            metas.extend(forge(&text, manifest.as_deref()));
+            metas.extend(forge(&text, manifest.as_deref(), loader));
         }
     }
-    metas
+    let mut bundled = Vec::new();
+    if depth > 0 {
+        let inside: Vec<String> = zip
+            .file_names()
+            .filter_map(|n| Some(n.ok()?.into_owned()))
+            // anywhere: besides where the loaders look, some mods (like
+            // Essential) are a small jar that loads the real one from inside
+            .filter(|n| n.to_ascii_lowercase().ends_with(".jar"))
+            .collect();
+        for name in inside {
+            let mut bytes = Vec::new();
+            let Ok(mut entry) = zip.by_name(&name) else {
+                continue;
+            };
+            if entry.read_to_end(&mut bytes).is_err() {
+                continue;
+            }
+            let jar = read_zip(Cursor::new(bytes), depth - 1);
+            bundled.extend(jar.metas.into_iter().flat_map(|m| m.ids));
+            bundled.extend(jar.bundled);
+        }
+    }
+    Jar { metas, bundled }
 }
 
 /// A version, unless it's a placeholder a build didn't fill in, like
@@ -188,7 +265,7 @@ fn real_version(version: &str) -> Option<String> {
 }
 
 /// What a `fabric.mod.json` says.
-fn fabric(text: &str) -> Option<Meta> {
+pub(crate) fn fabric(text: &str) -> Option<Meta> {
     let json: Value = serde_json::from_str(text).ok()?;
     let mut ids = vec![json.get("id")?.as_str()?.to_owned()];
     ids.extend(
@@ -198,6 +275,13 @@ fn fabric(text: &str) -> Option<Meta> {
             .flatten()
             .filter_map(|v| Some(v.as_str()?.to_owned())),
     );
+    let needs = json
+        .get("depends")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .map(|(id, _)| id.clone())
+        .collect();
     let mut against = Vec::new();
     for (key, hard) in [("breaks", true), ("conflicts", false)] {
         let Some(listed) = json.get(key).and_then(Value::as_object) else {
@@ -212,12 +296,14 @@ fn fabric(text: &str) -> Option<Meta> {
         }
     }
     Some(Meta {
+        loader: Loader::Fabric,
         ids,
         version: json
             .get("version")
             .and_then(Value::as_str)
             .and_then(real_version),
         against,
+        needs,
     })
 }
 
@@ -258,11 +344,25 @@ fn quilt(text: &str) -> Option<Meta> {
             .filter_map(named),
     );
     // one, or a list of them
-    let breaks: Vec<&Value> = match loader.get("breaks") {
-        Some(Value::Array(a)) => a.iter().collect(),
-        Some(v) => vec![v],
-        None => Vec::new(),
+    let listed = |key: &str| -> Vec<&Value> {
+        match loader.get(key) {
+            Some(Value::Array(a)) => a.iter().collect(),
+            Some(v) => vec![v],
+            None => Vec::new(),
+        }
     };
+    // a Maven-style `group:id` names it by its id alone
+    let bare = |id: String| id.rsplit(':').next().unwrap_or(&id).to_owned();
+    let needs = listed("depends")
+        .into_iter()
+        // one that's optional, or only needed without some other mod,
+        // isn't always needed
+        .filter(|d| {
+            d.get("optional").and_then(Value::as_bool) != Some(true) && d.get("unless").is_none()
+        })
+        .filter_map(|d| Some(bare(named(d)?)))
+        .collect();
+    let breaks = listed("breaks");
     let against = breaks
         .into_iter()
         .filter_map(|b| {
@@ -271,30 +371,29 @@ fn quilt(text: &str) -> Option<Meta> {
             if b.get("unless").is_some() {
                 return None;
             }
-            let id = named(b)?;
-            // a Maven-style `group:id` names it by its id alone
-            let id = id.rsplit(':').next().unwrap_or(&id).to_owned();
             Some(Against {
-                id,
+                id: bare(named(b)?),
                 versions: b.get("versions").map_or(Versions::Any, predicates),
                 hard: true,
             })
         })
         .collect();
     Some(Meta {
+        loader: Loader::Quilt,
         ids,
         version: loader
             .get("version")
             .and_then(Value::as_str)
             .and_then(real_version),
         against,
+        needs,
     })
 }
 
-/// What a Forge or NeoForge `mods.toml` says, one for each of its mods.
-/// `manifest` is the jar's `META-INF/MANIFEST.MF`, for a version of
-/// `${file.jarVersion}`.
-fn forge(text: &str, manifest: Option<&str>) -> Vec<Meta> {
+/// What a Forge or NeoForge `mods.toml` says, one for each of its mods,
+/// read by `loader`. `manifest` is the jar's `META-INF/MANIFEST.MF`, for a
+/// version of `${file.jarVersion}`.
+fn forge(text: &str, manifest: Option<&str>, loader: Loader) -> Vec<Meta> {
     let Ok(toml) = text.parse::<toml::Table>() else {
         return Vec::new();
     };
@@ -315,13 +414,30 @@ fn forge(text: &str, manifest: Option<&str>) -> Vec<Meta> {
                 Some(v) => real_version(v),
                 None => None,
             };
-            let against = dependencies
+            let listed = dependencies
                 .and_then(|d| d.get(&id))
                 .and_then(|d| d.as_array())
                 .into_iter()
-                .flatten()
+                .flatten();
+            let needs = listed
+                .clone()
+                .filter(|dep| {
+                    // older ones say `mandatory`, newer ones `type`
+                    let needed = match dep.get("type").and_then(|t| t.as_str()) {
+                        Some(t) => t.eq_ignore_ascii_case("required"),
+                        None => dep.get("mandatory").and_then(|m| m.as_bool()) == Some(true),
+                    };
+                    // the game here is a client, which a server-only one
+                    // isn't needed on
+                    let side = dep.get("side").and_then(|s| s.as_str()).unwrap_or("BOTH");
+                    needed && !side.eq_ignore_ascii_case("server")
+                })
+                .filter_map(|dep| Some(dep.get("modId")?.as_str()?.to_owned()))
+                .collect();
+            let against = listed
                 .filter_map(|dep| {
-                    let hard = match dep.get("type")?.as_str()? {
+                    let kind = dep.get("type")?.as_str()?.to_ascii_lowercase();
+                    let hard = match kind.as_str() {
                         "incompatible" => true,
                         "discouraged" => false,
                         _ => return None,
@@ -338,9 +454,11 @@ fn forge(text: &str, manifest: Option<&str>) -> Vec<Meta> {
                 })
                 .collect();
             Some(Meta {
+                loader,
                 ids: vec![id],
                 version,
                 against,
+                needs,
             })
         })
         .collect()
@@ -501,4 +619,4 @@ fn maven(range: &str, version: &str) -> Option<bool> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

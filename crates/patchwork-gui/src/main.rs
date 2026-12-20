@@ -430,6 +430,14 @@ struct ProfileDetail {
     /// files are downloaded from the browser, which deploying asks for
     /// (see `Patchwork::update_mods`).
     waiting_updates: Vec<String>,
+    /// What the user has said its mods don't need, though their files say
+    /// they do: by the mod's `<source>:<id>`, the ids the game knows them
+    /// by. See [`patchwork_core::profile::Profile::not_needed`].
+    not_needed: BTreeMap<String, BTreeSet<String>>,
+    /// The mods (as `<source>:<id>`) to lock it for in the background, so
+    /// its game's checks see them before it's deployed (see
+    /// [`lock_ahead`]).
+    to_lock_ahead: Vec<String>,
     /// The id of the profile deployed to this one's target instead of it,
     /// if another is, so the header can name it.
     deployed_profile: Option<String>,
@@ -1211,7 +1219,9 @@ fn profile_detail(pw: &Patchwork, id: String) -> CmdResult<ProfileDetail> {
         (state.profile.as_deref() == Some(id.as_str())).then_some(state.files.len());
     let game_files = state.files.len();
     let deployed_profile = state.profile.clone().filter(|p| *p != id);
+    let not_needed = std::mem::take(&mut loaded.not_needed);
     let waiting_updates = pw.waiting_updates(&r).map_err(msg)?;
+    let to_lock_ahead = pw.to_lock_ahead(&r).map_err(msg)?;
     let deploy_status = match pw.deploy_status(&r).map_err(msg)? {
         // deploying would do the queued updates
         DeployStatus::Deployed | DeployStatus::Unchecked if !waiting_updates.is_empty() => {
@@ -1395,6 +1405,8 @@ fn profile_detail(pw: &Patchwork, id: String) -> CmdResult<ProfileDetail> {
         game_files,
         deploy_status,
         waiting_updates,
+        not_needed,
+        to_lock_ahead,
         deployed_profile,
         has_changes,
         steam_branch,
@@ -2842,6 +2854,24 @@ fn set_ignored(
     profile_detail(&app.pw, id)
 }
 
+/// Has the mod the game knows as `need` pointed out again for the mods of
+/// profile `id` with `<source>:<id>`s `keys`, which the user said don't
+/// need it, though their files say they do (see
+/// [`Patchwork::set_not_needed`]).
+#[tauri::command]
+fn set_needed(
+    app: State<'_, App>,
+    id: String,
+    need: String,
+    keys: Vec<String>,
+) -> CmdResult<ProfileDetail> {
+    let r = profile_ref(&id)?;
+    app.pw
+        .set_not_needed(&r, &need, &keys, false)
+        .map_err(msg)?;
+    profile_detail(&app.pw, id)
+}
+
 /// Sets whether mod `name` goes without its dependency `dependency` (as
 /// `source:id`), which its source says it needs, and locks the profile, so
 /// one put back is fetched straight away. See
@@ -2997,6 +3027,40 @@ async fn download_updates(
         .await
         .map_err(lock_msg(&handle, &r))?;
     profile_detail(&app.pw, id)
+}
+
+/// Looks up, on the game's sources, the mods profile `id`'s own files say
+/// it needs that haven't been looked for yet, so its issues can name what
+/// adding each would add (see [`Patchwork::look_for_needed`]). Whether it
+/// found out anything new, so the window shows the profile again. It
+/// doesn't wait for other work: it only searches, and keeps what it found
+/// in the profile's state.
+#[tauri::command]
+async fn look_for_needed(app: State<'_, App>, id: String) -> CmdResult<bool> {
+    let r = profile_ref(&id)?;
+    app.pw.look_for_needed(&r).await.map_err(msg)
+}
+
+/// Locks profile `id` in the background after a change, downloading what
+/// it's missing, so what its game's checks find in the mods' files (a
+/// mod a jar needs, say) shows before it's deployed (see
+/// [`Patchwork::lock_ahead`]). Whether it locked, so the window shows the
+/// profile again. A mod that has to be downloaded from the browser leaves
+/// it for deploying to ask for, rather than opening Activity unasked.
+#[tauri::command]
+async fn lock_ahead(handle: AppHandle, app: State<'_, App>, id: String) -> CmdResult<bool> {
+    let _work = app.work.start()?;
+    let r = profile_ref(&id)?;
+    let Some(updated) = app.pw.lock_ahead(&r).await.map_err(msg)? else {
+        return Ok(false);
+    };
+    let pending = Pending {
+        profile: r.to_string(),
+        downloads: updated.waiting,
+        queued: true,
+    };
+    let _ = handle.emit("patchwork://pending", pending);
+    Ok(true)
 }
 
 /// Calls off mod `name`'s queued update, so it stays at the version it's
@@ -4528,6 +4592,7 @@ fn main() {
             set_mod_channel,
             set_ignored,
             set_without,
+            set_needed,
             set_dependency_enabled,
             set_dependency_version,
             set_dependencies_enabled,
@@ -4540,6 +4605,8 @@ fn main() {
             update_mods,
             download_updates,
             unqueue_update,
+            look_for_needed,
+            lock_ahead,
             add_mod,
             file_choices,
             mod_versions,

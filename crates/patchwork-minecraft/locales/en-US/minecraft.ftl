@@ -78,4 +78,11 @@ notes-no-loader = Worlds played with { $from } lose the blocks and items its mod
 clashes-breaks = `{ $name }` says it doesn't work with `{ $with }`; the mod loader won't start the game with both
 clashes-breaks-version = `{ $name }` says it doesn't work with `{ $with }` { $version }; the mod loader won't start the game with both
 clashes-conflicts = `{ $name }` says it may not work well with `{ $with }`; the game may misbehave with both
+# $id is the id the mod loader knows the missing mod by, like "irons_lib";
+# $mods the mods that need it
+needs-missing =
+    { $count ->
+        [one] { $mods } needs `{ $id }`, which isn't in the profile; the mod loader won't start the game without it
+       *[other] { $mods } need `{ $id }`, which isn't in the profile; the mod loader won't start the game without it
+    }
 clashes-conflicts-version = `{ $name }` says it may not work well with `{ $with }` { $version }; the game may misbehave with both

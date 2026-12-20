@@ -37,7 +37,7 @@ import { dragHandle, dragging } from "./reorder.js";
 import { arrange, intoFolder, folderItems, folderItemsForAll, folderOf, folderSection, modBundle, refreshFolder, saveTop } from "./folders.js";
 import { conflictMark } from "./conflicts.js";
 import { describeVersions, gameVersionsOf, showGameVersions } from "./gameversions.js";
-import { requirementsList, requirementsMark } from "./requirements.js";
+import { notNeededOf, notNeededRows, requirementsList, requirementsMark } from "./requirements.js";
 import { settingsButton, settingsChips, settingsOf } from "./config.js";
 import { sendMine } from "./send.js";
 import { onContext, popupMenu } from "./menu.js";
@@ -691,7 +691,8 @@ function rowDetails(m, item, onRemove, menu) {
       facts.flatMap((f, i) => (i ? [" · ", f] : [f])),
     ),
     modTies(m),
-    m.softDependencies?.length > 0 && h("h4", { class: "requirements-title" }, t("mods-also-lists")),
+    (m.softDependencies?.length > 0 || notNeededOf(m).length > 0) &&
+      h("h4", { class: "requirements-title" }, t("mods-also-lists")),
     requirementsList(m),
     h(
       "div",
@@ -2113,6 +2114,13 @@ function dependencyRow(d) {
             : d.neededBy.length > 0 && !d.inUse
               ? h("span", { class: "dependency-off" }, t("deps-disabled"))
               : null,
+          // its sources don't list it; the mods' own files said they need it
+          d.addedTo?.length > 0 &&
+            h(
+              "span",
+              { class: "dependency-found", title: t("deps-found-title", { mods: andList(d.addedTo), count: d.addedTo.length }) },
+              t("deps-found"),
+            ),
           issueMark(d),
         ),
         dependencyFor(d, { capped: true }),
@@ -2329,6 +2337,9 @@ function neededByGroups(d) {
 function neededByDetails(d) {
   if (!d.neededBy.length) return [h("p", { class: "muted" }, t("deps-unneeded"))];
   const groups = neededByGroups(d).map(({ id, names }) => tieLine("p", "needed-by-group", id, { mods: names }));
+  if (d.addedTo?.length) groups.push(tieLine("p", "needed-by-group", "deps-found-for", { mods: d.addedTo }));
+  // what its own files say it needs that the user said it doesn't
+  if (notNeededOf(d).length) groups.push(h("ul", { class: "requirements" }, notNeededRows(d)));
   // which of the profile's mods it's there for in the end, if that isn't
   // just what needs it
   return forMods(d.name).through.length ? [dependencyFor(d), ...groups] : groups;
@@ -2570,7 +2581,10 @@ async function removeDependency(d) {
   const dialog = $("#remove-dialog");
   $("#remove-note").hidden = true;
   dialog.querySelector("h2").textContent = t("deps-remove-title");
-  $("#remove-summary").textContent = t("deps-remove-summary", {
+  // one only added for mods whose files need it isn't put back from their
+  // soft dependencies: their files say so again
+  const onlyAdded = d.addedTo?.length === d.neededBy.length;
+  $("#remove-summary").textContent = t(onlyAdded ? "deps-remove-summary-added" : "deps-remove-summary", {
     mod: d.name,
     mods: andList(d.neededBy),
     count: d.neededBy.length,

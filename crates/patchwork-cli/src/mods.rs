@@ -219,9 +219,16 @@ pub(crate) fn choose_file<'a>(
 
 #[derive(clap::Args)]
 pub(crate) struct Add {
-    /// The mod: `source:id`, a link, or a file.
+    /// The mod: `source:id`, a link, or a file. With `--needed`, the id
+    /// the game knows it by, as `patchwork status` names it.
     #[arg(value_name = "MOD")]
     spec: String,
+    /// Find the mod the game knows as MOD (a Minecraft mod's `modId`, like
+    /// `irons_lib`) on the game's sources and add it as a dependency of the
+    /// mods whose own files say they need it, which their sources didn't
+    /// list (or to the profile, if none do).
+    #[arg(long, conflicts_with = "version")]
+    needed: bool,
     /// What to call the mod in this profile.
     #[arg(long)]
     name: Option<String>,
@@ -237,11 +244,21 @@ pub(crate) struct Add {
 pub(crate) async fn add(pw: &Patchwork, explicit: &Option<String>, args: Add) -> Result<()> {
     let Add {
         spec,
+        needed,
         name,
         version,
         disabled,
     } = args;
     let (profile, loaded) = selected(pw, explicit)?;
+    if needed {
+        let added = pw.add_needed(&profile, &spec, &[]).await?;
+        let what = format!("{} ({}:{})", added.name, added.source, added.id);
+        match added.needed_by.as_slice() {
+            [] => println!("added {what} to {}", loaded.label()),
+            by => println!("added {what} as a dependency of {}", by.join(", ")),
+        }
+        return Ok(());
+    }
     // a link has `//` after its scheme, like `https://` or
     // `modelsaber://`; a `url:https://...` spec doesn't
     let is_link = spec

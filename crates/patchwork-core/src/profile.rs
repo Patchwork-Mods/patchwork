@@ -132,6 +132,22 @@ pub struct Profile {
     /// can be put back. See [`crate::Patchwork::set_without`].
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub without: BTreeMap<String, BTreeSet<String>>,
+    /// Dependencies a mod needs that its source didn't list, which the
+    /// profile adds to it: by the `source:id` of the mod, then theirs. A
+    /// check finds them in the mod's own files (see
+    /// [`crate::check::Problem::needs`]). They're locked with it like the
+    /// ones its source lists, so they go when it does. See
+    /// [`crate::Patchwork::set_with`].
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub with: BTreeMap<String, BTreeSet<String>>,
+    /// What the user has said a mod doesn't need, though its own files say
+    /// it does: by the `source:id` of the mod, then the ids the game knows
+    /// those mods by (see [`crate::check::Problem::needs`]). A check can't
+    /// know everything the game comes with or another mod provides, so it
+    /// isn't pointed out for that mod again. See
+    /// [`crate::Patchwork::set_not_needed`].
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub not_needed: BTreeMap<String, BTreeSet<String>>,
     /// Dependencies (as `source:id`, as they're locked) the user has
     /// turned off: they're still locked and downloaded, so they can be
     /// turned on again, but they aren't deployed, nor is anything only
@@ -212,6 +228,8 @@ impl Profile {
             ext: ExtTables::new(),
             accepts: BTreeMap::new(),
             without: BTreeMap::new(),
+            with: BTreeMap::new(),
+            not_needed: BTreeMap::new(),
             disabled_dependencies: BTreeSet::new(),
             dependency_versions: BTreeMap::new(),
             config: BTreeMap::new(),
@@ -447,6 +465,10 @@ struct ProfileFile {
     #[serde(default)]
     without: BTreeMap<String, BTreeSet<String>>,
     #[serde(default)]
+    with: BTreeMap<String, BTreeSet<String>>,
+    #[serde(default)]
+    not_needed: BTreeMap<String, BTreeSet<String>>,
+    #[serde(default)]
     disabled_dependencies: BTreeSet<String>,
     #[serde(default)]
     dependency_versions: BTreeMap<String, String>,
@@ -479,6 +501,8 @@ impl From<ProfileFile> for Profile {
             ext,
             accepts: file.accepts,
             without: file.without,
+            with: file.with,
+            not_needed: file.not_needed,
             disabled_dependencies: file.disabled_dependencies,
             dependency_versions: file.dependency_versions,
             config: file.config,

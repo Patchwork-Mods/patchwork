@@ -21,7 +21,7 @@ import { refreshDetails } from "./details.js";
 import { loadConflicts } from "./conflicts.js";
 import { loadModConfigs } from "./config.js";
 import { modSearch } from "./toolbar.js";
-import { renderTabs } from "./browse.js";
+import { ADD_TAB, renderTabs } from "./browse.js";
 import { clearLink } from "./addlink.js";
 import { markUpdates } from "./deploy.js";
 import { renderPlay } from "./play.js";
@@ -144,9 +144,83 @@ export function showProfile(profile, { keepMods = false, keepSearch = false, for
   renderSidebar();
   renderProfile({ keepMods });
   if (profile.deployStatus === "unchecked") checkDeploy(profile.id);
+  lookForNeeded(profile);
   refreshDetails({ force });
   loadConflicts();
   loadModConfigs();
+}
+
+// When each profile's needed mods were last looked for without finding out
+// anything new, so showing it again soon after (offline, say) doesn't
+// search again; and those being looked for now.
+const lookedFor = new Map();
+const LOOK_AGAIN_MS = 5 * 60 * 1000;
+
+/**
+ * Has the mods open profile `p`'s own files say it needs (its issues'
+ * addNeeded fixes) looked for on the game's sources, if any haven't been,
+ * and shows it again if that found out anything: each fix then names what
+ * it adds, or offers a search.
+ */
+async function lookForNeeded(p) {
+  const unknown = p.issues.some((i) =>
+    [i.fix, ...(i.otherFixes ?? [])].some((f) => f?.type === "addNeeded" && !f.found),
+  );
+  const last = lookedFor.get(p.id);
+  if (!unknown || last === "now" || (last && Date.now() - last < LOOK_AGAIN_MS)) return;
+  lookedFor.set(p.id, "now");
+  let learned = false;
+  try {
+    learned = await invoke("look_for_needed", { id: p.id });
+  } catch (e) {
+    console.warn("couldn't look for the mods a profile needs:", e);
+  }
+  lookedFor.set(p.id, learned ? 0 : Date.now());
+  if (learned && state.profile?.id === p.id) {
+    await openProfile(p.id, { keepMods: true, keepSearch: true }).catch(() => {});
+  }
+}
+
+// The mods each profile was last locked ahead for (as its toLockAhead
+// joined), so one that couldn't be (offline, or a mod to download from the
+// browser) isn't tried again each time it's drawn, only once it's changed;
+// the profile being locked now; and the wait for changes to stop coming.
+const lockedAhead = new Map();
+let lockingAhead = null;
+let lockAheadTimer = null;
+const LOCK_AHEAD_AFTER_MS = 1500;
+
+/**
+ * Has profile `p` locked in the background, downloading what it's
+ * missing, once changes to it have stopped coming for a moment, if it has
+ * mods its game's checks haven't seen yet (`toLockAhead`, see lock_ahead in
+ * main.rs), and shows it again once it has: what the checks find in their
+ * files (a mod a jar needs, say) then shows straight away rather than at
+ * the next deploy.
+ */
+function lockAhead(p) {
+  clearTimeout(lockAheadTimer);
+  if (!p.toLockAhead?.length) return;
+  lockAheadTimer = setTimeout(async () => {
+    const now = state.profile;
+    if (now?.id !== p.id || state.job || lockingAhead) return;
+    const wanted = now.toLockAhead.join(" ");
+    if (!wanted || lockedAhead.get(now.id) === wanted) return;
+    lockedAhead.set(now.id, wanted);
+    lockingAhead = now.id;
+    let locked = false;
+    try {
+      locked = await invoke("lock_ahead", { id: now.id });
+    } catch (e) {
+      console.warn("couldn't lock a profile ahead of deploying it:", e);
+    } finally {
+      lockingAhead = null;
+    }
+    if (state.profile?.id !== now.id) return;
+    if (locked) await openProfile(now.id, { keepSearch: true }).catch(() => {});
+    // a change made meanwhile gets its turn
+    else lockAhead(state.profile);
+  }, LOCK_AHEAD_AFTER_MS);
 }
 
 // Profiles whose deploy is being checked, so showing one again meanwhile
@@ -269,6 +343,7 @@ export function renderProfile({ keepMods = false } = {}) {
   renderGamePath(!!p.install);
 
   if (!keepMods) renderMods(p.mods);
+  lockAhead(p);
   $("#mods-toolbar").hidden = !p.mods.length;
   $("#mods-link").hidden = false;
   // shown on the Activity page, with a ⚠ on the mods they're about
@@ -351,12 +426,15 @@ export function issueAction(p, i, { done } = {}) {
           } else {
             status(fix.doing);
             await applyFix(fix, p.id);
-            status(t("issue-fixed"));
+            // unless it ended in a search to pick from (searchMods)
+            if (state.tab !== ADD_TAB) status(t("issue-fixed"));
           }
         } catch (err) {
           status(errorText(err), true);
         } finally {
-          if (state.profile?.id === p.id) await openProfile(p.id).catch(() => {});
+          // a fix that opened a search for a mod to add (searchMods) keeps it
+          const keepSearch = state.tab === ADD_TAB;
+          if (state.profile?.id === p.id) await openProfile(p.id, { keepSearch }).catch(() => {});
           await done?.();
         }
       };

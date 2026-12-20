@@ -49,6 +49,7 @@ const UNDOABLE = {
   set_replaces: (a) => t("undo-change-replaces", { mod: a.name }),
   set_ignored: (a) => t("undo-change-ignored", { mod: a.name }),
   set_without: (a) => t("undo-change-without", { mod: a.name }),
+  set_needed: (a) => t("undo-change-needed", { need: a.need }),
   set_dependency_enabled: (a) => t("undo-change-enable", { enabled: yes(a.enabled), mod: a.name }),
   set_dependency_version: (a) => t("undo-change-version", { mod: a.name }),
   set_dependencies_enabled: (a) =>
@@ -86,7 +87,9 @@ const UNDOABLE = {
       ? t("undo-change-accept-requirement", { mod: fix.name, dependency: fix.dependency })
       : fix.type === "goWithout"
         ? t("undo-change-go-without", { mods: andList(fix.mods) })
-        : null,
+        : fix.type === "notNeeded"
+          ? t("undo-change-not-needed", { need: fix.id })
+          : null,
 };
 
 /** How many changes each profile's history keeps. */

@@ -872,6 +872,11 @@ deps-remove-summary =
         [one] Remove { $mod }? { $mods } goes without it from now on; you can put it back from its soft dependencies.
        *[other] Remove { $mod }? { $mods } go without it from now on; you can put it back from their soft dependencies.
     }
+deps-remove-summary-added =
+    { $count ->
+        [one] Remove { $mod }? { $mods } has it because its files need it, so it'll be pointed out as missing again.
+       *[other] Remove { $mod }? { $mods } have it because their files need it, so it'll be pointed out as missing again.
+    }
 deps-removing = Removing { $mod }…
 deps-removed = Removed { $mod }
 # Under a dependency's name: which of the profile's own mods it's there
@@ -891,6 +896,19 @@ deps-needed-by-dependencies =
     }
 deps-show-mod-title = Show { $mod }
 deps-unneeded = Nothing needs it any more
+# a dependency added because a mod's own files need it, though its page
+# doesn't list it; $mods are those mods
+deps-found = (Found in files)
+deps-found-title =
+    { $count ->
+        [one] { $mods } needs it, going by its files, though its page doesn't list it
+       *[other] { $mods } need it, going by their files, though their pages don't list it
+    }
+deps-found-for =
+    { $count ->
+        [one] Added for <span data-l10n-name="mods">{ $mods }</span>, whose files need it though its page doesn't list it
+       *[other] Added for <span data-l10n-name="mods">{ $mods }</span>, whose files need it though their pages don't list it
+    }
 deps-replaced-by = Replaced by { $mod }
 deps-stop-replacing = Stop replacing
 deps-stop-replacing-title = Have the mods that need it use { $mod } again
@@ -1570,6 +1588,9 @@ undo-change-unlink = unlinking a folder
 undo-change-use-folder = adding a folder from another profile
 undo-change-accept-requirement = accepting { $mod }'s version of { $dependency }
 undo-change-go-without = going without what { $mods } can't get
+# $need is the id the game knows a mod by, like irons_lib
+undo-change-not-needed = saying { $need } isn't needed
+undo-change-needed = pointing out { $need } again
 status-activity = Activity
 # A message about something that's done, and how many warnings it came with.
 status-with-warnings =
@@ -2742,6 +2763,13 @@ requirements-put-back = Put back
 requirements-put-back-title = Install it with { $mod } again
 requirements-putting-back = { $mod }: putting { $requirement } back…
 requirements-put-back-done = { $mod }: { $requirement } is installed with it again
+# $need is the id the game knows a mod by, like irons_lib, which the mod's
+# own files say it needs and the user said it doesn't
+requirements-not-needed = needed by its files, you said it isn't
+requirements-needed-again = Point it out again
+requirements-needed-again-title = Say again that { $mod } needs { $need } while it isn't in the profile
+requirements-needed-again-done = { $mod }: pointing out { $need } again
+requirements-intro-not-needed = Ones marked “you said it isn't” are what its own files say it needs, which you said the game has some other way.
 requirements-now-ignored = { $mod }: ignoring { $requirement }
 requirements-now-unignored = { $mod }: pointing out { $requirement } again
 requirements-notice = { $mod } may need { $mods }
@@ -3084,6 +3112,8 @@ needs-download = { $count ->
     [one] 1 mod has to be downloaded from its page first; patchwork carries on once it's here
    *[other] { $count } mods have to be downloaded from their pages first; patchwork carries on once they're here
 }
+# $name is the mod a fix added; $error why it couldn't be downloaded
+add-needed-not-locked = Added { $name }, but it couldn't be downloaded: { $error }
 undeploy-stopped-partway = undeploy stopped partway; undeploy again to finish it
 cli-cant-install = this copy of patchwork can't install its command-line tool
 cli-installed = Installed the patchwork command at { $path }

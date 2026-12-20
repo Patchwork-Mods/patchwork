@@ -7,7 +7,8 @@
 //! packs (`minecraft.shaderpack`, see [`ShaderPackConfig`]); and what
 //! switching a profile's Minecraft version or mod loader means for its
 //! worlds (`minecraft.notes`, see [`Notes`]); and the mods its jars say
-//! they don't work with (`minecraft.clashes`, see [`Clashes`]).
+//! they don't work with (`minecraft.clashes`, see [`Clashes`]) and the
+//! ones they need that aren't there (`minecraft.needs`, see [`Needs`]).
 
 use patchwork_core::i18n::{Catalog, DEFAULT};
 
@@ -21,6 +22,7 @@ macro_rules! tr {
 
 mod clashes;
 mod microsoft;
+mod needs;
 mod notes;
 mod offline;
 mod provision;
@@ -28,8 +30,11 @@ mod shaderpack;
 
 pub use clashes::Clashes;
 pub use microsoft::{CLIENT_ID, Microsoft};
+pub use needs::Needs;
 pub use notes::Notes;
 pub use offline::Offline;
+use std::sync::Arc;
+
 use patchwork_core::ext::{Extension, Registrar};
 pub use provision::Provision;
 pub use shaderpack::ShaderPackConfig;
@@ -51,6 +56,9 @@ impl Extension for Minecraft {
         ext.provisioner("provision", Provision);
         ext.config_format("shaderpack", ShaderPackConfig::default());
         ext.migration_notes("notes", Notes);
-        ext.check("clashes", Clashes::default());
+        // both read the same jars, once
+        let jars = Arc::new(clashes::Jars::default());
+        ext.check("clashes", Clashes::new(jars.clone()));
+        ext.check("needs", Needs::new(jars));
     }
 }

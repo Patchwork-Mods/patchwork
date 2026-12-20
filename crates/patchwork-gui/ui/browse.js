@@ -466,6 +466,17 @@ export function openSearch(found) {
   return go(() => selectTab(ADD_TAB));
 }
 
+// A fix offering to search for a mod (one a mod needs that couldn't be
+// found by its id, say): opens the Add mods tab with what it found.
+// It's done once the search is showing: the user picks from it.
+windowFixes.searchMods = async (fix, id) => {
+  if (state.profile?.id !== id) return false;
+  status(fix.doing);
+  const found = await searchAll(ticked(), fix.text);
+  if (found && state.profile?.id === id) await openSearch(found);
+  return { done: null };
+};
+
 /** Counts the tab's searches, so an older one finishing late is ignored. */
 let searchSeq = 0;
 

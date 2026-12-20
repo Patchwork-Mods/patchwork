@@ -63,6 +63,11 @@ pub struct LockedMod {
     /// they aren't in `dependencies` or `requires`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub without: Vec<String>,
+    /// The dependencies the profile adds to it (see
+    /// [`crate::profile::Profile::with`]) that its source doesn't list:
+    /// they're in `dependencies` too. See [`LockedMod::set_added`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub added: Vec<String>,
     /// What this mod needs of its dependencies' versions, keyed like the
     /// source names them (so not after replacements). Dependencies it
     /// doesn't care about are left out.
@@ -113,6 +118,7 @@ impl LockedMod {
             .map(renamed)
             .filter(|key| seen.insert(key.clone()))
             .collect();
+        self.added = self.added.iter().map(renamed).collect();
         self.requires = std::mem::take(&mut self.requires)
             .into_iter()
             .map(|(key, req)| (renamed(&key), req))
@@ -120,6 +126,22 @@ impl LockedMod {
         for soft in &mut self.soft_dependencies {
             if let Some(key) = &mut soft.key {
                 *key = renamed(key);
+            }
+        }
+    }
+
+    /// Makes its dependencies the ones its source lists plus `wanted` (the
+    /// profile's [`crate::profile::Profile::with`] for it), recording in
+    /// [`LockedMod::added`] which of those its source doesn't list.
+    /// Nothing needs resolving again for it: these have no version
+    /// requirement.
+    pub fn set_added(&mut self, wanted: Option<&BTreeSet<String>>) {
+        let old = std::mem::take(&mut self.added);
+        self.dependencies.retain(|d| !old.contains(d));
+        for dep in wanted.into_iter().flatten() {
+            if *dep != self.key() && !self.dependencies.contains(dep) {
+                self.dependencies.push(dep.clone());
+                self.added.push(dep.clone());
             }
         }
     }
@@ -209,6 +231,10 @@ pub struct DependencyInfo {
     pub in_profile: bool,
     /// The names of the mods that need it, in lockfile order.
     pub needed_by: Vec<String>,
+    /// Those of `needed_by` whose sources don't list it, but their own
+    /// files say they need it, so the profile added it to them (see
+    /// [`LockedMod::added`]).
+    pub added_to: Vec<String>,
     /// The name of the profile mod standing in for it, if it's been
     /// replaced.
     pub replaced_by: Option<String>,
@@ -236,7 +262,14 @@ impl Lockfile {
                 needed_by.entry(dep).or_default().push(m.name.clone());
             }
         }
+        let mut added_to: HashMap<&str, Vec<String>> = HashMap::new();
+        for m in &self.mods {
+            for dep in &m.added {
+                added_to.entry(dep).or_default().push(m.name.clone());
+            }
+        }
         let mut needers = |key: &str| needed_by.remove(key).unwrap_or_default();
+        let mut adders = |key: &str| added_to.remove(key).unwrap_or_default();
         let in_profile = |key: &str| profile.mods.iter().any(|m| is_key(&m.source, &m.id, key));
         let in_use = self.in_use(profile);
         let mut info: Vec<DependencyInfo> = self
@@ -251,6 +284,7 @@ impl Lockfile {
                     in_profile,
                     in_use: in_use.contains(&key),
                     needed_by: needers(&key),
+                    added_to: adders(&key),
                     source: m.source.clone(),
                     id: m.id.clone(),
                     name: m.name.clone(),
@@ -278,6 +312,7 @@ impl Lockfile {
                 disabled: false,
                 pinned: None,
                 needed_by: needers(key),
+                added_to: Vec::new(),
                 replaced_by: profile
                     .mods
                     .iter()

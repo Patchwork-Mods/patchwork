@@ -415,6 +415,65 @@ pub(crate) fn without(pw: &Patchwork, explicit: &Option<String>, args: Without) 
 }
 
 #[derive(clap::Args)]
+pub(crate) struct NotNeeded {
+    /// The id the game knows the mod by (a Minecraft mod's `modId`, like
+    /// `irons_lib`), as `patchwork status` names it.
+    id: Option<String>,
+    /// A mod that doesn't need it, by name (as `patchwork list` or `patchwork
+    /// deps` names it). Every mod whose files say they need it, if none are
+    /// given. Can be given more than once.
+    #[arg(long = "mod", value_name = "NAME", requires = "id")]
+    mods: Vec<String>,
+    /// Point it out again.
+    #[arg(long, requires = "id")]
+    undo: bool,
+}
+
+/// `patchwork not-needed`.
+pub(crate) fn not_needed(pw: &Patchwork, explicit: &Option<String>, args: NotNeeded) -> Result<()> {
+    let NotNeeded { id, mods, undo } = args;
+    let (profile, loaded) = selected(pw, explicit)?;
+    let lock = pw.load_lock(&profile)?;
+    let name_of = |key: &str| {
+        loaded
+            .mods
+            .iter()
+            .find(|m| mod_key(&m.source, &m.id) == key)
+            .map(|m| m.name.clone())
+            .or_else(|| {
+                let locked = lock.iter().flat_map(|l| &l.mods);
+                locked
+                    .clone()
+                    .find(|m| m.has_key(key))
+                    .map(|m| m.name.clone())
+            })
+            .unwrap_or_else(|| key.to_owned())
+    };
+    let Some(id) = id else {
+        if loaded.not_needed.is_empty() {
+            println!("{} hasn't been told any mod isn't needed", loaded.label());
+        }
+        for (key, ids) in &loaded.not_needed {
+            let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+            println!("{}: doesn't need {}", name_of(key), ids.join(", "));
+        }
+        return Ok(());
+    };
+    let changed = pw.set_not_needed(&profile, &id, &mods, !undo)?;
+    let names: Vec<String> = changed.iter().map(|key| name_of(key)).collect();
+    match (undo, names.is_empty()) {
+        (false, true) => bail!(
+            "no mod in {} needs `{id}`; see `patchwork status`",
+            loaded.label()
+        ),
+        (true, true) => bail!("no mod in {} was said not to need `{id}`", loaded.label()),
+        (false, false) => println!("{}: not pointing out {id} any more", names.join(", ")),
+        (true, false) => println!("{}: pointing out {id} again", names.join(", ")),
+    }
+    Ok(())
+}
+
+#[derive(clap::Args)]
 pub(crate) struct Replace {
     /// The mod to stand in, by name.
     name: String,

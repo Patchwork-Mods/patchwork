@@ -2193,6 +2193,14 @@ button.link.ties-more:is(:hover, :focus-visible) {
   font-weight: normal;
 }
 
+/* After the name of a dependency added because mods' own files need it,
+   though their pages don't list it. */
+.dependency-found {
+  margin-left: 6px;
+  font-weight: normal;
+  color: var(--pw-muted);
+}
+
 .dependency-row.replaced .row-head {
   opacity: 0.6;
 }

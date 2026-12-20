@@ -120,6 +120,7 @@ enum Command {
     #[command(after_help = help::examples(&[
         ("By its id, as `patchwork search` shows it", "patchwork add thunderstore:notnotnotswipez-MoreCompany"),
         ("From a link to its page", "patchwork add https://modrinth.com/mod/sodium"),
+        ("A library a mod's files need (`patchwork status` says)", "patchwork add --needed irons_lib"),
         ("From a GitHub repo (asks which of its release's files)", "patchwork add https://github.com/owner/repo"),
         ("From a file you downloaded", "patchwork add ~/Downloads/SomeMod.zip"),
     ]))]
@@ -465,6 +466,20 @@ enum Command {
         ("", "patchwork lock"),
     ]))]
     Without(deps::Without),
+    /// Stop saying a mod's files need a mod the game has some other way.
+    ///
+    /// For when `patchwork status` says a mod's own files need a mod that
+    /// isn't in the profile (to be added with `patchwork add --needed`),
+    /// but the game works without it: the game or its mod loader comes
+    /// with it, say, or another mod provides it. It isn't pointed out for
+    /// those mods again. Without an id, lists what you've said.
+    #[command(name = "not-needed", after_help = help::examples(&[
+        ("Stop pointing out a library the loader comes with", "patchwork not-needed mixinsquared"),
+        ("Only for one of the mods", "patchwork not-needed mixinsquared --mod \"Some Mod\""),
+        ("Point it out again", "patchwork not-needed mixinsquared --undo"),
+        ("List what you've said isn't needed", "patchwork not-needed"),
+    ]))]
+    NotNeeded(deps::NotNeeded),
     /// Have a mod stand in for a dependency, like a fork of it.
     ///
     /// Mods that need the dependency get this mod instead, and the
@@ -854,6 +869,7 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Accept(args) => deps::accept(&pw, &cli.profile, args)?,
         Command::Strays(args) => deploy::strays(&pw, &cli.profile, args)?,
         Command::Without(args) => deps::without(&pw, &cli.profile, args)?,
+        Command::NotNeeded(args) => deps::not_needed(&pw, &cli.profile, args)?,
         Command::Replace(args) => deps::replace(&pw, &cli.profile, args).await?,
         Command::Priority { name, priority } => mods::priority(&pw, &cli.profile, name, priority)?,
         Command::Edit { name, set, reset } => mods::edit(&pw, &cli.profile, name, set, reset)?,

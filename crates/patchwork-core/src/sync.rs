@@ -37,6 +37,13 @@
 //! - `without/<source>:<id>`: the dependencies the user has said that mod
 //!   goes without (see [`Profile::without`]), as a list of `source:id`s.
 //!   Older builds ignore it, and lock those dependencies (or fail to).
+//! - `with/<source>:<id>`: the dependencies the profile adds to that mod,
+//!   which its source didn't list (see [`Profile::with`]), as a list of
+//!   `source:id`s. Older builds ignore it, and leave them out.
+//! - `not-needed/<source>:<id>`: what the user has said that mod doesn't
+//!   need, though its files say it does (see [`Profile::not_needed`]), as
+//!   a list of the ids the game knows them by. Older builds ignore it, and
+//!   point them out.
 //! - `off/<source>:<id>`: `true` for a dependency the user has turned off
 //!   (see [`Profile::disabled_dependencies`]). Older builds ignore it, and
 //!   deploy the dependency.
@@ -125,6 +132,8 @@ pub const SYNCED: &str = "synced/";
 pub const FOLDER: &str = "folder/";
 pub const ACCEPT: &str = "accept/";
 pub const WITHOUT: &str = "without/";
+pub const WITH: &str = "with/";
+pub const NOT_NEEDED: &str = "not-needed/";
 pub const OFF: &str = "off/";
 pub const PIN: &str = "pin/";
 pub const STARTING_FILES: &str = "starting-files";
@@ -234,6 +243,12 @@ pub fn to_entries(profile: &Profile, lock: Option<&Lockfile>) -> Entries {
     for (key, without) in &profile.without {
         entries.insert(format!("{WITHOUT}{key}"), json(without));
     }
+    for (key, with) in &profile.with {
+        entries.insert(format!("{WITH}{key}"), json(with));
+    }
+    for (key, ids) in &profile.not_needed {
+        entries.insert(format!("{NOT_NEEDED}{key}"), json(ids));
+    }
     for key in &profile.disabled_dependencies {
         entries.insert(format!("{OFF}{key}"), json(&true));
     }
@@ -272,6 +287,8 @@ pub fn from_entries(entries: &Entries) -> Result<Synced> {
     let mut synced = Vec::new();
     let mut accepts = BTreeMap::new();
     let mut without = BTreeMap::new();
+    let mut with = BTreeMap::new();
+    let mut not_needed = BTreeMap::new();
     let mut disabled_dependencies = BTreeSet::new();
     let mut dependency_versions = BTreeMap::new();
     let mut folders = Vec::new();
@@ -308,6 +325,14 @@ pub fn from_entries(entries: &Entries) -> Result<Synced> {
         } else if let Some(mod_key) = key.strip_prefix(WITHOUT) {
             if let Some(deps) = decode(entries, key)? {
                 without.insert(mod_key.to_owned(), deps);
+            }
+        } else if let Some(mod_key) = key.strip_prefix(WITH) {
+            if let Some(deps) = decode(entries, key)? {
+                with.insert(mod_key.to_owned(), deps);
+            }
+        } else if let Some(mod_key) = key.strip_prefix(NOT_NEEDED) {
+            if let Some(ids) = decode(entries, key)? {
+                not_needed.insert(mod_key.to_owned(), ids);
             }
         } else if let Some(dep_key) = key.strip_prefix(OFF) {
             if decode::<bool>(entries, key)? == Some(true) {
@@ -363,6 +388,8 @@ pub fn from_entries(entries: &Entries) -> Result<Synced> {
         ext,
         accepts,
         without,
+        with,
+        not_needed,
         disabled_dependencies,
         dependency_versions,
         config,
@@ -407,6 +434,8 @@ pub fn changes(base: &Entries, now: &Entries) -> Vec<(String, Vec<u8>)> {
                     || k.starts_with(FOLDER)
                     || k.starts_with(ACCEPT)
                     || k.starts_with(WITHOUT)
+                    || k.starts_with(WITH)
+                    || k.starts_with(NOT_NEEDED)
                     || k.starts_with(OFF)
                     || k.starts_with(PIN)
                     || *k == PLUGINS

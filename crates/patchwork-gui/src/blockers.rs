@@ -244,6 +244,24 @@ pub async fn apply_fix(
             app.pw.set_aside_strays(&profile()?, &paths)?;
         }
         Fix::KeepStrays { paths, .. } => app.pw.keep_strays(&profile()?, &paths)?,
+        Fix::AddNeeded { id, mods, .. } => {
+            let _work = app.work.start()?;
+            let r = profile()?;
+            let added = app.pw.add_needed(&r, &id, &mods).await?;
+            // so it's downloaded and checked again straight away; it's
+            // added either way, so trying the fix again wouldn't help
+            if let Err(e) = crate::lock_queueing(&handle, &app.pw, &r, &[]).await {
+                return Err(tr!(
+                    "add-needed-not-locked",
+                    name = added.name,
+                    error = e.to_string()
+                )
+                .into());
+            }
+        }
+        Fix::NotNeeded { id, mods } => {
+            app.pw.set_not_needed(&profile()?, &id, &mods, true)?;
+        }
         Fix::Deploy
         | Fix::Migrate
         | Fix::GoBack { .. }
@@ -255,7 +273,8 @@ pub async fn apply_fix(
         | Fix::SignIn { .. }
         | Fix::LookAtSent { .. }
         | Fix::ImportReplacing { .. }
-        | Fix::ImportAs { .. } => {
+        | Fix::ImportAs { .. }
+        | Fix::SearchMods { .. } => {
             return Err(format!("`{}` is done by the window", fix.label()).into());
         }
     }

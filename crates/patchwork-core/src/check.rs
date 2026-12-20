@@ -7,9 +7,12 @@
 //! A problem can say it's about one of the extension's ordered lists, and
 //! is then shown with the list too, as the user rearranges it.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use serde::Serialize;
 
 use crate::deploy::{GameFiles, InstalledMod};
+use crate::environment::GameEnv;
 use crate::game::GameDef;
 use crate::issue::Severity;
 use crate::list::List;
@@ -23,6 +26,16 @@ pub trait Check: Send + Sync {
     /// the game's files, but not write anything. Called whenever a profile
     /// is shown, so it shouldn't do much more than that.
     fn check(&self, ctx: &CheckContext<'_>, mods: &[InstalledMod]) -> Vec<Problem>;
+
+    /// The ids the game knows any of `mods` by, as their files say (a
+    /// Minecraft mod's `modId` and those it provides), each with its index
+    /// in `mods`. Core remembers which mod each id was, to find it by when
+    /// another mod needs it (see [`Problem::needing`]). Called alongside
+    /// [`Check::check`], so it should be as cheap. None by default.
+    fn ids(&self, mods: &[InstalledMod]) -> Vec<(usize, Vec<String>)> {
+        let _ = mods;
+        Vec::new()
+    }
 }
 
 /// What a [`Check`] gets to work with.
@@ -32,6 +45,8 @@ pub struct CheckContext<'a> {
     ext: &'a str,
     files: &'a GameFiles<'a>,
     lists: &'a [List],
+    env: Option<&'a GameEnv>,
+    not_needed: Option<&'a BTreeMap<String, BTreeSet<String>>>,
 }
 
 impl<'a> CheckContext<'a> {
@@ -51,7 +66,38 @@ impl<'a> CheckContext<'a> {
             ext,
             files,
             lists,
+            env: None,
+            not_needed: None,
         }
+    }
+
+    /// Says what the user has said the profile's mods don't need (see
+    /// [`CheckContext::not_needed`]): the profile's
+    /// [`not_needed`](crate::profile::Profile::not_needed).
+    pub fn with_not_needed(mut self, not_needed: &'a BTreeMap<String, BTreeSet<String>>) -> Self {
+        self.not_needed = Some(not_needed);
+        self
+    }
+
+    /// Whether the user has said mod `m` doesn't need the mod the game
+    /// knows as `id`, though its files say it does. A check that finds
+    /// mods missing (see [`Problem::needs`]) leaves those out.
+    pub fn not_needed(&self, m: &InstalledMod, id: &str) -> bool {
+        self.not_needed
+            .and_then(|n| n.get(&crate::lock::mod_key(&m.source, &m.id)))
+            .is_some_and(|ids| ids.contains(id))
+    }
+
+    /// Says the profile runs on `env` (see [`CheckContext::env`]).
+    pub fn with_env(mut self, env: Option<&'a GameEnv>) -> Self {
+        self.env = env;
+        self
+    }
+
+    /// What the profile runs on (its game version and what it picked for
+    /// the game's `[env]`, like Minecraft's mod loader), if that's known.
+    pub fn env(&self) -> Option<&GameEnv> {
+        self.env
     }
 
     pub fn game(&self) -> &GameDef {
@@ -96,6 +142,11 @@ pub struct Problem {
     /// mods whose sources say so.
     #[serde(skip)]
     pub clash: bool,
+    /// A mod that isn't there which the mods it's about need, by the id
+    /// the game knows it by (a Minecraft mod's `modId`), so core offers to
+    /// find it and add it.
+    #[serde(skip)]
+    pub needs: Option<String>,
 }
 
 impl Problem {
@@ -107,6 +158,7 @@ impl Problem {
             list: None,
             message: message.into(),
             clash: false,
+            needs: None,
         }
     }
 
@@ -131,6 +183,13 @@ impl Problem {
     /// [`Problem::clash`].
     pub fn as_clash(mut self) -> Self {
         self.clash = true;
+        self
+    }
+
+    /// Says it's that the mods it's about need the mod the game knows as
+    /// `id`, which isn't there; see [`Problem::needs`].
+    pub fn needing(mut self, id: impl Into<String>) -> Self {
+        self.needs = Some(id.into());
         self
     }
 

@@ -80,6 +80,8 @@ impl ProfileFormat for Archive {
             ext: shared.ext.clone().unwrap_or_default(),
             accepts: Default::default(),
             without: Default::default(),
+            with: Default::default(),
+            not_needed: Default::default(),
             disabled_dependencies: Default::default(),
             dependency_versions: Default::default(),
             config: shared.config.clone().unwrap_or_default(),

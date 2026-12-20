@@ -2978,6 +2978,41 @@ impl Patchwork {
         self.save_profile(profile, &loaded)
     }
 
+    /// Adds dependency `dependency` to each mod of `keys` (all `source:id`),
+    /// though their sources don't list it, or takes it off them. See
+    /// [`Profile::with`].
+    pub fn set_with(
+        &self,
+        profile: &ProfileRef,
+        keys: &[String],
+        dependency: &str,
+        with: bool,
+    ) -> Result<()> {
+        let mut loaded = self.load_profile(profile)?;
+        for key in keys {
+            if with {
+                loaded
+                    .with
+                    .entry(key.clone())
+                    .or_default()
+                    .insert(dependency.to_owned());
+                // or it'd be left out all the same
+                if let Some(left_out) = loaded.without.get_mut(key) {
+                    left_out.remove(dependency);
+                    if left_out.is_empty() {
+                        loaded.without.remove(key);
+                    }
+                }
+            } else if let Some(added) = loaded.with.get_mut(key) {
+                added.remove(dependency);
+                if added.is_empty() {
+                    loaded.with.remove(key);
+                }
+            }
+        }
+        self.save_profile(profile, &loaded)
+    }
+
     /// The locked dependency of `profile` that `name` names, by its locked
     /// name or `source:id`: one that's only there because its mods need
     /// it, not one of the profile's own. `None` if there isn't one.
@@ -3102,6 +3137,16 @@ impl Patchwork {
             )));
         }
         for m in &needers {
+            // what the profile added to it is just taken off again
+            if let Some(with) = loaded.with.get_mut(&m.key()) {
+                with.remove(key);
+                if with.is_empty() {
+                    loaded.with.remove(&m.key());
+                }
+            }
+            if m.added.iter().any(|d| d == key) {
+                continue;
+            }
             loaded
                 .without
                 .entry(m.key())
@@ -3145,6 +3190,7 @@ impl Patchwork {
                         || !clashes.contains(&i.mods.iter().collect())
                 });
                 issues.extend(found);
+                self.with_needed_found(profile, env.as_ref(), &mut issues)?;
                 // mods aren't downloaded for a game that isn't set up here
                 // (see `download_locked`), so there's nothing to say about
                 // them until it is
@@ -3626,6 +3672,7 @@ impl Patchwork {
             if let Some(name) = name {
                 old.name = name;
             }
+            old.set_added(loaded.with.get(&key));
             if !self.store.contains(&old.hash, old.format) {
                 self.reporter.report(Event::Fetching {
                     name: old.name.clone(),
@@ -3718,6 +3765,10 @@ impl Patchwork {
         };
         let hash = match fetched {
             Err(Error::NeedsDownload(waiting)) => {
+                // and what the profile adds to it, which are walked too
+                let added = loaded.with.get(&key).into_iter().flatten();
+                let mut dependencies = dependencies;
+                dependencies.extend(added.filter(|d| **d != key).cloned());
                 return Ok(Locking::Pending(waiting, dependencies));
             }
             fetched => fetched?,
@@ -3743,7 +3794,7 @@ impl Patchwork {
             },
             artifact => artifact,
         };
-        let locked = LockedMod {
+        let mut locked = LockedMod {
             name,
             source: spec.source,
             id: resolved.id,
@@ -3755,6 +3806,7 @@ impl Patchwork {
             dependencies,
             replaced,
             without,
+            added: Vec::new(),
             soft_dependencies: resolved.soft_dependencies,
             incompatible: resolved
                 .incompatible
@@ -3771,6 +3823,7 @@ impl Patchwork {
             env: resolved.env,
             kind: resolved.kind,
         };
+        locked.set_added(loaded.with.get(&key));
         Ok(Locking::Locked(Box::new(locked), Some(key)))
     }
 
@@ -4488,6 +4541,7 @@ impl Patchwork {
                     dependencies: Vec::new(),
                     replaced: Default::default(),
                     without: Vec::new(),
+                    added: Vec::new(),
                     requires: Default::default(),
                     soft_dependencies: Vec::new(),
                     incompatible: Default::default(),
@@ -4755,7 +4809,17 @@ impl Patchwork {
         }
         let files = GameFiles::new(&root, &prev);
         let lists = self.make_lists(&loaded, &ctx, &files, &mods)?;
-        for issue in self.found_issues(game, &files, &lists, &mods, &|_| Vec::new()) {
+        let no_fixes = |_: &[String]| Vec::new();
+        let found = self.found_issues(
+            game,
+            &loaded.not_needed,
+            Some(&env),
+            &files,
+            &lists,
+            &mods,
+            &no_fixes,
+        );
+        for issue in found {
             warnings.push(issue.message);
         }
         if deployer.builds(&ctx) {
@@ -4841,19 +4905,8 @@ impl Patchwork {
         let registry = self.registry();
         let entry = registry.game(&loaded.game)?;
         let game = &entry.value;
-        let locked = lock.game.env == game.env.picks(&loaded.env)
-            && loaded.mods.iter().filter(|m| m.enabled).all(|m| {
-                lock.mods
-                    .iter()
-                    .any(|l| l.source == m.source && l.id == m.id && l.requested == m.version)
-            })
-            // nor a dependency that isn't at the version it's pinned to, or
-            // still is at one it no longer is
-            && lock.mods.iter().all(|l| {
-                let key = l.key();
-                loaded.mods.iter().any(|m| l.has_key(&mod_key(&m.source, &m.id)))
-                    || l.requested.as_deref() == loaded.dependency_version(&key)
-            });
+        let locked =
+            lock.game.env == game.env.picks(&loaded.env) && not_locked(&loaded, &lock).is_empty();
         if !locked {
             return Ok(DeployStatus::Stale);
         }
@@ -5223,6 +5276,37 @@ pub enum DeployStatus {
 /// The locked mods deploying `loaded` places, in load order.
 /// Dependencies the profile turned off are left out, along with what only
 /// they need.
+/// The mods (as `<source>:<id>`) that `lock` doesn't have locked the way
+/// `loaded` asks: enabled mods it doesn't have, or not at the version
+/// they're pinned to, and dependencies that aren't at the version they're
+/// pinned to, or still are at one they no longer are. It doesn't look at
+/// the env the lock was made for.
+fn not_locked(loaded: &Profile, lock: &Lockfile) -> Vec<String> {
+    let mods = loaded
+        .mods
+        .iter()
+        .filter(|m| m.enabled)
+        .filter(|m| {
+            !lock
+                .mods
+                .iter()
+                .any(|l| l.source == m.source && l.id == m.id && l.requested == m.version)
+        })
+        .map(|m| mod_key(&m.source, &m.id));
+    let dependencies = lock
+        .mods
+        .iter()
+        .filter(|l| {
+            !loaded
+                .mods
+                .iter()
+                .any(|m| l.has_key(&mod_key(&m.source, &m.id)))
+                && l.requested.as_deref() != loaded.dependency_version(&l.key())
+        })
+        .map(LockedMod::key);
+    mods.chain(dependencies).collect()
+}
+
 fn deploy_order<'a>(loaded: &Profile, lock: &'a Lockfile) -> Vec<&'a LockedMod> {
     let by_key: HashMap<String, &LockedMod> = lock
         .mods
@@ -5671,6 +5755,7 @@ mod keep;
 mod lists;
 mod local;
 mod migration;
+mod needed;
 mod options;
 mod personal;
 mod profiles;
@@ -5697,6 +5782,7 @@ pub use in_game::ChangedInGame;
 pub use instances::{InstanceContents, ProfileRunner};
 pub use keep::{AvailableUpdate, FoundUpdates, UpdateFailure};
 pub use lists::ListInfo;
+pub use needed::NeededAdded;
 pub use options::{ModOptionsInfo, ModOptionsView};
 pub use provision::{EnvMove, NewProfileAxis, NewProfileValues, Provisioned};
 pub use relocate::{DataMove, Movable, MoveProgress};
