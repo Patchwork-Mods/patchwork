@@ -38,13 +38,14 @@ use tokio::net::TcpListener;
 use tokio::sync::{Notify, watch};
 
 pub mod autodeploy;
-mod notify;
+pub mod notify;
 pub mod service;
 pub mod settings;
 pub mod sync;
 pub mod task;
 pub mod updates;
 
+pub use notify::{OPEN_FLAG, Place, open_app_with};
 pub use settings::{DaemonSettings, TaskSettings};
 pub use task::{Cx, Every, Job, Periodic, Run, Schedule, Task, Wanted};
 
@@ -412,7 +413,7 @@ fn entries<'a>(
                 settings: own,
                 id,
                 stopping: stopping.subscribe(),
-                record: Box::new(move |message, error| recording.record(Some(id), message, error)),
+                record: Arc::new(move |message, error| recording.record(Some(id), message, error)),
             },
         });
     }

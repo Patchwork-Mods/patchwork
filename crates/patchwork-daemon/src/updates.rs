@@ -18,6 +18,7 @@ use patchwork_core::paths::Paths;
 use patchwork_core::{KnownVersions, Patchwork, tr};
 use serde::{Deserialize, Serialize};
 
+use crate::notify::Place;
 use crate::task::{Cx, Every, Job, Schedule};
 
 /// How often it runs unless `daemon.toml` says.
@@ -129,8 +130,8 @@ impl Job for Updates {
                 cx.record_error(tr!("updates-follows-failed", error = format!("{e:#}")));
                 Follows::default()
             });
-            if let Some((summary, body)) = notification(&new, &follows) {
-                cx.notify(&summary, &body).await;
+            if let Some((summary, body, place)) = notification(&new, &follows) {
+                cx.notify(&summary, &body, place).await;
             }
             Ok(!new.is_empty())
         })
@@ -142,8 +143,9 @@ const NAMED: usize = 3;
 
 /// What to tell the user about `new` updates to mods they follow, if any
 /// are: one notification for all of them, naming each mod once however
-/// many profiles have it.
-fn notification(new: &[&Update], follows: &Follows) -> Option<(String, String)> {
+/// many profiles have it. Clicking it opens the profile they're in, if
+/// they're all in one.
+fn notification(new: &[&Update], follows: &Follows) -> Option<(String, String, Place)> {
     let mut seen = HashSet::new();
     let mut mods: Vec<(&Update, Vec<&str>)> = Vec::new();
     for u in new.iter().filter(|u| follows.follows(&u.source, &u.id)) {
@@ -156,6 +158,15 @@ fn notification(new: &[&Update], follows: &Follows) -> Option<(String, String)> 
             labels.push(&u.label);
         }
     }
+    let mut profiles = new
+        .iter()
+        .filter(|u| follows.follows(&u.source, &u.id))
+        .map(|u| u.profile);
+    let first = profiles.next()?;
+    let place = match profiles.all(|p| p == first) {
+        true => Place::Profile(first),
+        false => Place::App,
+    };
     match mods.as_slice() {
         [] => None,
         [(u, labels)] => Some((
@@ -165,12 +176,14 @@ fn notification(new: &[&Update], follows: &Follows) -> Option<(String, String)> 
                 version = u.newer.as_str()
             ),
             tr!("updates-out-detail", profiles = list(labels)),
+            place,
         )),
         _ => {
             let names: Vec<&str> = mods.iter().map(|(u, _)| u.name.as_str()).collect();
             Some((
                 tr!("updates-out-many", count = mods.len()),
                 tr!("updates-out-many-detail", names = list(&names)),
+                place,
             ))
         }
     }
@@ -242,7 +255,7 @@ mod tests {
 
     fn update(label: &str, source: &str, id: &str, newer: &str) -> Update {
         Update {
-            profile: uuid::Uuid::nil(),
+            profile: uuid::Uuid::from_u128(label.len() as u128),
             label: label.into(),
             game: "ror2".into(),
             name: id.into(),
@@ -266,13 +279,23 @@ mod tests {
             notification(&[&a1, &c, &a2], &follows),
             Some((
                 "A 2.0.0 is out".into(),
-                "It can be updated in Main and Testing.".into()
+                "It can be updated in Main and Testing.".into(),
+                Place::App,
             ))
         );
         let b = update("Main", "ts", "B", "1.1.0");
         assert_eq!(
             notification(&[&a1, &b, &a2], &follows),
-            Some(("2 mods you follow have updates".into(), "A and B.".into()))
+            Some((
+                "2 mods you follow have updates".into(),
+                "A and B.".into(),
+                Place::App
+            ))
+        );
+        // all in one profile, which clicking it opens
+        assert_eq!(
+            notification(&[&a1, &b], &follows).map(|n| n.2),
+            Some(Place::Profile(a1.profile))
         );
     }
 

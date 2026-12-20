@@ -32,6 +32,7 @@ use patchwork_core::profile::ProfileRef;
 use patchwork_core::tr;
 
 use crate::DaemonSettings;
+use crate::notify::Place;
 use crate::task::{Cx, Every, Job, Periodic, Schedule, Task, Wanted};
 use crate::updates::list;
 
@@ -241,7 +242,8 @@ async fn pass_all(
                     let (name, error) = (skip.name.as_str(), skip.error.as_str());
                     let summary = tr!("keep-skipped", profile = label.as_str(), name = name);
                     cx.record_error(format!("{summary}: {error}"));
-                    cx.notify(&summary, &tr!("keep-skipped-detail", error = error))
+                    let body = tr!("keep-skipped-detail", error = error);
+                    cx.notify(&summary, &body, Place::Problems(profile.uuid))
                         .await;
                 }
             }
@@ -251,7 +253,8 @@ async fn pass_all(
                 *changed = true;
                 let (summary, body) = deployed(&label, updated);
                 cx.record(format!("{summary} {body}"));
-                cx.notify(&summary, &body).await;
+                cx.notify(&summary, &body, Place::Profile(profile.uuid))
+                    .await;
             }
             KeepOutcome::NeedsYou { .. } | KeepOutcome::Failed { .. } => {
                 let why = held_back(&outcome, &label);
@@ -260,7 +263,8 @@ async fn pass_all(
                     let summary = tr!("keep-held-back", profile = label.as_str());
                     let body = tr!("open-to-fix", why = why.as_str());
                     cx.record_error(format!("{summary}: {why}"));
-                    cx.notify(&summary, &body).await;
+                    cx.notify(&summary, &body, Place::Problems(profile.uuid))
+                        .await;
                 }
             }
             _ => {}
@@ -303,7 +307,8 @@ async fn watch(pw: &Patchwork, cx: &Cx, watched: Vec<Watched>, until: Timestamp)
                     let summary = tr!("keep-started-held-back", profile = w.label.as_str());
                     let body = tr!("open-to-fix", why = why.as_str());
                     cx.record_error(format!("{summary}: {why}"));
-                    cx.notify_always(&summary, &body).await;
+                    cx.notify_always(&summary, &body, Place::Problems(w.profile.uuid))
+                        .await;
                 }
                 _ => {}
             }

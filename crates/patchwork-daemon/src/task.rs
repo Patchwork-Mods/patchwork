@@ -9,6 +9,7 @@
 
 use std::fs;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use futures_util::future::BoxFuture;
@@ -18,6 +19,7 @@ use patchwork_core::paths::Paths;
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
+use crate::notify::Place;
 use crate::settings::TaskSettings;
 
 /// Something the daemon does in the background.
@@ -85,7 +87,7 @@ pub struct Cx {
     pub(crate) settings: TaskSettings,
     pub(crate) id: &'static str,
     pub(crate) stopping: watch::Receiver<bool>,
-    pub(crate) record: Box<dyn Fn(String, bool) + Send + Sync>,
+    pub(crate) record: Arc<dyn Fn(String, bool) + Send + Sync>,
 }
 
 impl Cx {
@@ -104,22 +106,22 @@ impl Cx {
     }
 
     /// Shows a desktop notification, unless the user's turned them off
-    /// for this task (see [`TaskSettings::notify`]). One that can't be
-    /// shown is noted in the log instead.
-    pub async fn notify(&self, summary: &str, body: &str) {
-        if !self.settings.notifies() {
-            return;
-        }
-        if let Err(e) = crate::notify::show(summary, body).await {
-            self.record_error(format!("couldn't show a notification: {e:#}"));
+    /// for this task (see [`TaskSettings::notify`]). Clicking it opens the
+    /// app at `place`, where what it's about can be dealt with. One that
+    /// can't be shown is noted in the log instead.
+    pub async fn notify(&self, summary: &str, body: &str, place: Place) {
+        if self.settings.notifies() {
+            self.notify_always(summary, body, place).await;
         }
     }
 
     /// Shows a desktop notification even if the user's turned this task's
     /// off, for what they'd want to know whatever they've said: that
     /// they're playing something other than they expect, say.
-    pub async fn notify_always(&self, summary: &str, body: &str) {
-        if let Err(e) = crate::notify::show(summary, body).await {
+    pub async fn notify_always(&self, summary: &str, body: &str, place: Place) {
+        let record = self.record.clone();
+        let failed = move |message| record(message, true);
+        if let Err(e) = crate::notify::show(summary, body, place, failed).await {
             self.record_error(format!("couldn't show a notification: {e:#}"));
         }
     }

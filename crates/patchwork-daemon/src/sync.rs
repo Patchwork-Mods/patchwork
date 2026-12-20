@@ -17,6 +17,7 @@ use patchwork_core::{Patchwork, tr};
 use patchwork_sync::{Node, Outcome, devices_linked, synced_profiles};
 use serde::{Deserialize, Serialize};
 
+use crate::notify::Place;
 use crate::task::{Cx, Task, Wanted};
 
 /// How many syncs [`take_missed`] can return; older ones are forgotten.
@@ -99,6 +100,7 @@ async fn notify_blockers(
                 cx.notify(
                     &tr!("sent-notify-title", profile = label.as_str()),
                     &tr!("open-to-look", why = issue.message.as_str()),
+                    Place::Problems(profile.uuid),
                 )
                 .await;
             }
@@ -109,7 +111,8 @@ async fn notify_blockers(
         }
         if told.insert((profile.clone(), issue.message.clone())) {
             let body = tr!("open-to-fix", why = issue.message.as_str());
-            cx.notify(&tr!("needs-attention", profile = label.as_str()), &body)
+            let title = tr!("needs-attention", profile = label.as_str());
+            cx.notify(&title, &body, Place::Problems(profile.uuid))
                 .await;
         }
     }

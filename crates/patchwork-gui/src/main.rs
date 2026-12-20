@@ -18,6 +18,7 @@ mod i18n;
 mod keep;
 mod links;
 mod locations;
+mod opening;
 mod selfupdate;
 mod setup;
 mod sync;
@@ -4340,7 +4341,9 @@ fn main() {
         return;
     }
     let context = tauri::generate_context!();
-    let single_instance = tauri_plugin_single_instance::Builder::new().callback(|app, _, _| {
+    opening::at_startup(&std::env::args().collect::<Vec<_>>());
+    let single_instance = tauri_plugin_single_instance::Builder::new().callback(|app, args, _| {
+        opening::from_another(app, &args);
         if let Some(window) = app.get_webview_window("main") {
             let _ = window.unminimize();
             let _ = window.set_focus();
@@ -4467,6 +4470,7 @@ fn main() {
             undo::undo_change,
             undo::forget_changes,
             ready,
+            opening::take_place,
             bench_enabled,
             bench_log,
             native_color_picker,

@@ -45,7 +45,7 @@ impl Program {
     }
 
     /// Starts it in the background, outliving this process.
-    fn spawn(&self) -> Result<()> {
+    pub fn spawn(&self) -> Result<()> {
         let mut command = quiet(&self.exe);
         command
             .args(&self.args)

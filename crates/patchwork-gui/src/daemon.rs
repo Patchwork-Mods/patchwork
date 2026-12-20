@@ -45,6 +45,7 @@ fn program() -> anyhow::Result<service::Program> {
 pub fn run(open: impl Fn(Paths) -> patchwork_core::Result<Patchwork>) -> anyhow::Result<()> {
     let paths = Paths::from_env()?;
     crate::i18n::start(&paths);
+    crate::opening::open_from_notifications();
     tauri::async_runtime::block_on(daemon::serve(&paths, daemon::tasks(), || {
         open(paths.clone())
     }))

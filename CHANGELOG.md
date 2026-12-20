@@ -11,6 +11,7 @@ dialog shows, so the heading has to match the version being released.
 
 - Pressing F5 or Ctrl+r now refreshes the page that you're using
 - Improved game search for initials, so "ror2" will now find "risk of rain 2"
+- Clicking notifications now takes you to the proper place to deal with them
 - Added ability to sort and reorder profiles in overview
 - Added version selection to the right-click menu
 - Improved the UI for showing what mods are connected to what dependencies

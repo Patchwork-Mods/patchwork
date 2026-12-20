@@ -201,6 +201,7 @@ pub(crate) async fn run(paths: Paths, command: DaemonCommand) -> Result<()> {
                 &paths,
                 &patchwork_core::i18n::languages(patchwork_core::i18n::CORE),
             );
+            open_app_from_notifications();
             let opening = paths.clone();
             tokio::select! {
                 result = daemon::serve(&paths, daemon::tasks(), || open(opening.clone(), Silent)) => result?,
@@ -209,6 +210,30 @@ pub(crate) async fn run(paths: Paths, command: DaemonCommand) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Has clicking one of the daemon's notifications open the app where it
+/// can be dealt with, if the app's next to this program, as the packages
+/// put it. Without it, clicking one does what the system does.
+fn open_app_from_notifications() {
+    let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| Some(exe.parent()?.to_owned()))
+    else {
+        return;
+    };
+    let Some(app) = ["patchwork-gui", "Patchwork"]
+        .into_iter()
+        .map(|name| dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX)))
+        .find(|path| path.is_file())
+    else {
+        return;
+    };
+    daemon::open_app_with(move |place| {
+        let mut program = service::Program::current(&[daemon::OPEN_FLAG, &place.to_string()])?;
+        program.exe = app.clone();
+        program.spawn()
+    });
 }
 
 /// `task` if the daemon has a task by that name.

@@ -12,9 +12,11 @@ import "./i18n.js";
 import { modsView, setModsView } from "./mods.js";
 import { refresh } from "./profile.js";
 import { recordMissed } from "./daemon.js";
-import { invoke } from "./state.js";
-import { detectGames } from "./games.js";
+import { invoke, listen, state } from "./state.js";
+import { detectGames, openGame } from "./games.js";
 import { cancelDialog } from "./dom.js";
+import { go } from "./nav.js";
+import { openActivity } from "./activity.js";
 // these only wire up their parts of the page
 import "./browse.js";
 import "./list.js";
@@ -114,6 +116,20 @@ const shown = refresh()
   .catch(() => {});
 
 shown.then(recordMissed).catch(() => {});
+
+// A notification from the daemon was clicked, which opened the app (or
+// brought it forward) at what it was about: a profile, or its problems in
+// Activity, each with its fixes. See opening.rs.
+async function goToPlace() {
+  const place = await invoke("take_place");
+  const [what, id] = place?.split("/") ?? [];
+  const profile = id && state.overview.profiles.find((p) => p.id === id);
+  if (!profile) return;
+  if (state.profile?.id !== id) await go(() => openGame(profile.game, id));
+  if (what === "problems") openActivity();
+}
+shown.then(goToPlace).catch(() => {});
+listen("patchwork://open", () => shown.then(goToPlace).catch(() => {}));
 // Games installed or moved since last time; quiet unless it finds any.
 shown.then(() => detectGames({ quiet: true })).catch(() => {});
 import "./zzbench.js";

@@ -484,6 +484,8 @@ updates-out-detail = It can be updated in { $profiles }.
 updates-out-many = { $count } mods you follow have updates
 updates-out-many-detail = { $names }.
 needs-attention = { $profile } needs attention
+# what clicking a notification does, where the system shows it as a button
+notify-open = Open Patchwork
 sent-notify-title = Settings for { $profile }
 sync-moved = { $profile }: moved to a new document this computer hasn't been told about
 sync-added = { $profile }: added
