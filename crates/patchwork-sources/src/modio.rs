@@ -28,7 +28,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use async_trait::async_trait;
 use jiff::Timestamp;
 use patchwork_core::Result;
-use patchwork_core::changelog::ChangelogEntry;
+use patchwork_core::changelog::{ChangelogEntry, Released};
 use patchwork_core::compat::EnvSupport;
 use patchwork_core::order::SortField;
 use patchwork_core::search::{Category, ModSummary, SearchPage, SearchQuery, SearchSort, SortBy};
@@ -672,6 +672,10 @@ impl Source for ModIo {
                 (!notes.is_empty()).then_some(ChangelogEntry {
                     version: Some(version),
                     notes,
+                    released: (f.date_added > 0)
+                        .then(|| jiff::Timestamp::from_second(f.date_added).ok())
+                        .flatten()
+                        .map(Released::At),
                 })
             })
             .collect())

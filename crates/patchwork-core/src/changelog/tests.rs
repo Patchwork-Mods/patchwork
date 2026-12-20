@@ -5,6 +5,7 @@ fn entry(version: Option<&str>, notes: &str) -> ChangelogEntry {
     ChangelogEntry {
         version: version.map(str::to_owned),
         notes: notes.to_owned(),
+        released: None,
     }
 }
 
@@ -35,6 +36,43 @@ fn splits_keep_a_changelog() {
     assert_eq!(versions(&entries), [Some("1.2.0"), Some("1.1.0")]);
     assert_eq!(entries[0].notes, "### Added\n- A thing");
     assert_eq!(entries[1].notes, "### Fixed\n- Another thing");
+    assert_eq!(
+        entries[0].released,
+        Some(Released::On(jiff::civil::date(2024, 5, 1)))
+    );
+    assert_eq!(entries[1].released, None);
+}
+
+#[test]
+fn finds_dates_where_entries_start() {
+    let markdown = "**1.1.0** (2023-12-31)\n- x\n\n- **1.0.0** - 2023-02-30\n  - built 2023-01-01";
+    let entries = split_markdown(markdown);
+    assert_eq!(versions(&entries), [Some("1.1.0"), Some("1.0.0")]);
+    assert_eq!(
+        entries[0].released,
+        Some(Released::On(jiff::civil::date(2023, 12, 31)))
+    );
+    // not a real day, and dates in the notes don't count
+    assert_eq!(entries[1].released, None);
+}
+
+#[test]
+fn dates_stand_alone() {
+    assert_eq!(find_date("x 12024-01-01"), None);
+    assert_eq!(find_date("2024-01-012"), None);
+    assert_eq!(
+        find_date("[2024-01-01]"),
+        Some(jiff::civil::date(2024, 1, 1))
+    );
+}
+
+#[test]
+fn released_reads_both_forms() {
+    let at: Released = serde_json::from_str("\"2024-05-01T12:00:00Z\"").unwrap();
+    assert!(matches!(at, Released::At(_)));
+    let on: Released = serde_json::from_str("\"2024-05-01\"").unwrap();
+    assert_eq!(on, Released::On(jiff::civil::date(2024, 5, 1)));
+    assert_eq!(serde_json::to_string(&on).unwrap(), "\"2024-05-01\"");
 }
 
 #[test]

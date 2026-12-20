@@ -37,7 +37,7 @@ use std::sync::{LazyLock, Mutex};
 use async_trait::async_trait;
 use jiff::Timestamp;
 use patchwork_core::Result;
-use patchwork_core::changelog::ChangelogEntry;
+use patchwork_core::changelog::{ChangelogEntry, Released};
 use patchwork_core::compat::EnvSupport;
 use patchwork_core::i18n::{Catalog, Message};
 use patchwork_core::order::SortField;
@@ -230,6 +230,8 @@ struct Update {
     files: Vec<u64>,
     #[serde(rename = "_aChangeLog", default, deserialize_with = "lenient")]
     changes: Vec<Change>,
+    #[serde(rename = "_tsDateAdded", default, deserialize_with = "lenient")]
+    added: Option<i64>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -1151,7 +1153,15 @@ impl Source for GameBanana {
                     .join("\n");
                 let version = clean_version(u.version.as_deref())
                     .or_else(|| Some(u.name.trim().to_owned()).filter(|n| !n.is_empty()));
-                (!notes.is_empty()).then_some(ChangelogEntry { version, notes })
+                let released = u
+                    .added
+                    .and_then(|at| jiff::Timestamp::from_second(at).ok())
+                    .map(Released::At);
+                (!notes.is_empty()).then_some(ChangelogEntry {
+                    version,
+                    notes,
+                    released,
+                })
             })
             .collect();
         let from = version

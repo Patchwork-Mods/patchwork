@@ -40,7 +40,7 @@ use std::sync::{LazyLock, Mutex};
 use async_trait::async_trait;
 use jiff::Timestamp;
 use patchwork_core::Result;
-use patchwork_core::changelog::ChangelogEntry;
+use patchwork_core::changelog::{ChangelogEntry, Released};
 use patchwork_core::compat::{EnvSupport, GameVersions};
 use patchwork_core::environment::GameEnv;
 use patchwork_core::game::{EnvDefs, GameDef};
@@ -1063,6 +1063,10 @@ impl Source for Modrinth {
                 (!notes.is_empty()).then_some(ChangelogEntry {
                     version: Some(v.version_number),
                     notes,
+                    released: v
+                        .date_published
+                        .and_then(|at| at.parse::<jiff::Timestamp>().ok())
+                        .map(Released::At),
                 })
             })
             .collect())

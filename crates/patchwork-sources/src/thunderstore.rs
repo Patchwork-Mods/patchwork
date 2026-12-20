@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use jiff::Timestamp;
 use patchwork_core::Result;
-use patchwork_core::changelog::{ChangelogEntry, split_markdown};
+use patchwork_core::changelog::{self, ChangelogEntry, Released, split_markdown};
 use patchwork_core::i18n::{Catalog, Message};
 use patchwork_core::order::SortField;
 use patchwork_core::search::{Category, ModSummary, SearchPage, SearchQuery, SearchSort, SortBy};
@@ -300,6 +300,23 @@ fn sort_versions(mut versions: Vec<ListedVersion>) -> Vec<String> {
     versions.into_iter().map(|v| v.version_number).collect()
 }
 
+/// Dates each of `entries` whose version is one of `uploaded` with when it
+/// was uploaded.
+fn date_entries(entries: &mut [ChangelogEntry], uploaded: &[ListedVersion]) {
+    for entry in entries {
+        let Some(version) = entry.version.as_deref() else {
+            continue;
+        };
+        let at = uploaded
+            .iter()
+            .find(|u| changelog::same_version(&u.version_number, version))
+            .and_then(|u| u.datetime_created);
+        if let Some(at) = at {
+            entry.released = Some(Released::At(at));
+        }
+    }
+}
+
 /// Thunderstore's orderings, by the names its listing takes. It can't rank
 /// by relevance; text searches match names and descriptions and are sorted
 /// like everything else.
@@ -374,6 +391,8 @@ impl Source for Thunderstore {
 
     /// The package's `CHANGELOG.md`, split up by version. Each version has
     /// its own copy, which usually has every version before it in it too.
+    /// An entry for a version that was uploaded is dated when it was, or
+    /// else by what the changelog says.
     async fn changelog(
         &self,
         _ctx: &SourceContext<'_>,
@@ -389,11 +408,21 @@ impl Source for Thunderstore {
                 package.latest.version_number
             }
         };
-        let changelog: VersionChangelog = get_json(format!("{url}{version}/changelog/")).await?;
-        Ok(changelog
+        let (changelog, uploaded) = tokio::join!(
+            get_json::<VersionChangelog>(format!("{url}{version}/changelog/")),
+            get_json::<Vec<ListedVersion>>(format!(
+                "{CYBERSTORM}/package/{namespace}/{name}/versions/"
+            )),
+        );
+        let mut entries = changelog?
             .markdown
             .map(|m| split_markdown(&m))
-            .unwrap_or_default())
+            .unwrap_or_default();
+        // the dates are only a nicety, so the changelog's shown without them
+        if let Ok(uploaded) = uploaded {
+            date_entries(&mut entries, &uploaded);
+        }
+        Ok(entries)
     }
 
     async fn summary(&self, ctx: &SourceContext<'_>, id: &str) -> Result<Option<ModSummary>> {

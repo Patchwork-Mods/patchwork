@@ -38,7 +38,7 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use jiff::Timestamp;
 use patchwork_core::Result;
-use patchwork_core::changelog::ChangelogEntry;
+use patchwork_core::changelog::{ChangelogEntry, Released};
 use patchwork_core::order::SortField;
 use patchwork_core::search::{ModSummary, SearchPage, SearchQuery, SearchSort, SortBy};
 use patchwork_core::settings::{SettingKind, SettingSpec};
@@ -97,6 +97,8 @@ pub struct GitHub;
 struct Release {
     tag_name: String,
     body: Option<String>,
+    #[serde(default)]
+    published_at: Option<jiff::Timestamp>,
     #[serde(default)]
     draft: bool,
     #[serde(default)]
@@ -661,6 +663,7 @@ impl Source for GitHub {
                 (!notes.is_empty()).then(|| ChangelogEntry {
                     version: Some(r.tag_name.clone()),
                     notes,
+                    released: r.published_at.map(Released::At),
                 })
             })
             .collect())

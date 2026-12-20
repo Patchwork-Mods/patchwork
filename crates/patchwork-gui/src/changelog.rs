@@ -9,7 +9,7 @@
 use futures_util::{StreamExt, stream};
 use jiff::{SignedDuration, Timestamp};
 use patchwork_core::Patchwork;
-use patchwork_core::changelog::ChangelogEntry;
+use patchwork_core::changelog::{ChangelogEntry, Released};
 use patchwork_core::lock::mod_key;
 use pulldown_cmark::{CowStr, Event, Options, Parser, Tag, TagEnd, html};
 use serde::Serialize;
@@ -30,6 +30,9 @@ const PREVIEW_MAX_AGE: SignedDuration = SignedDuration::from_mins(5);
 pub struct UiEntry {
     version: Option<String>,
     html: String,
+    /// When it came out: an RFC 3339 timestamp, or a `YYYY-MM-DD` day when
+    /// that's all the changelog says.
+    released: Option<Released>,
 }
 
 fn ui_entries(entries: Vec<ChangelogEntry>) -> Vec<UiEntry> {
@@ -38,6 +41,7 @@ fn ui_entries(entries: Vec<ChangelogEntry>) -> Vec<UiEntry> {
         .map(|e| UiEntry {
             version: e.version,
             html: render_markdown(&e.notes),
+            released: e.released,
         })
         .collect()
 }

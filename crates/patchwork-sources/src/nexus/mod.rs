@@ -560,6 +560,8 @@ fn changelog_entries(changelogs: NexusChangelogs) -> Vec<ChangelogEntry> {
     versions
         .into_iter()
         .map(|(version, lines)| ChangelogEntry {
+            // Nexus's changelogs aren't dated
+            released: None,
             version: Some(version),
             notes: lines
                 .iter()

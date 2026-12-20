@@ -4,7 +4,27 @@
 import { run, state } from "./state.js";
 import { $, h, link } from "./dom.js";
 import { reopens } from "./nav.js";
-import { t } from "./i18n.js";
+import { lang, t } from "./i18n.js";
+
+/**
+ * When an entry's version came out, as a <time>: `released` is a timestamp,
+ * or a `YYYY-MM-DD` day when that's all the changelog said. A timestamp's
+ * exact time is in its tooltip.
+ */
+function releasedTime(released) {
+  const dayOnly = /^\d{4}-\d{2}-\d{2}$/.test(released);
+  const date = new Date(dayOnly ? `${released}T00:00:00` : released);
+  if (Number.isNaN(date.getTime())) return null;
+  return h(
+    "time",
+    {
+      class: "changelog-date",
+      datetime: released,
+      title: dayOnly ? null : date.toLocaleString(lang, { dateStyle: "full", timeStyle: "short" }),
+    },
+    date.toLocaleDateString(lang, { year: "numeric", month: "short", day: "numeric" }),
+  );
+}
 
 /**
  * Changelog entries (from changelog.rs) as elements. Their HTML has been
@@ -15,7 +35,9 @@ export function renderEntries(entries) {
   return entries.map((e) => {
     const notes = h("div", { class: "changelog-notes" });
     notes.innerHTML = e.html;
-    return h("section", { class: "changelog-entry" }, e.version && h("h4", {}, e.version), notes);
+    const released = e.released && releasedTime(e.released);
+    const head = (e.version || released) && h("header", {}, e.version && h("h4", {}, e.version), released);
+    return h("section", { class: "changelog-entry" }, head, notes);
   });
 }
 

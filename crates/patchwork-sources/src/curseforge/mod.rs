@@ -50,7 +50,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use jiff::Timestamp;
 use patchwork_core::Result;
-use patchwork_core::changelog::ChangelogEntry;
+use patchwork_core::changelog::{ChangelogEntry, Released};
 use patchwork_core::compat::{EnvSupport, GameVersions};
 use patchwork_core::environment::GameEnv;
 use patchwork_core::game::{EnvDefs, GameDef};
@@ -1134,6 +1134,7 @@ impl Source for CurseForge {
                 entries.push(ChangelogEntry {
                     version: Some(version_of(&file)),
                     notes,
+                    released: file.file_date.parse::<Timestamp>().ok().map(Released::At),
                 });
             }
         }

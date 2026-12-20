@@ -669,8 +669,12 @@ pub(crate) async fn changelog(
         if i > 0 {
             println!();
         }
-        if let Some(version) = &entry.version {
-            println!("== {version} ==");
+        let released = entry.released.map(|r| r.local_date().to_string());
+        match (&entry.version, released) {
+            (Some(version), Some(released)) => println!("== {version} ({released}) =="),
+            (Some(version), None) => println!("== {version} =="),
+            (None, Some(released)) => println!("== {released} =="),
+            (None, None) => {}
         }
         println!("{}", entry.notes);
     }

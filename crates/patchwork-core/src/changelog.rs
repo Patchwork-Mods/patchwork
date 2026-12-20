@@ -6,6 +6,9 @@
 //! can split it into entries with [`split_markdown`].
 use std::cmp::Ordering;
 
+use jiff::Timestamp;
+use jiff::civil::Date;
+use jiff::tz::TimeZone;
 use serde::{Deserialize, Serialize};
 
 /// One version's notes in a mod's changelog.
@@ -16,6 +19,35 @@ pub struct ChangelogEntry {
     pub version: Option<String>,
     /// The notes, as markdown.
     pub notes: String,
+    /// When the version came out, if the source or the changelog says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub released: Option<Released>,
+}
+
+/// When a version came out: the moment a source's API gives, or just the
+/// day a changelog has written next to it (`## [1.2.0] - 2024-05-01`).
+/// Serialized as an RFC 3339 timestamp or a `YYYY-MM-DD` date.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Released {
+    At(Timestamp),
+    On(Date),
+}
+
+impl Released {
+    /// The day it came out where the user is.
+    pub fn local_date(self) -> Date {
+        match self {
+            Released::At(at) => at.to_zoned(TimeZone::system()).date(),
+            Released::On(date) => date,
+        }
+    }
+}
+
+impl From<Timestamp> for Released {
+    fn from(at: Timestamp) -> Self {
+        Released::At(at)
+    }
 }
 
 /// Splits a markdown changelog into one entry per version, newest first as
@@ -32,7 +64,8 @@ pub struct ChangelogEntry {
 /// - a version on the first line of a code block, for changelogs that put
 ///   each version's notes in one. The code block stays in the notes.
 ///
-/// Whatever comes before the first entry, usually a title and some
+/// A `YYYY-MM-DD` date on the line that starts an entry is when it came
+/// out. Whatever comes before the first entry, usually a title and some
 /// boilerplate, is dropped. A changelog with no versions marked comes back
 /// whole, as a single entry without a version. An empty one gives no
 /// entries.
@@ -46,12 +79,14 @@ pub fn split_markdown(markdown: &str) -> Vec<ChangelogEntry> {
     // how far the current entry's notes are indented, when they're nested
     // under a list item
     let mut indent = 0;
-    let start = |entries: &mut Vec<ChangelogEntry>, version: Option<&str>, notes: &str| {
-        entries.push(ChangelogEntry {
-            version: version.map(str::to_owned),
-            notes: notes.to_owned(),
-        })
-    };
+    let start =
+        |entries: &mut Vec<ChangelogEntry>, version: Option<&str>, line: &str, notes: &str| {
+            entries.push(ChangelogEntry {
+                version: version.map(str::to_owned),
+                notes: notes.to_owned(),
+                released: find_date(line).map(Released::On),
+            })
+        };
     let push = |entries: &mut Vec<ChangelogEntry>, line: &str| {
         if let Some(entry) = entries.last_mut() {
             entry.notes.push_str(line);
@@ -63,7 +98,7 @@ pub fn split_markdown(markdown: &str) -> Vec<ChangelogEntry> {
         if let Some(open) = opened.take() {
             if let Some(version) = version_line(line) {
                 indent = 0;
-                start(&mut entries, Some(version), &format!("{open}\n"));
+                start(&mut entries, Some(version), line, &format!("{open}\n"));
                 continue;
             }
             push(&mut entries, dedent(open, indent));
@@ -82,16 +117,16 @@ pub fn split_markdown(markdown: &str) -> Vec<ChangelogEntry> {
             if version.is_some() || level.is_some_and(|level| depth <= level) {
                 level.get_or_insert(depth);
                 indent = 0;
-                start(&mut entries, version, "");
+                start(&mut entries, version, text, "");
                 continue;
             }
         } else if let Some((version, item_indent)) = version_item(line) {
             indent = item_indent;
-            start(&mut entries, Some(version), "");
+            start(&mut entries, Some(version), line, "");
             continue;
         } else if let Some(version) = version_line(line) {
             indent = 0;
-            start(&mut entries, Some(version), "");
+            start(&mut entries, Some(version), line, "");
             continue;
         }
         push(&mut entries, dedent(line, indent));
@@ -107,6 +142,7 @@ pub fn split_markdown(markdown: &str) -> Vec<ChangelogEntry> {
             vec![ChangelogEntry {
                 version: None,
                 notes: notes.to_owned(),
+                released: None,
             }]
         };
     }
@@ -239,6 +275,27 @@ fn find_version(text: &str) -> Option<&str> {
         start += 1;
     }
     None
+}
+
+/// The first `YYYY-MM-DD` date in `text` that's a real day, standing on its
+/// own (so not part of a longer run of digits).
+fn find_date(text: &str) -> Option<Date> {
+    let bytes = text.as_bytes();
+    (0..bytes.len().saturating_sub(9)).find_map(|start| {
+        let candidate = bytes.get(start..start + 10)?;
+        let shaped = candidate.iter().enumerate().all(|(i, b)| match i {
+            4 | 7 => *b == b'-',
+            _ => b.is_ascii_digit(),
+        });
+        let alone = (start == 0 || !bytes[start - 1].is_ascii_alphanumeric())
+            && bytes
+                .get(start + 10)
+                .is_none_or(|b| !b.is_ascii_alphanumeric() && *b != b'-');
+        if !(shaped && alone) {
+            return None;
+        }
+        text[start..start + 10].parse().ok()
+    })
 }
 
 /// How long the version at the start of `bytes` is, if there is one.
