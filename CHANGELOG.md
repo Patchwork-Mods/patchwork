@@ -17,7 +17,7 @@ dialog shows, so the heading has to match the version being released.
 - Added version selection to the right-click menu
 - Improved the UI for showing what mods are connected to what dependencies
 - Added Advanced toggle in settings and moved some settings around
-- Added datetime information to changelogs
+- Added datetime information and dropdowns to changelogs
 
 ## 0.4.0
 

@@ -4827,12 +4827,53 @@ dialog::backdrop {
   margin-top: 12px;
 }
 
-.changelog-entry header {
+.changelog-entry>summary {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
   gap: 0 8px;
   margin: 0 0 4px;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+
+.changelog-entry>summary::-webkit-details-marker {
+  display: none;
+}
+
+/* The chevron points down while the entry's open, right while it's folded. */
+.changelog-entry>summary svg {
+  align-self: center;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-right: -4px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  color: var(--pw-muted);
+  transform: rotate(-90deg);
+  transition: transform 0.12s;
+}
+
+.changelog-entry[open]>summary svg {
+  transform: none;
+}
+
+.changelog-entry>summary:hover svg {
+  color: var(--pw-text);
+}
+
+.changelog-entry:not([open])>summary {
+  margin-bottom: 0;
+}
+
+/* Expand all / Collapse all sit at the left, Close at the right. */
+#changelog-collapse-all {
+  margin-right: auto;
 }
 
 .changelog-entry h4 {

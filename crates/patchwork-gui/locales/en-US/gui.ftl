@@ -2993,6 +2993,8 @@ changelog-title = Changelog
 changelog-none = { $mod } doesn't have a changelog here.
 changelog-title-mod = { $mod } changelog
 changelog-loading = Loading…
+changelog-expand-all = Expand all
+changelog-collapse-all = Collapse all
 # Adding mods from files on this computer, or dropped on the window.
 add-file-busy = Still adding the last files
 add-file-adding = Adding…

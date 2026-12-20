@@ -2,7 +2,7 @@
 // list row, and the notes deploy.js shows before an update.
 
 import { run, state } from "./state.js";
-import { $, h, link } from "./dom.js";
+import { $, chevronIcon, h, link } from "./dom.js";
 import { reopens } from "./nav.js";
 import { lang, t } from "./i18n.js";
 
@@ -29,17 +29,38 @@ function releasedTime(released) {
 /**
  * Changelog entries (from changelog.rs) as elements. Their HTML has been
  * made safe there, and links in it open in the browser rather than the app
- * (dom.js).
+ * (dom.js). An entry with a version or date can be folded away by clicking
+ * its heading; they start open.
  */
 export function renderEntries(entries) {
   return entries.map((e) => {
     const notes = h("div", { class: "changelog-notes" });
     notes.innerHTML = e.html;
     const released = e.released && releasedTime(e.released);
-    const head = (e.version || released) && h("header", {}, e.version && h("h4", {}, e.version), released);
-    return h("section", { class: "changelog-entry" }, head, notes);
+    if (!e.version && !released) return h("section", { class: "changelog-entry" }, notes);
+    return h(
+      "details",
+      { class: "changelog-entry", open: true },
+      h("summary", {}, chevronIcon(), e.version && h("h4", {}, e.version), released),
+      notes,
+    );
   });
 }
+
+/** Opens or closes every foldable entry in `box`. */
+function foldAll(box, open) {
+  for (const d of box.querySelectorAll("details.changelog-entry")) d.open = open;
+}
+
+/** Shows #changelog-dialog's Expand all / Collapse all while it has more than one entry to fold. */
+function showFoldButtons(body) {
+  const many = body.querySelectorAll("details.changelog-entry").length > 1;
+  $("#changelog-expand-all").hidden = !many;
+  $("#changelog-collapse-all").hidden = !many;
+}
+
+$("#changelog-expand-all").onclick = () => foldAll($("#changelog-body"), true);
+$("#changelog-collapse-all").onclick = () => foldAll($("#changelog-body"), false);
 
 /** Which mod #changelog-dialog was last opened for, so a slow fetch for another is dropped. */
 let showing = null;
@@ -51,6 +72,7 @@ export async function showChangelog(m) {
   const body = $("#changelog-body");
   $("#changelog-title").textContent = t("changelog-title-mod", { mod: m.name });
   body.replaceChildren(h("p", { class: "muted" }, t("changelog-loading")));
+  showFoldButtons(body);
   $("#changelog-dialog").showModal();
   reopens($("#changelog-dialog"), () => {
     const cur = state.profile?.mods.find((x) => x.key === key);
@@ -77,4 +99,5 @@ export async function showChangelog(m) {
           ),
         ]),
   );
+  showFoldButtons(body);
 }
