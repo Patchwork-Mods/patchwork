@@ -1685,9 +1685,36 @@ body[data-screen="game"][data-view="overview"] #sidebar {
   font-size: 12px;
 }
 
-/* Back from Add to the kind tab it was opened from; see browse.js. */
-#browse-back {
-  align-self: flex-start;
+/* Add mods: the head (back, the box, sources and sort) stays put and only
+   the results under it scroll, reaching the tab's edges as the tab would.
+   Not a sticky head, which would need a background over game themes' art. */
+#tab-browse {
+  overflow: hidden;
+}
+
+#browse-head {
+  flex: none;
+}
+
+/* Back to the kind tab Add was opened from, beside the box; see browse.js. */
+#browse-head > .row {
+  align-items: flex-start;
+}
+
+#browse-link {
+  flex: 1;
+  min-width: 0;
+}
+
+#browse-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--pw-gap);
+  margin: 0 calc(var(--pw-gap) * -1.5) calc(var(--pw-gap) * -1);
+  padding: 0 calc(var(--pw-gap) * 1.5) var(--pw-gap);
 }
 
 .empty {

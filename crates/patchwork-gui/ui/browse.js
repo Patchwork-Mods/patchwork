@@ -146,6 +146,27 @@ export function selectTab(key) {
 $("#mods-add").addEventListener("click", () => go(() => selectTab(ADD_TAB)));
 $("#browse-back").addEventListener("click", () => go(() => selectTab(shownKindTab().key)));
 
+// Escape goes back too, unless something else wants it: a menu or dialog
+// open (looked for before their own handlers close them), a job to cancel
+// (deploy.js), or text in the box (Escape clears that first).
+let escapeTaken = false;
+window.addEventListener(
+  "keydown",
+  (e) => {
+    if (e.key !== "Escape") return;
+    escapeTaken = !!document.querySelector("dialog[open], details.menu[open], .context-menu:not([hidden])");
+  },
+  true,
+);
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+  const back = $("#browse-back");
+  if (escapeTaken || $("#tab-browse").hidden || back.hidden || !back.offsetParent || state.job) return;
+  if (e.target.matches?.("input, textarea, select, [contenteditable]") && e.target.value) return;
+  e.preventDefault();
+  back.click();
+});
+
 /** Says what the kind tab shown is for, where the Mods tab says "mods". */
 function renderKindTab() {
   const kind = shownKindTab().label;
@@ -590,7 +611,7 @@ function renderResults(found) {
     ]),
   );
   // a new search starts at the top; the same one redrawn stays where it was
-  if (fresh) $("#tab-browse").scrollTop = 0;
+  if (fresh) $("#browse-scroll").scrollTop = 0;
   showMore(found);
 }
 
@@ -1010,7 +1031,7 @@ const moreObserver = new IntersectionObserver(
   (entries) => {
     if (entries.some((e) => e.isIntersecting)) loadMore().catch(() => {});
   },
-  { root: $("#tab-browse"), rootMargin: "0px 0px 100% 0px" },
+  { root: $("#browse-scroll"), rootMargin: "0px 0px 100% 0px" },
 );
 function showMore(found) {
   const more = $("#more");

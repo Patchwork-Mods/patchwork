@@ -428,64 +428,73 @@
 			     or adds the mod from a link pasted into it (see addlink.js and
 			     browse.js). -->
 			<section id="tab-browse" class="tab" hidden>
-				<!-- Back to the kind tab it was opened from, while there's a
-				     profile; see renderKindTab() in browse.js. -->
-				<button type="button" id="browse-back" class="link" hidden>← Mods</button>
-				<form id="browse-link" class="link-form stack">
+				<!-- The way out, the box and what to search, staying at the top
+				     while the results scroll (#browse-scroll). -->
+				<div id="browse-head" class="stack">
 					<div class="row">
-						<input id="browse-search" data-l10n-id="browse-search" class="link-url" name="link" type="search" placeholder="Search mods or paste a link" aria-label="Search for mods, or add one from a link" title="Searches every source ticked below, or adds a mod from a link" autocomplete="off" spellcheck="false">
-						<!-- Only shown while the box holds a link. -->
-						<button type="submit" class="link-submit" hidden data-l10n-id="link-add">Add</button>
-						<!-- Adds mods from files on this computer; see addfile.js. -->
-						<button type="button" class="link-pick-file" data-l10n-id="link-from-file" title="Add mods from files on this computer (or drop them on the window)">From file…</button>
+						<!-- Back to the kind tab it was opened from (as Escape is), while
+						     there's a profile; see renderKindTab() in browse.js. -->
+						<button type="button" id="browse-back" hidden>← Mods</button>
+						<form id="browse-link" class="link-form stack">
+							<div class="row">
+								<input id="browse-search" data-l10n-id="browse-search" class="link-url" name="link" type="search" placeholder="Search mods or paste a link" aria-label="Search for mods, or add one from a link" title="Searches every source ticked below, or adds a mod from a link" autocomplete="off" spellcheck="false">
+								<!-- Only shown while the box holds a link. -->
+								<button type="submit" class="link-submit" hidden data-l10n-id="link-add">Add</button>
+								<!-- Adds mods from files on this computer; see addfile.js. -->
+								<button type="button" class="link-pick-file" data-l10n-id="link-from-file" title="Add mods from files on this computer (or drop them on the window)">From file…</button>
+							</div>
+							<!-- Says where a link in the box adds the mod from. -->
+							<small class="link-hint muted" hidden></small>
+							<!-- When the link has several files, like a GitHub release, or is a
+							     shared folder (.link-folder opens a folder in it); see addlink.js. -->
+							<div class="link-files field" hidden>
+								<span class="link-files-head" data-l10n-id="link-files-head">Select a file:</span>
+								<div class="link-file-list stack"></div>
+								<!-- Enabled once a file is picked. -->
+								<div class="row"><button type="submit" class="link-file-add primary" data-l10n-id="link-file-add" disabled>Add selected file</button></div>
+							</div>
+							<p class="link-error error" hidden></p>
+						</form>
 					</div>
-					<!-- Says where a link in the box adds the mod from. -->
-					<small class="link-hint muted" hidden></small>
-					<!-- When the link has several files, like a GitHub release, or is a
-					     shared folder (.link-folder opens a folder in it); see addlink.js. -->
-					<div class="link-files field" hidden>
-						<span class="link-files-head" data-l10n-id="link-files-head">Select a file:</span>
-						<div class="link-file-list stack"></div>
-						<!-- Enabled once a file is picked. -->
-						<div class="row"><button type="submit" class="link-file-add primary" data-l10n-id="link-file-add" disabled>Add selected file</button></div>
-					</div>
-					<p class="link-error error" hidden></p>
-				</form>
-				<form id="search" class="row">
-					<!-- A toggle per source the game can be searched on, only when
-					     there's more than one; see renderSourcePicker() in browse.js. -->
-					<div id="source-picker" data-l10n-id="browse-sources" class="source-toggles row" role="group" aria-label="Sources to search" hidden></div>
-					<!-- The order to search in, kept in the hidden field; items a
-					     ticked source can't sort by are hidden, see renderSorts()
-					     in browse.js. -->
-					<input type="hidden" name="sort" value="">
-					<details id="browse-sort" class="menu">
-						<summary data-l10n-id="browse-sort" title="The order to show what's found in">Sort</summary>
-						<div class="menu-items" role="menu">
-							<button type="button" role="menuitemradio" data-sort="" aria-checked="true"><span data-l10n-id="browse-sort-default">Default order</span></button>
-							<button type="button" role="menuitemradio" data-sort="relevance" aria-checked="false"><span data-l10n-id="browse-sort-relevance">Relevance</span></button>
-							<button type="button" role="menuitemradio" data-sort="downloads" aria-checked="false"><span data-l10n-id="browse-sort-downloads">Downloads</span></button>
-							<button type="button" role="menuitemradio" data-sort="updated" aria-checked="false"><span data-l10n-id="browse-sort-updated">Updated</span></button>
-							<button type="button" role="menuitemradio" data-sort="newest" aria-checked="false"><span data-l10n-id="browse-sort-newest">Newest</span></button>
-							<button type="button" role="menuitemradio" data-sort="rating" aria-checked="false"><span data-l10n-id="browse-sort-rating">Rating</span></button>
-						</div>
-					</details>
-					<!-- Narrows the search down by each source's categories. Its rows
-					     are filled in each time it opens; see renderSourceFilter()
-					     in browse.js and filtermenu.js. -->
-					<details id="source-filter" class="menu">
-						<summary data-l10n-id="browse-filter" title="Only show, or hide, mods in some categories, like libraries">Filter</summary>
-						<div class="menu-items"></div>
-					</details>
-					<!-- Shows hidden mods too, so they can be unhidden; its icon and
-					     count are filled in by renderHiddenToggle() in browse.js. -->
-					<button id="show-hidden" data-l10n-id="browse-show-hidden" type="button" class="show-hidden" aria-pressed="false" aria-label="Show hidden mods" title="Show hidden mods"></button>
-				</form>
-				<!-- Sources that couldn't be searched, with why. -->
-				<p id="search-errors" class="muted" hidden></p>
-				<ul id="results" class="result-grid"></ul>
-				<!-- Scrolling near this loads the next page; see showMore() in browse.js. -->
-				<p id="more" data-l10n-id="browse-loading-more" class="muted" hidden>Loading more…</p>
+					<form id="search" class="row">
+						<!-- A toggle per source the game can be searched on, only when
+						     there's more than one; see renderSourcePicker() in browse.js. -->
+						<div id="source-picker" data-l10n-id="browse-sources" class="source-toggles row" role="group" aria-label="Sources to search" hidden></div>
+						<!-- The order to search in, kept in the hidden field; items a
+						     ticked source can't sort by are hidden, see renderSorts()
+						     in browse.js. -->
+						<input type="hidden" name="sort" value="">
+						<details id="browse-sort" class="menu">
+							<summary data-l10n-id="browse-sort" title="The order to show what's found in">Sort</summary>
+							<div class="menu-items" role="menu">
+								<button type="button" role="menuitemradio" data-sort="" aria-checked="true"><span data-l10n-id="browse-sort-default">Default order</span></button>
+								<button type="button" role="menuitemradio" data-sort="relevance" aria-checked="false"><span data-l10n-id="browse-sort-relevance">Relevance</span></button>
+								<button type="button" role="menuitemradio" data-sort="downloads" aria-checked="false"><span data-l10n-id="browse-sort-downloads">Downloads</span></button>
+								<button type="button" role="menuitemradio" data-sort="updated" aria-checked="false"><span data-l10n-id="browse-sort-updated">Updated</span></button>
+								<button type="button" role="menuitemradio" data-sort="newest" aria-checked="false"><span data-l10n-id="browse-sort-newest">Newest</span></button>
+								<button type="button" role="menuitemradio" data-sort="rating" aria-checked="false"><span data-l10n-id="browse-sort-rating">Rating</span></button>
+							</div>
+						</details>
+						<!-- Narrows the search down by each source's categories. Its rows
+						     are filled in each time it opens; see renderSourceFilter()
+						     in browse.js and filtermenu.js. -->
+						<details id="source-filter" class="menu">
+							<summary data-l10n-id="browse-filter" title="Only show, or hide, mods in some categories, like libraries">Filter</summary>
+							<div class="menu-items"></div>
+						</details>
+						<!-- Shows hidden mods too, so they can be unhidden; its icon and
+						     count are filled in by renderHiddenToggle() in browse.js. -->
+						<button id="show-hidden" data-l10n-id="browse-show-hidden" type="button" class="show-hidden" aria-pressed="false" aria-label="Show hidden mods" title="Show hidden mods"></button>
+					</form>
+				</div>
+				<!-- Only this scrolls, so the head stays put over it. -->
+				<div id="browse-scroll">
+					<!-- Sources that couldn't be searched, with why. -->
+					<p id="search-errors" class="muted" hidden></p>
+					<ul id="results" class="result-grid"></ul>
+					<!-- Scrolling near this loads the next page; see showMore() in browse.js. -->
+					<p id="more" data-l10n-id="browse-loading-more" class="muted" hidden>Loading more…</p>
+				</div>
 			</section>
 			<!-- Who a synced profile is synced with, and how each is connected
 			     right now: straight to them or through a relay, and how long a
