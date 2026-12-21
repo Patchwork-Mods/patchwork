@@ -7,7 +7,7 @@
 // these itself.
 
 import { activity, invoke, run, status } from "./state.js";
-import { $, ago, h } from "./dom.js";
+import { $, ago, bellIcon, h } from "./dom.js";
 import { refresh } from "./profile.js";
 import { autosave } from "./autosave.js";
 import { lang, t } from "./i18n.js";
@@ -47,29 +47,28 @@ function showTasks({ enabled, tasks }, running) {
   const keys = tasks.flatMap((t) => (t.notifies ? [t.id, `${t.id}.notify`] : [t.id]));
   const shown = [...list.children].map((row) => row.dataset.task);
   if (shown.join() !== keys.join()) {
+    const toggle = (name, onchange) =>
+      h("span", { class: "switch" }, h("input", { type: "checkbox", role: "switch", name, onchange }));
     list.replaceChildren(
       ...tasks.flatMap((task) => [
         h(
           "label",
-          { "data-task": task.id },
-          h("input", {
-            type: "checkbox",
-            name: `daemon-task-${task.id}`,
-            onchange: (e) => setTask(task.id, e.target),
-          }),
-          h("span", {}, task.description),
-          h("small", { class: "muted" }),
+          { class: "daemon-row", "data-task": task.id },
+          h(
+            "span",
+            { class: "daemon-row-text" },
+            h("span", { class: "daemon-task-name" }, task.description),
+            h("small", { class: "muted" }),
+          ),
+          toggle(`daemon-task-${task.id}`, (e) => setTask(task.id, e.target)),
         ),
         task.notifies &&
           h(
             "label",
-            { class: "daemon-notify", "data-task": `${task.id}.notify` },
-            h("input", {
-              type: "checkbox",
-              name: `daemon-notify-${task.id}`,
-              onchange: (e) => setNotify(task.id, e.target),
-            }),
-            h("span", {}, task.notifies),
+            { class: "daemon-row daemon-notify", "data-task": `${task.id}.notify` },
+            bellIcon(),
+            h("span", { class: "daemon-row-text" }, h("span", { class: "daemon-task-name" }, task.notifies)),
+            toggle(`daemon-notify-${task.id}`, (e) => setNotify(task.id, e.target)),
           ),
       ].filter(Boolean)),
     );
@@ -83,15 +82,25 @@ function showTasks({ enabled, tasks }, running) {
     let note = "";
     if (on && now?.running) note = t("daemon-task-running");
     else if (on && now?.enabled && now.next) {
-      note = t("daemon-task-next", { time: new Date(now.next).toLocaleString(lang) });
+      note = t("daemon-task-next", { time: when(new Date(now.next)) });
     }
-    row.querySelector("small").textContent = note;
+    const small = row.querySelector("small");
+    small.textContent = note;
+    small.hidden = !note;
     const notify = list.querySelector(`[data-task="${task.id}.notify"] input`);
     if (notify) {
       if (!notify.dataset.busy) notify.checked = task.notify;
       notify.disabled = !on || !input.checked || !!notify.dataset.busy;
     }
   }
+}
+
+/** When a task next runs: just the time today, the day and time after. */
+function when(date) {
+  const today = date.toDateString() === new Date().toDateString();
+  return date.toLocaleString(lang, today
+    ? { timeStyle: "short" }
+    : { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
 /** Greys out each notifications checkbox whose task is off, or all while the daemon is. */
@@ -145,7 +154,7 @@ function recordCheckbox(label, save, on) {
 
 /** What a task's checkbox is called, for undoing it. */
 const taskLabel = (input) => {
-  const name = input.closest("label")?.querySelector("span")?.textContent;
+  const name = input.closest("label")?.querySelector(".daemon-task-name")?.textContent;
   return name ? t("daemon-task-label", { name }) : t("autosave-setting");
 };
 
@@ -199,6 +208,8 @@ function show({ installed, running, version }) {
   if (running) lines.push(STATES.has(running.state) ? t(`daemon-state-${running.state}`) : "");
   else if (installed) lines.push(t("daemon-not-running"));
   $("#daemon-state").textContent = lines.join(" ");
+  // the dot: green while it's working, amber while it's installed but not running
+  $("#daemon-status").dataset.state = running ? "running" : installed ? "stopped" : "none";
 
   const outdated = running && running.version !== version;
   $("#daemon-version").hidden = !outdated;

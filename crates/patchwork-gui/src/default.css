@@ -2012,10 +2012,6 @@ dialog button.danger-text {
 /* Stop syncing and unlinking sit apart from the dialogs' other buttons. */
 #share-leave,
 #computers-unlink,
-#daemon-uninstall {
-  margin-right: auto;
-}
-
 /* Marks a synced profile in the sidebar. */
 #profiles .synced {
   margin-left: auto;
@@ -6367,63 +6363,126 @@ dialog.settings.page .settings-saved {
   margin: 0;
 }
 
-/* The Background tab in Settings: its paragraphs sit by the tab's own
-   gaps, ruled off around whether it's installed. */
+/* The Background tab in Settings: whether it's running, its switches,
+   then what it's done lately. */
 #daemon p {
   margin: 0;
 }
 
-#daemon hr {
-  width: 100%;
-  margin: 0;
-  border: none;
-  border-top: 1px solid var(--pw-border);
+/* Whether it's installed and running, with a dot for it at a glance, and
+   the buttons for it on the right (under it when there's no room). */
+.daemon-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--pw-border);
+  border-radius: var(--pw-radius);
+  background: var(--pw-surface);
 }
 
-/* The daemon's tasks: a checkbox each, with its name right after it. */
-.daemon-tasks {
+.daemon-dot {
+  flex: none;
+  align-self: flex-start;
+  width: 10px;
+  height: 10px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: var(--pw-muted);
+}
+
+.daemon-status[data-state="running"] .daemon-dot {
+  background: var(--pw-success);
+}
+
+.daemon-status[data-state="stopped"] .daemon-dot {
+  background: var(--pw-warning);
+}
+
+.daemon-status-text {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
+  gap: 4px;
+  flex: 1 1 240px;
+  min-width: 0;
 }
 
-.daemon-tasks label {
+.daemon-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+/* The switches, as one list of rows: what it is on the left (with when
+   it next runs under it), its switch on the right. */
+.daemon-settings {
+  border: 1px solid var(--pw-border);
+  border-radius: var(--pw-radius);
+  background: var(--pw-surface);
+}
+
+.daemon-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 16px;
+  padding: 10px 14px;
+  cursor: pointer;
 }
 
-.daemon-tasks input,
-.daemon-enabled input {
-  flex: none;
-  margin: 0;
-  padding: 0;
+.daemon-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.daemon-row small {
+  font-size: 12px;
 }
 
 .daemon-enabled {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   font-weight: 600;
 }
 
-/* The tasks, greyed out while the whole daemon's turned off. */
-.daemon-tasks {
-  padding-left: 24px;
+.daemon-tasks > .daemon-row:not(.daemon-notify) {
+  border-top: 1px solid var(--pw-border);
 }
 
-.daemon-tasks.off {
+/* A task's notifications: a setting of its own, set into the task's row
+   as an inset panel with a bell, so it reads as part of that task. */
+.daemon-tasks .daemon-notify {
+  gap: 10px;
+  margin: -2px 14px 12px 28px;
+  padding: 8px 12px;
+  border: 1px solid var(--pw-border);
+  border-radius: var(--pw-radius);
+  background: var(--pw-bg);
+  font-size: 13px;
+}
+
+.daemon-notify svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  color: var(--pw-muted);
+}
+
+/* The tasks, greyed out while the whole daemon's turned off, and a
+   task's notifications while the task is. */
+.daemon-tasks.off,
+.daemon-tasks .daemon-notify:has(input:disabled) {
   opacity: 0.5;
 }
 
-/* A task's notifications checkbox, under the task, greyed out while it's off. */
-.daemon-tasks .daemon-notify {
-  padding-left: 24px;
-}
-
-.daemon-tasks .daemon-notify:has(input:disabled) {
-  opacity: 0.6;
+.daemon-row:has(input:disabled) {
+  cursor: default;
 }
 
 /* A section's title with a rule running from it to the right edge. */
@@ -6443,11 +6502,18 @@ dialog.settings.page .settings-saved {
 /* What the sync daemon's done lately, newest first. */
 .daemon-activity {
   margin: 0;
-  padding: 0;
+  padding: 8px 12px;
   list-style: none;
+  border: 1px solid var(--pw-border);
+  border-radius: var(--pw-radius);
+  background: var(--pw-surface);
   max-height: 12em;
   overflow-y: auto;
   font: 12px/1.6 ui-monospace, monospace;
+}
+
+.daemon-activity:empty {
+  display: none;
 }
 
 .daemon-activity .muted {

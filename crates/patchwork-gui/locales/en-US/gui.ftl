@@ -1947,9 +1947,8 @@ settings-source-removed = Removed the { $label }
 settings-source-no-keychain = There's no system keychain to keep the { $label } in, so it's saved in settings.toml.
 settings-daemon = Background
 settings-daemon-intro = Keeps syncing and checking for updates after Patchwork closes.
-# Headings in Background: its settings, then what it's done lately.
-settings-daemon-settings = Settings
 settings-daemon-enabled = Work in the background
+# Heading in Background over what it's done lately.
 settings-daemon-lately = Lately
 settings-daemon-uninstall = Uninstall
 settings-daemon-restart = Restart

@@ -819,23 +819,32 @@
 							<fieldset id="daemon" class="stack" data-panel="daemon">
 								<legend data-l10n-id="settings-daemon">Background</legend>
 								<p class="muted" data-l10n-id="settings-daemon-intro">Keeps syncing and checking for updates after Patchwork closes.</p>
-								<div class="section-rule" data-l10n-id="settings-daemon-settings">Settings</div>
-								<label class="daemon-enabled"><input type="checkbox" id="daemon-enabled" name="daemon-enabled">
-									<span data-l10n-id="settings-daemon-enabled">Work in the background</span></label>
-								<div id="daemon-tasks" class="daemon-tasks"></div>
-								<hr>
-								<p id="daemon-state"></p>
-								<p id="daemon-version" class="hint" hidden></p>
+								<!-- Whether it's installed and running, with what to do about it. -->
+								<div id="daemon-status" class="daemon-status">
+									<span class="daemon-dot" aria-hidden="true"></span>
+									<div class="daemon-status-text">
+										<p id="daemon-state"></p>
+										<p id="daemon-version" class="muted" hidden></p>
+										<p id="daemon-error" class="error" hidden></p>
+									</div>
+									<div class="daemon-actions">
+										<button type="button" id="daemon-uninstall" data-l10n-id="settings-daemon-uninstall" class="danger-text" hidden>Uninstall</button>
+										<button type="button" id="daemon-restart" data-l10n-id="settings-daemon-restart" hidden>Restart</button>
+										<button type="button" id="daemon-install" data-l10n-id="settings-daemon-install" class="primary">Install</button>
+									</div>
+								</div>
+								<!-- The switch for the whole thing, then one per task (daemon.js). -->
+								<div class="daemon-settings">
+									<label class="daemon-row daemon-enabled">
+										<span class="daemon-row-text"><span data-l10n-id="settings-daemon-enabled">Work in the background</span></span>
+										<span class="switch"><input type="checkbox" role="switch" id="daemon-enabled" name="daemon-enabled"></span>
+									</label>
+									<div id="daemon-tasks" class="daemon-tasks"></div>
+								</div>
 								<div id="daemon-recent" class="field" hidden>
 									<div class="section-rule" data-l10n-id="settings-daemon-lately">Lately</div>
 									<ul id="daemon-activity" class="daemon-activity"></ul>
 									<small id="daemon-log" class="muted"></small>
-								</div>
-								<p id="daemon-error" class="error" hidden></p>
-								<div class="row end">
-									<button type="button" id="daemon-uninstall" data-l10n-id="settings-daemon-uninstall" class="danger-text" hidden>Uninstall</button>
-									<button type="button" id="daemon-restart" data-l10n-id="settings-daemon-restart" hidden>Restart</button>
-									<button type="button" id="daemon-install" data-l10n-id="settings-daemon-install" class="primary">Install</button>
 								</div>
 							</fieldset>
 							<!-- Where patchwork keeps its own files, and moving its data
