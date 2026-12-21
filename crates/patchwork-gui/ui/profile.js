@@ -93,16 +93,7 @@ export function renderSidebar() {
             { class: "profile-short-version", "aria-hidden": "true", style: `--chars: ${[...p.version].length}` },
             p.version,
           ),
-        p.sync &&
-          h(
-            "span",
-            {
-              class: "muted synced",
-              title:
-                p.sync === "follow" ? t("sidebar-following") : t("sidebar-synced"),
-            },
-            p.sync === "follow" ? "↓" : "⇄",
-          ),
+        syncMark(p, state.overview.devicesLinked),
         h("span", { class: "muted" }, String(p.mods)),
       ),
     ),
@@ -111,6 +102,49 @@ export function renderSidebar() {
     $("#profiles").append(h("p", { class: "muted" }, t("sidebar-no-profiles")));
   }
   renderOverview();
+}
+
+/** Line icons for syncMark(), drawn on a 24×24 grid. */
+const SYNC_ICONS = {
+  follow: ["M12 4v15", "M6 13l6 6 6-6"],
+  people: [
+    "M3 20v-1a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v1",
+    "M9 12a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z",
+    "M17 15a4 4 0 0 1 4 4v1",
+    "M15 5.3a3.5 3.5 0 0 1 0 6.4",
+  ],
+  sync: ["M4 8h15", "M16 5l3 3-3 3", "M20 16H5", "M8 13l-3 3 3 3"],
+  off: ["M4 8h15", "M16 5l3 3-3 3", "M20 16H5", "M8 13l-3 3 3 3", "M4 3l16 18"],
+};
+
+/**
+ * The mark after profile `p` in the sidebar for how it's synced, or
+ * nothing. With the user's computers linked (`linked`), every profile is
+ * synced with them, so only ones that aren't are marked; profiles shared
+ * with other people, and ones followed from someone, are always marked.
+ */
+function syncMark(p, linked) {
+  const [kind, title] =
+    p.sync === "follow"
+      ? ["follow", t("sidebar-following")]
+      : p.sync === "people"
+        ? ["people", t("sidebar-shared")]
+        : p.sync && !linked
+          ? ["sync", t("sidebar-synced")]
+          : !p.sync && linked
+            ? ["off", t("sidebar-not-synced")]
+            : [];
+  if (!kind) return null;
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  for (const d of SYNC_ICONS[kind]) {
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
+  return h("span", { class: "muted synced", "data-sync": kind, title }, svg);
 }
 
 export async function switchProfile(id) {

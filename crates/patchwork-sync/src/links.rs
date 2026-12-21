@@ -421,6 +421,39 @@ impl Seen {
 }
 
 impl crate::Node {
+    /// Works out whether people other than the user sync `synced` (see
+    /// [`crate::SyncedProfile::with_others`]) from what's known of `doc`,
+    /// and saves it if it's changed: a profile followed from someone has
+    /// them, and so does one that a computer other than the user's own
+    /// (this one, those linked to it, and others that say they're the same
+    /// person's) is listed in or has been seen syncing.
+    pub(crate) async fn note_others(
+        &self,
+        doc: &iroh_docs::api::Doc,
+        synced: &crate::SyncedProfile,
+    ) -> Result<()> {
+        let with_others = !synced.writable || {
+            let id = doc.id();
+            let left = self.seen.left_of(&id);
+            let mut ours: HashSet<PublicKey> = self.device_peers().await?.into_iter().collect();
+            ours.insert(self.id());
+            let mine = self.me()?.person;
+            let who: HashMap<PublicKey, crate::me::Who> =
+                self.who_in(doc).await?.into_iter().collect();
+            let listed = self
+                .peers_in(doc)
+                .await?
+                .into_iter()
+                .filter(|p| !p.gone)
+                .map(|p| p.id);
+            listed
+                .chain(self.seen.of(&id).into_keys())
+                .filter(|p| !ours.contains(p) && !left.contains(p))
+                .any(|p| who.get(&p).is_none_or(|w| w.person != mine))
+        };
+        self.note_with_others(&synced.reference(), with_others)
+    }
+
     /// The other machines syncing profile `profile`, or with `None`, the
     /// user's other computers (none if this one isn't linked): those that
     /// can change it, then any others that are around or have synced it

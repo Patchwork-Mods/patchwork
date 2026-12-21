@@ -153,6 +153,12 @@ pub struct SyncedProfile {
     /// The machines, by endpoint id, still to be told it moved.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub to_tell: Vec<String>,
+    /// Whether people other than the user sync it too (it's followed from
+    /// someone, or someone else's computer has synced it), as last worked
+    /// out while syncing it ([`Node::note_others`]); not just the user's
+    /// own computers.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub with_others: bool,
 }
 
 impl SyncedProfile {
@@ -165,6 +171,7 @@ impl SyncedProfile {
             moved: false,
             moved_from: None,
             to_tell: Vec::new(),
+            with_others: false,
         }
     }
 
@@ -520,6 +527,19 @@ impl Node {
         list.profiles.retain(|s| s.profile != synced.profile);
         list.profiles.push(synced);
         self.save_list(&list)
+    }
+
+    /// Saves whether people other than the user sync `profile`, if it's
+    /// still synced and that's changed.
+    fn note_with_others(&self, profile: &ProfileRef, with_others: bool) -> Result<()> {
+        let mut list = read_list(&self.dir)?;
+        match list.profiles.iter_mut().find(|s| s.profile == profile.uuid) {
+            Some(synced) if synced.with_others != with_others => {
+                synced.with_others = with_others;
+                self.save_list(&list)
+            }
+            _ => Ok(()),
+        }
     }
 
     fn profiles_file(&self) -> PathBuf {
@@ -1305,6 +1325,7 @@ impl Node {
             }
             Err(e) => warnings.push(e.to_string()),
         }
+        self.note_others(doc, synced).await?;
         Ok(Outcome {
             profile,
             applied,

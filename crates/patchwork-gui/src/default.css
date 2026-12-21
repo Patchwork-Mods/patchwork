@@ -2012,10 +2012,21 @@ dialog button.danger-text {
 /* Stop syncing and unlinking sit apart from the dialogs' other buttons. */
 #share-leave,
 #computers-unlink,
-/* Marks a synced profile in the sidebar. */
+/* Marks how a profile is synced in the sidebar (syncMark in profile.js). */
 #profiles .synced {
+  display: flex;
   margin-left: auto;
   padding-right: 6px;
+}
+
+#profiles .synced svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .menu-items hr {

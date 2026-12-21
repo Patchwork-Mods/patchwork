@@ -284,6 +284,10 @@ struct Overview {
     /// some are set to be and it's off, so their cards can say they're
     /// only kept up to date while the app's open.
     background: Option<patchwork_core::fix::Blocker>,
+    /// Whether this computer is linked to the user's others, so every
+    /// profile is synced with them unless it's been stopped: the sidebar
+    /// then marks the ones that aren't.
+    devices_linked: bool,
 }
 
 #[derive(Serialize)]
@@ -352,8 +356,9 @@ struct ProfileInfo {
     /// out, as far as the versions fetched so far go: what the Update
     /// button would count (see `markUpdates` in `deploy.js`).
     updates: usize,
-    /// `"sync"` if it's kept in step with the user's other computers or
-    /// shared with friends, `"follow"` if this one only follows it.
+    /// `"follow"` if this computer only follows it, `"people"` if it's
+    /// synced with people other than the user, `"sync"` if it's only kept
+    /// in step with the user's own computers (as far as is known).
     sync: Option<&'static str>,
     /// What it runs with, like `fabric · 1.21.1`: its picks for the game's
     /// `[env]` axes that go in the summary (`setupSummary` in `setup.js`).
@@ -681,10 +686,13 @@ async fn overview(app: State<'_, App>) -> CmdResult<Overview> {
         .map_err(msg)?
         .into_iter()
         .map(|(r, p)| {
-            let sync = synced
-                .iter()
-                .find(|s| s.profile == r.uuid)
-                .map(|s| if s.writable { "sync" } else { "follow" });
+            let sync = synced.iter().find(|s| s.profile == r.uuid).map(|s| {
+                match (s.writable, s.with_others) {
+                    (false, _) => "follow",
+                    (true, true) => "people",
+                    (true, false) => "sync",
+                }
+            });
             let played = played.get(&r).copied();
             profile_info(pw, r, p, sync, played)
         })
@@ -696,6 +704,7 @@ async fn overview(app: State<'_, App>) -> CmdResult<Overview> {
     sort_profiles(&mut profiles, &prefs.profile_order);
     let favorites = prefs.favorites;
     Ok(Overview {
+        devices_linked: patchwork_sync::devices_linked(&pw.paths().sync()).unwrap_or(false),
         background: background_off(pw).map(patchwork_daemon::autodeploy::background_blocker),
         games,
         profiles,

@@ -120,6 +120,16 @@ async fn a_profile_and_its_local_mods_reach_the_other_machine() {
         .await
         .expect("timed out");
 
+    // each knows someone else has it (unlike linked computers)
+    let with_others = |node: &Node| {
+        node.synced_profile(&profile)
+            .unwrap()
+            .is_some_and(|s| s.with_others)
+    };
+    assert!(with_others(&b_node));
+    a_node.sync_once(&a, TIMEOUT).await.unwrap();
+    assert!(with_others(&a_node));
+
     a_node.shutdown().await.unwrap();
     b_node.shutdown().await.unwrap();
 }
@@ -291,6 +301,11 @@ async fn linked_computers_get_each_others_profiles_including_new_ones() {
                 .is_ok_and(|p| p.hidden_tags == ["library"])
         })
         .await;
+
+        // the user's own computers aren't other people
+        for (node, profile) in [(&a_node, &on_b), (&b_node, &on_a), (&a_node, &later)] {
+            assert!(!node.synced_profile(profile).unwrap().unwrap().with_others);
+        }
 
         // one removed on a stops syncing there, and stays on b
         a.remove_profile(&later).unwrap();
