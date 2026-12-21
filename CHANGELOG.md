@@ -6,6 +6,7 @@ dialog shows, so the heading has to match the version being released.
 ## 0.4.1
 
 - Minecraft now parses the mod's files for unlisted dependencies
+- Improved background notifications quite a bit
 
 ### UI
 

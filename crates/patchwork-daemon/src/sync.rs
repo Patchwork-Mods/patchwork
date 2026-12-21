@@ -3,14 +3,14 @@
 //! it changed for the app to show the next time it opens
 //! ([`take_missed`]).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use futures_util::future::BoxFuture;
 use jiff::Timestamp;
-use patchwork_core::issue::{IssueKind, Severity};
+use patchwork_core::issue::{Issue, IssueKind};
 use patchwork_core::paths::Paths;
 use patchwork_core::profile::ProfileRef;
 use patchwork_core::{Patchwork, tr};
@@ -38,6 +38,10 @@ impl Task for Sync {
         true
     }
 
+    fn notifies(&self) -> Option<String> {
+        Some(tr!("task-sync-notify"))
+    }
+
     fn wanted(&self, cx: &Cx) -> Wanted {
         let dir = cx.paths().sync();
         let anything = synced_profiles(&dir).is_ok_and(|s| !s.is_empty())
@@ -58,9 +62,9 @@ impl Task for Sync {
                 record_outcome(cx, &missed, pw, outcome);
             };
             let notify = async {
-                let mut told = BTreeSet::new();
+                let mut told = Told::load(cx);
                 while let Some(profile) = to_check.recv().await {
-                    notify_blockers(pw, cx, &profile, &mut told).await;
+                    notify_synced(pw, cx, &profile, &mut told).await;
                 }
             };
             let result = tokio::select! {
@@ -76,17 +80,15 @@ impl Task for Sync {
     }
 }
 
-/// Tells the user about what a sync left in the way of using `profile`:
-/// its issues that stop it deploying and have a fix, like a mod whose file
-/// changed, and settings someone sent. They stay among the profile's
-/// issues for when the app opens, with the fix. `told` is what's been told
-/// already, so each is told once.
-async fn notify_blockers(
-    pw: &Patchwork,
-    cx: &Cx,
-    profile: &ProfileRef,
-    told: &mut BTreeSet<(ProfileRef, String)>,
-) {
+/// Tells the user about what a sync brought in that they'd want to know
+/// about: settings someone sent, a name someone suggested, a folder someone
+/// changed, and what a sync left in the way of deploying (a mod whose file
+/// changed, mods that can't be downloaded, a shared set that isn't here).
+/// Anything else wrong with the profile (a mod loader that isn't
+/// installed, say) is about this computer, not the sync, so it waits in
+/// the app's problems for when the user looks. Each is told once, even
+/// across restarts (see [`Told`]), until it's cleared.
+async fn notify_synced(pw: &Patchwork, cx: &Cx, profile: &ProfileRef, told: &mut Told) {
     let Ok(issues) = pw.issues(profile) else {
         return;
     };
@@ -94,26 +96,92 @@ async fn notify_blockers(
         .load_profile(profile)
         .map(|p| p.label())
         .unwrap_or_else(|_| profile.to_string());
+    let mut now = BTreeSet::new();
     for issue in issues {
-        if let IssueKind::SentSettings { id, .. } = &issue.kind {
-            if told.insert((profile.clone(), id.to_string())) {
-                cx.notify(
-                    &tr!("sent-notify-title", profile = label.as_str()),
-                    &tr!("open-to-look", why = issue.message.as_str()),
-                    Place::Problems(profile.uuid),
-                )
-                .await;
+        let Some(kind) = Told::kind(&issue) else {
+            continue;
+        };
+        now.insert(kind.clone());
+        if told.has(profile, &kind) {
+            continue;
+        }
+        let why = issue.message.as_str();
+        let (title, body) = match &issue.kind {
+            IssueKind::SentSettings { .. } => (
+                tr!("sent-notify-title", profile = label.as_str()),
+                tr!("open-to-look", why = why),
+            ),
+            IssueKind::NameSuggested { .. } | IssueKind::FolderChanged { .. } => {
+                (label.clone(), tr!("open-to-choose", why = why))
             }
-            continue;
+            _ => (
+                tr!("needs-attention", profile = label.as_str()),
+                tr!("open-to-fix", why = why),
+            ),
+        };
+        cx.notify(&title, &body, Place::Problems(profile.uuid))
+            .await;
+    }
+    told.set(profile, now);
+    told.save(cx);
+}
+
+/// What [`notify_synced`] has told the user about, by profile, kept in
+/// the task's folder so a restart (each login) doesn't tell it again.
+#[derive(Default, Serialize, Deserialize)]
+struct Told(BTreeMap<uuid::Uuid, BTreeSet<String>>);
+
+impl Told {
+    fn file(cx: &Cx) -> PathBuf {
+        cx.dir().join("told.json")
+    }
+
+    fn load(cx: &Cx) -> Self {
+        // only a record, so one that can't be read is as good as none
+        fs::read(Self::file(cx))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+
+    fn save(&self, cx: &Cx) {
+        let path = Self::file(cx);
+        let saved = path
+            .parent()
+            .map_or(Ok(()), fs::create_dir_all)
+            .context("couldn't make the task's folder")
+            .and_then(|()| Ok(fs::write(&path, serde_json::to_vec(&self.0)?)?));
+        if let Err(e) = saved {
+            cx.record_error(format!("couldn't remember what was told: {e:#}"));
         }
-        if issue.severity != Severity::Error || issue.fix.is_none() {
-            continue;
-        }
-        if told.insert((profile.clone(), issue.message.clone())) {
-            let body = tr!("open-to-fix", why = issue.message.as_str());
-            let title = tr!("needs-attention", profile = label.as_str());
-            cx.notify(&title, &body, Place::Problems(profile.uuid))
-                .await;
+    }
+
+    /// What `issue` is told as, if it's something a sync brings in that's
+    /// worth a notification.
+    fn kind(issue: &Issue) -> Option<String> {
+        let worth = match &issue.kind {
+            IssueKind::SentSettings { .. }
+            | IssueKind::NameSuggested { .. }
+            | IssueKind::FolderChanged { .. } => true,
+            IssueKind::ArtifactChanged { .. }
+            | IssueKind::DownloadBlocked { .. }
+            | IssueKind::MissingSet { .. } => issue.fix.is_some(),
+            _ => false,
+        };
+        worth.then(|| serde_json::to_string(&issue.kind).ok())?
+    }
+
+    fn has(&self, profile: &ProfileRef, kind: &str) -> bool {
+        self.0.get(&profile.uuid).is_some_and(|k| k.contains(kind))
+    }
+
+    /// Notes that `profile`'s told issues are `now`, forgetting any that
+    /// have been cleared, so they're told again if they come back.
+    fn set(&mut self, profile: &ProfileRef, now: BTreeSet<String>) {
+        if now.is_empty() {
+            self.0.remove(&profile.uuid);
+        } else {
+            self.0.insert(profile.uuid, now);
         }
     }
 }
@@ -227,6 +295,34 @@ mod tests {
             received_files: 0,
             warnings: Vec::new(),
         }
+    }
+
+    #[test]
+    fn only_what_a_sync_brings_in_is_told_and_only_once() {
+        // about this computer, not the sync: waits in the app
+        let missing = Issue::game_setup_missing("Celeste", "everest", "Everest");
+        assert_eq!(Told::kind(&missing), None);
+        let suggested = Issue {
+            severity: patchwork_core::issue::Severity::Warning,
+            mods: Vec::new(),
+            message: "Someone suggests calling it Survival".to_owned(),
+            kind: IssueKind::NameSuggested {
+                name: "Survival".to_owned(),
+            },
+            fix: None,
+            other_fixes: Vec::new(),
+        };
+        let kind = Told::kind(&suggested).expect("a suggestion is told");
+        let p: ProfileRef = uuid::Uuid::from_u128(1).to_string().parse().unwrap();
+        let mut told = Told::default();
+        assert!(!told.has(&p, &kind));
+        told.set(&p, BTreeSet::from([kind.clone()]));
+        // as a restart reads it back
+        let mut told: Told = serde_json::from_slice(&serde_json::to_vec(&told).unwrap()).unwrap();
+        assert!(told.has(&p, &kind));
+        // cleared, so told again if it comes back
+        told.set(&p, BTreeSet::new());
+        assert!(!told.has(&p, &kind));
     }
 
     #[test]

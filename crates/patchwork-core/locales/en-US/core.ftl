@@ -451,7 +451,6 @@ keep-deploy-failed-profile = { $profile } couldn't be deployed: { $error }
 keep-deploy-failed = Deploying it failed: { $error }
 keep-failed = { $profile }: couldn't keep it up to date: { $error }
 keep-skipped = Couldn't update { $name } in { $profile }
-keep-skipped-detail = { $error }. It was left as it is, and the rest were kept up to date.
 keep-held-back = { $profile } isn't being kept up to date
 keep-started-held-back = { $profile } is running without its latest mods
 keep-redeployed = { $profile } was deployed again
@@ -462,6 +461,8 @@ keep-updated-detail = Updated { $names } and deployed it.
 open-to-fix = { $why }. Open Patchwork to fix it.
 # $why is what was sent, like "Alex sent you 4 settings for Sodium"
 open-to-look = { $why }. Open Patchwork to look at them.
+# $why is a suggestion or a change someone made, like "Someone you sync Main with suggests calling it Survival"
+open-to-choose = { $why }. Open Patchwork to choose what to do.
 
 ## The background daemon's tasks, as settings (patchwork-daemon), and
 ## what they say they did.
@@ -471,6 +472,7 @@ task-autodeploy-notify = Tell me when mods are updated
 task-updates = Automatic mod update checks
 task-updates-notify = Notify me about mods I follow
 task-sync = Automatic profile sync with other computers
+task-sync-notify = Tell me about settings, suggestions and problems that arrive by sync
 updates-found-one = { $profile }: { $name } can be updated to { $version }
 updates-found = { $count } mods can be updated
 # $name is one of the mods, with why it couldn't be checked

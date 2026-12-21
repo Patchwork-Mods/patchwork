@@ -11,7 +11,9 @@
 //! just which programs are running) and runs the passes again once it
 //! has. While one is held back by something only the user can decide, it
 //! tells them when its game starts, since that's the one sign they're
-//! not playing what they expect.
+//! not playing what they expect; otherwise that's only in the log and the
+//! profile's problems. The only other notification is for mods it
+//! updated: deploying again with nothing updated is done quietly.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -232,7 +234,9 @@ async fn pass_all(
                 continue;
             }
         };
-        // each mod it couldn't update, told once for each version
+        // Each mod it couldn't update, logged once for each version. The
+        // profile still works, so it's left among its problems for when
+        // the user looks, rather than a notification.
         if let Ok(Some(record)) = pw.keep_record(&profile) {
             for skip in &record.skipped {
                 let about = format!("{} {}", profile.uuid, skip.key);
@@ -242,9 +246,6 @@ async fn pass_all(
                     let (name, error) = (skip.name.as_str(), skip.error.as_str());
                     let summary = tr!("keep-skipped", profile = label.as_str(), name = name);
                     cx.record_error(format!("{summary}: {error}"));
-                    let body = tr!("keep-skipped-detail", error = error);
-                    cx.notify(&summary, &body, Place::Problems(profile.uuid))
-                        .await;
                 }
             }
         }
@@ -253,18 +254,22 @@ async fn pass_all(
                 *changed = true;
                 let (summary, body) = deployed(&label, updated);
                 cx.record(format!("{summary} {body}"));
-                cx.notify(&summary, &body, Place::Profile(profile.uuid))
-                    .await;
+                // Deploying again with nothing updated is keeping it up to
+                // date doing its job, nothing to tell anyone about.
+                if !updated.is_empty() {
+                    cx.notify(&summary, &body, Place::Profile(profile.uuid))
+                        .await;
+                }
             }
             KeepOutcome::NeedsYou { .. } | KeepOutcome::Failed { .. } => {
+                // logged once for each reason; the user's told if they
+                // start the game while it's held back (see `watch`), which
+                // is when it matters, and it's among the profile's problems
                 let why = held_back(&outcome, &label);
                 held.insert(profile.uuid.to_string());
                 if told.first(profile.uuid.to_string(), &why) {
                     let summary = tr!("keep-held-back", profile = label.as_str());
-                    let body = tr!("open-to-fix", why = why.as_str());
                     cx.record_error(format!("{summary}: {why}"));
-                    cx.notify(&summary, &body, Place::Problems(profile.uuid))
-                        .await;
                 }
             }
             _ => {}

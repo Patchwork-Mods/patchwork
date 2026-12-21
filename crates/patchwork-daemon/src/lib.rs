@@ -346,9 +346,18 @@ pub async fn serve(
     );
 
     let accepting = tokio::spawn(accept(listener, shared.clone()));
-    run_until_stopped(paths, &tasks, &shared, open).await;
+    let program = Program::now();
+    let restart = run_until_stopped(paths, &tasks, &shared, open, program.as_ref()).await;
     accepting.abort();
-    shared.record(None, "stopped".to_owned(), false);
+    shared.record(
+        None,
+        if restart {
+            "restarting, since patchwork was updated".to_owned()
+        } else {
+            "stopped".to_owned()
+        },
+        false,
+    );
     // only if it's still ours: a new daemon may have started already
     if fs::read(&address_path)
         .ok()
@@ -358,7 +367,81 @@ pub async fn serve(
         let _ = fs::remove_file(&address_path);
     }
     drop(lock);
-    Ok(())
+    match (restart, program) {
+        (true, Some(program)) => Err(program.restart()),
+        _ => Ok(()),
+    }
+}
+
+/// The program the daemon's running from, as it was when it started. When
+/// it's replaced (patchwork's updated in place, or rebuilt), the daemon
+/// restarts from the new one, so it never works with older code than the
+/// app: the two would disagree about what's deployed, say, and each deploy
+/// again after the other.
+///
+/// Only on Unix, where a running program's file can be replaced, and only
+/// by a new file at the same path. One that moves (a Nix profile, an
+/// AppImage) is restarted by the app when it opens and finds the daemon's
+/// a different version (see `pause_for_app` in the GUI).
+struct Program {
+    path: PathBuf,
+    file: FileId,
+}
+
+#[derive(PartialEq, Eq)]
+struct FileId {
+    #[cfg(unix)]
+    inode: u64,
+    modified: Option<std::time::SystemTime>,
+}
+
+impl FileId {
+    fn of(path: &Path) -> Option<Self> {
+        let meta = fs::metadata(path).ok()?;
+        Some(FileId {
+            #[cfg(unix)]
+            inode: std::os::unix::fs::MetadataExt::ino(&meta),
+            modified: meta.modified().ok(),
+        })
+    }
+}
+
+impl Program {
+    fn now() -> Option<Self> {
+        if !cfg!(unix) {
+            return None;
+        }
+        let path = std::env::current_exe().ok()?;
+        let file = FileId::of(&path)?;
+        Some(Program { path, file })
+    }
+
+    /// Whether there's a new file in its place, which hasn't changed for a
+    /// few seconds (it isn't still being written). Not if it's gone: it
+    /// may be being replaced right now, or uninstalled.
+    fn replaced(&self) -> bool {
+        let settled =
+            |m: std::time::SystemTime| m.elapsed().is_ok_and(|e| e > Duration::from_secs(5));
+        FileId::of(&self.path)
+            .is_some_and(|now| now != self.file && now.modified.is_some_and(settled))
+    }
+
+    /// Runs the new file in this process's place, with the same arguments
+    /// and environment, so whatever started the daemon (systemd, say) sees
+    /// it carry on. Returns only if that failed.
+    #[cfg(unix)]
+    fn restart(&self) -> anyhow::Error {
+        use std::os::unix::process::CommandExt;
+        let error = std::process::Command::new(&self.path)
+            .args(std::env::args_os().skip(1))
+            .exec();
+        anyhow!(error).context(format!("restarting from {}", self.path.display()))
+    }
+
+    #[cfg(not(unix))]
+    fn restart(&self) -> anyhow::Error {
+        anyhow!("can't restart from {}", self.path.display())
+    }
 }
 
 /// A task as the daemon's running it, with what it needs to.
@@ -420,12 +503,15 @@ fn entries<'a>(
     entries
 }
 
+/// Runs tasks until the daemon's told to stop (false), or its program's
+/// been replaced and it should restart (true).
 async fn run_until_stopped(
     paths: &Paths,
     tasks: &[Box<dyn Task>],
     shared: &Arc<Shared>,
     open: impl Fn() -> patchwork_core::Result<Patchwork>,
-) {
+    program: Option<&Program>,
+) -> bool {
     let mut holds = shared.holds.subscribe();
     let stopping = watch::Sender::new(false);
     // read again each time it picks up after a pause, which is when
@@ -444,7 +530,7 @@ async fn run_until_stopped(
                     retries = vec![None; entries.len()];
                     continue;
                 }
-                _ = shared.stop.notified() => return,
+                _ = shared.stop.notified() => return false,
             }
         }
         let wanted: Vec<Wanted> = entries
@@ -460,9 +546,13 @@ async fn run_until_stopped(
         if !wanted.iter().any(|w| w.due(now)) {
             shared.set(State::Idle);
             if shared.wait(until(next_due(&wanted))).await {
-                return;
+                return false;
             }
             continue;
+        }
+        // before opening patchwork, so nothing's half done
+        if program.is_some_and(Program::replaced) {
+            return true;
         }
         let pw = match open() {
             Ok(pw) => pw,
@@ -472,7 +562,7 @@ async fn run_until_stopped(
                 }
                 shared.set(State::Waiting);
                 if shared.wait(RETRY_EVERY).await {
-                    return;
+                    return false;
                 }
                 continue;
             }
@@ -482,7 +572,7 @@ async fn run_until_stopped(
         let stop = session(&pw, &entries, &mut retries, shared, &stopping).await;
         drop(pw);
         if stop {
-            return;
+            return false;
         }
     }
 }
@@ -820,6 +910,40 @@ pub fn refresh(paths: &Paths, program: &service::Program) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_is_replaced_by_a_new_file_once_it_settles() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("patchwork");
+        fs::write(&path, "old").unwrap();
+        let old = std::time::SystemTime::now() - Duration::from_secs(60);
+        File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        let program = Program {
+            file: FileId::of(&path).unwrap(),
+            path: path.clone(),
+        };
+        assert!(!program.replaced());
+        // a new file, as cargo or a package manager leaves it
+        let new = dir.path().join("patchwork.new");
+        fs::write(&new, "new").unwrap();
+        fs::rename(&new, &path).unwrap();
+        assert!(!program.replaced(), "still being written, maybe");
+        File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        assert!(program.replaced());
+        fs::remove_file(&path).unwrap();
+        assert!(!program.replaced(), "gone isn't replaced");
+    }
 
     #[test]
     fn a_login_entry_follows_its_program_when_that_moves() {
