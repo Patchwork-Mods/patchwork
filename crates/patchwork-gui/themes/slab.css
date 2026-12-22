@@ -1,0 +1,598 @@
+/*
+ * @theme
+ * name = "Slab"
+ * modes = ["light", "dark"]
+ *
+ * [[option]]
+ * id = "accent"
+ * label = "Accent"
+ * type = "choice"
+ * var = "--pw-accent"
+ * choices = [
+ *   { value = "yellow", label = "Yellow", css = "var(--slab-yellow)" },
+ *   { value = "lilac", label = "Lilac", css = "var(--slab-lilac)" },
+ *   { value = "mint", label = "Mint", css = "var(--slab-mint)" },
+ *   { value = "sky", label = "Sky", css = "var(--slab-sky)" },
+ *   { value = "coral", label = "Coral", css = "var(--slab-coral)" },
+ *   { value = "apricot", label = "Apricot", css = "var(--slab-apricot)" },
+ * ]
+ */
+
+/*
+ * Neo-brutalist: dotted paper, thick ink outlines and hard shadows with no
+ * blur, flat pastel blocks and heavy type. Buttons press down into their
+ * shadow, cards lift off theirs, and the selected tab is a solid block.
+ */
+
+/* After Slab for KDE Plasma (https://github.com/rohangadakh/slab-kde): its
+   design tokens' colours and radii, pushed further: 3px outlines rather
+   than 2, deeper offsets, and dark mode outlined and shadowed in cream
+   rather than lost in black. Every accent is a light pastel, so text on
+   them is always ink. Slab names Plus Jakarta Sans and JetBrains Mono;
+   they're used if installed. */
+
+:root {
+  color-scheme: light;
+  --pw-font: "Plus Jakarta Sans", "Noto Sans", system-ui, sans-serif;
+  --pw-radius: 8px;
+
+  --slab-mono: "JetBrains Mono", ui-monospace, monospace;
+  --slab-w: 3px;
+  --slab-ink: #1c1b19;
+  --slab-line: var(--slab-ink);
+  /* Plain buttons: in light mode white on the paper, like cards. */
+  --slab-button: var(--pw-surface);
+  --slab-button-text: var(--pw-text);
+  --slab-button-line: var(--slab-line);
+  --slab-button-hover: var(--pw-hover);
+  --slab-dots: color-mix(in srgb, #1c1b19 13%, transparent);
+  --slab-yellow: #ffe066;
+  --slab-lilac: #cfa8f5;
+  --slab-mint: #63e6be;
+  --slab-sky: #8db4ff;
+  --slab-coral: #ff9e8a;
+  --slab-apricot: #ffc078;
+  /* Hard shadows: offset, no blur. */
+  --slab-drop-sm: 3px 3px 0 var(--pw-shadow-color);
+  --slab-drop: 5px 5px 0 var(--pw-shadow-color);
+  --slab-drop-lg: 8px 8px 0 var(--pw-shadow-color);
+
+  --pw-bg: #fbf7f0;
+  --pw-surface: #ffffff;
+  --pw-sidebar: #f5f0e6;
+  --pw-text: #1c1b19;
+  --pw-muted: #4e4942;
+  --pw-border: #1c1b19;
+  --pw-hover: #fff3bf;
+  --pw-accent: #ffe066;
+  --pw-accent-text: #1c1b19;
+  --pw-danger: #ff6666;
+  --pw-danger-text: #1c1b19;
+  --pw-success: #0e6642;
+  --pw-warning: #b53322;
+  --pw-favorite: #ffd43b;
+  --pw-link: #1a5e7a;
+  --pw-focus: #e85d3f;
+  /* Selected text, the box dragged out over mods and selected rows: a
+     see-through wash of the accent, so what's under it still reads. */
+  --pw-selection: color-mix(in srgb, var(--pw-accent) 40%, transparent);
+  /* The outline round a selected row: ink here, the accent in dark mode. */
+  --slab-pick: var(--slab-ink);
+  --pw-shadow-color: #1c1b19;
+  --pw-shadow-sm: var(--slab-drop-sm);
+  --pw-shadow-md: var(--slab-drop);
+  --pw-shadow-lg: var(--slab-drop-lg);
+  --pw-backdrop: color-mix(in srgb, #fbf7f0 55%, transparent);
+  --pw-progress: var(--slab-ink);
+  --pw-progress-track: var(--pw-accent);
+  --pw-progress-height: 4px;
+}
+
+:root[data-mode="dark"] {
+  color-scheme: dark;
+  /* Outlines and shadows in a warm grey (Slab's own dark border), quiet
+     enough to sit on every edge; the contrast goes on the buttons, which
+     are cream blocks with ink text and an ink outline. */
+  --slab-line: #6e675c;
+  --slab-button: #f4efe6;
+  --slab-button-text: #1c1b19;
+  --slab-button-line: #090908;
+  --slab-button-hover: color-mix(in srgb, #f4efe6 55%, var(--pw-accent));
+  --slab-dots: color-mix(in srgb, #f4efe6 9%, transparent);
+  --pw-bg: #181715;
+  --pw-surface: #24221f;
+  --pw-sidebar: #1f1d1a;
+  --pw-text: #f4efe6;
+  --pw-muted: #b3aa9c;
+  --pw-border: #6e675c;
+  --pw-hover: #36301c;
+  --pw-danger: #ff8080;
+  --pw-success: #63e6be;
+  --pw-warning: #ffc078;
+  --pw-favorite: #ffe066;
+  --pw-link: #8db4ff;
+  --pw-selection: color-mix(in srgb, var(--pw-accent) 22%, transparent);
+  --slab-pick: var(--pw-accent);
+  --pw-focus: #ff9e8a;
+  --pw-shadow-color: #6e675c;
+  --pw-backdrop: color-mix(in srgb, #090908 70%, transparent);
+  --pw-progress: var(--pw-accent);
+  --pw-progress-track: #2f2c27;
+}
+
+/* Risograph paper: a dot grid behind everything that isn't a surface. */
+body {
+  background-color: var(--pw-bg);
+  background-image: radial-gradient(var(--slab-dots) 1.2px, transparent 1.6px);
+  background-size: 18px 18px;
+}
+
+/* Heavy type. */
+h1,
+h2,
+h3,
+.game-name,
+#profile-title {
+  font-weight: 800;
+  letter-spacing: -0.015em;
+}
+
+#profile-title {
+  font-size: 22px;
+}
+
+/* The wordmark is a sticker slapped on the page. */
+.games-header .brand {
+  display: inline-block;
+  padding: 2px 14px 4px;
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: var(--slab-ink);
+  background: var(--pw-accent);
+  border: var(--slab-w) solid var(--slab-line);
+  border-radius: var(--pw-radius);
+  box-shadow: var(--slab-drop);
+  transform: rotate(-2deg);
+}
+
+.games-header p {
+  margin-top: 10px;
+}
+
+/* Section headings get a highlighter stripe in light mode; in dark mode
+   the pale stripe would wash the text out, so it's a thick underline. */
+.game-section-head h2,
+dialog h2 {
+  width: fit-content;
+  padding: 0 4px;
+  background: linear-gradient(transparent 55%, var(--pw-accent) 55%, var(--pw-accent) 90%, transparent 90%);
+}
+
+:root[data-mode="dark"] :is(.game-section-head h2, dialog h2) {
+  padding: 0;
+  background: none;
+  text-decoration: underline 4px var(--pw-accent);
+  text-decoration-skip-ink: none;
+  text-underline-offset: 5px;
+}
+
+/* Labels, counts and versions in mono, like stamped type. */
+.tag,
+.badge,
+.game-section .count,
+.mod-version,
+#update-count,
+.settings-nav-title {
+  font-family: var(--slab-mono);
+}
+
+/* Ink outlines everywhere the built-in look draws 1px. Buttons only get
+   the width, since their colour is already the line's (--pw-border), and
+   not the icon buttons whose outline the built-in look hides: a wider
+   clear border would only push their icons off centre. */
+button:not(:where(.expand, .icon-action, .follow-toggle, .mod-priority, .update-mark, .folder-menu, .options-more, .settings-menu button, .menu-items button, .mod-row .drag-handle)) {
+  border-width: var(--slab-w);
+}
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+select,
+textarea,
+.result,
+.game-card,
+.mod-list,
+.menu-items,
+dialog,
+.badge {
+  border-width: var(--slab-w);
+  border-color: var(--slab-line);
+}
+
+#sidebar {
+  border-right: var(--slab-w) solid var(--slab-line);
+}
+
+#profile-header {
+  border-bottom: var(--slab-w) solid var(--slab-line);
+}
+
+.mod-row+.mod-row {
+  border-top: 2px solid var(--slab-line);
+}
+
+/* Fields sit sunk into the page: the shadow on the inside. */
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+select,
+textarea {
+  background-color: var(--pw-surface);
+  box-shadow: inset 3px 3px 0 color-mix(in srgb, var(--slab-line) 18%, transparent);
+}
+
+input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]):focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+:where(:root:not([data-pointer])) :is(input, button):focus-visible {
+  outline: var(--slab-w) solid var(--pw-focus);
+  outline-offset: 2px;
+}
+
+/* Plain and coloured buttons stand on a hard shadow and press down into
+   it. Buttons drawn without an outline (tabs, menu items, the sidebar's)
+   don't. No transition: the jump is the look, and it costs no frames. */
+:where(button:not([class]), button.primary, button.danger, #revert, #update):not(:disabled):where(:not(.tabs button, .menu-items button, #profiles button, .settings-nav-group button, #play-as, #game-link, #sidebar-collapse, #app-settings, #overview-settings)) {
+  font-weight: 700;
+  box-shadow: var(--slab-drop-sm);
+}
+
+/* Plain buttons (not Deploy, Play or a danger button, which have colours
+   of their own): white, or cream in dark mode. */
+:where(button:not([class]), #revert, #update):not(:disabled):where(:not(.tabs button, .menu-items button, #profiles button, .settings-nav-group button, #play-as, #game-link, #sidebar-collapse, #app-settings, #overview-settings)) {
+  background-color: var(--slab-button);
+  color: var(--slab-button-text);
+  border-color: var(--slab-button-line);
+}
+
+:where(button:not([class]), #revert, #update):not(:disabled):where(:not(.tabs button, .menu-items button, #profiles button, .settings-nav-group button, #play-as, #game-link, #sidebar-collapse, #app-settings, #overview-settings)):hover {
+  background-color: var(--slab-button-hover);
+}
+
+/* Update, with updates waiting: an accent block rather than accent text,
+   which wouldn't read on a white button. */
+#update.has-updates:not(:disabled),
+#update.has-queued:not(:disabled) {
+  background-color: var(--pw-accent);
+  color: var(--pw-accent-text);
+  border-color: var(--slab-button-line);
+}
+
+:where(button:not([class]), button.primary, button.danger, #revert, #update):not(:disabled):where(:not(.tabs button, .menu-items button, #profiles button, .settings-nav-group button, #play-as, #game-link, #sidebar-collapse, #app-settings, #overview-settings)):active {
+  transform: translate(3px, 3px);
+  box-shadow: none;
+}
+
+button.primary,
+button.danger,
+#play.stop {
+  border-color: var(--slab-button-line);
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+button.primary:not(:disabled):hover {
+  background-color: color-mix(in srgb, var(--pw-accent) 80%, #ffffff);
+}
+
+button.danger:not(:disabled):hover,
+#play.stop:not(:disabled):hover {
+  background-color: color-mix(in srgb, var(--pw-danger) 80%, #ffffff);
+}
+
+/* The menu halves of Deploy and Play: outlined like the button they're
+   joined to, with its outline as the line between them, and in its
+   colours: white (cream), the accent while it stands out, or danger red
+   while Play is Stop. */
+.split>.menu>summary {
+  border: var(--slab-w) solid var(--slab-button-line);
+  border-left-width: 0;
+  background-color: var(--slab-button);
+  color: var(--slab-button-text);
+}
+
+.split>.menu>summary:hover {
+  background-color: var(--slab-button-hover);
+}
+
+.split>button.primary+.menu>summary {
+  border-color: var(--slab-button-line);
+  border-left: var(--slab-w) solid var(--slab-button-line);
+  background-color: var(--pw-accent);
+  color: var(--pw-accent-text);
+  box-shadow: none;
+}
+
+.split>button.primary+.menu>summary:hover {
+  background-color: color-mix(in srgb, var(--pw-accent) 80%, #ffffff);
+}
+
+.split>#play.stop+.menu>summary {
+  border-left: var(--slab-w) solid var(--slab-button-line);
+  background-color: var(--pw-danger);
+  color: var(--pw-danger-text);
+}
+
+.split>#play.stop+.menu>summary:hover {
+  background-color: color-mix(in srgb, var(--pw-danger) 80%, #ffffff);
+}
+
+/* New profile: a plain button, not a dashed outline. */
+#new-profile-button {
+  border-style: solid;
+}
+
+/* The split button presses as one: its shadow is drawn under both
+   halves, by the pair. */
+.split {
+  border-radius: var(--pw-radius);
+  box-shadow: var(--slab-drop-sm);
+}
+
+.split:has(> button:active, > .menu > summary:active) {
+  transform: translate(3px, 3px);
+  box-shadow: none;
+}
+
+.split>button,
+.split>.menu>summary {
+  box-shadow: none !important;
+  transform: none !important;
+}
+
+/* Tabs: the selected one is a solid ink block. */
+.tabs button {
+  font-weight: 700;
+  border-radius: var(--pw-radius) var(--pw-radius) 0 0;
+}
+
+.tabs button:hover {
+  background: var(--pw-hover);
+}
+
+.tabs button[aria-selected="true"] {
+  background: var(--pw-text);
+  color: var(--pw-bg);
+  box-shadow: none;
+}
+
+/* The sidebar: the open profile is an accent block on a shadow. */
+#profiles button {
+  font-weight: 600;
+  border: var(--slab-w) solid transparent;
+}
+
+#profiles button:hover {
+  background: var(--pw-hover);
+}
+
+#profiles button[aria-current="true"] {
+  background: var(--pw-accent);
+  color: var(--pw-accent-text);
+  border-color: var(--slab-line);
+  box-shadow: var(--slab-drop-sm);
+  font-weight: 800;
+}
+
+#profiles button[aria-current="true"] .muted {
+  color: color-mix(in srgb, var(--pw-accent-text) 75%, transparent);
+}
+
+.settings-nav-group button[aria-current="page"] {
+  background: var(--pw-accent);
+  color: var(--pw-accent-text);
+  font-weight: 800;
+  box-shadow: inset 0 0 0 var(--slab-w) var(--slab-line);
+}
+
+/* Cards: slabs on a deep shadow that deepens when hovered. Not moved: a
+   card that shifted under the pointer would flicker at its edge. No
+   transition (see CLAUDE.md on card-view cost). */
+.result,
+.game-card {
+  border-radius: 10px;
+  box-shadow: var(--slab-drop);
+}
+
+.result:hover,
+.game-card:hover {
+  border-color: var(--slab-line);
+  box-shadow: var(--slab-drop-lg);
+}
+
+.game-card.add {
+  box-shadow: none;
+  border-style: dashed;
+}
+
+.game-card.add:hover {
+  background: var(--pw-hover);
+  box-shadow: none;
+}
+
+/* A game's picture sits under an ink rule rather than running into the
+   card's outline unmarked; with no picture, its initials are a block in
+   the accent. */
+.game-art {
+  border-bottom: var(--slab-w) solid var(--slab-line);
+  font-size: 40px;
+  font-weight: 800;
+}
+
+.result img,
+.result .no-icon {
+  border-bottom: var(--slab-w) solid var(--slab-line);
+}
+
+.mod-list {
+  border-radius: 10px;
+  box-shadow: var(--slab-drop);
+}
+
+.mod-row:hover {
+  background: var(--pw-hover);
+}
+
+/* Selected rows: the accent wash, outlined in ink (the accent in dark
+   mode, where ink wouldn't show). */
+.mod-row.selected,
+.dependency-row.selected.expanded {
+  box-shadow: inset 0 0 0 var(--slab-w) var(--slab-pick);
+}
+
+.mod-row.selected.expanded:not(.dependency-row) {
+  box-shadow: none;
+}
+
+.mod-card.selected {
+  outline: var(--slab-w) solid var(--slab-pick);
+  outline-offset: 2px;
+}
+
+.selection-box {
+  border: 2px solid var(--slab-pick);
+}
+
+/* A set priority is a sticker: an accent block with ink text, rather
+   than accent text, which pale yellow on white can't be read as. */
+.mod-priority.set,
+.mod-priority.set:hover,
+.mod-priority.set.open {
+  color: var(--slab-ink);
+  background: var(--pw-accent);
+  border: 2px solid var(--slab-line);
+  font-family: var(--slab-mono);
+  font-weight: 800;
+}
+
+.mod-priority.set:hover,
+.mod-priority.set.open {
+  border-color: var(--slab-button-line);
+  box-shadow: var(--slab-drop-sm);
+}
+
+/* A favourite's star: yellow, outlined in ink so it holds up on a white
+   tile or a pale picture. */
+.game-grid .favorite[aria-pressed="true"] svg {
+  stroke: var(--slab-ink);
+}
+
+.menu-items {
+  border-radius: 12px;
+  box-shadow: var(--slab-drop);
+}
+
+.menu-items button {
+  font-weight: 600;
+}
+
+.menu-items button:hover,
+.menu-items button:focus-visible {
+  background: var(--pw-accent);
+  color: var(--pw-accent-text);
+}
+
+dialog {
+  border-radius: 14px;
+  box-shadow: var(--slab-drop-lg);
+}
+
+/* Tags are stickers, each a different pastel. */
+.tag {
+  border: 2px solid var(--slab-line);
+  border-radius: 5px;
+  font-weight: 700;
+  color: var(--slab-ink);
+  background: var(--slab-yellow);
+}
+
+.tag:nth-child(6n+2) {
+  background: var(--slab-lilac);
+}
+
+.tag:nth-child(6n+3) {
+  background: var(--slab-mint);
+}
+
+.tag:nth-child(6n+4) {
+  background: var(--slab-sky);
+}
+
+.tag:nth-child(6n+5) {
+  background: var(--slab-coral);
+}
+
+.tag:nth-child(6n) {
+  background: var(--slab-apricot);
+}
+
+.badge {
+  border-radius: 5px;
+  font-weight: 700;
+  color: var(--pw-text);
+}
+
+/* Switches: an outlined track with a square knob. */
+.switch input {
+  border: var(--slab-w) solid var(--slab-line);
+  background: var(--pw-surface);
+  border-radius: 6px;
+  width: 42px;
+  height: 24px;
+}
+
+.switch input::before {
+  top: 1px;
+  left: 1px;
+  border: 2px solid var(--slab-line);
+  border-radius: 3px;
+  background: var(--pw-surface);
+  box-shadow: none;
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+}
+
+.switch input:checked {
+  background: var(--pw-accent);
+}
+
+.switch input:checked::before {
+  transform: translateX(18px);
+  background: var(--slab-ink);
+  border-color: var(--slab-ink);
+}
+
+.theme-choice {
+  border-width: var(--slab-w);
+}
+
+/* Chunky scrollbars: an ink bar in an outlined gutter. */
+::-webkit-scrollbar {
+  width: 14px;
+  height: 14px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--pw-bg);
+  border-left: 2px solid var(--slab-line);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--pw-text);
+  border: 3px solid var(--pw-bg);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--pw-accent);
+  border-color: var(--slab-line);
+}

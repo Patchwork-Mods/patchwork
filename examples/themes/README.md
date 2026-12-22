@@ -21,7 +21,7 @@ Games' own themes come with the registry, in
 full one to start from (cut-corner HUD panels, item rarity colours on mod
 cards, health-bar switches). Copy one into `<config>/themes/` to change it:
 a file there with the same name takes its place. Themes for every game,
-such as Catppuccin, Gruvbox and Sorbet, come with Patchwork (in
+such as Catppuccin, Gruvbox, Slab and Sorbet, come with Patchwork (in
 `crates/patchwork-gui/themes/`) and are picked in **Settings →
 Appearance**, which lists your own themes for every game beside them, or
 in `<config>/gui.toml`:

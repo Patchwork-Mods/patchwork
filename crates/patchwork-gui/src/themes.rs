@@ -53,6 +53,7 @@ use crate::theme_options::{self, OptionValue, ThemeOption};
 const BUILTIN: &[(&str, &str)] = &[
     ("catppuccin", include_str!("../themes/catppuccin.css")),
     ("gruvbox", include_str!("../themes/gruvbox.css")),
+    ("slab", include_str!("../themes/slab.css")),
     ("sorbet", include_str!("../themes/sorbet.css")),
 ];
 
