@@ -236,7 +236,7 @@ fn missed_file(dir: &Path) -> PathBuf {
     dir.join("missed.json")
 }
 
-/// A sync the daemon did that changed a profile, or went wrong, which the
+/// A sync the daemon did that changed a profile, or warned, which the
 /// app shows the next time it opens (see [`take_missed`]).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

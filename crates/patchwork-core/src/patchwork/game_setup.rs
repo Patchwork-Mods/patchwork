@@ -15,7 +15,7 @@ use crate::deploy::Os;
 use crate::error::IoContext;
 use crate::event::Event;
 use crate::ext::Hook;
-use crate::fix::Fix;
+use crate::fix::{Blocker, Fix};
 use crate::game::GameDef;
 use crate::game_setup::{GameSetup, GameSetupContext, Install, Installed};
 use crate::issue::Issue;
@@ -45,6 +45,10 @@ pub struct GameSetupStatus {
     /// Whether it has to be installed, or `wanted` installed in place of
     /// what is, before that profile can be deployed.
     pub needed: bool,
+    /// Its website, where the user can get it themselves (see
+    /// [`GameSetup::page`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page: Option<String>,
 }
 
 /// What [`Patchwork::set_up_game`] installed.
@@ -110,6 +114,7 @@ impl Patchwork {
                     },
                     installed,
                     wanted,
+                    page: hook.hook.page(),
                 }),
                 Err(e) => self.reporter.report(Event::Warning(tr!(
                     "game-setup-unknown",
@@ -189,6 +194,17 @@ impl Patchwork {
         let game = def.name.as_str();
         let name = needed.name.as_str();
         let fix = set_up_fix(def, &needed);
+        let page = page_fix(&needed);
+        let blocked = |message, title, detail, fix| {
+            Error::blocked_by(
+                message,
+                Blocker::with_fixes(
+                    title,
+                    detail,
+                    [fix].into_iter().chain(page.clone()).collect(),
+                ),
+            )
+        };
         Err(match (&needed.installed, &needed.wanted) {
             (
                 Installed::Present {
@@ -197,7 +213,7 @@ impl Patchwork {
                 Some(wanted),
             ) => {
                 let (installed, wanted) = (installed.as_str(), wanted.as_str());
-                Error::blocked(
+                blocked(
                     tr!(
                         "game-setup-wrong-version",
                         game = game,
@@ -222,7 +238,7 @@ impl Patchwork {
                     fix,
                 )
             }
-            _ => Error::blocked(
+            _ => blocked(
                 tr!("game-setup-missing", game = game, name = name),
                 tr!("game-setup-missing-title", game = game, name = name),
                 tr!("game-setup-missing-detail", game = game, name = name),
@@ -233,7 +249,9 @@ impl Patchwork {
 
     /// An issue for each of `def`'s setups that isn't installed in its
     /// folder, or is another version than `picks` (the profile's) asks
-    /// for, if it's set up here.
+    /// for, if it's set up here. Only for a profile that's deployed there:
+    /// until one is, it doesn't matter (deploying asks for it then), and a
+    /// profile synced to a computer it isn't played on shouldn't nag.
     pub(super) fn game_setup_issues(
         &self,
         def: &GameDef,
@@ -255,6 +273,7 @@ impl Patchwork {
                 };
                 Issue {
                     fix: Some(set_up_fix(def, &s)),
+                    other_fixes: page_fix(&s).into_iter().collect(),
                     ..issue
                 }
             })
@@ -378,6 +397,14 @@ fn setup_context<'a>(
         os,
         wine: os != Os::Windows && windows_build(def, path),
     }
+}
+
+/// Opens the setup's website, for getting it there instead, if it has one.
+fn page_fix(status: &GameSetupStatus) -> Option<Fix> {
+    status.page.as_ref().map(|url| Fix::OpenPage {
+        name: status.name.clone(),
+        url: url.clone(),
+    })
 }
 
 fn set_up_fix(def: &GameDef, status: &GameSetupStatus) -> Fix {

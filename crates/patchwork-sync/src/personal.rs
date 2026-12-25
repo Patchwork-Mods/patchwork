@@ -181,16 +181,9 @@ impl Node {
         }
         if changed || outcome.received_files > 0 {
             match pw.download_locked(profile).await {
-                Ok(()) => {}
-                Err(Error::NeedsDownload(pending)) => {
-                    for p in pending {
-                        outcome.warnings.push(tr!(
-                            "sync-download-by-hand",
-                            name = p.name.as_str(),
-                            page = p.page.as_str()
-                        ));
-                    }
-                }
+                // what has to be downloaded from the browser waits for the
+                // user to deploy, which asks for it then; the mod list marks it
+                Ok(()) | Err(Error::NeedsDownload(_)) => {}
                 Err(e) => outcome.warnings.push(e.to_string()),
             }
         }

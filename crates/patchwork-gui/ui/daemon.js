@@ -396,9 +396,9 @@ export async function recordMissed() {
         ? t("daemon-missed-created")
         : m.changed
           ? t("daemon-missed-changed")
-          : t("daemon-missed-failed"),
+          : t("daemon-missed-warned"),
+      // a sync that failed outright isn't kept, so these only warned
       details: m.warnings,
-      failed: !m.created && !m.changed,
       unseen: true,
     });
   }

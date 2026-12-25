@@ -349,6 +349,11 @@ profile-update =
     .title = Update all mods that are set to Auto
     .aria-label = Update all mods that are set to Auto
 profile-deploy = Deploy
+profile-deploy-not-downloaded =
+    { $count ->
+        [one] A mod isn't downloaded yet; deploying downloads it first
+       *[other] { $count } mods aren't downloaded yet; deploying downloads them first
+    }
 profile-deploy-more =
     .title = More deploy options
     .aria-label = More deploy options
@@ -607,6 +612,10 @@ mods-hidden-summary =
         [0] Hidden ({ $count })
        *[other] Hidden ({ $count }) · { $off } disabled
     }
+mods-not-downloaded = Download { $mod }
+mods-not-downloaded-title = Not downloaded yet. Deploying downloads it first, or click to download it now
+mods-downloading-missing = Downloading…
+mods-downloaded-missing = Downloaded
 mods-issue-title =
     { $messages }
     Click to see what to do
@@ -2005,7 +2014,7 @@ daemon-offer-joined = Joined { $profile }
 # In Activity, for what background sync did while Patchwork was closed.
 daemon-missed-created = Arrived from another computer while Patchwork was closed
 daemon-missed-changed = Updated by another computer while Patchwork was closed; deploy to apply the changes
-daemon-missed-failed = Couldn't be synced fully while Patchwork was closed
+daemon-missed-warned = Synced while Patchwork was closed
 daemon-missed =
     { $count ->
         [one] Background sync brought a profile up to date while Patchwork was closed

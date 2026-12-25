@@ -266,6 +266,7 @@ pub async fn apply_fix(
         | Fix::Migrate
         | Fix::GoBack { .. }
         | Fix::ChooseGamePath { .. }
+        | Fix::OpenPage { .. }
         | Fix::ChoosePrefix { .. }
         | Fix::UpdatePatchwork
         | Fix::ProfileSettings

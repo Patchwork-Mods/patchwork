@@ -13,7 +13,7 @@ import {
   status,
   windowFixes,
 } from "./state.js";
-import { $, copyText, h } from "./dom.js";
+import { $, copyText, h, openExternal } from "./dom.js";
 import { size } from "./locations.js";
 import { showGames } from "./games.js";
 import { renderMods } from "./mods.js";
@@ -317,7 +317,9 @@ export function renderDeploy(p) {
   const deploy = $("#deploy");
   const busy = state.job?.button === "#deploy";
   deploy.textContent = busy ? (state.job.cancelled ? t("job-cancelling") : t("cancel")) : t("profile-deploy");
-  deploy.title = busy ? t("job-cancel-title") : "";
+  // a quiet hint, since deploying downloads them first anyway
+  const missing = p?.mods.filter((m) => m.notDownloaded).length ?? 0;
+  deploy.title = busy ? t("job-cancel-title") : missing ? t("profile-deploy-not-downloaded", { count: missing }) : "";
   deploy.disabled = busy ? state.job.cancelled : !p?.install || !!state.job;
   deploy.classList.toggle(
     "primary",
@@ -968,6 +970,14 @@ windowFixes.chooseGamePath = async (fix) => {
   if (!path) return false;
   await invokeResolving("apply_fix", { fix: { type: "setGamePath", game: fix.game, path } });
   return true;
+};
+
+// A game setup's Get it from its website (see state.js): opens the page.
+// Nothing changes until the user's installed it, so there's nothing to try
+// again yet.
+windowFixes.openPage = async (fix) => {
+  openExternal(fix.url);
+  return false;
 };
 
 // A blocker's Choose a prefix… (see state.js): asks which Wine prefix the

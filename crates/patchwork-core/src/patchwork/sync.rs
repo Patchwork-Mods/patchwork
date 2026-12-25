@@ -561,6 +561,17 @@ impl Patchwork {
         Ok(())
     }
 
+    /// The keys (`<source>:<id>`) of `lock`'s mods whose files aren't in
+    /// the store yet, which deploying downloads first, or asks the user
+    /// to download from the browser.
+    pub fn not_downloaded(&self, lock: &Lockfile) -> Vec<String> {
+        lock.mods
+            .iter()
+            .filter(|m| !self.store.contains(&m.hash, m.format))
+            .map(|m| m.key())
+            .collect()
+    }
+
     /// Where [`Patchwork::download_locked`] keeps the mods it found had
     /// changed.
     fn changed_files_file(&self, profile: &ProfileRef) -> PathBuf {

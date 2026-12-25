@@ -22,7 +22,6 @@ send-suggest-writable = you can change this profile, so send settings to everyon
 
 sync-lock-failed = couldn't lock the profile: { $error }
 # $page is where to download it from
-sync-download-by-hand = `{ $name }` has to be downloaded by hand: { $page }
 sync-no-one-has-it = no other machine is known to have it
 sync-timed-out = timed out
 sync-unreachable = couldn't get through

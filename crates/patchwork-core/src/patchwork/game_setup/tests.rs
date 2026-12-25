@@ -147,14 +147,10 @@ async fn deploying_is_blocked_until_the_game_is_set_up() {
     };
     let e = pw.plan_deploy(&profile).await.unwrap_err();
     assert_eq!(e.fix(), Some(fix.clone()));
+    // until it's deployed, deploying is what asks for it
     let issues = pw.issues(&profile).unwrap();
     assert!(
-        issues.iter().any(|i| i.fix.as_ref() == Some(&fix)
-            && i.kind
-                == crate::issue::IssueKind::GameSetupMissing {
-                    setup: "loaders.loader".to_owned(),
-                    name: "Loader".to_owned(),
-                }),
+        issues.iter().all(|i| i.fix.as_ref() != Some(&fix)),
         "{issues:?}"
     );
 
@@ -184,6 +180,19 @@ async fn deploying_is_blocked_until_the_game_is_set_up() {
         Installed::Present {
             version: Some("2".to_owned())
         }
+    );
+
+    // the game updating takes it out from under the deployed profile
+    fs::remove_file(path.join("loader.dll")).unwrap();
+    let issues = pw.issues(&profile).unwrap();
+    assert!(
+        issues.iter().any(|i| i.fix.as_ref() == Some(&fix)
+            && i.kind
+                == crate::issue::IssueKind::GameSetupMissing {
+                    setup: "loaders.loader".to_owned(),
+                    name: "Loader".to_owned(),
+                }),
+        "{issues:?}"
     );
 }
 
@@ -240,6 +249,23 @@ async fn a_profile_that_picks_another_version_switches_to_it() {
     };
     let e = pw.plan_deploy(&older).await.unwrap_err();
     assert_eq!(e.fix(), Some(fix.clone()));
+    // it isn't the one deployed, so it's for deploying to ask
+    assert!(
+        pw.issues(&older)
+            .unwrap()
+            .iter()
+            .all(|i| i.fix.as_ref() != Some(&fix))
+    );
+
+    let done = pw
+        .set_up_game("my-game", Some("loaders.loader"), Some("v1"))
+        .await
+        .unwrap();
+    assert_eq!(done.version, "1");
+    assert_eq!(fs::read_to_string(path.join("loader.dll")).unwrap(), "1");
+    pw.apply(&pw.plan_deploy(&older).await.unwrap()).unwrap();
+    // the newest put back under it, while it's the one deployed
+    pw.set_up_game("my-game", None, None).await.unwrap();
     assert!(
         pw.issues(&older)
             .unwrap()
@@ -253,14 +279,6 @@ async fn a_profile_that_picks_another_version_switches_to_it() {
                         wanted: "v1".to_owned(),
                     }),
     );
-
-    let done = pw
-        .set_up_game("my-game", Some("loaders.loader"), Some("v1"))
-        .await
-        .unwrap();
-    assert_eq!(done.version, "1");
-    assert_eq!(fs::read_to_string(path.join("loader.dll")).unwrap(), "1");
-    pw.apply(&pw.plan_deploy(&older).await.unwrap()).unwrap();
     // one that doesn't pick takes whichever's there
     pw.apply(&pw.plan_deploy(&newest).await.unwrap()).unwrap();
 }

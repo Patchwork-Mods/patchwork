@@ -18,6 +18,7 @@ import {
   chevronIcon,
   compact,
   copyString,
+  downloadIcon,
   externalIcon,
   h,
   initials,
@@ -153,6 +154,40 @@ function issueMark(m) {
       },
     },
     "⚠",
+  );
+}
+
+/** A download arrow on a locked mod whose file isn't here yet (one a sync
+ * brought in that has to be downloaded from the browser, say), which
+ * downloads what the profile is missing when clicked: what has to come
+ * from the browser opens Activity's Download from the browser. Deploying
+ * does the same first, so it's a quiet mark rather than a warning. */
+function downloadMark(m) {
+  if (!m.notDownloaded) return null;
+  const label = t("mods-not-downloaded", { mod: m.name });
+  return h(
+    "button",
+    {
+      type: "button",
+      class: "mod-not-downloaded",
+      title: t("mods-not-downloaded-title"),
+      "aria-label": label,
+      onclick: async (e) => {
+        // it sits on a list row's head, which expands the row when clicked
+        e.stopPropagation();
+        const id = state.profile.id;
+        status(t("mods-downloading-missing"));
+        try {
+          await run("download_missing", { id });
+          status(t("mods-downloaded-missing"));
+        } catch (err) {
+          if (!(err instanceof WaitingForDownloads)) throw err;
+        } finally {
+          await openProfile(id);
+        }
+      },
+    },
+    downloadIcon(),
   );
 }
 
@@ -591,6 +626,7 @@ function modRow(m, { movable, onToggle, onRemove, onVersion }) {
           { class: "mod-name" },
           modTitle(m, item),
           issueMark(m),
+          downloadMark(m),
           conflictMark(m),
           requirementsMark(m),
           followToggle(m),
@@ -1244,6 +1280,7 @@ function modCard(m, { movable, onToggle, onRemove, onVersion }) {
         "div",
         { class: "card-marks" },
         issueMark(m),
+        downloadMark(m),
         conflictMark(m),
         requirementsMark(m),
       ),

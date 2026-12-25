@@ -51,6 +51,9 @@ fix-migrate = Update mods for it
 fix-migrate-doing = Updating mods for the new version of the game…
 fix-set-game-path = Use this folder
 fix-choose-game-path = Choose folder…
+# $name is what a website is for, like Everest (a name, so not translated)
+fix-open-page = Get { $name } from its website
+fix-open-page-doing = Opening { $name }'s website…
 fix-make-prefix = Make one for this game
 fix-make-prefix-there = Make a new prefix there
 # $game is the game's name

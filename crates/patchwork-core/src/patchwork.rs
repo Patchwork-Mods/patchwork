@@ -3251,13 +3251,17 @@ impl Patchwork {
             for (ext, name) in self.unknown_hooks(def) {
                 issues.push(Issue::unknown_hook(&def.name, ext, name));
             }
-            if let DeployTarget::Game(_) = target {
-                issues.extend(self.game_setup_issues(def, &def.env.picks(&loaded.env))?);
-            }
         }
         let state = self.deploy_state(&target)?;
         if state.profile.as_deref() != Some(profile.to_string().as_str()) {
             return Ok(issues);
+        }
+        // until it's deployed here, deploying asks for it (see
+        // `game_setup_issues`)
+        if let DeployTarget::Game(_) = target {
+            let registry = self.registry();
+            let def = &registry.game(&loaded.game)?.value;
+            issues.extend(self.game_setup_issues(def, &def.env.picks(&loaded.env))?);
         }
         let drifted = deploy::check_files(&state, Check::Quick)?;
         if let Some(deployed) = state.env.clone()

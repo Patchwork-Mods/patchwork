@@ -92,6 +92,10 @@ impl GameSetup for Everest {
         "Everest".to_owned()
     }
 
+    fn page(&self) -> Option<String> {
+        Some("https://everestapi.github.io/".to_owned())
+    }
+
     fn status(&self, ctx: &GameSetupContext<'_>) -> Result<Installed> {
         let key = Key::of(ctx.path);
         let mut seen = self.seen.lock().unwrap_or_else(|e| e.into_inner());

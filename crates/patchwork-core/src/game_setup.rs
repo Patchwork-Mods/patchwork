@@ -8,8 +8,12 @@
 //! A [`GameSetup`] only looks at the game's folder and describes how to
 //! install it. Patchwork does the rest: deploying is blocked while it's
 //! missing, with [`Fix::SetUpGame`](crate::fix::Fix::SetUpGame) to
-//! install it (see [`crate::Patchwork::set_up_game`]), and a profile shows
-//! it as an issue, since the game updating can undo it.
+//! install it (see [`crate::Patchwork::set_up_game`]), and the profile
+//! that's deployed there shows it as an issue, since the game updating can
+//! undo it. Other profiles don't: until one's deployed it doesn't matter,
+//! and a profile synced to a computer the game isn't modded on shouldn't
+//! nag. Its [`GameSetup::page`], if it has one, is offered too, for getting
+//! it there instead.
 //!
 //! A setup can let profiles pick its version with one of the game's `[env]`
 //! axes (see [`GameSetup::version_axis`]). The game's folder is shared, so
@@ -82,6 +86,12 @@ pub trait GameSetup: Send + Sync {
     /// profile picked as `picked`, which may be spelled another way.
     fn is_version(&self, installed: &str, picked: &str) -> bool {
         installed == picked
+    }
+
+    /// Its website, where the user can get it themselves, offered beside
+    /// installing it (see [`Fix::OpenPage`](crate::fix::Fix::OpenPage)).
+    fn page(&self) -> Option<String> {
+        None
     }
 }
 

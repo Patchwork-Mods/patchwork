@@ -29,7 +29,7 @@ mod themes;
 mod undo;
 mod versions;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Display;
 use std::sync::Mutex;
 
@@ -538,6 +538,10 @@ struct UiMod {
     /// Whether the user follows it, to be told about its new versions (see
     /// [`patchwork_core::follow`]).
     followed: bool,
+    /// Whether it's locked but its file isn't here yet (a synced profile's
+    /// mod that has to be downloaded from the browser, say), which
+    /// deploying downloads first; see [`Patchwork::not_downloaded`].
+    not_downloaded: bool,
 }
 
 /// A soft dependency of a profile's mod; see [`Lockfile::soft_dependencies`].
@@ -1345,6 +1349,10 @@ fn profile_detail(pw: &Patchwork, id: String) -> CmdResult<ProfileDetail> {
         .collect();
     // only marks, so a list that can't be read is as good as none
     let follows = Follows::load(pw.paths()).unwrap_or_default();
+    let not_downloaded: HashSet<String> = lock
+        .as_ref()
+        .map(|l| pw.not_downloaded(l).into_iter().collect())
+        .unwrap_or_default();
     let mods = loaded
         .mods
         .into_iter()
@@ -1362,6 +1370,7 @@ fn profile_detail(pw: &Patchwork, id: String) -> CmdResult<ProfileDetail> {
             UiMod {
                 update,
                 followed: follows.mods.contains(&key),
+                not_downloaded: not_downloaded.contains(&key),
                 shown_id: pw.display_id(lock.as_ref(), &m),
                 versions: known.map(|k| ui_versions(&k.versions, &version_labels)),
                 effective_channel: m.channel.unwrap_or(channel),
@@ -3039,6 +3048,24 @@ async fn download_updates(
     profile_detail(&app.pw, id)
 }
 
+/// Downloads what profile `id` has locked that isn't here yet, exactly as
+/// locked (see `Patchwork::download_locked`): what has to come from the
+/// browser comes as `patchwork://pending`, which opens Activity.
+#[tauri::command]
+async fn download_missing(
+    handle: AppHandle,
+    app: State<'_, App>,
+    id: String,
+) -> CmdResult<ProfileDetail> {
+    let _work = app.work.start()?;
+    let r = profile_ref(&id)?;
+    app.pw
+        .download_locked(&r)
+        .await
+        .map_err(lock_msg(&handle, &r))?;
+    profile_detail(&app.pw, id)
+}
+
 /// Looks up, on the game's sources, the mods profile `id`'s own files say
 /// it needs that haven't been looked for yet, so its issues can name what
 /// adding each would add (see [`Patchwork::look_for_needed`]). Whether it
@@ -4617,6 +4644,7 @@ fn main() {
             changelog::mod_changes,
             update_mods,
             download_updates,
+            download_missing,
             unqueue_update,
             look_for_needed,
             lock_ahead,

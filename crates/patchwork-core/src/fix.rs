@@ -232,6 +232,11 @@ pub enum Fix {
         name: String,
         version: Option<String>,
     },
+    /// Open `url`, the website of `name` (a game setup like Everest, say),
+    /// for the user to get it there themselves. Only a frontend can do
+    /// this, and it changes nothing, so what it was for stays until they
+    /// have.
+    OpenPage { name: String, url: String },
     /// Ask the user where `game` is installed. Only a frontend can do this;
     /// it ends in [`Fix::SetGamePath`].
     ChooseGamePath { game: String },
@@ -424,6 +429,7 @@ impl Fix {
             Fix::Migrate => tr!("fix-migrate"),
             Fix::SetGamePath { .. } => tr!("fix-set-game-path"),
             Fix::ChooseGamePath { .. } => tr!("fix-choose-game-path"),
+            Fix::OpenPage { name, .. } => tr!("fix-open-page", name = name.as_str()),
             Fix::MakePrefix { path: None, .. } => tr!("fix-make-prefix"),
             Fix::MakePrefix { path: Some(_), .. } => tr!("fix-make-prefix-there"),
             Fix::SetPrefix { path, .. } => {
@@ -503,6 +509,7 @@ impl Fix {
             Fix::SetGamePath { .. } | Fix::ChooseGamePath { .. } => {
                 tr!("fix-set-game-path-doing")
             }
+            Fix::OpenPage { name, .. } => tr!("fix-open-page-doing", name = name.as_str()),
             Fix::MakePrefix { name, .. } => tr!("fix-make-prefix-doing", game = name.as_str()),
             Fix::SetPrefix { .. } | Fix::ChoosePrefix { .. } => tr!("fix-set-prefix-doing"),
             Fix::SetUpGame { name, version, .. } => tr!(
@@ -618,6 +625,14 @@ impl Fix {
                 format!("patchwork game set-path {game} {}", path.display())
             }
             Fix::ChooseGamePath { game } => format!("patchwork game set-path {game} <dir>"),
+            Fix::OpenPage { url, .. } => {
+                let open = match std::env::consts::OS {
+                    "windows" => "start",
+                    "macos" => "open",
+                    _ => "xdg-open",
+                };
+                format!("{open} {url}")
+            }
             Fix::MakePrefix { game, path, .. } => match path {
                 Some(path) => format!(
                     "patchwork game make-prefix {game} {}",

@@ -1313,16 +1313,9 @@ impl Node {
             files::receive(self, pw, doc, &profile, &shared, &mut warnings).await?;
         let received_sent = self.receive_posted(pw, doc, &profile).await?;
         match pw.download_locked(&profile).await {
-            Ok(()) => {}
-            Err(Error::NeedsDownload(pending)) => {
-                for p in pending {
-                    warnings.push(tr!(
-                        "sync-download-by-hand",
-                        name = p.name.as_str(),
-                        page = p.page.as_str()
-                    ));
-                }
-            }
+            // what has to be downloaded from the browser waits for the
+            // user to deploy, which asks for it then; the mod list marks it
+            Ok(()) | Err(Error::NeedsDownload(_)) => {}
             Err(e) => warnings.push(e.to_string()),
         }
         self.note_others(doc, synced).await?;

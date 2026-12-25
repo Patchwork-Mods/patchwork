@@ -2580,6 +2580,32 @@ select.mod-version {
   cursor: pointer;
 }
 
+/* A locked mod whose file isn't downloaded yet: quiet, since deploying
+ * downloads it (or asks for it from the browser) first. */
+.mod-not-downloaded {
+  margin-left: 6px;
+  padding: 0 2px;
+  background: none;
+  border: none;
+  color: var(--pw-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+}
+.mod-not-downloaded svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.mod-not-downloaded:hover {
+  color: var(--pw-text);
+}
+
 /* Shown for a moment when Activity's link to a mod brings it into view. */
 .mod-row.revealed,
 .mod-card.revealed {

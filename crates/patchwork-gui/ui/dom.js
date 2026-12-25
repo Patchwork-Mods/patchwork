@@ -262,6 +262,10 @@ export const eyeOffIcon = () =>
     "M2 2l20 20",
   );
 
+/** An arrow down onto a tray, for downloading. */
+export const downloadIcon = () =>
+  strokeIcon("M12 3v12", "M7 10l5 5 5-5", "M5 21h14");
+
 /** A folder, for groups of mods. */
 export const folderIcon = () =>
   strokeIcon("M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z");
