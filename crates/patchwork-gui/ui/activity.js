@@ -571,11 +571,17 @@ function groups(list) {
   return [...byProfile].sort(([a], [b]) => compare(a, b));
 }
 
-/** One profile's problems, for every profile's, with Open to go to it. */
+/** One profile's problems, for every profile's, with Open to go to it: under
+ * its game's name when that game isn't open, else its own. */
 function groupRow([id, list]) {
   const profile = id && profileNamed(id);
   const game = profile && gameNamed(profile.game);
-  const name = !id ? t("activity-patchwork") : profile ? profile.name : t("activity-gone");
+  // Outside the profile's game, the game leads; its profile is said only
+  // if the game has others, since every game's first is just "Default".
+  const otherGame = game && state.game !== game.id;
+  const siblings = otherGame && state.overview.profiles.some((p) => p.game === game.id && p.id !== id);
+  const name = !id ? t("activity-patchwork") : profile ? (otherGame ? game.name : profile.name) : t("activity-gone");
+  const sub = otherGame && siblings ? t("activity-group-profile", { name: profile.name }) : null;
   const open =
     profile &&
     id !== state.profile?.id &&
@@ -596,7 +602,7 @@ function groupRow([id, list]) {
       "div",
       { class: "row activity-group-header" },
       h("h4", {}, name),
-      game && state.game !== game.id ? h("span", { class: "muted" }, game.name) : null,
+      sub ? h("span", { class: "muted" }, sub) : null,
       open,
     ),
     h("ul", { class: "activity-problems-list" }, ...list.map(problemRow)),

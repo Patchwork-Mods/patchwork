@@ -1742,6 +1742,8 @@ activity-dismiss = Dismiss
 # Problems that aren't any profile's.
 activity-patchwork = Patchwork
 activity-gone = A profile that's gone
+# Under a game's name in Needs you, when the game has more than one profile.
+activity-group-profile = { $name } profile
 
 ## Add a game
 
