@@ -13,6 +13,7 @@
   copyDesktopItems,
   makeDesktopItem,
   openssl,
+  aws-lc,
   webkitgtk_4_1,
   gtk3,
   libsoup_3,
@@ -102,8 +103,12 @@ rustPlatform.buildRustPackage {
   ++ lib.optionals stdenv.hostPlatform.isLinux [ wrapGAppsHook3 ]
   ++ lib.optionals stdenv.hostPlatform.isDarwin [ makeBinaryWrapper ];
 
+  # nixpkgs' cargo setup hook sets AWS_LC_SYS_USE_SYSTEM=1, so aws-lc-sys
+  # (rustls' crypto, for reqwest and iroh) links nixpkgs' aws-lc rather than
+  # building its bundled copy.
   buildInputs = [
     openssl
+    aws-lc
   ]
   ++ lib.optionals stdenv.hostPlatform.isLinux [
     webkitgtk_4_1
