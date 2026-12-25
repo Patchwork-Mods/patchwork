@@ -155,6 +155,11 @@ body:not([data-sidebar="collapsed"]) #game-banner {
   border-radius: 22px;
   box-shadow: var(--pw-shadow-md);
   transition: transform 0.2s ease, box-shadow 0.2s ease;
+  /* Each card its own layer from the start. Otherwise the first hover makes
+     one for the lifted card and, by overlap, for its neighbours, and WebKit
+     redraws those for a frame with their pictures missing, flashing the
+     accent behind them. */
+  will-change: transform;
 }
 
 .result:hover,
