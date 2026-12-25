@@ -230,12 +230,36 @@ $("#downloads-open-all").addEventListener("click", () => {
   for (const item of toOpen()) openDownloadPage(item);
 });
 
+// Each is a row like Needs you's problems (an li.activity-problem with a
+// mark and data-severity), so it's seen as something to do rather than
+// read past: a warning until it's downloading, then a notice with its bar,
+// and done or failed after.
 function waitingRow(item) {
-  const buttons = [
+  const name = h("span", { class: "activity-message name" }, item.pending.name, whose(item));
+  const row = (severity, sign, detail, buttons = []) =>
+    h(
+      "li",
+      {
+        class: "activity-problem download-waiting",
+        "data-severity": severity,
+        "data-kind": "download",
+        "data-profile": item.profile,
+      },
+      h("span", { class: `activity-mark ${severity}`, "aria-hidden": "true" }, sign),
+      h(
+        "div",
+        { class: "activity-body" },
+        h("div", { class: "activity-line" }, name),
+        detail,
+        buttons.length ? h("div", { class: "row activity-actions" }, ...buttons) : null,
+      ),
+    );
+  const buttons = () => [
     h(
       "button",
       {
         type: "button",
+        class: "primary",
         title: t("downloads-open-page-title"),
         onclick: () => openDownloadPage(item),
       },
@@ -248,37 +272,50 @@ function waitingRow(item) {
     ),
   ];
   if (item.done) {
-    return h(
-      "li",
-      { class: "row done" },
-      h("span", { class: "name" }, item.pending.name),
-      h("span", { class: "muted" }, t("downloads-done")),
-    );
+    const li = row("done", "✓", h("span", { class: "activity-mods" }, t("downloads-done")));
+    li.classList.add("done");
+    return li;
   }
   if (item.progress) {
-    const li = h(
-      "li",
-      { class: "row", role: "progressbar", "aria-label": item.pending.name },
-      h("span", { class: "name" }, item.pending.name),
-      h("span", { class: "muted progress-text" }),
-    );
+    const li = row("notice", "↓", h("span", { class: "activity-mods progress-text" }));
+    li.setAttribute("role", "progressbar");
+    li.setAttribute("aria-label", item.pending.name);
     showProgress(li, item.progress);
     return li;
   }
   if (item.failed) {
-    return h(
-      "li",
-      { class: "row failed" },
-      h(
-        "span",
-        { class: "name" },
-        item.pending.name,
-        h("span", { class: "error", title: item.failed }, t("downloads-row-failed", { error: item.failed })),
-      ),
-      ...buttons,
+    const li = row(
+      "error",
+      "✕",
+      h("span", { class: "error", title: item.failed }, t("downloads-row-failed", { error: item.failed })),
+      buttons(),
     );
+    li.classList.add("failed");
+    return li;
   }
-  return h("li", { class: "row" }, h("span", { class: "name" }, item.pending.name, whose(item)), ...buttons);
+  return row("warning", "↓", h("span", { class: "activity-mods" }, t("downloads-row-hint")), buttons());
+}
+
+/**
+ * Brings profile `id`'s downloads from the browser into view and flashes
+ * them, for when something the user did (Deploy, say) is waiting on them:
+ * Activity's opened for them if it isn't open already.
+ */
+export function revealWaiting(id) {
+  if (!$("#activity-dialog").open) {
+    activity.open();
+    openedForThem = true;
+  }
+  const rows = [...$("#downloads-list").children].filter(
+    (li, i) => waiting[i]?.profile === id && !waiting[i].done,
+  );
+  rows[0]?.scrollIntoView({ block: "center", behavior: "smooth" });
+  for (const li of rows) {
+    li.classList.remove("revealed");
+    // read, so taking the class off and on again starts it over
+    void li.offsetWidth;
+    li.classList.add("revealed");
+  }
 }
 
 /** The name of the profile waiting on `item`, when more than one is waiting. */

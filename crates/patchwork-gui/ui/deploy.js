@@ -14,7 +14,7 @@ import {
   WaitingForDownloads,
   windowFixes,
 } from "./state.js";
-import { afterDownloads } from "./downloads.js";
+import { afterDownloads, revealWaiting } from "./downloads.js";
 import { $, h, link } from "./dom.js";
 import { openProfile, renderDeploy, showProfile } from "./profile.js";
 import { renderEntries } from "./changelog.js";
@@ -44,8 +44,10 @@ export async function deployProfile(id, { verify = false, button = "#deploy", me
     outcome = await job(button, () => run("deploy", { id, verify }), id);
   } catch (e) {
     if (!(e instanceof WaitingForDownloads)) throw e;
-    // Activity's open for them, and it carries on once they're here
+    // Activity's open for them, and it carries on once they're here; they
+    // flash, so it's clear what Deploy is waiting on
     afterDownloads(id, () => deployProfile(id, { verify }));
+    revealWaiting(id);
     return false;
   }
   if (outcome.outcome === "cancelled") {

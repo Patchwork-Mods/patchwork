@@ -1647,9 +1647,6 @@ activity-needs-count-title =
        *[other] { $count } problems
     }
 activity-browser-downloads = Download from the browser
-activity-browser-downloads-hint = Their site only lets you start these downloads yourself.
-activity-browser-step-open = <b>Open page</b> → click <b>Mod Manager Download</b>
-activity-browser-step-choose = or <b>Choose file…</b> you downloaded
 activity-downloading = Downloading
 activity-recent = Recent
 # Downloads (downloads.js): the ones Nexus Mods makes you start from the
@@ -1668,6 +1665,8 @@ downloads-open-page-title = Open its page, then click Mod Manager Download there
 downloads-choose-file = Choose file…
 downloads-choose-file-title = Or download it however you like and choose the file
 downloads-done = Downloaded
+# Under each mod in Download from the browser.
+downloads-row-hint = Its site only lets you start this download: open its page and click Mod Manager Download, or choose the file if you already have it
 downloads-row-failed = Couldn't download: { $error }
 downloads-downloaded = Downloaded { $mod }
 downloads-locking = Locking…
@@ -3114,8 +3113,8 @@ vanilla-instance = { $profile } has its own instance, so there's nothing to unde
 vanilla-deployed = mods are still deployed to the game; undeploy them first to start it without mods
 link-unknown = patchwork doesn't know what { $link } is for
 needs-download = { $count ->
-    [one] 1 mod has to be downloaded from its page first; patchwork carries on once it's here
-   *[other] { $count } mods have to be downloaded from their pages first; patchwork carries on once they're here
+    [one] 1 mod has to be downloaded from the browser first (see Activity); patchwork carries on once it's here
+   *[other] { $count } mods have to be downloaded from the browser first (see Activity); patchwork carries on once they're here
 }
 # $name is the mod a fix added; $error why it couldn't be downloaded
 add-needed-not-locked = Added { $name }, but it couldn't be downloaded: { $error }

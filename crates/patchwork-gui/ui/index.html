@@ -576,8 +576,10 @@
 		     would colour) and its kind as data-kind; for every
 		     profile's, from the game list or with #activity-all-profiles,
 		     grouped in an li.activity-group per profile) and what they have
-		     to download from the browser (#downloads-waiting,
-		     #downloads-list); what's downloading now (#downloads-active), both
+		     to download from the browser (#downloads-waiting, above
+		     them, with #downloads-list's rows as li.activity-problem with
+		     data-kind "download", flashed by .revealed when Deploy waits on
+		     them); what's downloading now (#downloads-active), both
 		     from downloads.js; and what's happened lately, newest first
 		     (#activity-recent), by day (an li.activity-day each). Each event in
 		     Recent is an li.activity-event with its kind as data-kind
@@ -599,19 +601,14 @@
 						<h3 data-l10n-id="activity-needs">Needs you</h3>
 						<span id="activity-needs-count" class="activity-section-count" hidden></span>
 					</div>
-					<ul id="activity-problems" class="activity-problems-list"></ul>
 					<div id="downloads-waiting" class="stack" hidden>
 						<div class="row downloads-waiting-header">
 							<h4 data-l10n-id="activity-browser-downloads">Download from the browser</h4>
 							<button type="button" id="downloads-open-all" hidden data-l10n-id="downloads-open-all" title="Open each one's page in the browser, then click Mod Manager Download on each">Open all pages</button>
 						</div>
-						<p class="hint" data-l10n-id="activity-browser-downloads-hint">Their site only lets you start these downloads yourself.</p>
-						<ol class="downloads-steps muted">
-							<li data-l10n-id="activity-browser-step-open"><b>Open page</b> → click <b>Mod Manager Download</b></li>
-							<li data-l10n-id="activity-browser-step-choose">or <b>Choose file…</b> you downloaded</li>
-						</ol>
-						<ul id="downloads-list" class="downloads"></ul>
+						<ul id="downloads-list" class="downloads activity-problems-list"></ul>
 					</div>
+					<ul id="activity-problems" class="activity-problems-list"></ul>
 				</section>
 				<section id="downloads-active" class="stack activity-section" hidden>
 					<div class="row activity-section-header">

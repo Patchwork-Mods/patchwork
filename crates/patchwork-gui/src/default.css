@@ -5307,6 +5307,30 @@ details.options-group > summary > .options-more {
 
 /* Lists of downloads (.downloads), on the Activity page. */
 
+/* Download from the browser's rows are Needs you's (see waitingRow in
+   downloads.js): they keep its room, not .downloads li's. */
+#downloads-list > .activity-problem {
+  padding: 12px 14px;
+}
+
+/* Flashed when Deploy finds it waiting on them (see revealWaiting), more
+   than a link's .revealed, since nothing else on the page moved. */
+#downloads-list > .activity-problem.revealed {
+  animation: pw-attention 0.7s ease-in-out 3;
+}
+
+@keyframes pw-attention {
+  50% {
+    box-shadow: inset 0 0 0 2px var(--pw-warning);
+    background: color-mix(in srgb, var(--pw-warning) 16%, transparent);
+  }
+}
+
+:root[data-motion="reduced"] #downloads-list > .activity-problem.revealed {
+  animation: none;
+  box-shadow: inset 0 0 0 2px var(--pw-warning);
+}
+
 .downloads {
   list-style: none;
   padding: 0;
@@ -6952,13 +6976,6 @@ dialog.settings.page .settings-saved {
 .option-card:has(input:disabled) {
   opacity: 0.5;
   cursor: default;
-}
-
-/* "Download from the browser": the two ways to get each file. */
-.downloads-steps {
-  margin: 0;
-  padding-left: 20px;
-  font-size: 13px;
 }
 
 /* Picking which version of a pack to import; see packpick.js. Filters
