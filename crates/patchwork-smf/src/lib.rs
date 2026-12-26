@@ -63,6 +63,7 @@ mod material;
 mod meta;
 mod options;
 mod ores;
+mod parallel;
 mod peacock;
 mod resource;
 mod reuse;
@@ -71,8 +72,9 @@ mod texture;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::UNIX_EPOCH;
 
 use patchwork_core::deploy::{
@@ -221,6 +223,9 @@ struct Build<'a> {
     checks: Vec<(String, Vec<String>, Vec<String>)>,
     /// The current mod's entity patches, applied once its content's staged.
     entity_patches: Vec<EntityPatch>,
+    /// What the current mod's whole entities and textures made, by file,
+    /// converted ahead of staging them (see [`Build::convert_ahead`]).
+    converted: HashMap<PathBuf, Result<cache::Kept, String>>,
     /// Every mod's changes to localised strings, applied once all mods are
     /// staged: `localisation` first, then `localisationOverrides`, like SMF.
     string_overrides: Vec<StringOverride>,
@@ -301,6 +306,26 @@ struct StringOverride {
     text: String,
 }
 
+/// A group of entity patches whose result isn't in the cache, with what
+/// they're applied to.
+struct PendingEntity {
+    partition: String,
+    factory: u64,
+    blueprint: u64,
+    key: cache::Key,
+    group: Vec<EntityPatch>,
+    /// Where the current TEMP and TBLU are.
+    inputs: (Input, Input),
+    /// About how large they are together.
+    size: u64,
+}
+
+/// Where the current version of a resource is.
+enum Input {
+    Staged(Resource),
+    Game(RuntimeResourceID),
+}
+
 struct EntityPatch {
     partition: String,
     factory: u64,
@@ -327,6 +352,7 @@ impl<'a> Build<'a> {
             load_order: HashSet::new(),
             checks: Vec::new(),
             entity_patches: Vec::new(),
+            converted: HashMap::new(),
             string_overrides: Vec::new(),
             server_side: peacock::ServerSide::default(),
             plugin_placements: Vec::new(),
@@ -467,6 +493,7 @@ impl<'a> Build<'a> {
         for warning in option_warnings {
             self.warnings.push(format!("{label}: {warning}"));
         }
+        self.convert_ahead(&files, &active);
         let mut requirements = Vec::new();
         let mut incompatibilities = Vec::new();
         for data in &active {
@@ -502,6 +529,7 @@ impl<'a> Build<'a> {
             incompatibilities.extend(data.incompatibilities.iter().map(|r| r.id().to_owned()));
         }
         self.apply_entity_patches(&label)?;
+        self.converted.clear();
         self.ids.insert(manifest.id.clone());
         self.checks.push((label, requirements, incompatibilities));
         Ok(())
@@ -845,15 +873,99 @@ impl<'a> Build<'a> {
     }
 
     fn stage_entity(&mut self, label: &str, file: &ModFile, partition: &str) -> Result<(), String> {
-        let data = fs::read(&file.src).map_err(|e| e.to_string())?;
-        let mut key = cache::Key::new("entity");
-        key.field(&data);
-        let built = self.cached(&key, &format!("entity {}", file.rel), || {
-            let entity = entity::parse_entity(&data)?;
-            Ok(entity::generate(&entity)?.into_built())
-        })?;
+        let built = match self.converted.remove(&file.src) {
+            Some(built) => built?,
+            None => {
+                let conversion = Conversion::entity(&file.src)?;
+                self.cached(&conversion.key(), &conversion.step(file), || {
+                    conversion.make()
+                })?
+            }
+        };
         self.stage_all_built(label, &file.rel, partition, built);
         Ok(())
+    }
+
+    /// Converts the whole entities and textures in a mod's active content
+    /// side by side, ahead of staging it. They're made from the mod's own
+    /// files alone, so it doesn't matter what's staged before them; staging
+    /// takes them from [`Build::converted`] in the usual order.
+    fn convert_ahead(&mut self, files: &ModFiles<'_>, active: &[&manifest::ModData]) {
+        let mut jobs: Vec<(&ModFile, Ahead)> = Vec::new();
+        let mut seen = HashSet::new();
+        for data in active {
+            for folder in &data.content_folders {
+                for (rest, file) in files.under(folder) {
+                    if rest.split('/').count() < 2 {
+                        continue;
+                    }
+                    let lower = file.rel.file_name().to_ascii_lowercase();
+                    let ahead = match lower.split_once('.') {
+                        Some((_, "entity.json")) => Ahead::Entity,
+                        Some((stem, "texture.tga")) => {
+                            let Some((text, texd)) = texture::parse_name(stem) else {
+                                continue;
+                            };
+                            let rel = format!("{}/{rest}", folder.trim_matches('/'));
+                            let Some(meta) = files.get(&format!("{rel}.meta")) else {
+                                continue;
+                            };
+                            Ahead::Texture {
+                                meta: meta.src.clone(),
+                                text,
+                                texd,
+                            }
+                        }
+                        _ => continue,
+                    };
+                    if seen.insert(&file.src) {
+                        jobs.push((file, ahead));
+                    }
+                }
+            }
+        }
+        if jobs.is_empty() {
+            return;
+        }
+        let (cache_dir, reporter) = (self.ctx.cache, self.ctx.reporter);
+        let made = parallel::run_bounded(
+            jobs,
+            |(file, ahead)| {
+                let size = |path: &Path| fs::metadata(path).map_or(0, |m| m.len());
+                let size = size(&file.src)
+                    + match ahead {
+                        Ahead::Texture { meta, .. } => size(meta),
+                        Ahead::Entity => 0,
+                    };
+                match ahead {
+                    Ahead::Entity => entity_weight(size),
+                    Ahead::Texture { .. } => texture_weight(size),
+                }
+            },
+            conversion_memory(),
+            |(file, ahead)| {
+                // A file that can't be read is left to staging to report.
+                let conversion = match ahead {
+                    Ahead::Entity => Conversion::entity(&file.src).ok(),
+                    Ahead::Texture { meta, text, texd } => {
+                        Conversion::texture(&file.src, &meta, text, texd).ok()
+                    }
+                }?;
+                let key = conversion.key();
+                if let Some(kept) = cache::get(cache_dir, &key) {
+                    return Some((file.src.clone(), Ok(kept)));
+                }
+                reporter.report(Event::Building {
+                    step: conversion.step(file),
+                });
+                let kept = conversion.make().and_then(cache::Built::pack);
+                if let Ok(kept) = &kept {
+                    cache::put(cache_dir, &key, kept);
+                }
+                Some((file.src.clone(), kept))
+            },
+        );
+        self.converted.extend(made.into_iter().flatten());
     }
 
     /// Stages what a conversion made, warning about any enum names in it
@@ -915,9 +1027,9 @@ impl<'a> Build<'a> {
 
     /// Applies the current mod's entity patches, in order, to the current
     /// version of each entity. Converting an entity is slow, so each is
-    /// converted once for all its patches. Entities are done one at a time:
-    /// a level's can take gigabytes of memory to convert, and QuickEntity
-    /// already uses every core for each.
+    /// converted once for all its patches, and the entities that aren't in
+    /// the cache are converted side by side, as many at once as memory
+    /// allows (see [`conversion_memory`]).
     fn apply_entity_patches(&mut self, label: &str) -> Result<(), String> {
         let mut groups: Vec<Vec<EntityPatch>> = Vec::new();
         for patch in std::mem::take(&mut self.entity_patches) {
@@ -932,10 +1044,22 @@ impl<'a> Build<'a> {
             }
         }
         let total = groups.len();
-        for (i, group) in groups.into_iter().enumerate() {
+        let done = AtomicUsize::new(0);
+        let mut pending: Vec<PendingEntity> = Vec::new();
+        for group in groups {
             let first = &group[0];
             let (partition, factory_hash, blueprint_hash) =
                 (first.partition.clone(), first.factory, first.blueprint);
+            // Unlikely, but if an entity shares a resource with one still to
+            // be converted, that one goes first, as it would one at a time.
+            if pending.iter().any(|p| {
+                p.partition == partition
+                    && [p.factory, p.blueprint]
+                        .iter()
+                        .any(|h| [factory_hash, blueprint_hash].contains(h))
+            }) {
+                self.convert_entities(label, std::mem::take(&mut pending), &done, total);
+            }
             // The key's worked out first, without reading the game's TEMP
             // and TBLU if they're as they were: loading and hashing them
             // took most of a build whose conversions were all cached.
@@ -956,24 +1080,106 @@ impl<'a> Build<'a> {
             for patch in &group {
                 key.field(&patch.source);
             }
-            let step = format!("entity {factory_hash:016X} ({}/{total})", i + 1);
             let first_file = group[0].file.clone();
-            let built = match cache::get(self.ctx.cache, &key) {
-                Some(kept) => Ok(kept),
-                None => {
-                    let factory = self.current_game(&partition, factory_hash)?;
-                    let blueprint = self.current_game(&partition, blueprint_hash)?;
-                    self.cached(&key, &step, || {
-                        patch_entity(group, &factory, &blueprint).map(entity::Resources::into_built)
-                    })
-                }
-            };
+            if let Some(kept) = cache::get(self.ctx.cache, &key) {
+                done.fetch_add(1, Ordering::Relaxed);
+                self.stage_all_built(label, &first_file, &partition, kept);
+                continue;
+            }
+            let (factory, factory_size) = self.input(&partition, factory_hash)?;
+            let (blueprint, blueprint_size) = self.input(&partition, blueprint_hash)?;
+            pending.push(PendingEntity {
+                partition,
+                factory: factory_hash,
+                blueprint: blueprint_hash,
+                key,
+                group,
+                inputs: (factory, blueprint),
+                size: factory_size + blueprint_size,
+            });
+        }
+        self.convert_entities(label, pending, &done, total);
+        Ok(())
+    }
+
+    /// Where the current version of a resource the game is sure to have is,
+    /// to load it later with [`Build::convert_entities`], and about how
+    /// large it is.
+    fn input(&mut self, partition: &str, hash: u64) -> Result<(Input, u64), String> {
+        if let Some(resource) = self.staged.get(partition).and_then(|s| s.get(&hash)) {
+            let resource = resource.clone();
+            self.archives.open_one(&resource)?;
+            let size = resource.raw_size();
+            return Ok((Input::Staged(resource), size));
+        }
+        let rrid = RuntimeResourceID::from(hash);
+        let (_, info) = self
+            .game()?
+            .latest(rrid)
+            .ok_or_else(|| format!("the game has no {hash:016X}"))?;
+        Ok((Input::Game(rrid), u64::from(info.size())))
+    }
+
+    /// Converts patched entities that weren't in the cache, side by side,
+    /// and stages them in order.
+    ///
+    /// What comes out isn't the same byte for byte from one run to the
+    /// next, though it means the same: glacier-bin1 numbers pointers by
+    /// their heap addresses, so the layout depends on what else has been
+    /// allocated. One at a time it only looked like it was.
+    fn convert_entities(
+        &mut self,
+        label: &str,
+        pending: Vec<PendingEntity>,
+        done: &AtomicUsize,
+        total: usize,
+    ) {
+        let (cache_dir, reporter) = (self.ctx.cache, self.ctx.reporter);
+        let (archives, game) = (&self.archives, self.game.as_ref());
+        let load = |input: &Input| match input {
+            Input::Staged(resource) => archives.load_open(resource),
+            Input::Game(rrid) => {
+                let (archive, info) = game
+                    .and_then(|game| game.latest(*rrid))
+                    .ok_or_else(|| format!("the game has no {:016X}", u64::from(*rrid)))?;
+                resource::load_packaged(&archive.package, info)
+                    .map_err(|e| format!("{}: {e}", archive.path.display()))
+            }
+        };
+        let staging: Vec<_> = pending
+            .iter()
+            .map(|p| (p.partition.clone(), p.group[0].file.clone()))
+            .collect();
+        let built = parallel::run_bounded(
+            pending,
+            |p| entity_weight(p.size),
+            conversion_memory(),
+            |p| {
+                let PendingEntity {
+                    factory,
+                    key,
+                    group,
+                    inputs,
+                    ..
+                } = p;
+                let i = done.fetch_add(1, Ordering::Relaxed) + 1;
+                reporter.report(Event::Building {
+                    step: format!("entity {factory:016X} ({i}/{total})"),
+                });
+                let (factory_data, blueprint_data) = (load(&inputs.0)?, load(&inputs.1)?);
+                let kept = patch_entity(group, &factory_data, &blueprint_data)
+                    .map(entity::Resources::into_built)
+                    .and_then(cache::Built::pack)?;
+                cache::put(cache_dir, &key, &kept);
+                Ok::<_, String>(kept)
+            },
+        );
+        for ((partition, first_file), built) in staging.into_iter().zip(built) {
             match built {
                 Ok(built) => self.stage_all_built(label, &first_file, &partition, built),
                 Err(e) => self.errors.push(format!("{label}: {e}")),
             }
         }
-        Ok(())
     }
 
     fn queue_localisation(&mut self, label: &str, data: &manifest::ModData) {
@@ -1238,20 +1444,19 @@ impl<'a> Build<'a> {
         let meta = files
             .get(&format!("{rel}.meta"))
             .ok_or("the texture has no .meta from HMTextureTools next to it")?;
-        let meta = fs::read(&meta.src).map_err(|e| format!("{}: {e}", meta.rel))?;
-        let tga = fs::read(&file.src).map_err(|e| e.to_string())?;
-        let mut key = cache::Key::new("texture");
-        key.hash(text)
-            .hash(texd.unwrap_or_default())
-            .field(&meta)
-            .field(&tga);
-        let built = self.cached(&key, &format!("texture {text:016X}"), || {
-            let texture::Resources { text, texd } = texture::build(&tga, &meta, text, texd)?;
-            Ok(cache::Built {
-                resources: [Some(text), texd].into_iter().flatten().collect(),
-                ..Default::default()
-            })
-        })?;
+        let built = match self.converted.remove(&file.src) {
+            Some(built) => built?,
+            None => {
+                let conversion =
+                    Conversion::texture(&file.src, &meta.src, text, texd).map_err(|e| match e {
+                        ReadError::Main(e) => e,
+                        ReadError::Meta(e) => format!("{}: {e}", meta.rel),
+                    })?;
+                self.cached(&conversion.key(), &conversion.step(file), || {
+                    conversion.make()
+                })?
+            }
+        };
         for (hash, packed) in built.resources {
             self.stage(partition, hash, Resource::Packed(packed));
         }
@@ -1499,6 +1704,129 @@ fn archive_partition(rel: &RelPath) -> String {
                 .map(|n| n.partition.to_string())
         })
         .unwrap_or_else(|| "chunk0".to_owned())
+}
+
+/// A whole entity or a texture to convert, as found in a mod's content.
+enum Ahead {
+    Entity,
+    Texture {
+        meta: PathBuf,
+        text: u64,
+        texd: Option<u64>,
+    },
+}
+
+/// A conversion made from a mod's own files alone, read in.
+enum Conversion {
+    Entity(Vec<u8>),
+    Texture {
+        tga: Vec<u8>,
+        meta: Vec<u8>,
+        text: u64,
+        texd: Option<u64>,
+    },
+}
+
+/// Which of a texture's files couldn't be read.
+enum ReadError {
+    Main(String),
+    Meta(String),
+}
+
+impl Conversion {
+    fn entity(path: &Path) -> Result<Self, String> {
+        fs::read(path).map(Self::Entity).map_err(|e| e.to_string())
+    }
+
+    fn texture(tga: &Path, meta: &Path, text: u64, texd: Option<u64>) -> Result<Self, ReadError> {
+        let meta = fs::read(meta).map_err(|e| ReadError::Meta(e.to_string()))?;
+        let tga = fs::read(tga).map_err(|e| ReadError::Main(e.to_string()))?;
+        Ok(Self::Texture {
+            tga,
+            meta,
+            text,
+            texd,
+        })
+    }
+
+    fn key(&self) -> cache::Key {
+        match self {
+            Self::Entity(data) => {
+                let mut key = cache::Key::new("entity");
+                key.field(data);
+                key
+            }
+            Self::Texture {
+                tga,
+                meta,
+                text,
+                texd,
+            } => {
+                let mut key = cache::Key::new("texture");
+                key.hash(*text)
+                    .hash(texd.unwrap_or_default())
+                    .field(meta)
+                    .field(tga);
+                key
+            }
+        }
+    }
+
+    /// The progress shown while it's made.
+    fn step(&self, file: &ModFile) -> String {
+        match self {
+            Self::Entity(_) => format!("entity {}", file.rel),
+            Self::Texture { text, .. } => format!("texture {text:016X}"),
+        }
+    }
+
+    fn make(&self) -> Result<cache::Built, String> {
+        match self {
+            Self::Entity(data) => {
+                let entity = entity::parse_entity(data)?;
+                Ok(entity::generate(&entity)?.into_built())
+            }
+            Self::Texture {
+                tga,
+                meta,
+                text,
+                texd,
+            } => {
+                let texture::Resources { text, texd } = texture::build(tga, meta, *text, *texd)?;
+                Ok(cache::Built {
+                    resources: [Some(text), texd].into_iter().flatten().collect(),
+                    ..Default::default()
+                })
+            }
+        }
+    }
+}
+
+/// About how much memory converting an entity takes, going by the size of
+/// what it's made from (its TEMP and TBLU, or its QuickEntity JSON):
+/// patching an 83 MB TEMP and TBLU peaked at about 1.1 GB more.
+fn entity_weight(size: u64) -> u64 {
+    size.saturating_mul(25)
+}
+
+/// Likewise for a texture, by the size of its TGA and `.meta`. They're
+/// small, so this hardly matters.
+fn texture_weight(size: u64) -> u64 {
+    size.saturating_mul(16)
+}
+
+/// How much memory conversions run side by side may take between them:
+/// half of what's available when they start, and at least 1 GiB. Memory
+/// the process holds on to after earlier conversions isn't counted as
+/// available, so after a heavy mod this tends to the minimum.
+fn conversion_memory() -> u64 {
+    let available = fs::read_to_string("/proc/meminfo").ok().and_then(|info| {
+        info.lines()
+            .find_map(|line| line.strip_prefix("MemAvailable:"))
+            .and_then(|kib| kib.trim().trim_end_matches("kB").trim().parse::<u64>().ok())
+            .map(|kib| kib << 10)
+    });
+    (available.unwrap_or(4 << 30) / 2).max(1 << 30)
 }
 
 /// Applies a group of patches to the same entity, given its resources.

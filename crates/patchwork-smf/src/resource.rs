@@ -49,6 +49,15 @@ pub enum Resource {
 }
 
 impl Resource {
+    /// About how large it is unpacked.
+    pub fn raw_size(&self) -> u64 {
+        match self {
+            Resource::Packaged { info, .. } => u64::from(info.size()),
+            Resource::Packed(packed) => u64::from(packed.size),
+            _ => self.size_hint(),
+        }
+    }
+
     /// About how many bytes it takes up while its archive's being written:
     /// its size as stored, or before it's compressed if it's compressed
     /// then.
