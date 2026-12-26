@@ -11,6 +11,11 @@
 //! Each DLGE references a DITL, which maps soundtags to the resources that
 //! play them, and a CLNG, which says which languages have their own voice
 //! lines. Mods can give those as `.ditl.json` and `.clng.json`.
+//!
+//! SMF 3 mods use HMLanguageTools' newer ("sweet") form, which names things
+//! differently (`id`, `root`, a line's `name`, a switch's `key`, and `anim`
+//! and `subtitles` per language); [`from_sweet`] renames it to the older
+//! one.
 
 use rpkg_rs::encryption::xtea::Xtea;
 use rpkg_rs::resource::runtime_resource_id::RuntimeResourceID;
@@ -93,7 +98,8 @@ pub struct Built {
 }
 
 pub fn build(text: &str) -> Result<Built, String> {
-    let json: Json = parse(text)?;
+    let json: Value = parse(text)?;
+    let json: Json = serde_json::from_value(from_sweet(json)).map_err(|e| e.to_string())?;
     let languages: Vec<String> = match &json.langmap {
         Some(map) => map.split(',').map(str::to_owned).collect(),
         None => LANGUAGES.iter().map(|&l| l.to_owned()).collect(),
@@ -118,11 +124,52 @@ pub fn build(text: &str) -> Result<Built, String> {
     Ok(writer.finish(&json.hash))
 }
 
+/// Renames a sweet `.dlge.json` (one with a `root`) to the older form,
+/// leaving an older one as it is.
+fn from_sweet(mut json: Value) -> Value {
+    fn rename(o: &mut Map<String, Value>, from: &str, to: &str) {
+        if let Some(v) = o.remove(from) {
+            o.insert(to.to_owned(), v);
+        }
+    }
+    fn container(c: &mut Value) {
+        let Some(o) = c.as_object_mut() else { return };
+        rename(o, "name", "wavName");
+        rename(o, "key", "switchKey");
+        if let Some(Value::Object(languages)) = o.get_mut("languages") {
+            for language in languages.values_mut() {
+                if let Some(l) = language.as_object_mut() {
+                    rename(l, "anim", "ffx");
+                    rename(l, "subtitles", "subtitle");
+                }
+            }
+        }
+        if let Some(Value::Array(children)) = o.get_mut("containers") {
+            children.iter_mut().for_each(container);
+        }
+    }
+    let Some(o) = json.as_object_mut() else {
+        return json;
+    };
+    if !o.contains_key("root") {
+        return json;
+    }
+    rename(o, "id", "hash");
+    rename(o, "ditl", "DITL");
+    rename(o, "clng", "CLNG");
+    rename(o, "root", "rootContainer");
+    if let Some(root) = o.get_mut("rootContainer") {
+        container(root);
+    }
+    json
+}
+
 /// Rebuilds a DITL: each soundtag's hash, with a reference to what it
 /// plays.
 pub fn build_ditl(text: &str) -> Result<Built, String> {
     #[derive(Deserialize)]
     struct Ditl {
+        #[serde(alias = "id")]
         hash: String,
         soundtags: Map<String, Value>,
     }
@@ -144,6 +191,7 @@ pub fn build_ditl(text: &str) -> Result<Built, String> {
 pub fn build_clng(text: &str) -> Result<Built, String> {
     #[derive(Deserialize)]
     struct Clng {
+        #[serde(alias = "id")]
         hash: String,
         languages: Map<String, Value>,
     }

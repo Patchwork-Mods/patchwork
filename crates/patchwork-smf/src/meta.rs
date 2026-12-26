@@ -14,14 +14,24 @@ pub struct Meta {
     pub scrambled: bool,
     /// Referenced resources and their flags, in order.
     pub references: Vec<(RuntimeResourceID, u8)>,
-    size_final: u32,
-    size_in_memory: u32,
+    /// The memory the original needed and its size, to scale for the
+    /// resource; without them, it needs as much as its size.
+    memory: Option<(u32, u32)>,
     pub size_in_video_memory: u32,
 }
 
 const HEADER_LEN: usize = 44;
 const SCRAMBLED: u32 = 0x8000_0000;
 const COMPRESSED_SIZE: u32 = 0x3FFF_FFFF;
+
+/// Reference flags: no particular language, not acquired at runtime, and
+/// the type in the top two bits.
+const INSTALL: u8 = 0x1F;
+const NORMAL: u8 = 0x5F;
+const WEAK: u8 = 0x9F;
+/// The low five bits of a reference's flags: its language, all set for
+/// none in particular.
+const NO_LANGUAGE: u8 = 0x1F;
 
 impl Meta {
     pub fn from_binary(bytes: &[u8]) -> Result<Self, String> {
@@ -55,8 +65,7 @@ impl Meta {
             compressed: size & COMPRESSED_SIZE != 0,
             scrambled: size & SCRAMBLED != 0,
             references,
-            size_final: u32_at(32)?,
-            size_in_memory: u32_at(36)?,
+            memory: Some((u32_at(36)?, u32_at(32)?)),
             size_in_video_memory: u32_at(40)?,
         })
     }
@@ -93,16 +102,96 @@ impl Meta {
             compressed: json.hash_size & COMPRESSED_SIZE != 0,
             scrambled: json.hash_size & SCRAMBLED != 0,
             references,
-            size_final: json.hash_size_final,
-            size_in_memory: json.hash_size_in_memory,
+            memory: Some((json.hash_size_in_memory, json.hash_size_final)),
             size_in_video_memory: json.hash_size_in_video_memory,
         })
+    }
+
+    /// SMF 3's `.metadata.json`, which gives a raw resource's runtime ID
+    /// (which its file needn't be named after), type and references, and
+    /// whether it's compressed. It says nothing else of how the resource's
+    /// stored, so it's stored as RPKG Tool stores a raw resource without a
+    /// meta file.
+    ///
+    /// A reference written as just its ID is an install dependency, as
+    /// the game's own references from a PRIM to its BORG are; one written
+    /// as `{ id, type }` is of the type given, and for the `language`
+    /// given, if any (as a DLGE's voice lines are).
+    pub fn from_metadata(text: &str) -> Result<(RuntimeResourceID, Self), String> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Json {
+            id: String,
+            #[serde(rename = "type")]
+            resource_type: String,
+            #[serde(default)]
+            references: Vec<Reference>,
+            compressed: Option<bool>,
+        }
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Reference {
+            Id(String),
+            Typed(Typed),
+        }
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Typed {
+            id: String,
+            #[serde(rename = "type")]
+            kind: Kind,
+            language: Option<String>,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "lowercase")]
+        enum Kind {
+            Install,
+            Normal,
+            Weak,
+        }
+
+        let json: Json = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| {
+            format!("{e} (a reference is an ID, or {{ id, type, language }} with type install, normal or weak)")
+        })?;
+        let references = json
+            .references
+            .into_iter()
+            .map(|r| match r {
+                Reference::Id(id) => Ok((parse_hash(&id), INSTALL)),
+                Reference::Typed(Typed { id, kind, language }) => {
+                    let kind = match kind {
+                        Kind::Install => INSTALL,
+                        Kind::Normal => NORMAL,
+                        Kind::Weak => WEAK,
+                    };
+                    let language = match language {
+                        Some(l) => super::locr::language(&l)
+                            .ok_or_else(|| format!("`{l}` isn't one of the game's languages"))?
+                            as u8,
+                        None => NO_LANGUAGE,
+                    };
+                    Ok((parse_hash(&id), kind & !NO_LANGUAGE | language))
+                }
+            })
+            .collect::<Result<_, String>>()?;
+        let meta = Self {
+            resource_type: json.resource_type.to_ascii_uppercase(),
+            compressed: json.compressed.unwrap_or(true),
+            scrambled: true,
+            references,
+            memory: None,
+            size_in_video_memory: u32::MAX,
+        };
+        Ok((parse_hash(&json.id), meta))
     }
 
     /// The memory a resource of `size` bytes needs, scaled from what the
     /// meta says the original needed.
     pub fn system_memory(&self, size: u32) -> u32 {
-        super::resource::scale_memory(self.size_in_memory, self.size_final, size)
+        match self.memory {
+            Some((memory, original)) => super::resource::scale_memory(memory, original, size),
+            None => size,
+        }
     }
 
     /// The archive entry header for the resource, with `size` bytes of data.

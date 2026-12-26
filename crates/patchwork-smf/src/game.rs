@@ -1,5 +1,5 @@
 //! The game's own archives, for finding resources that mods' `dependencies`
-//! ask to have copied.
+//! ask to have copied, and where resources are for laying out SMF 3 mods.
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -75,6 +75,8 @@ pub struct GameIndex {
     archives: Vec<Archive>,
     /// For each resource, the archives that have it, most preferred first.
     by_resource: HashMap<RuntimeResourceID, Vec<usize>>,
+    /// For each resource a patch deleted, the patches that did.
+    deleted: HashMap<RuntimeResourceID, Vec<usize>>,
 }
 
 impl GameIndex {
@@ -112,10 +114,60 @@ impl GameIndex {
                 by_resource.entry(*rrid).or_default().push(i);
             }
         }
+        let mut deleted: HashMap<_, Vec<usize>> = HashMap::new();
+        for (i, archive) in archives.iter().enumerate() {
+            for rrid in archive.package.unneeded_resource_ids() {
+                deleted.entry(*rrid).or_default().push(i);
+            }
+        }
         Ok(Self {
             archives,
             by_resource,
+            deleted,
         })
+    }
+
+    /// Whether the `holder`th archive's version of a resource is the one its
+    /// partition has: the partition's newest, and not deleted by a later
+    /// patch.
+    fn is_live(&self, rrid: RuntimeResourceID, holders: &[usize], holder: usize) -> bool {
+        let name = &self.archives[holder].name;
+        let same = |i: &usize| self.archives[*i].name.partition == name.partition;
+        // Holders are in preference order, so the partition's newest comes
+        // first.
+        if holders.iter().find(|i| same(i)) != Some(&holder) {
+            return false;
+        }
+        self.deleted.get(&rrid).is_none_or(|patches| {
+            patches
+                .iter()
+                .filter(|i| same(i))
+                .all(|&i| self.archives[i].name.patch < name.patch)
+        })
+    }
+
+    /// The partitions that have a resource, other than those a patch deleted
+    /// it from.
+    pub fn homes(&self, rrid: RuntimeResourceID) -> Vec<String> {
+        let Some(holders) = self.by_resource.get(&rrid) else {
+            return Vec::new();
+        };
+        let mut homes = Vec::new();
+        for &i in holders {
+            if self.is_live(rrid, holders, i) {
+                homes.push(self.archives[i].name.partition.to_string());
+            }
+        }
+        homes
+    }
+
+    /// The version of a resource the game loads in the most preferred
+    /// partition that hasn't deleted it.
+    pub fn live(&self, rrid: RuntimeResourceID) -> Option<(&Archive, &ResourceInfo)> {
+        let holders = self.by_resource.get(&rrid)?;
+        let &i = holders.iter().find(|&&i| self.is_live(rrid, holders, i))?;
+        let archive = &self.archives[i];
+        Some((archive, &archive.package.resources()[&rrid]))
     }
 
     /// The version of a resource the game loads.

@@ -2148,6 +2148,75 @@ fn dialogue_containers_index_their_children() {
 }
 
 #[test]
+fn sweet_dialogue_builds_as_the_older_form_does() {
+    // HMLanguageTools' newer form, as SMF 3 mods have it.
+    let sweet = format!(
+        r#"{{ "$schema": "https://tonytools.win/schemas/sweet/dialogevent.schema.json",
+              "id": "{DLGE:016X}", "ditl": "{DITL}", "clng": "{CLNG}",
+              "root": {{ "type": "Switch", "key": "Key", "default": "A", "containers": [
+                {{ "type": "Random", "cases": ["A"], "containers": [
+                  {{ "type": "WavFile", "name": "line_001", "weight": 0.5, "soundtag": "T",
+                     "languages": {{
+                       "en": {{ "wav": "[assembly:/sound/a.wav].pc_wes",
+                                "anim": "[assembly:/facefx/a.animset].pc_animset",
+                                "subtitles": "Hi" }},
+                       "fr": "Salut" }} }},
+                  {{ "type": "WavFile", "name": "line_002", "weight": 0.5, "soundtag": "T",
+                     "languages": {{
+                       "en": {{ "wav": "[assembly:/sound/b.wav].pc_wes",
+                                "anim": "[assembly:/facefx/b.animset].pc_animset" }} }} }}
+                ] }}
+              ] }} }}"#
+    );
+    let older = format!(
+        r#"{{ "hash": "{DLGE:016X}", "DITL": "{DITL}", "CLNG": "{CLNG}",
+              "rootContainer": {{ "type": "Switch", "switchKey": "Key", "default": "A", "containers": [
+                {{ "type": "Random", "cases": ["A"], "containers": [
+                  {{ "type": "WavFile", "wavName": "line_001", "weight": 0.5, "soundtag": "T",
+                     "languages": {{
+                       "en": {{ "wav": "[assembly:/sound/a.wav].pc_wes",
+                                "ffx": "[assembly:/facefx/a.animset].pc_animset",
+                                "subtitle": "Hi" }},
+                       "fr": "Salut" }} }},
+                  {{ "type": "WavFile", "wavName": "line_002", "weight": 0.5, "soundtag": "T",
+                     "languages": {{
+                       "en": {{ "wav": "[assembly:/sound/b.wav].pc_wes",
+                                "ffx": "[assembly:/facefx/b.animset].pc_animset" }} }} }}
+                ] }}
+              ] }} }}"#
+    );
+    let (sweet, older) = (dlge::build(&sweet).unwrap(), dlge::build(&older).unwrap());
+    assert_eq!(u64::from(sweet.hash), DLGE);
+    assert_eq!(sweet.data, older.data);
+    assert_eq!(sweet.references, older.references);
+    assert_eq!(sweet.references.len(), 6);
+}
+
+#[test]
+fn smf3_metadata_gives_reference_types_and_languages() {
+    let (id, meta) = meta::Meta::from_metadata(
+        r#"{ "id": "00D0000000000001", "type": "wwev", "compressed": false, "references": [
+               "00D0000000000002",
+               { "id": "00D0000000000003", "type": "normal" },
+               { "id": "00D0000000000004", "type": "weak", "language": "en" },
+               { "id": "00D0000000000005", "type": "install", "language": "jp" } ] }"#,
+    )
+    .unwrap();
+    assert_eq!(u64::from(id), 0x00D0_0000_0000_0001);
+    assert_eq!(meta.resource_type, "WWEV");
+    assert!(!meta.compressed);
+    let flags: Vec<_> = meta.references.iter().map(|(_, f)| *f).collect();
+    assert_eq!(flags, [0x1F, 0x5F, 0x81, 0x09]);
+
+    let err = meta::Meta::from_metadata(
+        r#"{ "id": "00D0000000000001", "type": "PRIM", "references": [
+               { "id": "00D0000000000004", "type": "weak", "language": "klingon" } ] }"#,
+    )
+    .unwrap_err();
+    assert!(err.contains("klingon"), "{err}");
+}
+
+#[test]
 fn soundtag_lists_and_language_flags_are_rebuilt() {
     // The game's own, rebuilt from TonyTools' JSON of them.
     let ditl = dlge::build_ditl(&format!(

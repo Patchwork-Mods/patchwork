@@ -39,9 +39,14 @@
 //! Mods made for SMF 3 (`frameworkVersion` 3.x) are told apart from SMF
 //! 2's and read into the same structures (see [`manifest3`]); their
 //! options are set in the same hook (see [`options3`]), and their Rune
-//! conditions are worked out (see [`condition3`]). They can't be deployed
-//! yet: their content has no chunk folders, and SMF 3 works out which
-//! partition each resource goes in itself.
+//! conditions are worked out (see [`condition3`]). Their content has no
+//! chunk folders: each mod's resources are staged without a partition and
+//! then laid out by what references what (see [`layout`]), and what a
+//! resource can't see from where it goes is copied in with it. Raw
+//! resources can be named anything, with a `.metadata.json` giving their
+//! runtime ID, type and references. Of the special file types SMF 3
+//! changed or added, none is supported yet, and nor is substituting
+//! options' values into content files.
 //!
 //! Not supported yet: SMF's other special file types (sounds,
 //! `.rtlv.json` and deltas), entities made for QuickEntity versions
@@ -66,6 +71,7 @@ mod entity;
 mod env;
 mod game;
 mod json;
+mod layout;
 mod locr;
 mod manifest;
 mod manifest3;
@@ -140,6 +146,44 @@ const BUILT_BY: &str = "SMF mods";
 /// SMF content files that are converted rather than copied, which patchwork
 /// can't do yet.
 const UNSUPPORTED_TYPES: &[&str] = &["rtlv.json", "sfx.wem", "delta"];
+
+/// Where an SMF 3 mod's resources are staged until it's laid out.
+const UNPLACED: &str = "";
+
+/// The special file types SMF 3 mods can have that are deployed as SMF 2's
+/// are. JSON patches, textures and the like changed or are new in SMF 3.
+const SPECIAL_TYPES3: &[&str] = &[
+    "unlockables.json",
+    "repository.json",
+    "contract.json",
+    "entity.json",
+    "entity.patch.json",
+    "dlge.json",
+    "ditl.json",
+    "clng.json",
+    "material.json",
+    "locr.json",
+];
+
+/// SMF 3's special file types patchwork can't deploy yet, checked before
+/// [`SPECIAL_TYPES3`] (an `aspect.entity.json` isn't an `entity.json`).
+const UNSUPPORTED_TYPES3: &[&str] = &[
+    "json.patch.json",
+    "localisation.patch.json",
+    "aspect.entity.json",
+    "material.entity.json",
+    "texture.json",
+    "texture.png",
+    "texture.dds",
+    "texture.tga",
+    "sounddefs.json",
+    "sounddefs.patch.json",
+    "behavior.txt",
+    "xmlb.patch.xml",
+    "rtlv.json",
+    "sfx.wem",
+    "delta",
+];
 
 /// The partition SMF puts edits to the game's lookup tables in.
 const BASE: &str = "chunk0";
@@ -227,6 +271,9 @@ struct Build<'a> {
     archives: Archives,
     /// Contracts to list in the Destinations menu once every mod's staged.
     destinations: Vec<Destination>,
+    /// How the game's partitions descend from each other, read when an
+    /// SMF 3 mod is first laid out.
+    tree: Option<layout::Tree>,
     /// Manifest ids of the mods being deployed, and what they require.
     ids: HashSet<String>,
     /// What mods' conditions are decided by.
@@ -359,6 +406,7 @@ impl<'a> Build<'a> {
             game: None,
             archives: Archives::default(),
             destinations: Vec::new(),
+            tree: None,
             ids: HashSet::new(),
             env: env::Env::default(),
             checks: Vec::new(),
@@ -504,19 +552,15 @@ impl<'a> Build<'a> {
         for warning in active.warnings {
             self.warnings.push(format!("{label}: {warning}"));
         }
-        if manifest.is_v3() {
-            for blocker in active.blockers {
-                self.errors.push(format!("{label}: {blocker}"));
-            }
-            // Until partitions are worked out as SMF 3 does (its mods have
-            // no chunk folders), its content can't be placed.
-            self.errors.push(tr!("smf3-not-yet", name = label.as_str()));
-            return Ok(());
+        let v3 = manifest.is_v3();
+        for blocker in active.blockers {
+            self.errors.push(format!("{label}: {blocker}"));
         }
         let active = active.data;
-        self.convert_ahead(&files, &active);
+        self.convert_ahead(&files, &active, v3);
         let mut requirements = Vec::new();
         let mut incompatibilities = Vec::new();
+        let mut restore = Vec::new();
         for data in &active {
             for feature in data.unsupported() {
                 self.errors.push(tr!(
@@ -529,7 +573,11 @@ impl<'a> Build<'a> {
                 self.stage_plugin(m, &manifest.id, &label, &files, plugin);
             }
             for folder in &data.content_folders {
-                self.stage_content(&label, &files, folder);
+                if v3 {
+                    self.stage_content3(&label, &files, folder);
+                } else {
+                    self.stage_content(&label, &files, folder);
+                }
             }
             for folder in &data.blobs_folders {
                 if let Err(e) = self.stage_blobs(&files, folder) {
@@ -548,8 +596,12 @@ impl<'a> Build<'a> {
             }
             requirements.extend(data.requirements.iter().map(|r| r.id().to_owned()));
             incompatibilities.extend(data.incompatibilities.iter().map(|r| r.id().to_owned()));
+            restore.extend(data.restore_resources.iter().cloned());
         }
         self.apply_entity_patches(&label)?;
+        if v3 {
+            self.lay_out(&label, &restore)?;
+        }
         self.converted.clear();
         self.ids.insert(manifest.id.clone());
         self.checks.push((label, requirements, incompatibilities));
@@ -675,6 +727,268 @@ impl<'a> Build<'a> {
         }
     }
 
+    /// Stages an SMF 3 content folder, which holds files at any depth, in no
+    /// partition until the mod's laid out (see [`Build::lay_out`]).
+    fn stage_content3(&mut self, label: &str, files: &ModFiles<'_>, folder: &str) {
+        for (rest, file) in files.under(folder) {
+            let name = file.rel.file_name();
+            let lower = name.to_ascii_lowercase();
+            if [".meta", ".meta.json", ".metadata.json"]
+                .iter()
+                .any(|e| lower.ends_with(e))
+            {
+                continue;
+            }
+            if let Some(extension) = UNSUPPORTED_TYPES3
+                .iter()
+                .find(|e| ends_with_type(&lower, e))
+            {
+                self.errors.push(tr!(
+                    "smf-unsupported-files",
+                    name = label.to_string(),
+                    extension = (*extension).to_string()
+                ));
+                continue;
+            }
+            let rel = format!("{}/{rest}", folder.trim_matches('/'));
+            let special = SPECIAL_TYPES3.iter().find(|e| ends_with_type(&lower, e));
+            if special.is_some_and(|e| e.ends_with("json"))
+                && let Err(e) = check_no_substitution(file)
+            {
+                self.errors.push(format!("{label}: {}: {e}", file.rel));
+                continue;
+            }
+            let result = match special.copied() {
+                Some("unlockables.json") => self.stage_unlockables(file),
+                Some("repository.json") => self.stage_repository(file),
+                Some("contract.json") => self.stage_contract(file),
+                Some("entity.json") => self.stage_entity(label, file, UNPLACED),
+                Some("entity.patch.json") => self.queue_entity_patch(file, UNPLACED),
+                Some("dlge.json") => self.stage_dialogue(file, UNPLACED, "DLGE"),
+                Some("ditl.json") => self.stage_dialogue(file, UNPLACED, "DITL"),
+                Some("clng.json") => self.stage_dialogue(file, UNPLACED, "CLNG"),
+                Some("material.json") => self.stage_material(file, UNPLACED),
+                Some("locr.json") => self.stage_locr(file, UNPLACED),
+                _ => self.stage_raw3(files, &rel, file),
+            };
+            if let Err(e) = result {
+                self.errors.push(format!("{label}: {}: {e}", file.rel));
+            }
+        }
+    }
+
+    /// Stages a raw resource from an SMF 3 mod: `<anything>.<TYPE>` with a
+    /// `.metadata.json` giving its runtime ID, or `<runtime ID>.<TYPE>` with
+    /// an optional SMF 2 style meta file. Other files are ignored, as in
+    /// SMF 2 mods.
+    fn stage_raw3(
+        &mut self,
+        files: &ModFiles<'_>,
+        rel: &str,
+        file: &ModFile,
+    ) -> Result<(), String> {
+        let name = file.rel.file_name();
+        let Some((stem, extension)) = name.rsplit_once('.') else {
+            return Ok(());
+        };
+        if let Some(metadata) = files.get(&format!("{rel}.metadata.json")) {
+            let text =
+                fs::read_to_string(&metadata.src).map_err(|e| format!("{}: {e}", metadata.rel))?;
+            let (rrid, meta) =
+                Meta::from_metadata(&text).map_err(|e| format!("{}: {e}", metadata.rel))?;
+            let resource_type = meta.resource_type.clone();
+            self.stage(
+                UNPLACED,
+                u64::from(rrid),
+                Resource::File {
+                    path: file.src.clone(),
+                    resource_type,
+                    meta: Some(meta),
+                },
+            );
+            return Ok(());
+        }
+        // A file like `<runtime ID>.SDEF.JSON` is some tool's JSON form of
+        // a resource, not a raw one; SMF 3 has its own special types for
+        // those, so it's ignored, like other files.
+        if extension.len() != 4 || (stem.contains('.') && extension.eq_ignore_ascii_case("json")) {
+            return Ok(());
+        }
+        let rrid = meta::parse_hex_hash(stem)
+            .ok_or("isn't named after a runtime ID, and has no .metadata.json to say what it is")?;
+        let meta = read_meta(files, rel)?;
+        let resource_type = match &meta {
+            Some(meta) => meta.resource_type.clone(),
+            None => extension.to_ascii_uppercase(),
+        };
+        self.stage(
+            UNPLACED,
+            u64::from(rrid),
+            Resource::File {
+                path: file.src.clone(),
+                resource_type,
+                meta,
+            },
+        );
+        Ok(())
+    }
+
+    /// Puts the current SMF 3 mod's resources in partitions (see
+    /// [`layout::place`]), then copies in whatever each can't see from where
+    /// it went: another version of the resource that's staged, otherwise
+    /// the game's. A resource a game patch deleted is only brought back if
+    /// the mod asks for it (or something it asked for references it), as
+    /// `restoreResources` does in SMF 3.
+    fn lay_out(&mut self, label: &str, restore: &[String]) -> Result<(), String> {
+        let mut added = self.staged.remove(UNPLACED).unwrap_or_default();
+        if added.is_empty() && restore.is_empty() {
+            return Ok(());
+        }
+        if self.tree.is_none() {
+            self.tree = Some(layout::Tree::parse(
+                &self.read_original(PACKAGE_DEFINITION)?,
+            ));
+        }
+        self.game()?;
+        let game = self.game.as_ref().unwrap();
+
+        let mut restorable = HashSet::new();
+        for id in restore {
+            let rrid = meta::parse_hash(id);
+            let hash = u64::from(rrid);
+            restorable.insert(hash);
+            if added.contains_key(&hash) || !game.homes(rrid).is_empty() {
+                continue;
+            }
+            match game.latest(rrid) {
+                Some((archive, info)) => {
+                    added.insert(
+                        hash,
+                        Resource::Packaged {
+                            archive: archive.path.clone(),
+                            info: info.clone(),
+                        },
+                    );
+                }
+                None => self.warnings.push(tr!(
+                    "smf3-restore-missing",
+                    name = label.to_string(),
+                    id = id.clone()
+                )),
+            }
+        }
+
+        let tree = self.tree.as_ref().unwrap();
+        let staged = &self.staged;
+        let homes = |hash: u64| {
+            let mut found: Vec<String> = staged
+                .iter()
+                .filter(|(_, resources)| resources.contains_key(&hash))
+                .map(|(partition, _)| partition.clone())
+                .collect();
+            for home in game.homes(RuntimeResourceID::from(hash)) {
+                if !found.contains(&home) {
+                    found.push(home);
+                }
+            }
+            found
+        };
+        let references: BTreeMap<u64, Vec<u64>> = added
+            .iter()
+            .map(|(&hash, resource)| (hash, references_of(resource)))
+            .collect();
+        let placed = layout::place(tree, &references, homes);
+
+        let mut queue = Vec::new();
+        for (hash, partitions) in placed {
+            let resource = &added[&hash];
+            for partition in partitions {
+                self.staged
+                    .entry(partition.clone())
+                    .or_default()
+                    .insert(hash, resource.clone());
+                queue.push((partition, hash));
+            }
+        }
+
+        // What placed resources can't see, copied in with them.
+        let mut missing = BTreeMap::new();
+        let mut deleted = BTreeMap::new();
+        while let Some((partition, hash)) = queue.pop() {
+            let resource = &self.staged[&partition][&hash];
+            let restoring = restorable.contains(&hash);
+            for reference in references_of(resource) {
+                let rrid = RuntimeResourceID::from(reference);
+                let homes = game.homes(rrid);
+                let visible = tree.ancestors(&partition).into_iter().any(|p| {
+                    homes.iter().any(|h| h == p)
+                        || self
+                            .staged
+                            .get(p)
+                            .is_some_and(|s| s.contains_key(&reference))
+                });
+                if visible {
+                    continue;
+                }
+                let copy = match self.staged.values().find_map(|s| s.get(&reference)) {
+                    Some(resource) => resource.clone(),
+                    None => {
+                        let found = match game.live(rrid) {
+                            Some(found) => Some(found),
+                            None if restoring || restorable.contains(&reference) => {
+                                game.latest(rrid)
+                            }
+                            None => {
+                                if game.latest(rrid).is_some() {
+                                    deleted.insert(reference, ());
+                                } else {
+                                    missing.insert(reference, ());
+                                }
+                                continue;
+                            }
+                        };
+                        let Some((archive, info)) = found else {
+                            missing.insert(reference, ());
+                            continue;
+                        };
+                        if restoring {
+                            restorable.insert(reference);
+                        }
+                        Resource::Packaged {
+                            archive: archive.path.clone(),
+                            info: info.clone(),
+                        }
+                    }
+                };
+                self.staged
+                    .entry(partition.clone())
+                    .or_default()
+                    .insert(reference, copy);
+                queue.push((partition.clone(), reference));
+            }
+        }
+        for (key, found) in [
+            ("smf3-missing-references", missing),
+            ("smf3-deleted-references", deleted),
+        ] {
+            if found.is_empty() {
+                continue;
+            }
+            let mut examples: Vec<String> =
+                found.keys().take(3).map(|h| format!("{h:016X}")).collect();
+            if found.len() > 3 {
+                examples.push("…".to_owned());
+            }
+            self.warnings.push(tr!(
+                key,
+                name = label.to_string(),
+                count = found.len(),
+                examples = examples.join(", ")
+            ));
+        }
+        Ok(())
+    }
+
     /// Copies what a resource depends on into a partition, without replacing
     /// anything already staged there. Like SMF (which hands it to rpkg-cli
     /// as a filter), a dependency can list several resources, separated by
@@ -720,11 +1034,22 @@ impl<'a> Build<'a> {
         Ok(self.game.as_ref().unwrap())
     }
 
+    /// The version of a resource staged for `partition`. One for an SMF 3
+    /// mod that's not laid out yet is staged in no partition, or in any.
+    fn staged_in(&self, partition: &str, hash: u64) -> Option<&Resource> {
+        let here = self.staged.get(partition).and_then(|s| s.get(&hash));
+        if partition != UNPLACED {
+            return here;
+        }
+        here.or_else(|| self.staged.values().find_map(|s| s.get(&hash)))
+    }
+
     /// The current version of a resource for `partition`: what's staged
     /// there, otherwise the game's.
     fn current(&mut self, partition: &str, hash: u64) -> Result<Option<Loaded>, String> {
-        if let Some(resource) = self.staged.get(partition).and_then(|s| s.get(&hash)) {
-            return self.archives.load(resource).map(Some);
+        if let Some(resource) = self.staged_in(partition, hash) {
+            let resource = resource.clone();
+            return self.archives.load(&resource).map(Some);
         }
         match self.game()?.latest(RuntimeResourceID::from(hash)) {
             Some((archive, info)) => resource::load_packaged(&archive.package, info)
@@ -744,7 +1069,7 @@ impl<'a> Build<'a> {
         partition: &str,
         hash: u64,
     ) -> Result<bool, String> {
-        let located = match self.staged.get(partition).and_then(|s| s.get(&hash)) {
+        let located = match self.staged_in(partition, hash) {
             Some(Resource::Packaged { archive, info }) => Some((archive.clone(), info.clone())),
             Some(_) => None,
             None => match self.game()?.latest(RuntimeResourceID::from(hash)) {
@@ -911,16 +1236,24 @@ impl<'a> Build<'a> {
     /// side by side, ahead of staging it. They're made from the mod's own
     /// files alone, so it doesn't matter what's staged before them; staging
     /// takes them from [`Build::converted`] in the usual order.
-    fn convert_ahead(&mut self, files: &ModFiles<'_>, active: &[&manifest::ModData]) {
+    fn convert_ahead(&mut self, files: &ModFiles<'_>, active: &[&manifest::ModData], v3: bool) {
         let mut jobs: Vec<(&ModFile, Ahead)> = Vec::new();
         let mut seen = HashSet::new();
         for data in active {
             for folder in &data.content_folders {
                 for (rest, file) in files.under(folder) {
+                    let lower = file.rel.file_name().to_ascii_lowercase();
+                    if v3 {
+                        // SMF 3 mods' content can be at any depth, and their
+                        // textures aren't TGA.
+                        if ends_with_type(&lower, "entity.json") && seen.insert(&file.src) {
+                            jobs.push((file, Ahead::Entity));
+                        }
+                        continue;
+                    }
                     if rest.split('/').count() < 2 {
                         continue;
                     }
-                    let lower = file.rel.file_name().to_ascii_lowercase();
                     let ahead = match lower.split_once('.') {
                         Some((_, "entity.json")) => Ahead::Entity,
                         Some((stem, "texture.tga")) => {
@@ -1127,7 +1460,7 @@ impl<'a> Build<'a> {
     /// to load it later with [`Build::convert_entities`], and about how
     /// large it is.
     fn input(&mut self, partition: &str, hash: u64) -> Result<(Input, u64), String> {
-        if let Some(resource) = self.staged.get(partition).and_then(|s| s.get(&hash)) {
+        if let Some(resource) = self.staged_in(partition, hash) {
             let resource = resource.clone();
             self.archives.open_one(&resource)?;
             let size = resource.raw_size();
@@ -1891,6 +2224,45 @@ fn sources(overrides: &[StringOverride]) -> Vec<(&str, &'static str)> {
 }
 
 /// Removes repeats, keeping the first of each.
+/// Whether a file name (in lower case) is of a special file type, like
+/// `entity.json`.
+fn ends_with_type(lower: &str, file_type: &str) -> bool {
+    lower
+        .strip_suffix(file_type)
+        .is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
+}
+
+/// Fails if an SMF 3 content file has values substituted into it
+/// (`#{option:…}` and the like), which patchwork doesn't do yet.
+fn check_no_substitution(file: &ModFile) -> Result<(), String> {
+    let data = fs::read(&file.src).map_err(|e| e.to_string())?;
+    const PATTERNS: [&[u8]; 3] = [b"#{option", b"#{script", b"#{enum"];
+    let found = PATTERNS
+        .iter()
+        .find(|pattern| data.windows(pattern.len()).any(|w| w == **pattern));
+    match found {
+        Some(pattern) => Err(format!(
+            "it has `{}…}}` substitutions, which patchwork can't deploy yet",
+            String::from_utf8_lossy(pattern)
+        )),
+        None => Ok(()),
+    }
+}
+
+/// What a staged resource references.
+fn references_of(resource: &Resource) -> Vec<u64> {
+    let references: Vec<RuntimeResourceID> = match resource {
+        Resource::File { meta, .. } => meta
+            .iter()
+            .flat_map(|m| m.references.iter().map(|(r, _)| *r))
+            .collect(),
+        Resource::Packaged { info, .. } => info.references().iter().map(|(r, _)| *r).collect(),
+        Resource::Built(loaded) => loaded.header.references.iter().map(|(r, _)| *r).collect(),
+        Resource::Packed(packed) => packed.header.references.iter().map(|(r, _)| *r).collect(),
+    };
+    references.into_iter().map(u64::from).collect()
+}
+
 fn dedupe(items: &mut Vec<String>) {
     let mut seen = HashSet::new();
     items.retain(|item| seen.insert(item.clone()));

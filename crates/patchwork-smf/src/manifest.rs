@@ -444,9 +444,6 @@ impl ModData {
         {
             found.push("enums");
         }
-        if !self.restore_resources.is_empty() {
-            found.push("restoreResources");
-        }
         if !self.sdk_mods.is_empty() {
             found.push("sdkMods");
         }

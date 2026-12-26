@@ -5,11 +5,24 @@ use patchwork_core::options::{
 };
 use serde_json::json;
 
-use super::{Env, hitman_def};
+use std::collections::BTreeMap;
+use std::fs;
+use std::str::FromStr;
+
+use patchwork_core::deploy::{DesiredState, InstalledMod};
+use rpkg_rs::resource::package_builder::PackageBuilder;
+use rpkg_rs::resource::pdefs::PartitionId;
+use rpkg_rs::resource::resource_package::PackageVersion;
+use rpkg_rs::resource::resource_partition::PatchId;
+use rpkg_rs::resource::runtime_resource_id::RuntimeResourceID;
+use serde_json::Value as Json;
+
+use super::{Env, IN_CHUNK0, contents, hitman_def, placed, resource};
 use crate::env::{Env as ModEnv, ModState, Platform};
 use crate::manifest::{Manifest, Options};
 use crate::manifest3::Settings;
 use crate::options;
+use crate::{PACKAGE_DEFINITION, meta, text};
 
 /// A mod with one of each kind of option, shaped like real SMF 3 mods'.
 const MANIFEST: &str = r##"{
@@ -506,14 +519,274 @@ fn smf3_options_form_and_save() {
     assert!(wrong(Answer::picks("colour", vec!["green".into()])).contains("no option \"green\""));
 }
 
-#[test]
-fn smf3_mods_say_they_cant_be_deployed_yet() {
+// The fake game for laying out SMF 3 mods: super → base → Paris and
+// Miami, and what each has.
+const PARIS_PRIM: u64 = 0x00C2_0000_0000_0001;
+const PARIS_MATI: u64 = 0x00C2_0000_0000_0002;
+const MIAMI_PRIM: u64 = 0x00C3_0000_0000_0001;
+/// In Miami, deleted by its patch, with what it references.
+const GONE: u64 = 0x00C3_0000_0000_0002;
+const GONE_DEPENDENCY: u64 = 0x00C3_0000_0000_0003;
+const ALSO_GONE: u64 = 0x00C3_0000_0000_0004;
+/// In both Paris and Miami.
+const SHARED: u64 = 0x00C0_0000_0000_0005;
+const NOWHERE: u64 = 0x00EE_0000_0000_0001;
+
+fn layout_env() -> Env {
     let env = Env::new();
-    let error = env
-        .build(&[base_mod(&env), smf3_mod(&env)])
-        .unwrap_err()
-        .to_string();
-    assert!(error.contains("made for SMF 3"), "{error}");
+    fs::write(
+        env.game.join(PACKAGE_DEFINITION),
+        text::encrypt(
+            "@partition name=super parent=none type=standard patchlevel=3\r\n\
+             @partition name=base parent=super type=standard patchlevel=3\r\n\
+             @partition name=paris parent=base type=standard patchlevel=3\r\n\
+             @partition name=miami parent=base type=standard patchlevel=3\r\n"
+                .to_owned(),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    env.archive(
+        "chunk2",
+        PatchId::Patch(2),
+        &[
+            (PARIS_PRIM, "PRIM", b"paris prim".to_vec(), &[PARIS_MATI]),
+            (PARIS_MATI, "MATI", b"paris mati".to_vec(), &[]),
+            (SHARED, "TEMP", b"shared".to_vec(), &[]),
+        ],
+    );
+    env.archive(
+        "chunk3",
+        PatchId::Base,
+        &[
+            (MIAMI_PRIM, "PRIM", b"miami prim".to_vec(), &[]),
+            (GONE, "PRIM", b"gone".to_vec(), &[GONE_DEPENDENCY]),
+            (GONE_DEPENDENCY, "MATI", b"gone too".to_vec(), &[]),
+            (ALSO_GONE, "MATI", b"also gone".to_vec(), &[]),
+            (SHARED, "TEMP", b"shared".to_vec(), &[]),
+        ],
+    );
+    let id = PartitionId::from_str("chunk3").unwrap();
+    let mut builder = PackageBuilder::new_with_patch_id(id.clone(), PatchId::Patch(1));
+    for gone in [GONE, GONE_DEPENDENCY, ALSO_GONE] {
+        builder.with_unneeded_resource(RuntimeResourceID::from(gone));
+    }
+    builder
+        .build_to_file(
+            PackageVersion::RPKGv2,
+            env.game
+                .join("Runtime")
+                .join(id.to_filename(PatchId::Patch(1))),
+        )
+        .unwrap();
+    env
+}
+
+/// An SMF 3 mod whose `content` folder holds `files`.
+fn layout_mod(env: &Env, restore: &[&str], files: &[(&str, &str)]) -> InstalledMod {
+    let manifest = json!({
+        "id": "Me.Layout",
+        "name": "Layout",
+        "description": "",
+        "authors": ["Me"],
+        "version": "1.0.0",
+        "frameworkVersion": "3.0.5",
+        "data": { "contentFolders": ["content"], "restoreResources": restore },
+    })
+    .to_string();
+    let mut all = vec![("manifest.json".to_owned(), manifest.into_bytes())];
+    all.extend(
+        files
+            .iter()
+            .map(|(rel, text)| (format!("content/{rel}"), text.as_bytes().to_vec())),
+    );
+    let all: Vec<(&str, &[u8])> = all
+        .iter()
+        .map(|(r, t)| (r.as_str(), t.as_slice()))
+        .collect();
+    env.installed("layout", &all)
+}
+
+fn metadata(id: &str, references: Json) -> String {
+    json!({ "id": id, "type": "PRIM", "references": references }).to_string()
+}
+
+/// An archive's resources, with their data and references.
+type Contents = BTreeMap<u64, (Vec<u8>, Vec<u64>)>;
+
+/// What's in each patch archive the build made, by partition.
+fn archives(env: &Env, desired: &DesiredState) -> BTreeMap<String, Contents> {
+    desired
+        .placements
+        .iter()
+        .filter_map(|p| {
+            let name = p.dst.to_string();
+            let partition = name
+                .strip_prefix("Runtime/")?
+                .strip_suffix("patch300.rpkg")?
+                .to_owned();
+            Some((partition, contents(&placed(env, desired, &name))))
+        })
+        .collect()
+}
+
+#[test]
+fn smf3_resources_are_laid_out_by_what_they_reference() {
+    let env = layout_env();
+    let both = "[assembly:/mine/both.prim].pc_prim";
+    let both_hash = u64::from(meta::parse_hash(both));
+    let m = layout_mod(
+        &env,
+        &[],
+        &[
+            // Named anything, at any depth: what it uses is all in Paris
+            // or above it, so it goes in Paris.
+            ("deep/down/thing.PRIM", "thing"),
+            (
+                "deep/down/thing.PRIM.metadata.json",
+                &metadata(
+                    "00D0000000000001",
+                    json!([
+                        format!("{PARIS_PRIM:016X}"),
+                        { "id": format!("{IN_CHUNK0:016X}"), "type": "normal" },
+                    ]),
+                ),
+            ),
+            // What it uses is in Paris and Miami, so it goes in base, and
+            // what it uses is copied in with it, with what that uses.
+            ("both.PRIM", "both"),
+            (
+                "both.PRIM.metadata.json",
+                &metadata(
+                    both,
+                    json!([format!("{MIAMI_PRIM:016X}"), format!("{PARIS_PRIM:016X}")]),
+                ),
+            ),
+            // Replacing the game's goes wherever the game has it.
+            ("00C0000000000005.TEMP", "mine"),
+        ],
+    );
+    let desired = env.build(&[m]).unwrap();
+    let archives = archives(&env, &desired);
+    assert_eq!(
+        archives.keys().collect::<Vec<_>>(),
+        ["chunk1", "chunk2", "chunk3"]
+    );
+    let paris = &archives["chunk2"];
+    assert_eq!(paris[&0x00D0_0000_0000_0001].0, b"thing");
+    assert_eq!(paris[&0x00D0_0000_0000_0001].1, [PARIS_PRIM, IN_CHUNK0]);
+    assert_eq!(paris[&SHARED].0, b"mine");
+    assert_eq!(archives["chunk3"][&SHARED].0, b"mine");
+    let base = &archives["chunk1"];
+    assert_eq!(base.keys().copied().collect::<Vec<_>>(), {
+        let mut v = vec![both_hash, PARIS_PRIM, PARIS_MATI, MIAMI_PRIM];
+        v.sort_unstable();
+        v
+    });
+    assert_eq!(base[&PARIS_PRIM].0, b"paris prim");
+    assert!(desired.warnings.is_empty(), "{:?}", desired.warnings);
+
+    // The flags references are given with.
+    let both_resource = resource(
+        &placed(&env, &desired, "Runtime/chunk1patch300.rpkg"),
+        both_hash,
+    );
+    assert_eq!(both_resource.resource_type, "PRIM");
+    let thing = resource(
+        &placed(&env, &desired, "Runtime/chunk2patch300.rpkg"),
+        0x00D0_0000_0000_0001,
+    );
+    assert_eq!(
+        super::references(&thing),
+        [(PARIS_PRIM, 0x1F), (IN_CHUNK0, 0x5F)]
+    );
+}
+
+#[test]
+fn smf3_mods_restore_deleted_resources_they_ask_for() {
+    let env = layout_env();
+    let refs = |hashes: &[u64]| {
+        json!(
+            hashes
+                .iter()
+                .map(|h| format!("{h:016X}"))
+                .collect::<Vec<_>>()
+        )
+    };
+    let m = layout_mod(
+        &env,
+        &[&format!("{GONE:016X}")],
+        &[
+            ("uses.PRIM", "uses"),
+            (
+                "uses.PRIM.metadata.json",
+                &metadata("00D0000000000002", refs(&[GONE])),
+            ),
+            ("broken.PRIM", "broken"),
+            (
+                "broken.PRIM.metadata.json",
+                &metadata("00D0000000000003", refs(&[ALSO_GONE, NOWHERE])),
+            ),
+        ],
+    );
+    let desired = env.build(&[m]).unwrap();
+    let archives = archives(&env, &desired);
+    let root = &archives["chunk0"];
+    // What it asked for, with what that references, though that's deleted
+    // too.
+    assert_eq!(root[&GONE].0, b"gone");
+    assert_eq!(root[&GONE_DEPENDENCY].0, b"gone too");
+    // Not what it didn't.
+    assert!(!root.contains_key(&ALSO_GONE));
+    let warnings = desired.warnings.join("\n");
+    assert!(
+        warnings.contains("a game update deleted (00C3000000000004)"),
+        "{warnings}"
+    );
+    assert!(
+        warnings.contains("neither the game nor any mod has (00EE000000000001)"),
+        "{warnings}"
+    );
+}
+
+#[test]
+fn smf3_entities_and_patches_are_laid_out() {
+    let env = layout_env();
+    let entity = super::entity_json_32().to_string();
+    let m = layout_mod(&env, &[], &[("thing.entity.json", &entity)]);
+    let desired = env.build(&[m]).unwrap();
+    let archive = placed(&env, &desired, "Runtime/chunk0patch300.rpkg");
+    let built = super::built_entity_in(&archive, crate::entity::Version::V32);
+    assert_eq!(
+        built["entities"],
+        json!(super::entity_json_32()["entities"])
+    );
+}
+
+#[test]
+fn smf3_files_patchwork_cant_deploy_yet_fail() {
+    let env = layout_env();
+    let m = layout_mod(
+        &env,
+        &[],
+        &[
+            ("a.JSON.patch.json", "{}"),
+            ("thing.aspect.entity.json", "{}"),
+            (
+                "tint.entity.patch.json",
+                r##"{ "colour": "#{option:tint}" }"##,
+            ),
+            ("misnamed.PRIM", "?"),
+        ],
+    );
+    let error = env.build(&[m]).unwrap_err().to_string();
+    assert!(error.contains(".json.patch.json files"), "{error}");
+    assert!(error.contains(".aspect.entity.json files"), "{error}");
+    assert!(error.contains("`#{option…}` substitutions"), "{error}");
+    assert!(
+        error.contains("misnamed.PRIM: isn't named after a runtime ID"),
+        "{error}"
+    );
 }
 
 #[test]

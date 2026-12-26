@@ -49,8 +49,27 @@ smf-options = Options
 
 ## SMF 3 mods
 
-# $name is a mod, with the id its manifest gives it
-smf3-not-yet = { $name } is made for SMF 3, whose mods patchwork can read and set options for but can't deploy yet
+# $name is a mod, with the id its manifest gives it; $examples are a few
+# runtime IDs, like 00123456789ABCDE
+smf3-missing-references = { $name } references { $count ->
+        [one] a resource
+       *[other] { $count } resources
+    } that neither the game nor any mod has ({ $examples }), so whatever uses { $count ->
+        [one] it
+       *[other] them
+    } may not work
+smf3-deleted-references = { $name } references { $count ->
+        [one] a resource
+       *[other] { $count } resources
+    } that a game update deleted ({ $examples }); the mod can bring { $count ->
+        [one] it
+       *[other] them
+    } back by listing { $count ->
+        [one] it
+       *[other] them
+    } in `restoreResources`
+# $id is a runtime ID or resource path from the mod's manifest
+smf3-restore-missing = { $name } asks to restore { $id }, which the game doesn't have
 # $games are SMF's names for games, like h1, h3 or h3-epic
 smf3-not-for-game = it's only for { $games }
 # $reference is a mod's id and the versions of it meant, like Author.Mod@1.0.0

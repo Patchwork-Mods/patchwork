@@ -86,6 +86,8 @@ fn json_key_hash(key: &str) -> u32 {
 /// TonyTools' JSON form of a LOCR.
 #[derive(Deserialize)]
 struct Json {
+    /// `id` in HMLanguageTools' newer form, which SMF 3 mods use.
+    #[serde(alias = "id")]
     hash: String,
     /// The languages' order, comma-separated, if not the game's.
     langmap: Option<String>,
