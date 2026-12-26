@@ -6235,14 +6235,17 @@ dependencies = [
 name = "patchwork-smf"
 version = "0.4.0"
 dependencies = [
+ "blake3",
  "crc32fast",
  "glacier-bin1",
  "glacier-texture",
  "hitman-commons",
  "json-patch",
  "json5",
+ "lzzzz",
  "patchwork-core",
  "quickentity-rs",
+ "rayon",
  "rpkg-rs",
  "serde",
  "serde_json",
@@ -7254,8 +7257,6 @@ dependencies = [
 [[package]]
 name = "rpkg-rs"
 version = "1.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "919a6aa01c7d37fe8aae2e810a9212a29a36ecacd9116577009754097474ef27"
 dependencies = [
  "binrw",
  "bitfield-struct",

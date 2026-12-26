@@ -10,15 +10,23 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use rayon::prelude::*;
+
 use patchwork_core::hash::ContentHash;
 use rpkg_rs::resource::runtime_resource_id::RuntimeResourceID;
 
 use super::entity::UnknownName;
-use super::resource::{Header, Loaded};
+use super::resource::{Header, Loaded, Packed};
 
 /// Bumped whenever what's kept, or how it's made, changes, so earlier
-/// conversions aren't used.
-const VERSION: u32 = 2;
+/// conversions aren't used. That includes updating what does the
+/// converting (quickentity-rs, glacier-bin1, hitman-commons,
+/// glacier-texture). Patchwork's own version isn't part of the key, since a
+/// cold cache makes a deploy take many minutes, and most releases don't
+/// change any of this.
+///
+/// 3: resources are kept packed (compressed and scrambled).
+const VERSION: u32 = 3;
 const MAGIC: &[u8; 4] = b"PWRC";
 
 /// What a conversion is made from, hashed a field at a time so large
@@ -29,7 +37,6 @@ impl Key {
     /// A key for a kind of conversion, such as `entity`.
     pub fn new(kind: &str) -> Self {
         let mut key = Self(Vec::new());
-        key.field(env!("CARGO_PKG_VERSION").as_bytes());
         key.field(&VERSION.to_le_bytes());
         key.field(kind.as_bytes());
         key
@@ -52,6 +59,33 @@ impl Key {
             .field(&loaded.data)
     }
 
+    /// [`Key::resource`] for a resource copied from an archive, found by
+    /// `location` (from [`super::reuse::location`]) in `dir` so it's only
+    /// read with `load` the first time. The key comes out the same as
+    /// [`Key::resource`]'s, so conversions kept before still count.
+    pub fn located(
+        &mut self,
+        dir: &Path,
+        hash: u64,
+        location: &blake3::Hash,
+        load: impl FnOnce() -> Result<Loaded, String>,
+    ) -> Result<&mut Self, String> {
+        let path = dir
+            .join("located")
+            .join(format!("{}.key", location.to_hex()));
+        if let Ok(part) = fs::read(&path)
+            && part.len() == 4 * HASH_LEN
+        {
+            self.0.extend_from_slice(&part);
+            return Ok(self);
+        }
+        let mut part = Self(Vec::new());
+        part.resource(hash, &load()?);
+        write_whole(&path, &part.0);
+        self.0.extend_from_slice(&part.0);
+        Ok(self)
+    }
+
     fn path(&self, dir: &Path) -> PathBuf {
         dir.join("resources")
             .join(format!("{}.bin", ContentHash::of(&self.0)))
@@ -66,9 +100,71 @@ pub struct Built {
     pub unknown: Vec<UnknownName>,
 }
 
+/// A conversion as it's kept: its resources packed the way an archive
+/// stores them, since packing them is much of what writing archives takes.
+pub struct Kept {
+    pub resources: Vec<(u64, Packed)>,
+    pub unknown: Vec<UnknownName>,
+}
+
+impl Built {
+    pub fn pack(self) -> Result<Kept, String> {
+        let resources = self
+            .resources
+            .into_par_iter()
+            .map(|(hash, loaded)| {
+                Packed::new(loaded)
+                    .map(|packed| (hash, packed))
+                    .map_err(|e| format!("{hash:016X}: {e}"))
+            })
+            .collect::<Result<_, _>>()?;
+        Ok(Kept {
+            resources,
+            unknown: self.unknown,
+        })
+    }
+}
+
+/// Deletes the conversions in `dir` kept by an earlier [`VERSION`], which
+/// can't be used any more and can take gigabytes. Only looked for once per
+/// version: a `version` file next to them says it's been done.
+pub fn sweep(dir: &Path) {
+    let dir = dir.join("resources");
+    let marker = dir.join("version");
+    let swept = fs::read_to_string(&marker)
+        .ok()
+        .and_then(|v| v.trim().parse::<u32>().ok());
+    if swept == Some(VERSION) {
+        return;
+    }
+    if let Ok(entries) = fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path != marker && !is_current(&path) {
+                let _ = fs::remove_file(&path);
+            }
+        }
+    }
+    write_whole(&marker, VERSION.to_string().as_bytes());
+}
+
+/// Whether the file at `path` was kept by this [`VERSION`], going by its
+/// first bytes.
+fn is_current(path: &Path) -> bool {
+    let mut start = [0; 8];
+    fs::File::open(path)
+        .and_then(|mut file| std::io::Read::read_exact(&mut file, &mut start))
+        .is_ok_and(|()| start[..4] == MAGIC[..] && start[4..] == VERSION.to_le_bytes())
+}
+
 /// What's kept in `dir` for `key`, if it's there and whole.
-pub fn get(dir: &Path, key: &Key) -> Option<Built> {
-    let bytes = fs::read(key.path(dir)).ok()?;
+pub fn get(dir: &Path, key: &Key) -> Option<Kept> {
+    read_file(&key.path(dir))
+}
+
+/// What's kept in the file at `path`, if it's whole.
+pub fn read_file(path: &Path) -> Option<Kept> {
+    let bytes = fs::read(path).ok()?;
     let mut r = Reader(bytes.strip_prefix(MAGIC)?);
     if r.u32()? != VERSION {
         return None;
@@ -78,7 +174,8 @@ pub fn get(dir: &Path, key: &Key) -> Option<Built> {
     for _ in 0..count {
         let hash = r.u64()?;
         let resource_type = r.string()?;
-        let data = r.bytes()?.to_vec();
+        let stored = r.bytes()?.to_vec();
+        let size = r.u32()?;
         let references = (0..r.u32()?)
             .map(|_| Some((RuntimeResourceID::from(r.u64()?), r.u8()?)))
             .collect::<Option<_>>()?;
@@ -91,9 +188,10 @@ pub fn get(dir: &Path, key: &Key) -> Option<Built> {
         };
         resources.push((
             hash,
-            Loaded {
+            Packed {
                 resource_type,
-                data,
+                stored,
+                size,
                 header,
             },
         ));
@@ -112,25 +210,23 @@ pub fn get(dir: &Path, key: &Key) -> Option<Built> {
             zero,
         });
     }
-    r.0.is_empty().then_some(Built { resources, unknown })
+    r.0.is_empty().then_some(Kept { resources, unknown })
 }
 
-/// Keeps `built` in `dir` for `key`, written whole or not at all. Best
+/// Keeps `kept` in `dir` for `key`, written whole or not at all. Best
 /// effort: if it can't be, it's only converted again next time.
-pub fn put(dir: &Path, key: &Key, built: &Built) {
-    let Built { resources, unknown } = built;
+pub fn put(dir: &Path, key: &Key, kept: &Kept) {
+    let Kept { resources, unknown } = kept;
     let path = key.path(dir);
-    let Some(parent) = path.parent() else {
-        return;
-    };
     let mut out = MAGIC.to_vec();
     out.extend_from_slice(&VERSION.to_le_bytes());
     out.extend_from_slice(&(resources.len() as u32).to_le_bytes());
-    for (hash, loaded) in resources {
+    for (hash, packed) in resources {
         out.extend_from_slice(&hash.to_le_bytes());
-        put_bytes(&mut out, loaded.resource_type.as_bytes());
-        put_bytes(&mut out, &loaded.data);
-        out.extend_from_slice(&header(&loaded.header));
+        put_bytes(&mut out, packed.resource_type.as_bytes());
+        put_bytes(&mut out, &packed.stored);
+        out.extend_from_slice(&packed.size.to_le_bytes());
+        out.extend_from_slice(&header(&packed.header));
     }
     out.extend_from_slice(&(unknown.len() as u32).to_le_bytes());
     for UnknownName {
@@ -149,17 +245,28 @@ pub fn put(dir: &Path, key: &Key, built: &Built) {
             }
         }
     }
+    write_whole(&path, &out);
+}
+
+/// How long one field of a key is: a [`ContentHash`] as text.
+const HASH_LEN: usize = 64;
+
+/// Writes `bytes` to `path` whole or not at all, best effort.
+fn write_whole(path: &Path, bytes: &[u8]) {
+    let Some(parent) = path.parent() else {
+        return;
+    };
     let tmp = path.with_extension(format!("tmp{}", std::process::id()));
     let written = fs::create_dir_all(parent)
-        .and_then(|()| fs::write(&tmp, &out))
-        .and_then(|()| fs::rename(&tmp, &path));
+        .and_then(|()| fs::write(&tmp, bytes))
+        .and_then(|()| fs::rename(&tmp, path));
     if written.is_err() {
         let _ = fs::remove_file(&tmp);
     }
 }
 
 /// A resource's header, as kept.
-fn header(header: &Header) -> Vec<u8> {
+pub fn header(header: &Header) -> Vec<u8> {
     let Header {
         references,
         compressed,

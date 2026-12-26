@@ -10,9 +10,14 @@ description = "HITMAN World of Assassination support for Patchwork: deploys Simp
 
 [dependencies]
 patchwork-core.workspace = true
+# Keys for archives kept from earlier builds.
+blake3.workspace = true
 serde.workspace = true
 toml.workspace = true
 rpkg-rs = { version = "1.4.0", default-features = false, features = ["rayon"] }
+# Compresses resources for archives, as rpkg-rs would, but on every core.
+lzzzz = "2.0.0"
+rayon = "1.12.0"
 json5 = "1.3.3"
 serde_json = { workspace = true, features = ["preserve_order"] }
 json-patch = "4.2.0"

@@ -7,6 +7,8 @@ dialog shows, so the heading has to match the version being released.
 
 - Minecraft now parses the mod's files for unlisted dependencies
 - Improved background notifications quite a bit
+- Hitman deploys (in builds from source) are much faster, especially after a
+  small change
 
 ### UI
 

@@ -7,6 +7,7 @@ use std::str::FromStr;
 
 use patchwork_core::deploy::GameFiles;
 use patchwork_core::relpath::RelPath;
+use rayon::prelude::*;
 use rpkg_rs::resource::pdefs::{PartitionId, PartitionType};
 use rpkg_rs::resource::resource_info::ResourceInfo;
 use rpkg_rs::resource::resource_package::ResourcePackage;
@@ -79,24 +80,33 @@ pub struct GameIndex {
 impl GameIndex {
     pub fn load(game: &GameFiles<'_>) -> Result<Self, String> {
         let runtime = RelPath::new(RUNTIME).unwrap();
-        let mut archives = Vec::new();
-        for rel in game.list(Some(&runtime)).map_err(|e| e.to_string())? {
-            let Some(name) = ArchiveName::parse(rel.file_name()) else {
-                continue;
-            };
-            let Some(path) = game.original(&rel) else {
-                continue;
-            };
-            let package = ResourcePackage::from_file(&path)
-                .map_err(|e| format!("couldn't read {rel}: {e}"))?;
-            archives.push(Archive {
-                name,
-                path,
-                package,
-            });
-        }
+        let found: Vec<_> = game
+            .list(Some(&runtime))
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .filter_map(|rel| {
+                let name = ArchiveName::parse(rel.file_name())?;
+                let path = game.original(&rel)?;
+                Some((rel, name, path))
+            })
+            .collect();
+        // The game has well over a hundred archives, so their tables are read on
+        // every core.
+        let mut archives = found
+            .into_par_iter()
+            .map(|(rel, name, path)| {
+                let package = ResourcePackage::from_file(&path)
+                    .map_err(|e| format!("couldn't read {rel}: {e}"))?;
+                Ok(Archive {
+                    name,
+                    path,
+                    package,
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
         archives.sort_by_key(|a| a.name.preference());
-        let mut by_resource: HashMap<_, Vec<usize>> = HashMap::new();
+        let total = archives.iter().map(|a| a.package.resources().len()).sum();
+        let mut by_resource: HashMap<_, Vec<usize>> = HashMap::with_capacity(total);
         for (i, archive) in archives.iter().enumerate() {
             for rrid in archive.package.resources().keys() {
                 by_resource.entry(*rrid).or_default().push(i);

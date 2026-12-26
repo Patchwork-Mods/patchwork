@@ -102,3 +102,7 @@ opt-level = 2
 
 [profile.dev.package.patchwork-smf]
 opt-level = 2
+
+# See vendor/rpkg-rs/README.md for what's changed.
+[patch.crates-io]
+rpkg-rs = { path = "vendor/rpkg-rs" }

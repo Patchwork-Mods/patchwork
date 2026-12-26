@@ -6,6 +6,8 @@ use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
+use lzzzz::{lz4, lz4_hc};
+use rayon::prelude::*;
 use rpkg_rs::resource::package_builder::{PackageBuilder, PackageResourceBuilder};
 use rpkg_rs::resource::pdefs::PartitionId;
 use rpkg_rs::resource::resource_info::ResourceInfo;
@@ -22,7 +24,11 @@ use super::meta::Meta;
 /// matters.
 pub const COMPRESSION_LEVEL: i32 = 4;
 
+/// What the game XORs stored resource data with when it's scrambled.
+const SCRAMBLE_KEY: [u8; 8] = [0xdc, 0x45, 0xa6, 0x9c, 0xd3, 0x72, 0x4c, 0xab];
+
 /// Where a staged resource's data comes from.
+#[derive(Clone)]
 pub enum Resource {
     /// A raw resource from a mod, like `00123456789ABCDE.TEMP`.
     File {
@@ -37,6 +43,25 @@ pub enum Resource {
     },
     /// A resource made while deploying, such as a patched JSON file.
     Built(Loaded),
+    /// A resource made while deploying and already packed, such as a
+    /// converted entity from the cache.
+    Packed(Packed),
+}
+
+impl Resource {
+    /// About how many bytes it takes up while its archive's being written:
+    /// its size as stored, or before it's compressed if it's compressed
+    /// then.
+    pub fn size_hint(&self) -> u64 {
+        match self {
+            Resource::File { path, .. } => fs::metadata(path).map_or(0, |m| m.len()),
+            Resource::Packaged { info, .. } => {
+                u64::from(info.compressed_size().unwrap_or(info.size()))
+            }
+            Resource::Built(loaded) => loaded.data.len() as u64,
+            Resource::Packed(packed) => packed.stored.len() as u64,
+        }
+    }
 }
 
 /// What a resource's entry in an archive says besides its data.
@@ -62,7 +87,7 @@ impl Header {
         }
     }
 
-    fn of(info: &ResourceInfo) -> Self {
+    pub fn of(info: &ResourceInfo) -> Self {
         Self {
             references: info
                 .references()
@@ -141,84 +166,109 @@ impl Archives {
 
     /// Reads a staged resource back.
     pub fn load(&mut self, resource: &Resource) -> Result<Loaded, String> {
+        self.open_one(resource)?;
+        self.load_open(resource)
+    }
+
+    /// [`Self::load`], for a resource whose archive (if it's from one) is
+    /// already open, so it can be done side by side.
+    pub fn load_open(&self, resource: &Resource) -> Result<Loaded, String> {
         match resource {
             Resource::File {
                 path,
                 resource_type,
                 meta,
-            } => {
-                let data = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-                let header = match meta {
-                    Some(meta) => meta.header(data.len() as u32),
-                    None => Header::default_for(data.len() as u32),
-                };
-                Ok(Loaded {
-                    resource_type: resource_type.clone(),
-                    data,
-                    header,
-                })
-            }
+            } => load_file(path, resource_type, meta.as_ref()),
             Resource::Packaged { archive, info } => {
-                let package = self.get(archive)?;
+                let package = self
+                    .open
+                    .get(archive)
+                    .ok_or_else(|| format!("{} isn't open", archive.display()))?;
                 load_packaged(package, info).map_err(|e| format!("{}: {e}", archive.display()))
             }
             Resource::Built(loaded) => Ok(loaded.clone()),
+            Resource::Packed(packed) => packed.unpack(),
         }
     }
 
-    /// Packs `resources` into a new archive at `out`.
+    /// Opens the archive a resource's copied from, if it is, for
+    /// [`Self::load_open`].
+    pub fn open_one(&mut self, resource: &Resource) -> Result<(), String> {
+        if let Resource::Packaged { archive, .. } = resource {
+            self.get(archive)?;
+        }
+        Ok(())
+    }
+
+    /// Opens the archives `resources` are copied from, which [`Self::write`]
+    /// needs open.
+    pub fn open_for(&mut self, resources: &BTreeMap<u64, Resource>) -> Result<(), String> {
+        resources.values().try_for_each(|r| self.open_one(r))
+    }
+
+    /// Packs `resources` into a new archive at `out`, once [`Self::open_for`]
+    /// has opened what they're copied from. Compressing them is most of the
+    /// work, so they're packed on every core, and the archive is only
+    /// written out once they all are.
     pub fn write(
-        &mut self,
+        &self,
         partition: PartitionId,
         patch: PatchId,
         resources: BTreeMap<u64, Resource>,
         out: &Path,
     ) -> Result<(), String> {
+        let open = &self.open;
+        let packed = resources
+            .into_par_iter()
+            .map(|(hash, resource)| {
+                let rrid = RuntimeResourceID::from(hash);
+                match resource {
+                    Resource::File {
+                        path,
+                        resource_type,
+                        meta,
+                    } => file_resource(rrid, &path, &resource_type, meta.as_ref()),
+                    Resource::Packaged { archive, info } => {
+                        let package = open
+                            .get(&archive)
+                            .ok_or_else(|| format!("{} isn't open", archive.display()))?;
+                        copy(package, &archive, info)
+                    }
+                    Resource::Built(loaded) => built_resource(rrid, loaded),
+                    Resource::Packed(packed) => packed.into_builder(rrid),
+                }
+            })
+            .collect::<Result<Vec<_>, String>>()?;
         let mut builder = PackageBuilder::new_with_patch_id(partition, patch);
-        for (hash, resource) in resources {
-            let rrid = RuntimeResourceID::from(hash);
-            let resource = match resource {
-                Resource::File {
-                    path,
-                    resource_type,
-                    meta,
-                } => file_resource(rrid, &path, &resource_type, meta.as_ref())?,
-                Resource::Packaged { archive, info } => self.copy(&archive, info)?,
-                Resource::Built(loaded) => built_resource(rrid, loaded)?,
-            };
-            builder.with_resource(resource);
-        }
+        builder.with_resources(packed);
         builder
             .build_to_file(PackageVersion::RPKGv2, out)
             .map_err(|e| format!("couldn't write {}: {e}", out.display()))
     }
+}
 
-    fn copy(
-        &mut self,
-        archive: &Path,
-        info: ResourceInfo,
-    ) -> Result<PackageResourceBuilder, String> {
-        let err = |e: &dyn std::fmt::Display| format!("{}: {e}", archive.display());
-        if info.is_compressed() {
-            // Copied as it's stored, without decompressing and compressing
-            // it again.
-            let size = info.compressed_size().unwrap_or(info.size());
-            let mut data = vec![0; size as usize];
-            let mut file = fs::File::open(archive).map_err(|e| err(&e))?;
-            file.seek(SeekFrom::Start(info.data_offset()))
-                .map_err(|e| err(&e))?;
-            file.read_exact(&mut data).map_err(|e| err(&e))?;
-            return PackageResourceBuilder::from_resource_info(info, data, true)
-                .map_err(|e| err(&e));
-        }
-        // rpkg-rs would take stored data that isn't compressed to be, so it's
-        // read out (descrambled) and stored again instead.
-        let data = self
-            .get(archive)?
-            .read_resource(info.rrid())
+/// A resource copied from an archive.
+fn copy(
+    package: &ResourcePackage,
+    archive: &Path,
+    info: ResourceInfo,
+) -> Result<PackageResourceBuilder, String> {
+    let err = |e: &dyn std::fmt::Display| format!("{}: {e}", archive.display());
+    if info.is_compressed() {
+        // Copied as it's stored, without decompressing and compressing
+        // it again.
+        let size = info.compressed_size().unwrap_or(info.size());
+        let mut data = vec![0; size as usize];
+        let mut file = fs::File::open(archive).map_err(|e| err(&e))?;
+        file.seek(SeekFrom::Start(info.data_offset()))
             .map_err(|e| err(&e))?;
-        PackageResourceBuilder::from_resource_info(info, data, false).map_err(|e| err(&e))
+        file.read_exact(&mut data).map_err(|e| err(&e))?;
+        return PackageResourceBuilder::from_resource_info(info, data, true).map_err(|e| err(&e));
     }
+    // rpkg-rs would take stored data that isn't compressed to be, so it's
+    // read out (descrambled) and stored again instead.
+    let data = package.read_resource(info.rrid()).map_err(|e| err(&e))?;
+    PackageResourceBuilder::from_resource_info(info, data, false).map_err(|e| err(&e))
 }
 
 /// Reads a resource out of an archive that's already open.
@@ -266,43 +316,126 @@ fn file_resource(
     resource_type: &str,
     meta: Option<&Meta>,
 ) -> Result<PackageResourceBuilder, String> {
-    // Without a meta file RPKG Tool compresses and scrambles everything.
-    let (compressed, scrambled) = meta.map_or((true, true), |m| (m.compressed, m.scrambled));
-    let mut resource = PackageResourceBuilder::from_file(
-        rrid,
-        resource_type,
-        path,
-        compressed.then_some(COMPRESSION_LEVEL),
-        scrambled,
-    )
-    .map_err(|e| format!("{}: {e}", path.display()))?;
-    if let Some(meta) = meta {
-        let size = fs::metadata(path)
-            .map_err(|e| format!("{}: {e}", path.display()))?
-            .len();
-        let size = u32::try_from(size).map_err(|_| format!("{} is too large", path.display()))?;
-        with_header(&mut resource, &meta.header(size));
+    let loaded = load_file(path, resource_type, meta)?;
+    Packed::new(loaded)
+        .map_err(|e| format!("{}: {e}", path.display()))?
+        .into_builder(rrid)
+}
+
+/// A raw resource file from a mod, with the header its meta file gives it.
+/// Without a meta file RPKG Tool compresses and scrambles everything, and
+/// adds no references.
+fn load_file(path: &Path, resource_type: &str, meta: Option<&Meta>) -> Result<Loaded, String> {
+    let data = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let size = u32::try_from(data.len())
+        .ok()
+        .filter(|&size| size < u32::MAX)
+        .ok_or_else(|| format!("{} is too large", path.display()))?;
+    let header = match meta {
+        Some(meta) => meta.header(size),
+        None => Header::default_for(size),
+    };
+    Ok(Loaded {
+        resource_type: resource_type.to_owned(),
+        data,
+        header,
+    })
+}
+
+/// A resource stored as an archive keeps it: compressed and scrambled if
+/// its header says so. Conversions are cached like this, so a build that
+/// reuses them needn't compress them again.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Packed {
+    pub resource_type: String,
+    pub stored: Vec<u8>,
+    /// Its size before it was compressed.
+    pub size: u32,
+    pub header: Header,
+}
+
+impl Packed {
+    pub fn new(loaded: Loaded) -> Result<Self, String> {
+        let Loaded {
+            resource_type,
+            data,
+            header,
+        } = loaded;
+        let size = u32::try_from(data.len()).map_err(|_| "it's too large".to_owned())?;
+        let stored = store(data, header.compressed, header.scrambled)?;
+        Ok(Self {
+            resource_type,
+            stored,
+            size,
+            header,
+        })
     }
-    Ok(resource)
+
+    /// The resource read back, as a later mod changing it needs it.
+    pub fn unpack(&self) -> Result<Loaded, String> {
+        let mut data = self.stored.clone();
+        if self.header.scrambled {
+            scramble(&mut data);
+        }
+        if self.header.compressed {
+            let mut raw = vec![0; self.size as usize];
+            let len = lz4::decompress(&data, &mut raw).map_err(|e| e.to_string())?;
+            if len != raw.len() {
+                return Err("its data is cut short".to_owned());
+            }
+            data = raw;
+        }
+        Ok(Loaded {
+            resource_type: self.resource_type.clone(),
+            data,
+            header: self.header.clone(),
+        })
+    }
+
+    fn into_builder(self, rrid: RuntimeResourceID) -> Result<PackageResourceBuilder, String> {
+        let mut resource = PackageResourceBuilder::from_compressed_memory(
+            rrid,
+            &self.resource_type,
+            self.stored,
+            self.header.compressed.then_some(self.size),
+            self.header.scrambled,
+        )
+        .map_err(|e| format!("{rrid}: {e}"))?;
+        with_header(&mut resource, &self.header);
+        Ok(resource)
+    }
 }
 
 fn built_resource(
     rrid: RuntimeResourceID,
     loaded: Loaded,
 ) -> Result<PackageResourceBuilder, String> {
-    let Loaded {
-        resource_type,
-        data,
-        header,
-    } = loaded;
-    let mut resource = PackageResourceBuilder::from_memory(
-        rrid,
-        &resource_type,
-        data,
-        header.compressed.then_some(COMPRESSION_LEVEL),
-        header.scrambled,
-    )
-    .map_err(|e| format!("{rrid}: {e}"))?;
-    with_header(&mut resource, &header);
-    Ok(resource)
+    Packed::new(loaded)
+        .map_err(|e| format!("{rrid}: {e}"))?
+        .into_builder(rrid)
+}
+
+/// `data` as an archive stores it: compressed and scrambled here, as
+/// rpkg-rs would while writing the archive, so it can be done in parallel.
+fn store(data: Vec<u8>, compress: bool, scramble: bool) -> Result<Vec<u8>, String> {
+    let mut stored = if compress {
+        let mut compressed = vec![0; lz4::max_compressed_size(data.len())];
+        let len = lz4_hc::compress(&data, &mut compressed, COMPRESSION_LEVEL)
+            .map_err(|e| e.to_string())?;
+        compressed.truncate(len);
+        compressed
+    } else {
+        data
+    };
+    if scramble {
+        self::scramble(&mut stored);
+    }
+    Ok(stored)
+}
+
+/// Scrambles data, or unscrambles it: it's the same XOR either way.
+fn scramble(data: &mut [u8]) {
+    for (i, byte) in data.iter_mut().enumerate() {
+        *byte ^= SCRAMBLE_KEY[i % SCRAMBLE_KEY.len()];
+    }
 }

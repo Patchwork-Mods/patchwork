@@ -2223,3 +2223,212 @@ fn materials_that_cant_be_rebuilt_fail() {
         "{err}"
     );
 }
+
+#[test]
+fn cached_conversions_come_back_as_they_were_made() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data: Vec<u8> = (0..5000u32).flat_map(|i| (i % 37).to_le_bytes()).collect();
+    let resources: Vec<_> = [(true, true), (true, false), (false, true), (false, false)]
+        .into_iter()
+        .enumerate()
+        .map(|(i, (compressed, scrambled))| {
+            let loaded = Loaded {
+                resource_type: "TEMP".to_owned(),
+                data: data.clone(),
+                header: Header {
+                    references: vec![(RuntimeResourceID::from(ROOT), 0x1f)],
+                    compressed,
+                    scrambled,
+                    ..Header::default_for(data.len() as u32)
+                },
+            };
+            (i as u64, loaded)
+        })
+        .collect();
+    let unknown = vec![entity::UnknownName {
+        enum_type: "EActorVoiceVariation".to_owned(),
+        name: "eAVV_Nope".to_owned(),
+        zero: Some("eAVV_Undefined".to_owned()),
+    }];
+    let kept = cache::Built {
+        resources: resources.clone(),
+        unknown,
+    }
+    .pack()
+    .unwrap();
+    // Packed is smaller when compressed, and not the raw data when scrambled.
+    assert!(kept.resources[0].1.stored.len() < data.len());
+    assert_ne!(kept.resources[2].1.stored, data);
+    assert_eq!(kept.resources[3].1.stored, data);
+
+    let mut key = cache::Key::new("test");
+    key.field(b"input");
+    cache::put(tmp.path(), &key, &kept);
+    let back = cache::get(tmp.path(), &key).expect("kept");
+    assert_eq!(back.resources, kept.resources);
+    assert_eq!(back.unknown.len(), 1);
+    assert_eq!(back.unknown[0].zero.as_deref(), Some("eAVV_Undefined"));
+    for ((hash, packed), (expected_hash, expected)) in back.resources.iter().zip(&resources) {
+        assert_eq!(hash, expected_hash);
+        assert_eq!(&packed.unpack().unwrap(), expected);
+    }
+
+    let mut other = cache::Key::new("test");
+    other.field(b"other input");
+    assert!(cache::get(tmp.path(), &other).is_none());
+}
+
+#[test]
+fn located_resources_key_like_loaded_ones_and_load_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let loaded = Loaded {
+        resource_type: "TEMP".to_owned(),
+        data: b"a factory".to_vec(),
+        header: Header::default_for(9),
+    };
+    let kept = cache::Built {
+        resources: vec![(1, loaded.clone())],
+        unknown: Vec::new(),
+    }
+    .pack()
+    .unwrap();
+    let mut by_data = cache::Key::new("test");
+    by_data.resource(7, &loaded).field(b"patch");
+    cache::put(tmp.path(), &by_data, &kept);
+
+    let location = blake3::hash(b"somewhere in chunk0");
+    let mut loads = 0;
+    for _ in 0..2 {
+        let mut by_place = cache::Key::new("test");
+        by_place
+            .located(tmp.path(), 7, &location, || {
+                loads += 1;
+                Ok(loaded.clone())
+            })
+            .unwrap()
+            .field(b"patch");
+        // The same key as by its data, so conversions kept before count.
+        assert!(cache::get(tmp.path(), &by_place).is_some());
+    }
+    assert_eq!(loads, 1);
+
+    // Somewhere else is read again.
+    let mut elsewhere = cache::Key::new("test");
+    elsewhere
+        .located(tmp.path(), 7, &blake3::hash(b"elsewhere"), || {
+            loads += 1;
+            Ok(loaded.clone())
+        })
+        .unwrap();
+    assert_eq!(loads, 2);
+}
+
+#[test]
+fn unchanged_archives_are_reused() {
+    let env = Env::new();
+    let build = |data: &str| {
+        let m = content_mod(&env, "Raw", &[("00B0000000000002.TBLU", data)]);
+        let desired = env.build(&[m]).unwrap();
+        let archive = placed(&env, &desired, "Runtime/chunk0patch300.rpkg");
+        (fs::read(&archive).unwrap(), archive)
+    };
+    let kept = env.tmp.path().join("cache/archives/chunk0patch300.rpkg");
+    let count = || {
+        fs::read_dir(&kept)
+            .unwrap()
+            .filter(|e| e.as_ref().unwrap().path().extension() == Some("rpkg".as_ref()))
+            .count()
+    };
+
+    let (first, _) = build("first");
+    assert_eq!(count(), 1);
+    let (again, archive) = build("first");
+    assert_eq!(again, first);
+    assert_eq!(count(), 1);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        // a link to the kept archive, not one written again
+        assert_eq!(fs::metadata(&archive).unwrap().nlink(), 2);
+    }
+
+    let (changed, _) = build("changed");
+    assert_ne!(changed, first);
+    assert_eq!(contents(&archive)[&0x00B0000000000002].0, b"changed");
+    assert_eq!(count(), 2);
+    // only the last two are kept
+    build("changed again");
+    assert_eq!(count(), 2);
+    let (back, _) = build("changed");
+    assert_eq!(back, changed);
+}
+
+#[test]
+fn archives_are_written_in_batches_that_fit_the_budget() {
+    let job = |partition: &str, size: usize| {
+        let loaded = Loaded {
+            resource_type: "TEMP".to_owned(),
+            data: vec![0; size],
+            header: Header::default_for(size as u32),
+        };
+        ArchiveJob {
+            partition: partition.to_owned(),
+            id: PartitionId::from_str(partition).unwrap(),
+            patch: PatchId::Patch(PATCH),
+            name: format!("{partition}patch300.rpkg"),
+            out: PathBuf::new(),
+            resources: BTreeMap::from([(1, Resource::Built(loaded))]),
+        }
+    };
+    let jobs = vec![
+        job("chunk0", 50),
+        job("chunk1", 30),
+        job("chunk2", 40),
+        job("chunk3", 50),
+        job("chunk4", 10),
+        job("chunk5", 20),
+    ];
+    let batches: Vec<Vec<String>> = archive_batches(jobs, 40)
+        .into_iter()
+        .map(|batch| batch.into_iter().map(|job| job.partition).collect())
+        .collect();
+    // A job over the budget goes alone, and the rest fill batches in order.
+    assert_eq!(
+        batches,
+        [
+            vec!["chunk0"],
+            vec!["chunk1"],
+            vec!["chunk2"],
+            vec!["chunk3"],
+            vec!["chunk4", "chunk5"],
+        ]
+    );
+}
+
+#[test]
+fn conversions_from_earlier_versions_are_swept_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut key = cache::Key::new("test");
+    key.field(b"input");
+    let kept = cache::Built::default().pack().unwrap();
+    cache::put(tmp.path(), &key, &kept);
+    let resources = tmp.path().join("resources");
+    let old = resources.join("old.bin");
+    fs::write(
+        &old,
+        [b"PWRC".as_slice(), &2u32.to_le_bytes(), b"rest"].concat(),
+    )
+    .unwrap();
+    let junk = resources.join("junk.bin");
+    fs::write(&junk, b"PW").unwrap();
+
+    cache::sweep(tmp.path());
+    assert!(cache::get(tmp.path(), &key).is_some());
+    assert!(!old.exists());
+    assert!(!junk.exists());
+
+    // Done for this version, so it isn't looked for again.
+    fs::write(&old, b"old").unwrap();
+    cache::sweep(tmp.path());
+    assert!(old.exists());
+}

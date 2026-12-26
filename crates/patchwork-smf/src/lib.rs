@@ -65,6 +65,7 @@ mod options;
 mod ores;
 mod peacock;
 mod resource;
+mod reuse;
 mod text;
 mod texture;
 
@@ -85,6 +86,7 @@ use patchwork_core::hash::ContentHash;
 use patchwork_core::relpath::RelPath;
 use patchwork_core::{Error, Result};
 use quickentity_rs::patch_structs::Patch;
+use rayon::prelude::*;
 use rpkg_rs::resource::pdefs::PartitionId;
 use rpkg_rs::resource::resource_partition::PatchId;
 use rpkg_rs::resource::runtime_resource_id::RuntimeResourceID;
@@ -155,6 +157,7 @@ impl Deployer for SmfDeployer {
         build: &BuildContext<'_>,
         mods: &[InstalledMod],
     ) -> Result<DesiredState> {
+        cache::sweep(build.cache);
         Build::new(build)
             .run(mods)
             .map_err(|message| Error::Deployer {
@@ -224,6 +227,68 @@ struct Build<'a> {
     server_side: peacock::ServerSide,
     /// The plugins to place, from the mods they're in.
     plugin_placements: Vec<Placement>,
+}
+
+/// About how much of what's staged for archives is held in memory at once
+/// while they're written. Small archives are written side by side, since
+/// writing one is as much waiting on the drive as packing; one larger than
+/// this is written on its own (packing it uses every core anyway).
+const ARCHIVE_MEMORY: u64 = 512 << 20;
+
+/// An archive to write for a partition.
+struct ArchiveJob {
+    partition: String,
+    id: PartitionId,
+    patch: PatchId,
+    name: String,
+    out: PathBuf,
+    resources: BTreeMap<u64, Resource>,
+}
+
+impl ArchiveJob {
+    fn size_hint(&self) -> u64 {
+        self.resources.values().map(Resource::size_hint).sum()
+    }
+
+    fn run(self, ctx: &BuildContext<'_>, archives: &Archives) -> Result<(), String> {
+        ctx.reporter.report(Event::Building {
+            step: format!("{} archive", self.partition),
+        });
+        // The same archive as an earlier build's, if nothing in it has
+        // changed.
+        let key = reuse::key(&self.name, &self.resources);
+        if let Some(key) = &key
+            && reuse::get(ctx.cache, &self.name, key, &self.out)
+        {
+            return Ok(());
+        }
+        archives.write(self.id, self.patch, self.resources, &self.out)?;
+        if let Some(key) = &key {
+            reuse::put(ctx.cache, &self.name, key, &self.out);
+        }
+        Ok(())
+    }
+}
+
+/// `jobs` in order, grouped so each group's staged resources come to no
+/// more than `budget` bytes, except for a job that's larger on its own.
+fn archive_batches(jobs: Vec<ArchiveJob>, budget: u64) -> Vec<Vec<ArchiveJob>> {
+    let mut batches: Vec<Vec<ArchiveJob>> = Vec::new();
+    let mut used = 0;
+    for job in jobs {
+        let size = job.size_hint();
+        match batches.last_mut() {
+            Some(batch) if !batch.is_empty() && used + size <= budget => {
+                used += size;
+                batch.push(job);
+            }
+            _ => {
+                used = size;
+                batches.push(vec![job]);
+            }
+        }
+    }
+    batches
 }
 
 struct StringOverride {
@@ -301,10 +366,8 @@ impl<'a> Build<'a> {
         }
 
         let partitions = game::partitions(&self.ctx.game).map_err(|e| e.to_string())?;
+        let mut jobs = Vec::new();
         for (partition, resources) in std::mem::take(&mut self.staged) {
-            self.ctx.reporter.report(Event::Building {
-                step: format!("{partition} archive"),
-            });
             let patch = if partitions.contains(&partition) {
                 PatchId::Patch(PATCH)
             } else {
@@ -315,8 +378,23 @@ impl<'a> Build<'a> {
             let name = id.to_filename(patch);
             let rel = format!("{RUNTIME}/{name}");
             let out = self.output(&rel)?;
-            self.archives.write(id, patch, resources, &out)?;
             placements.push(placement(&rel));
+            self.archives.open_for(&resources)?;
+            jobs.push(ArchiveJob {
+                partition,
+                id,
+                patch,
+                name,
+                out,
+                resources,
+            });
+        }
+        let (ctx, archives) = (self.ctx, &self.archives);
+        for batch in archive_batches(jobs, ARCHIVE_MEMORY) {
+            batch
+                .into_par_iter()
+                .map(|job| job.run(ctx, archives))
+                .collect::<Result<Vec<()>, String>>()?;
         }
 
         placements.push(self.write_package_definition()?);
@@ -607,6 +685,43 @@ impl<'a> Build<'a> {
         }
     }
 
+    /// Adds the current version of `hash` in `partition` to `key`, as
+    /// [`cache::Key::resource`] would, or says there's none. A resource
+    /// copied unchanged from an archive (the game's, or a mod's `.rpkg`) is
+    /// known by where it sits in it, and only read if that's new.
+    fn key_current(
+        &mut self,
+        key: &mut cache::Key,
+        partition: &str,
+        hash: u64,
+    ) -> Result<bool, String> {
+        let located = match self.staged.get(partition).and_then(|s| s.get(&hash)) {
+            Some(Resource::Packaged { archive, info }) => Some((archive.clone(), info.clone())),
+            Some(_) => None,
+            None => match self.game()?.latest(RuntimeResourceID::from(hash)) {
+                Some((archive, info)) => Some((archive.path.clone(), info.clone())),
+                None => return Ok(false),
+            },
+        };
+        if let Some(location) = located
+            .as_ref()
+            .and_then(|(archive, info)| reuse::location(hash, archive, info))
+        {
+            let cache = self.ctx.cache;
+            key.located(cache, hash, &location, || {
+                self.current_game(partition, hash)
+            })?;
+            return Ok(true);
+        }
+        match self.current(partition, hash)? {
+            Some(loaded) => {
+                key.resource(hash, &loaded);
+                Ok(true)
+            }
+            None => Ok(false),
+        }
+    }
+
     /// [`Build::current`] for a resource the game is sure to have.
     fn current_game(&mut self, partition: &str, hash: u64) -> Result<Loaded, String> {
         self.current(partition, hash)?
@@ -614,10 +729,14 @@ impl<'a> Build<'a> {
     }
 
     fn stage_built(&mut self, partition: &str, hash: u64, loaded: Loaded) {
+        self.stage(partition, hash, Resource::Built(loaded));
+    }
+
+    fn stage(&mut self, partition: &str, hash: u64, resource: Resource) {
         self.staged
             .entry(partition.to_owned())
             .or_default()
-            .insert(hash, Resource::Built(loaded));
+            .insert(hash, resource);
     }
 
     fn stage_unlockables(&mut self, file: &ModFile) -> Result<(), String> {
@@ -739,18 +858,12 @@ impl<'a> Build<'a> {
 
     /// Stages what a conversion made, warning about any enum names in it
     /// the game doesn't have.
-    fn stage_all_built(
-        &mut self,
-        label: &str,
-        file: &RelPath,
-        partition: &str,
-        built: cache::Built,
-    ) {
+    fn stage_all_built(&mut self, label: &str, file: &RelPath, partition: &str, kept: cache::Kept) {
         for entity::UnknownName {
             enum_type,
             name,
             zero,
-        } in built.unknown
+        } in kept.unknown
         {
             self.warnings.push(tr!(
                 "smf-unknown-enum",
@@ -761,8 +874,8 @@ impl<'a> Build<'a> {
                 zero = zero.unwrap_or_else(|| "0".to_owned())
             ));
         }
-        for (hash, loaded) in built.resources {
-            self.stage_built(partition, hash, loaded);
+        for (hash, packed) in kept.resources {
+            self.stage(partition, hash, Resource::Packed(packed));
         }
     }
 
@@ -773,16 +886,16 @@ impl<'a> Build<'a> {
         key: &cache::Key,
         step: &str,
         make: impl FnOnce() -> Result<cache::Built, String>,
-    ) -> Result<cache::Built, String> {
-        if let Some(built) = cache::get(self.ctx.cache, key) {
-            return Ok(built);
+    ) -> Result<cache::Kept, String> {
+        if let Some(kept) = cache::get(self.ctx.cache, key) {
+            return Ok(kept);
         }
         self.ctx.reporter.report(Event::Building {
             step: step.to_owned(),
         });
-        let built = make()?;
-        cache::put(self.ctx.cache, key, &built);
-        Ok(built)
+        let kept = make()?.pack()?;
+        cache::put(self.ctx.cache, key, &kept);
+        Ok(kept)
     }
 
     fn queue_entity_patch(&mut self, file: &ModFile, partition: &str) -> Result<(), String> {
@@ -818,39 +931,43 @@ impl<'a> Build<'a> {
                 None => groups.push(vec![patch]),
             }
         }
-        if groups.is_empty() {
-            return Ok(());
-        }
-
         let total = groups.len();
         for (i, group) in groups.into_iter().enumerate() {
             let first = &group[0];
             let (partition, factory_hash, blueprint_hash) =
                 (first.partition.clone(), first.factory, first.blueprint);
-            let factory = self.current(&partition, factory_hash)?;
-            let blueprint = self.current(&partition, blueprint_hash)?;
-            let (Some(factory), Some(blueprint)) = (&factory, &blueprint) else {
-                let (missing, hash) = match factory {
-                    None => ("TEMP", factory_hash),
-                    Some(_) => ("TBLU", blueprint_hash),
-                };
+            // The key's worked out first, without reading the game's TEMP
+            // and TBLU if they're as they were: loading and hashing them
+            // took most of a build whose conversions were all cached.
+            let mut key = cache::Key::new("entity patch");
+            let mut missing = None;
+            for (kind, hash) in [("TEMP", factory_hash), ("TBLU", blueprint_hash)] {
+                if missing.is_none() && !self.key_current(&mut key, &partition, hash)? {
+                    missing = Some((kind, hash));
+                }
+            }
+            if let Some((missing, hash)) = missing {
                 self.errors.push(format!(
                     "{label}: {}: the game has no {missing} {hash:016X} to patch",
                     group[0].file
                 ));
                 continue;
-            };
-            let mut key = cache::Key::new("entity patch");
-            key.resource(factory_hash, factory)
-                .resource(blueprint_hash, blueprint);
+            }
             for patch in &group {
                 key.field(&patch.source);
             }
             let step = format!("entity {factory_hash:016X} ({}/{total})", i + 1);
             let first_file = group[0].file.clone();
-            let built = self.cached(&key, &step, || {
-                patch_entity(group, factory, blueprint).map(entity::Resources::into_built)
-            });
+            let built = match cache::get(self.ctx.cache, &key) {
+                Some(kept) => Ok(kept),
+                None => {
+                    let factory = self.current_game(&partition, factory_hash)?;
+                    let blueprint = self.current_game(&partition, blueprint_hash)?;
+                    self.cached(&key, &step, || {
+                        patch_entity(group, &factory, &blueprint).map(entity::Resources::into_built)
+                    })
+                }
+            };
             match built {
                 Ok(built) => self.stage_all_built(label, &first_file, &partition, built),
                 Err(e) => self.errors.push(format!("{label}: {e}")),
@@ -1135,8 +1252,8 @@ impl<'a> Build<'a> {
                 ..Default::default()
             })
         })?;
-        for (hash, loaded) in built.resources {
-            self.stage_built(partition, hash, loaded);
+        for (hash, packed) in built.resources {
+            self.stage(partition, hash, Resource::Packed(packed));
         }
         Ok(())
     }
