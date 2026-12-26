@@ -38,7 +38,7 @@
 //!
 //! Not supported yet: SMF's other special file types (sounds,
 //! `.rtlv.json` and deltas), entities made for QuickEntity versions
-//! before 3.1, and scripts. Mods that need them fail to deploy rather than
+//! before 3.1 (3.1 and 3.2 work, see [`entity`]), and scripts. Mods that need them fail to deploy rather than
 //! half working.
 
 use patchwork_core::i18n::{Catalog, DEFAULT};
@@ -87,7 +87,6 @@ use patchwork_core::ext::{Extension, Registrar};
 use patchwork_core::hash::ContentHash;
 use patchwork_core::relpath::RelPath;
 use patchwork_core::{Error, Result};
-use quickentity_rs::patch_structs::Patch;
 use rayon::prelude::*;
 use rpkg_rs::resource::pdefs::PartitionId;
 use rpkg_rs::resource::resource_partition::PatchId;
@@ -331,7 +330,7 @@ struct EntityPatch {
     factory: u64,
     blueprint: u64,
     file: RelPath,
-    patch: Patch,
+    patch: entity::Patch,
     /// The patch file's contents, for the cache key.
     source: Vec<u8>,
 }
@@ -1016,8 +1015,8 @@ impl<'a> Build<'a> {
         let source = data;
         self.entity_patches.push(EntityPatch {
             partition: partition.to_owned(),
-            factory: u64::from(meta::parse_hash(&patch.factory_hash)),
-            blueprint: u64::from(meta::parse_hash(&patch.blueprint_hash)),
+            factory: patch.factory(),
+            blueprint: patch.blueprint(),
             file: file.rel.clone(),
             patch,
             source,
@@ -1838,13 +1837,24 @@ fn patch_entity(
     let first = &patches[0];
     let (factory_hash, blueprint_hash, first_file) =
         (first.factory, first.blueprint, first.file.clone());
-    let mut entity = entity::decode((factory_hash, factory), (blueprint_hash, blueprint))
-        .map_err(|e| format!("{first_file}: couldn't read entity {factory_hash:016X}: {e}"))?;
+    // Read in the first patch's QuickEntity version; a later patch in the
+    // other converts it again (see entity::apply).
+    let mut entity = entity::decode(
+        first.patch.version(),
+        (factory_hash, factory),
+        (blueprint_hash, blueprint),
+    )
+    .map_err(|e| format!("{first_file}: couldn't read entity {factory_hash:016X}: {e}"))?;
+    let mut unknown = Vec::new();
     for EntityPatch { file, patch, .. } in patches {
-        entity::apply(&mut entity, patch).map_err(|e| format!("{file}: {e}"))?;
+        entity::apply(&mut entity, patch, &mut unknown).map_err(|e| format!("{file}: {e}"))?;
     }
-    entity::generate(&entity)
-        .map_err(|e| format!("{first_file}: couldn't rebuild entity {factory_hash:016X}: {e}"))
+    let mut built = entity::generate(&entity)
+        .map_err(|e| format!("{first_file}: couldn't rebuild entity {factory_hash:016X}: {e}"))?;
+    built.unknown.extend(unknown);
+    built.unknown.sort();
+    built.unknown.dedup();
+    Ok(built)
 }
 
 /// The mods and manifest keys a group of string changes come from, each

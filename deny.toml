@@ -47,7 +47,8 @@ allow = [
     "bzip2-1.0.6",
 ]
 exceptions = [
-    # Vendored for the SMF deployer (crates/vendor/quickentity-rs). LGPL in a
+    # Vendored for the SMF deployer (vendor/quickentity-rs, QuickEntity 3.1, and
+    # vendor/quickentity-rs-3.2, both quickentity-rs). LGPL in a
     # statically linked binary: the license file has to ship, and the whole
     # source being public is what lets users relink. Packaging metadata says
     # "MIT AND LGPL-3.0-only" for builds with the smf feature.

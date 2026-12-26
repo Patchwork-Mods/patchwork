@@ -1252,12 +1252,48 @@ fn entity_patch(operations: Value) -> String {
 
 /// The entity in a built archive, read back.
 fn built_entity(archive: &Path) -> Value {
+    built_entity_in(archive, entity::Version::V31)
+}
+
+/// [`built_entity`], read in the given QuickEntity version.
+fn built_entity_in(archive: &Path, version: entity::Version) -> Value {
     let factory = resource(archive, ENTITY_TEMP);
     let blueprint = resource(archive, ENTITY_TBLU);
     assert_eq!(factory.resource_type, "TEMP");
     assert_eq!(blueprint.resource_type, "TBLU");
-    let entity = entity::decode((ENTITY_TEMP, &factory), (ENTITY_TBLU, &blueprint)).unwrap();
+    let entity =
+        entity::decode(version, (ENTITY_TEMP, &factory), (ENTITY_TBLU, &blueprint)).unwrap();
     serde_json::to_value(entity).unwrap()
+}
+
+/// [`entity_json`] in QuickEntity 3.2, as SMF 3 mods have it: built with
+/// 3.1, then read back with 3.2.
+fn entity_json_32() -> Value {
+    let built =
+        entity::generate(&entity::parse_entity(entity_json().to_string().as_bytes()).unwrap())
+            .unwrap();
+    let entity = entity::decode(
+        entity::Version::V32,
+        (built.factory.0, &built.factory.1),
+        (built.blueprint.0, &built.blueprint.1),
+    )
+    .unwrap();
+    let mut json = serde_json::to_value(entity).unwrap();
+    // As files have it, rather than as f32 (3.200000047683716).
+    json["quickEntityVersion"] = serde_json::json!(3.2);
+    json
+}
+
+/// A QuickEntity 3.2 patch (patch version 7) from [`entity_json_32`] to it
+/// with `change` made to its JSON.
+fn entity_patch_32(change: impl FnOnce(&mut Value)) -> String {
+    let original = entity_json_32();
+    let mut modified = original.clone();
+    change(&mut modified);
+    let original: quickentity_32::entity::Entity = serde_json::from_value(original).unwrap();
+    let modified: quickentity_32::entity::Entity = serde_json::from_value(modified).unwrap();
+    let patch = quickentity_32::generate_patch(&original, &modified).unwrap();
+    serde_json::to_string(&patch).unwrap()
 }
 
 #[test]
@@ -1299,6 +1335,7 @@ fn entities_keep_enum_values_without_names() {
     let built =
         entity::generate(&entity::parse_entity(json.to_string().as_bytes()).unwrap()).unwrap();
     let entity = entity::decode(
+        entity::Version::V31,
         (built.factory.0, &built.factory.1),
         (built.blueprint.0, &built.blueprint.1),
     )
@@ -1331,6 +1368,7 @@ fn entities_write_unknown_enum_names_as_zero() {
         }]
     );
     let entity = entity::decode(
+        entity::Version::V31,
         (built.factory.0, &built.factory.1),
         (built.blueprint.0, &built.blueprint.1),
     )
@@ -1438,6 +1476,90 @@ fn entity_patches_apply_in_order_to_the_current_entity() {
     assert_eq!(patching(env.steps()), 2);
 }
 
+/// SMF 3 mods' entities are in QuickEntity 3.2.
+#[test]
+fn entities_in_quickentity_3_2_are_built() {
+    let env = Env::new();
+    let json = entity_json_32();
+    assert_eq!(json["quickEntityVersion"], 3.2);
+    let m = content_mod(&env, "Entity", &[("thing.entity.json", &json.to_string())]);
+    let desired = env.build(&[m]).unwrap();
+    let archive = placed(&env, &desired, "Runtime/chunk0patch300.rpkg");
+    let mut built = built_entity_in(&archive, entity::Version::V32);
+    built["quickEntityVersion"] = serde_json::json!(3.2);
+    assert_eq!(built, json);
+    // The same entity as 3.1 builds.
+    let entity = built_entity(&archive);
+    assert_eq!(entity["entities"], entity_json()["entities"]);
+}
+
+/// An SMF 2 mod's patch (QuickEntity 3.1) and an SMF 3 mod's (3.2) to the
+/// same entity both apply, in order, whichever comes first.
+#[test]
+fn entity_patches_of_both_quickentity_versions_apply_in_order() {
+    let env = Env::new();
+    let original =
+        entity::generate(&entity::parse_entity(entity_json().to_string().as_bytes()).unwrap())
+            .unwrap();
+    let in_game = |(hash, loaded): &(u64, resource::Loaded)| {
+        let references: Vec<u64> = references(loaded).iter().map(|(r, _)| *r).collect();
+        (
+            *hash,
+            loaded.resource_type.clone(),
+            loaded.data.clone(),
+            references,
+        )
+    };
+    let (factory, blueprint) = (in_game(&original.factory), in_game(&original.blueprint));
+    env.archive(
+        "chunk2",
+        PatchId::Patch(2),
+        &[
+            (factory.0, &factory.1, factory.2, &factory.3),
+            (blueprint.0, &blueprint.1, blueprint.2, &blueprint.3),
+        ],
+    );
+
+    let set_count = |n: i64| {
+        entity_patch(serde_json::json!([
+            { "SubEntityOperation": [CHILD, { "SetPropertyValue": { "property_name": "m_nCount", "value": n } }] }
+        ]))
+    };
+    let rename_and_flag = entity_patch_32(|entity| {
+        let child = &mut entity["subEntities"][CHILD];
+        child["name"] = "Renamed".into();
+        child["properties"]["m_nCount"]["value"] = 7.into();
+    });
+    let installed = |name: &str, file: &str, patch: &str| {
+        let manifest =
+            format!(r#"{{ id: "{name}", name: "{name}", contentFolders: ["content"] }}"#);
+        env.installed(
+            name,
+            &[
+                ("manifest.json", manifest.as_bytes()),
+                (&format!("content/chunk2/{file}"), patch.as_bytes()),
+            ],
+        )
+    };
+    let old = installed("Old", "a.entity.patch.json", &set_count(2));
+    let new = installed("New", "b.entity.patch.json", &rename_and_flag);
+    let older = installed("Older", "c.entity.patch.json", &set_count(3));
+
+    // 3.1, then 3.2: the 3.2 patch sets the count over the 3.1 one's.
+    let desired = env.build(&[old.clone(), new.clone()]).unwrap();
+    let entity = built_entity(&placed(&env, &desired, "Runtime/chunk2patch300.rpkg"));
+    let child = &entity["entities"][CHILD];
+    assert_eq!(child["name"], "Renamed");
+    assert_eq!(child["properties"]["m_nCount"]["value"], 7);
+
+    // 3.2, then 3.1: back the other way.
+    let desired = env.build(&[new, older]).unwrap();
+    let entity = built_entity(&placed(&env, &desired, "Runtime/chunk2patch300.rpkg"));
+    let child = &entity["entities"][CHILD];
+    assert_eq!(child["name"], "Renamed");
+    assert_eq!(child["properties"]["m_nCount"]["value"], 3);
+}
+
 #[test]
 fn entities_that_cant_be_deployed_fail() {
     let env = Env::new();
@@ -1458,11 +1580,15 @@ fn entities_that_cant_be_deployed_fail() {
     );
     let err = env.build(&[m]).unwrap_err().to_string();
     assert!(
-        err.contains("old.entity.json: it's for QuickEntity 2.2"),
+        err.contains(
+            "old.entity.json: it's for QuickEntity 2.2, and patchwork only supports 3.1 and 3.2"
+        ),
         "{err}"
     );
     assert!(
-        err.contains("old.entity.patch.json: it's patch version 5"),
+        err.contains(
+            "old.entity.patch.json: it's patch version 5, and patchwork only supports 6 and 7"
+        ),
         "{err}"
     );
     assert!(

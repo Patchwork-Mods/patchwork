@@ -20,13 +20,14 @@ use super::resource::{Header, Loaded, Packed};
 
 /// Bumped whenever what's kept, or how it's made, changes, so earlier
 /// conversions aren't used. That includes updating what does the
-/// converting (quickentity-rs, glacier-bin1, hitman-commons,
-/// glacier-texture). Patchwork's own version isn't part of the key, since a
+/// converting (either quickentity-rs, glacier-bin1, glacier-commons,
+/// hitman-commons, glacier-texture). Patchwork's own version isn't part of the key, since a
 /// cold cache makes a deploy take many minutes, and most releases don't
 /// change any of this.
 ///
 /// 3: resources are kept packed (compressed and scrambled).
-const VERSION: u32 = 3;
+/// 4: glacier-bin1 updated for QuickEntity 3.2.
+const VERSION: u32 = 4;
 const MAGIC: &[u8; 4] = b"PWRC";
 
 /// What a conversion is made from, hashed a field at a time so large

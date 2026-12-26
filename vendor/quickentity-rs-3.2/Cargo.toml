@@ -1,0 +1,53 @@
+# Vendored from https://github.com/atampy25/quickentity-rs at 98dc41e (QuickEntity
+# 3.2, patch version 7), as a library only, patched to build on stable Rust; see
+# README.md. It sits beside vendor/quickentity-rs (3.1), which SMF 2 mods need.
+[package]
+name = "quickentity-rs"
+version = "3.2.0"
+edition = "2024"
+license = "LGPL-3.0-only"
+publish = false
+
+[dependencies]
+itertools = "0.15.0"
+rayon = "1.12.0"
+serde = { version = "1.0.137", features = ["derive"] }
+serde_json = { version = "1.0.81", features = ["preserve_order"] }
+serde_with = "3.14.0"
+anyhow = "1.0.70"
+tryvial = "0.2.0"
+fn-error-context = "0.2.1"
+# The 3.1 copy's, which upstream hasn't changed since.
+auto_context = { path = "../quickentity-rs/auto_context" }
+ordermap = { version = "1.2.0", features = ["serde", "rayon"] }
+specta = { version = "=2.0.0-rc.24", features = ["serde_json"] }
+# The revisions SMF 3.0.5's lockfile builds this commit with.
+glacier-commons = { git = "https://github.com/atampy25/glacier-commons", rev = "49d9001548e3909d8a3a376f31597f009a4ffe69", features = [
+    "serde",
+    "specta",
+    "macros",
+] }
+glacier-bin1 = { git = "https://github.com/atampy25/glacier-bin1", rev = "fa87c215c52a42df128153eac6058a0fe76b3ea1", features = [
+    "TBLU",
+    "TEMP",
+] }
+ecow = { version = "0.3.0", features = ["serde"] }
+crc32fast = "1.5.0"
+thiserror = "2.0.20"
+glam = { version = "0.32.1", features = ["glam-assert"] }
+uuid = { version = "1.23.3", features = ["serde"] }
+identity-hash = "0.1.0"
+rapidhash = { version = "4.4.1", features = ["unsafe", "rand"] }
+
+[features]
+h1 = ["glacier-bin1/h1"]
+h2 = ["glacier-bin1/h2"]
+h3 = ["glacier-bin1/h3"]
+fl = ["glacier-bin1/fl"]
+all-games = ["h1", "h2", "h3", "fl"]
+
+[lints.rust]
+# Upstream's code, left as it is; its `rune`, `tracing`, `schemars` and
+# `hotpath` features aren't declared, so what they'd enable is compiled out.
+unused = "allow"
+unexpected_cfgs = "allow"
