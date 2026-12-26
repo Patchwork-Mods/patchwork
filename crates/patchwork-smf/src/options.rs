@@ -2,23 +2,29 @@
 //! checkboxes and selects are the user's to pick, and conditionals are
 //! decided by what else is in the load order.
 //!
-//! What's picked is saved as SMF saves it (in its config's `modOptions`):
-//! checkboxes by name and selects as `group:name`. The deployer reads it
-//! from [`InstalledMod::ext`]; until anything's saved, mods get the options
-//! they enable by default, as SMF gives them.
+//! What's picked is saved as SMF 2 saves it (in its config's
+//! `modOptions`): checkboxes by name and selects as `group:name`. The
+//! deployer reads it from [`InstalledMod::ext`]; until anything's saved,
+//! mods get the options they enable by default, as SMF gives them.
+//!
+//! SMF 3 mods' options are set rather than picked, and saved as `values`,
+//! by option id (see [`crate::options3`]).
 
-use std::collections::HashSet;
+use std::collections::BTreeMap;
 use std::fs;
 
 use patchwork_core::deploy::{InstalledMod, ModFile};
 use patchwork_core::options::{
     Answer, Form, Group, GroupKind, Item, ItemState, ModContext, ModOptions, ModPeek, Page, Pick,
+    Value,
 };
 use patchwork_core::relpath::RelPath;
 use patchwork_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::manifest::{Manifest, ModOption, OptionKind};
+use crate::env::Env;
+use crate::manifest::{Manifest, ModOption, OptionKind, Options};
+use crate::manifest3::Settings;
 
 /// The extension's id, which names its state in profiles.
 pub const SMF_EXTENSION: &str = "smf";
@@ -27,23 +33,60 @@ const MANIFEST: &str = "manifest.json";
 
 /// What the extension keeps for a mod.
 #[derive(Debug, Default, Serialize, Deserialize)]
-struct Saved {
-    /// Kept even when empty, so a mod with everything unpicked counts as
-    /// picked once it's been saved.
+pub struct Saved {
+    /// An SMF 2 mod's picked options, as [`ModOption::key`]s. Kept even
+    /// when empty, so a mod with everything unpicked counts as picked once
+    /// it's been saved.
     #[serde(default)]
-    options: Vec<String>,
+    pub options: Vec<String>,
+    /// An SMF 3 mod's options' settings, by id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub values: BTreeMap<String, Value>,
 }
 
-/// The options picked for `m`, as [`ModOption::key`]s, or `None` if nothing's
-/// been saved for it.
-pub fn picked(m: &InstalledMod) -> Result<Option<Vec<String>>, String> {
+impl Saved {
+    /// The SMF 3 settings, as JSON.
+    pub fn values(&self) -> Settings {
+        self.values
+            .iter()
+            .map(|(id, v)| (id.clone(), to_json(v)))
+            .collect()
+    }
+}
+
+/// An option's setting as JSON, as manifests have them.
+pub fn to_json(value: &Value) -> serde_json::Value {
+    match value {
+        Value::Bool(b) => serde_json::Value::Bool(*b),
+        Value::Int(i) => serde_json::Value::from(*i),
+        Value::Float(f) => serde_json::Number::from_f64(*f)
+            .map_or(serde_json::Value::Null, serde_json::Value::Number),
+        Value::Text(t) => serde_json::Value::String(t.clone()),
+    }
+}
+
+/// A setting as JSON as a field's value, if it can be one.
+pub fn from_json(value: &serde_json::Value) -> Option<Value> {
+    Some(match value {
+        serde_json::Value::Bool(b) => Value::Bool(*b),
+        serde_json::Value::Number(n) => match n.as_i64() {
+            Some(i) => Value::Int(i),
+            None => Value::Float(n.as_f64()?),
+        },
+        serde_json::Value::String(s) => Value::Text(s.clone()),
+        _ => return None,
+    })
+}
+
+/// What's saved for `m`, or `None` if nothing is.
+pub fn picked(m: &InstalledMod) -> Result<Option<Saved>, String> {
     let Some(state) = m.ext.get(SMF_EXTENSION) else {
         return Ok(None);
     };
     let saved: Saved = toml::Value::Table(state.clone())
         .try_into()
         .map_err(|e| tr!("smf-saved-unreadable", error = e.to_string()))?;
-    Ok(Some(saved.options))
+    Ok(Some(saved))
 }
 
 /// `m`'s manifests, in the order they're deployed.
@@ -55,28 +98,6 @@ pub fn manifests(m: &InstalledMod) -> Vec<&ModFile> {
         .collect();
     manifests.sort_by(|a, b| a.rel.cmp(&b.rel));
     manifests
-}
-
-/// What SMF's `config.loadOrder` would have for `mods`: their manifest
-/// ids, or the names of mods without one.
-pub fn load_order(mods: &[InstalledMod]) -> HashSet<String> {
-    let mut ids = HashSet::new();
-    for m in mods {
-        let manifests = manifests(m);
-        if manifests.is_empty() {
-            ids.insert(m.name.clone());
-        }
-        for file in manifests {
-            // One that can't be read fails when it's deployed.
-            if let Some(manifest) = fs::read_to_string(&file.src)
-                .ok()
-                .and_then(|text| Manifest::parse(&text).ok())
-            {
-                ids.insert(manifest.id);
-            }
-        }
-    }
-    ids
 }
 
 /// Options to pick for SMF mods, registered as `smf.options`.
@@ -106,6 +127,9 @@ impl ModOptions for SmfOptions {
                 ..Form::default()
             });
         };
+        if let Options::V3(options) = &manifest.options {
+            return crate::options3::form(ctx, m, root.as_ref(), &manifest, options, answers);
+        }
         let layout = Layout::of(&manifest);
         let saved = saved(ctx)?;
         let picked = merged(&manifest, &layout, saved.as_deref(), answers.unwrap_or(&[]))
@@ -113,7 +137,7 @@ impl ModOptions for SmfOptions {
         let defaulted = |group: &str| {
             saved.is_none() && !answers.into_iter().flatten().any(|a| a.group == group)
         };
-        let load_order = load_order(ctx.mods());
+        let load_order = Env::of(ctx.mods(), None).load_order;
         let image = |option: &ModOption| {
             let image = option.image.as_deref()?.replace('\\', "/");
             let image = image.trim_start_matches("./");
@@ -142,7 +166,7 @@ impl ModOptions for SmfOptions {
 
         let mut groups = Vec::new();
         let checkboxes: Vec<&ModOption> = manifest
-            .options
+            .v2_options()
             .iter()
             .filter(|o| o.kind == OptionKind::Checkbox)
             .collect();
@@ -166,7 +190,7 @@ impl ModOptions for SmfOptions {
                 kind: GroupKind::Pick {
                     pick: Pick::ExactlyOne,
                     items: manifest
-                        .options
+                        .v2_options()
                         .iter()
                         .filter(|o| o.kind == OptionKind::Select && group_of(o) == name)
                         .map(chosen)
@@ -180,7 +204,7 @@ impl ModOptions for SmfOptions {
 
         let mut warnings = Vec::new();
         let automatic: Vec<Item> = manifest
-            .options
+            .v2_options()
             .iter()
             .filter(|o| !o.pickable())
             .map(|option| {
@@ -236,7 +260,9 @@ impl ModOptions for SmfOptions {
             })
             .collect();
         Ok(Form {
-            title: manifest.name.clone().unwrap_or_else(|| m.name.clone()),
+            title: manifest
+                .title(ctx.locales())
+                .unwrap_or_else(|| m.name.clone()),
             pages: vec![Page {
                 title: "Options".to_owned(),
                 groups,
@@ -256,11 +282,17 @@ impl ModOptions for SmfOptions {
         let Some((_, manifest)) = read(m)? else {
             return Err(invalid(m, tr!("smf-no-manifest")));
         };
+        if let Options::V3(options) = &manifest.options {
+            return crate::options3::save(ctx, m, options, answers);
+        }
         let layout = Layout::of(&manifest);
         let saved = saved(ctx)?;
         let options =
             merged(&manifest, &layout, saved.as_deref(), answers).map_err(|e| invalid(m, e))?;
-        match toml::Value::try_from(Saved { options }) {
+        match toml::Value::try_from(Saved {
+            options,
+            ..Saved::default()
+        }) {
             Ok(toml::Value::Table(table)) => Ok(table),
             _ => unreachable!("Saved is a table"),
         }
@@ -278,7 +310,7 @@ struct Layout {
 impl Layout {
     fn of(manifest: &Manifest) -> Self {
         let mut selects: Vec<String> = Vec::new();
-        for option in &manifest.options {
+        for option in manifest.v2_options() {
             if option.kind == OptionKind::Select && !selects.iter().any(|s| s == group_of(option)) {
                 selects.push(group_of(option).to_owned());
             }
@@ -310,7 +342,11 @@ fn merged(
     saved: Option<&[String]>,
     answers: &[Answer],
 ) -> Result<Vec<String>, String> {
-    let pickable: Vec<&ModOption> = manifest.options.iter().filter(|o| o.pickable()).collect();
+    let pickable: Vec<&ModOption> = manifest
+        .v2_options()
+        .iter()
+        .filter(|o| o.pickable())
+        .collect();
     let group_id = |option: &ModOption| match option.kind {
         OptionKind::Select => group_of(option).to_owned(),
         _ => layout.checkboxes.clone(),
@@ -400,6 +436,6 @@ fn read(m: &InstalledMod) -> Result<Option<(Option<RelPath>, Manifest)>> {
     Ok(Some((file.rel.parent(), manifest)))
 }
 
-fn invalid(m: &InstalledMod, message: String) -> Error {
+pub(crate) fn invalid(m: &InstalledMod, message: String) -> Error {
     Error::invalid(format!("`{}`: {message}", m.name))
 }

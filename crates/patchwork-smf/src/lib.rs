@@ -36,6 +36,13 @@
 //! and conditional options are on or off by what else is deployed, as in
 //! SMF.
 //!
+//! Mods made for SMF 3 (`frameworkVersion` 3.x) are told apart from SMF
+//! 2's and read into the same structures (see [`manifest3`]); their
+//! options are set in the same hook (see [`options3`]), and their Rune
+//! conditions are worked out (see [`condition3`]). They can't be deployed
+//! yet: their content has no chunk folders, and SMF 3 works out which
+//! partition each resource goes in itself.
+//!
 //! Not supported yet: SMF's other special file types (sounds,
 //! `.rtlv.json` and deltas), entities made for QuickEntity versions
 //! before 3.1 (3.1 and 3.2 work, see [`entity`]), and scripts. Mods that need them fail to deploy rather than
@@ -53,15 +60,19 @@ macro_rules! tr {
 
 mod cache;
 mod condition;
+mod condition3;
 mod dlge;
 mod entity;
+mod env;
 mod game;
 mod json;
 mod locr;
 mod manifest;
+mod manifest3;
 mod material;
 mod meta;
 mod options;
+mod options3;
 mod ores;
 mod parallel;
 mod peacock;
@@ -69,6 +80,7 @@ mod resource;
 mod reuse;
 mod text;
 mod texture;
+mod version;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
@@ -217,8 +229,8 @@ struct Build<'a> {
     destinations: Vec<Destination>,
     /// Manifest ids of the mods being deployed, and what they require.
     ids: HashSet<String>,
-    /// What SMF's `config.loadOrder` would be, for conditional options.
-    load_order: HashSet<String>,
+    /// What mods' conditions are decided by.
+    env: env::Env,
     checks: Vec<(String, Vec<String>, Vec<String>)>,
     /// The current mod's entity patches, applied once its content's staged.
     entity_patches: Vec<EntityPatch>,
@@ -348,7 +360,7 @@ impl<'a> Build<'a> {
             archives: Archives::default(),
             destinations: Vec::new(),
             ids: HashSet::new(),
-            load_order: HashSet::new(),
+            env: env::Env::default(),
             checks: Vec::new(),
             entity_patches: Vec::new(),
             converted: HashMap::new(),
@@ -359,7 +371,7 @@ impl<'a> Build<'a> {
     }
 
     fn run(mut self, mods: &[InstalledMod]) -> Result<DesiredState, String> {
-        self.load_order = options::load_order(mods);
+        self.env = env::Env::of(mods, Some(self.ctx.game.root()));
         for m in mods {
             self.ctx.reporter.report(Event::Building {
                 step: m.name.clone(),
@@ -488,10 +500,20 @@ impl<'a> Build<'a> {
                 .push(tr!("smf-default-options", name = label.as_str(), why = e));
             None
         });
-        let (active, option_warnings) = manifest.active(picked.as_deref(), &self.load_order);
-        for warning in option_warnings {
+        let active = manifest.active(picked.as_ref(), &self.env, &patchwork_core::i18n::locales());
+        for warning in active.warnings {
             self.warnings.push(format!("{label}: {warning}"));
         }
+        if manifest.is_v3() {
+            for blocker in active.blockers {
+                self.errors.push(format!("{label}: {blocker}"));
+            }
+            // Until partitions are worked out as SMF 3 does (its mods have
+            // no chunk folders), its content can't be placed.
+            self.errors.push(tr!("smf3-not-yet", name = label.as_str()));
+            return Ok(());
+        }
+        let active = active.data;
         self.convert_ahead(&files, &active);
         let mut requirements = Vec::new();
         let mut incompatibilities = Vec::new();

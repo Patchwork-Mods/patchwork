@@ -12,6 +12,8 @@ use glacier_texture::GlacierGame;
 use super::resource::COMPRESSION_LEVEL;
 use super::*;
 
+mod v3;
+
 const PACKAGE_DEFINITION_TEXT: &str = "// game partitions\r\n\
 @partition name=chunk0 parent=none type=standard patchlevel=3\r\n\
 [assembly:/_pro/scenes/boot.entity].entitytemplate\r\n\

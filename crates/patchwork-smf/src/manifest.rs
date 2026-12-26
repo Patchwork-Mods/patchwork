@@ -1,23 +1,131 @@
 //! Simple Mod Framework's `manifest.json`, parsed as JSON5 like SMF does.
 //! Only what deploying needs is modelled; anything else is ignored.
+//!
+//! SMF 2's and SMF 3's manifests are both read into [`Manifest`], telling
+//! them apart by `frameworkVersion`. What a mod contributes is the same
+//! [`ModData`] for both; their options differ (see [`Options`]), SMF 3's
+//! being in [`crate::manifest3`].
 
 use std::collections::HashSet;
 
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::condition;
+use crate::env::Env;
+use crate::manifest3::Options3;
+use crate::options::Saved;
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug)]
 pub struct Manifest {
     pub id: String,
-    #[serde(default)]
-    pub name: Option<String>,
-    #[serde(default)]
-    pub options: Vec<ModOption>,
-    #[serde(flatten)]
+    pub name: Option<Text>,
+    /// Its version, as it gives it.
+    pub version: Option<String>,
     pub data: ModData,
+    pub options: Options,
+}
+
+/// A mod's options, which SMF 2 and SMF 3 lay out differently.
+#[derive(Debug)]
+pub enum Options {
+    V2(Vec<ModOption>),
+    V3(Box<Options3>),
+}
+
+/// SMF 2's manifest, as it's written.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ManifestV2 {
+    id: String,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    version: Option<Value>,
+    #[serde(default)]
+    options: Vec<ModOption>,
+    #[serde(flatten)]
+    data: ModData,
+}
+
+/// Just enough of a manifest to know which SMF it's for.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Probe {
+    #[serde(default)]
+    framework_version: Option<Value>,
+}
+
+/// Text for the user, as SMF 3 has it: in English, or in any of SMF's
+/// languages (named as [`crate::locr`] names them, `english` and so on).
+/// SMF 2's is always the first.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(untagged)]
+pub enum Text {
+    Plain(String),
+    /// A language given as null is the same as the first one given.
+    Lines(Map<String, Value>),
+}
+
+impl Text {
+    /// The text in the first of `locales` (language tags, best first) it
+    /// has, or else in English, or else in the first language it's in.
+    pub fn pick(&self, locales: &[String]) -> String {
+        let lines = match self {
+            Text::Plain(text) => return text.clone(),
+            Text::Lines(lines) => lines,
+        };
+        let first = lines.values().find_map(Value::as_str).unwrap_or_default();
+        let get = |language: &str| match lines.get(language)? {
+            Value::String(text) => Some(text.as_str()),
+            Value::Null => Some(first),
+            _ => None,
+        };
+        locales
+            .iter()
+            .filter_map(|tag| smf_language(tag))
+            .chain(["english"])
+            .find_map(get)
+            .unwrap_or(first)
+            .to_owned()
+    }
+}
+
+/// SMF's name for the language a language tag like `pt-BR` is.
+fn smf_language(tag: &str) -> Option<&'static str> {
+    let tag = tag.replace('_', "-").to_ascii_lowercase();
+    let mut parts = tag.split('-');
+    let language = parts.next()?;
+    let rest: Vec<&str> = parts.collect();
+    let has = |part: &str| rest.contains(&part);
+    Some(match language {
+        "en" => "english",
+        "fr" => "french",
+        "it" => "italian",
+        "de" => "german",
+        "es" if has("mx") || has("419") => "spanishMexico",
+        "es" => "spanish",
+        "pt" => "portugueseBrazil",
+        "tr" => "turkish",
+        "pl" => "polish",
+        "ru" => "russian",
+        "zh" if has("hant") || has("tw") || has("hk") || has("mo") => "chineseTraditional",
+        "zh" => "chineseSimplified",
+        "ja" => "japanese",
+        "ko" => "korean",
+        "uk" => "ukrainian",
+        _ => return None,
+    })
+}
+
+/// What a mod deploys, as [`Manifest::active`] works it out.
+#[derive(Debug, Default)]
+pub struct Active<'a> {
+    pub data: Vec<&'a ModData>,
+    /// Options that couldn't be decided, and what was done instead.
+    pub warnings: Vec<String>,
+    /// Why the mod can't be deployed (SMF 3's own conditions).
+    pub blockers: Vec<String>,
 }
 
 /// What a mod contributes. Both the manifest itself and each of its options
@@ -37,6 +145,20 @@ pub struct ModData {
     pub incompatibilities: Vec<ModRef>,
     pub peacock_plugins: Vec<String>,
     pub scripts: Vec<String>,
+    /// SMF 3's: custom enum variants, as the manifest gives them.
+    #[serde(skip)]
+    pub enums: Option<Value>,
+    /// SMF 3's: deleted resources to bring back.
+    #[serde(skip)]
+    pub restore_resources: Vec<String>,
+    /// SMF 3's: DLLs for the ZHMModSDK to load.
+    #[serde(skip)]
+    pub sdk_mods: Vec<String>,
+    /// SMF 3's: mods to deploy before and after, for sorting.
+    #[serde(skip)]
+    pub deploy_before: Vec<ModRef>,
+    #[serde(skip)]
+    pub deploy_after: Vec<ModRef>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -137,34 +259,112 @@ impl Dependency {
 pub enum ModRef {
     Id(String),
     WithVersion(String, String),
+    /// SMF 3's `Id@range`, as it's written.
+    #[serde(skip)]
+    V3(String),
 }
 
 impl ModRef {
     pub fn id(&self) -> &str {
         match self {
             ModRef::Id(id) | ModRef::WithVersion(id, _) => id,
+            ModRef::V3(reference) => crate::version::split_ref(reference).0,
         }
     }
 }
 
 impl Manifest {
     pub fn parse(text: &str) -> Result<Self, String> {
-        json5::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| e.to_string())
+        let text = text.trim_start_matches('\u{feff}');
+        let probe: Probe = json5::from_str(text).map_err(|e| e.to_string())?;
+        let major = match &probe.framework_version {
+            Some(Value::String(v)) => v.trim().split('.').next().and_then(|m| m.parse().ok()),
+            Some(Value::Number(n)) => n.as_f64().map(|n| n as u64),
+            _ => None,
+        };
+        match major {
+            Some(3) => crate::manifest3::parse(text),
+            Some(major) if major > 3 => Err(format!(
+                "it's made for SMF {major}, which patchwork doesn't know"
+            )),
+            _ => {
+                let v2: ManifestV2 = json5::from_str(text).map_err(|e| e.to_string())?;
+                Ok(Manifest {
+                    id: v2.id,
+                    name: v2.name.map(Text::Plain),
+                    version: match v2.version {
+                        Some(Value::String(v)) => Some(v),
+                        Some(Value::Number(n)) => Some(n.to_string()),
+                        _ => None,
+                    },
+                    data: v2.data,
+                    options: Options::V2(v2.options),
+                })
+            }
+        }
     }
 
-    /// The manifest's data and that of the options in effect: the
+    /// Whether it's made for SMF 3.
+    pub fn is_v3(&self) -> bool {
+        matches!(self.options, Options::V3(_))
+    }
+
+    /// Its SMF 2 options; none if it's made for SMF 3.
+    pub fn v2_options(&self) -> &[ModOption] {
+        match &self.options {
+            Options::V2(options) => options,
+            Options::V3(_) => &[],
+        }
+    }
+
+    /// Its name in the first of `locales` it has one in.
+    pub fn title(&self, locales: &[String]) -> Option<String> {
+        self.name.as_ref().map(|n| n.pick(locales))
+    }
+
+    /// What the mod deploys with what's `saved` for it, among `env`'s
+    /// mods. Text for the user is in the first of `locales` it's in.
+    pub fn active(&self, saved: Option<&Saved>, env: &Env, locales: &[String]) -> Active<'_> {
+        match &self.options {
+            Options::V2(_) => {
+                let picked = saved.map(|s| s.options.as_slice());
+                let (data, warnings) = self.active_v2(picked, &env.load_order);
+                Active {
+                    data,
+                    warnings,
+                    ..Active::default()
+                }
+            }
+            Options::V3(options) => {
+                let (settings, problems) = options.settings(saved.map(Saved::values).as_ref());
+                let resolved = crate::options3::resolve(self, options, &settings, env, locales);
+                let mut warnings: Vec<String> = problems
+                    .into_iter()
+                    .map(|p| tr!("smf3-saved-value-unusable", problem = p))
+                    .collect();
+                warnings.extend(resolved.warnings);
+                Active {
+                    data: resolved.data,
+                    warnings,
+                    blockers: resolved.blockers,
+                }
+            }
+        }
+    }
+
+    /// SMF 2's: the manifest's data and that of the options in effect: the
     /// checkboxes and selects `picked` (as [`ModOption::key`]s), or those
     /// enabled by default if nothing's been picked, and the conditionals
     /// whose condition holds for mods `load_order`. Returns warnings for
     /// options that couldn't be decided.
-    pub fn active(
+    pub fn active_v2(
         &self,
         picked: Option<&[String]>,
         load_order: &HashSet<String>,
     ) -> (Vec<&ModData>, Vec<String>) {
         let mut data = vec![&self.data];
         let mut warnings = Vec::new();
-        for option in &self.options {
+        for option in self.v2_options() {
             match option.on(picked, load_order) {
                 Ok(true) => data.push(&option.data),
                 Ok(false) => {}
@@ -180,7 +380,10 @@ impl Manifest {
 
     /// Whether any options are for the user to pick.
     pub fn has_choices(&self) -> bool {
-        self.options.iter().any(ModOption::pickable)
+        match &self.options {
+            Options::V2(options) => options.iter().any(ModOption::pickable),
+            Options::V3(options) => options.has_choices(),
+        }
     }
 }
 
@@ -233,6 +436,19 @@ impl ModData {
         let mut found = Vec::new();
         if !self.scripts.is_empty() {
             found.push("scripts");
+        }
+        if self
+            .enums
+            .as_ref()
+            .is_some_and(|e| e.as_object().is_none_or(|e| !e.is_empty()))
+        {
+            found.push("enums");
+        }
+        if !self.restore_resources.is_empty() {
+            found.push("restoreResources");
+        }
+        if !self.sdk_mods.is_empty() {
+            found.push("sdkMods");
         }
         found
     }

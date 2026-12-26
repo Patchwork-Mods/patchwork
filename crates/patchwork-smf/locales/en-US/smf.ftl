@@ -46,3 +46,27 @@ peacock-set = for Peacock to load the mods' plugins, set `{ $setting }` in { $fi
 peacock-set-wine = for Peacock to load the mods' plugins, set `{ $setting }` in { $file } (or `frameworkDeploySummaryPath={ $native }` if Peacock isn't running in Wine)
 # A mod's options, as its tab
 smf-options = Options
+
+## SMF 3 mods
+
+# $name is a mod, with the id its manifest gives it
+smf3-not-yet = { $name } is made for SMF 3, whose mods patchwork can read and set options for but can't deploy yet
+# $games are SMF's names for games, like h1, h3 or h3-epic
+smf3-not-for-game = it's only for { $games }
+# $reference is a mod's id and the versions of it meant, like Author.Mod@1.0.0
+smf3-needs-mod = it needs { $reference }
+smf3-incompatible-mod = it doesn't work with { $reference }
+# $condition is a Rune expression from the mod's manifest
+smf3-bad-condition = its condition `{ $condition }` can't be worked out: { $error }
+smf3-option-off = option "{ $id }" is left off, since { $why }
+smf3-option-locked = "{ $name }" can't be changed, since { $why }
+# $why says why, as the mod explains it
+smf3-cant-pick = Can't be picked: { $why }
+smf3-cant-deploy = This mod can't be deployed: { $why }
+smf3-saved-value-unusable = a saved option is set to its default instead: { $problem }
+smf3-no-option = it has no option "{ $id }" to set
+smf3-bad-value = option "{ $id }" can't be set to that: { $error }
+smf3-automatic = Conditional options
+smf3-preset = Preset
+# $picks are options this preset picks that are shown elsewhere, like "Colour → Red"
+smf3-preset-picks = Also pick: { $picks }
