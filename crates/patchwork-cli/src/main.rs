@@ -749,8 +749,22 @@ fn maybe_needed(name: &str, missing: &[String]) -> String {
     )
 }
 
+/// mimalloc rather than the system's allocator: glibc's held on to
+/// gigabytes that threads converting Hitman entities had freed, enough to run
+/// out of memory.
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
+fn main() -> ExitCode {
+    // first, as a helper process does nothing else
+    if let Some(code) = patchwork_core::worker::serve(&patchwork_builtin::workers()) {
+        return code;
+    }
+    cli_main()
+}
+
 #[tokio::main]
-async fn main() -> ExitCode {
+async fn cli_main() -> ExitCode {
     let matches = help::grouped(Cli::command()).get_matches();
     let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
     let profile = cli.profile.clone();

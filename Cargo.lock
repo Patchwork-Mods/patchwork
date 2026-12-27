@@ -4538,6 +4538,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
+name = "libmimalloc-sys"
+version = "3.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0c332fe7553efa50a4235f786c4d1c4f84c7d22ad125e0d5eeaaaf2bea28bbd2"
+dependencies = [
+ "cc",
+ "rustversion",
+]
+
+[[package]]
 name = "libredox"
 version = "0.1.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4789,6 +4799,16 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "mimalloc"
+version = "3.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e946aba5f3f43cc5637f603fb533f7506a17908d3a0a23a9c034892fb6602217"
+dependencies = [
+ "libmimalloc-sys",
+ "rustversion",
 ]
 
 [[package]]
@@ -6100,6 +6120,7 @@ dependencies = [
  "anyhow",
  "clap",
  "jiff 0.2.38",
+ "mimalloc",
  "patchwork-builtin",
  "patchwork-core",
  "patchwork-daemon",
@@ -6240,6 +6261,7 @@ dependencies = [
  "futures-util",
  "jiff 0.2.38",
  "libc",
+ "mimalloc",
  "notify",
  "patchwork-builtin",
  "patchwork-core",
@@ -6318,6 +6340,7 @@ dependencies = [
  "serde_path_to_error",
  "tempfile",
  "toml 1.1.6+spec-1.1.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -68,6 +68,9 @@ smf3-deleted-references = { $name } references { $count ->
         [one] it
        *[other] them
     } in `restoreResources`
+# $partition is an archive name like chunk25; $resource is a runtime ID;
+# $limit is a size like 2048 MiB
+smf3-too-much-copied = { $name } would need more than { $limit } of the game copied into { $partition } for what { $resource } uses, so patchwork stopped rather than run out of memory; please report this, with the mods in the profile
 # $id is a runtime ID or resource path from the mod's manifest
 smf3-restore-missing = { $name } asks to restore { $id }, which the game doesn't have
 # $games are SMF's names for games, like h1, h3 or h3-epic

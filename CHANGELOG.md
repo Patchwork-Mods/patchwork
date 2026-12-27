@@ -9,6 +9,7 @@ dialog shows, so the heading has to match the version being released.
 - Improved background notifications quite a bit
 - Hitman deploys (in builds from source) are much faster, especially after a
   small change
+- Hitman deploys with many mods no longer run out of memory
 
 ### UI
 

@@ -30,6 +30,9 @@ patchwork-minecraft = { path = "crates/patchwork-minecraft" }
 patchwork-smf = { path = "crates/patchwork-smf" }
 patchwork-sync = { path = "crates/patchwork-sync" }
 
+# The frontends' allocator: glibc's held on to gigabytes freed during Hitman
+# deploys (many threads converting entities), mimalloc gives them back.
+mimalloc = "3.7.3"
 anyhow = "1.0.104"
 axoupdater = { version = "0.10.2", default-features = false, features = ["github_releases", "tokio"] }
 async-trait = "0.1.92"

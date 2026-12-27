@@ -4360,7 +4360,22 @@ fn is_web_page(url: &tauri::Url) -> bool {
             .is_some_and(|host| host == "localhost" || host.ends_with(".localhost"))
 }
 
-fn main() {
+/// mimalloc rather than the system's allocator: glibc's held on to
+/// gigabytes that threads converting Hitman entities had freed, enough to run
+/// out of memory.
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
+fn main() -> std::process::ExitCode {
+    // first, as a helper process does nothing else
+    if let Some(code) = patchwork_core::worker::serve(&patchwork_builtin::workers()) {
+        return code;
+    }
+    run_app();
+    std::process::ExitCode::SUCCESS
+}
+
+fn run_app() {
     // where the build said GIO's modules are (see build.rs), so the webview
     // has TLS even when started outside the shell that built it
     if let Some(dir) = option_env!("PATCHWORK_GUI_GIO_MODULE_DIR")

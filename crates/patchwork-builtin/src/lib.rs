@@ -53,6 +53,15 @@ pub use patchwork_minecraft::Minecraft;
 #[cfg(feature = "smf")]
 pub use patchwork_smf::Smf;
 
+/// The helper-process workers this build's extensions have, for frontends
+/// to serve with `patchwork_core::worker::serve` first thing in `main`.
+pub fn workers() -> Vec<patchwork_core::worker::Worker> {
+    vec![
+        #[cfg(feature = "smf")]
+        patchwork_smf::WORKER,
+    ]
+}
+
 /// Adds every extension this build has to `builder`.
 pub fn register(builder: Builder) -> Builder {
     let builder = builder

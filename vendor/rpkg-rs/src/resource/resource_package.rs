@@ -1,5 +1,5 @@
 use crate::resource::resource_info::ResourceInfo;
-use crate::resource::resource_package::ReferenceType::{INSTALL, NORMAL, WEAK};
+use crate::resource::resource_package::ReferenceType::{INSTALL, NORMAL, STREAMED, WEAK};
 use binrw::{binrw, parser, BinRead, BinReaderExt, BinResult};
 use bitfield_struct::bitfield;
 use indexmap::IndexMap;
@@ -382,6 +382,8 @@ pub enum ReferenceType {
     INSTALL = 0,
     NORMAL = 1,
     WEAK = 2,
+    /// Loaded when streamed in, not with what references it.
+    STREAMED = 3,
 }
 
 impl ReferenceType {
@@ -393,7 +395,7 @@ impl ReferenceType {
             0 => INSTALL,
             1 => NORMAL,
             2 => WEAK,
-            _ => NORMAL,
+            _ => STREAMED,
         }
     }
 }
@@ -411,7 +413,7 @@ impl From<ResourceReferenceFlags> for ResourceReferenceFlagsLegacy {
             ResourceReferenceFlags::Legacy(b) => b,
             ResourceReferenceFlags::Standard(b) => ResourceReferenceFlagsLegacy::new()
                 .with_runtime_acquired(b.runtime_acquired())
-                .with_weak_reference(b.reference_type() == WEAK)
+                .with_weak_reference(matches!(b.reference_type(), WEAK | STREAMED))
                 .with_install_dependency(b.reference_type() == INSTALL),
         }
     }

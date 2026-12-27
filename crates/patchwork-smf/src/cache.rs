@@ -165,7 +165,12 @@ pub fn get(dir: &Path, key: &Key) -> Option<Kept> {
 
 /// What's kept in the file at `path`, if it's whole.
 pub fn read_file(path: &Path) -> Option<Kept> {
-    let bytes = fs::read(path).ok()?;
+    decode(&fs::read(path).ok()?)
+}
+
+/// A conversion as [`encode`] wrote it, if it's whole and of this
+/// [`VERSION`].
+pub fn decode(bytes: &[u8]) -> Option<Kept> {
     let mut r = Reader(bytes.strip_prefix(MAGIC)?);
     if r.u32()? != VERSION {
         return None;
@@ -177,16 +182,7 @@ pub fn read_file(path: &Path) -> Option<Kept> {
         let resource_type = r.string()?;
         let stored = r.bytes()?.to_vec();
         let size = r.u32()?;
-        let references = (0..r.u32()?)
-            .map(|_| Some((RuntimeResourceID::from(r.u64()?), r.u8()?)))
-            .collect::<Option<_>>()?;
-        let header = Header {
-            references,
-            compressed: r.u8()? != 0,
-            scrambled: r.u8()? != 0,
-            system_memory: r.u32()?,
-            video_memory: r.u32()?,
-        };
+        let header = r.header()?;
         resources.push((
             hash,
             Packed {
@@ -217,8 +213,12 @@ pub fn read_file(path: &Path) -> Option<Kept> {
 /// Keeps `kept` in `dir` for `key`, written whole or not at all. Best
 /// effort: if it can't be, it's only converted again next time.
 pub fn put(dir: &Path, key: &Key, kept: &Kept) {
+    write_whole(&key.path(dir), &encode(kept));
+}
+
+/// `kept` as it's kept in a file, for [`decode`].
+pub fn encode(kept: &Kept) -> Vec<u8> {
     let Kept { resources, unknown } = kept;
-    let path = key.path(dir);
     let mut out = MAGIC.to_vec();
     out.extend_from_slice(&VERSION.to_le_bytes());
     out.extend_from_slice(&(resources.len() as u32).to_le_bytes());
@@ -246,7 +246,7 @@ pub fn put(dir: &Path, key: &Key, kept: &Kept) {
             }
         }
     }
-    write_whole(&path, &out);
+    out
 }
 
 /// How long one field of a key is: a [`ContentHash`] as text.
@@ -288,12 +288,14 @@ pub fn header(header: &Header) -> Vec<u8> {
     out
 }
 
-fn put_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
+pub fn put_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
     out.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
     out.extend_from_slice(bytes);
 }
 
-struct Reader<'a>(&'a [u8]);
+/// Reads what [`encode`], [`put_bytes`] and [`header`] wrote, a field at a
+/// time; `None` once something's missing.
+pub struct Reader<'a>(pub &'a [u8]);
 
 impl<'a> Reader<'a> {
     fn take<const N: usize>(&mut self) -> Option<[u8; N]> {
@@ -302,23 +304,36 @@ impl<'a> Reader<'a> {
         Some(*bytes)
     }
 
-    fn u8(&mut self) -> Option<u8> {
+    pub fn u8(&mut self) -> Option<u8> {
         self.take::<1>().map(|[b]| b)
     }
 
-    fn u32(&mut self) -> Option<u32> {
+    pub fn u32(&mut self) -> Option<u32> {
         self.take().map(u32::from_le_bytes)
     }
 
-    fn u64(&mut self) -> Option<u64> {
+    pub fn u64(&mut self) -> Option<u64> {
         self.take().map(u64::from_le_bytes)
     }
 
-    fn string(&mut self) -> Option<String> {
+    pub fn string(&mut self) -> Option<String> {
         String::from_utf8(self.bytes()?.to_vec()).ok()
     }
 
-    fn bytes(&mut self) -> Option<&'a [u8]> {
+    pub fn header(&mut self) -> Option<Header> {
+        let references = (0..self.u32()?)
+            .map(|_| Some((RuntimeResourceID::from(self.u64()?), self.u8()?)))
+            .collect::<Option<_>>()?;
+        Some(Header {
+            references,
+            compressed: self.u8()? != 0,
+            scrambled: self.u8()? != 0,
+            system_memory: self.u32()?,
+            video_memory: self.u32()?,
+        })
+    }
+
+    pub fn bytes(&mut self) -> Option<&'a [u8]> {
         let len = usize::try_from(self.u64()?).ok()?;
         let (bytes, rest) = self.0.split_at_checked(len)?;
         self.0 = rest;

@@ -50,3 +50,7 @@ image = { version = "0.25.10", default-features = false, features = ["png"] }
 
 [dev-dependencies]
 tempfile.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+# How much memory there is to convert entities side by side with.
+windows-sys = { version = "0.61.2", features = ["Win32_System_SystemInformation"] }

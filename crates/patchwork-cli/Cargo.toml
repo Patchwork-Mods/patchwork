@@ -29,6 +29,7 @@ minecraft = ["patchwork-builtin/minecraft"]
 smf = ["patchwork-builtin/smf"]
 
 [dependencies]
+mimalloc.workspace = true
 patchwork-core.workspace = true
 patchwork-builtin.workspace = true
 patchwork-sync.workspace = true

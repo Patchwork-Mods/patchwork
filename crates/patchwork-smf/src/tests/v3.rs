@@ -668,8 +668,8 @@ fn smf3_resources_are_laid_out_by_what_they_reference() {
                     ]),
                 ),
             ),
-            // What it uses is in Paris and Miami, so it goes in base, and
-            // what it uses is copied in with it, with what that uses.
+            // What it uses is in Paris and Miami, more of it in Paris, so it
+            // goes in Paris, and Miami's is copied in with it.
             ("both.PRIM", "both"),
             (
                 "both.PRIM.metadata.json",
@@ -684,27 +684,23 @@ fn smf3_resources_are_laid_out_by_what_they_reference() {
     );
     let desired = env.build(&[m]).unwrap();
     let archives = archives(&env, &desired);
-    assert_eq!(
-        archives.keys().collect::<Vec<_>>(),
-        ["chunk1", "chunk2", "chunk3"]
-    );
+    assert_eq!(archives.keys().collect::<Vec<_>>(), ["chunk2", "chunk3"]);
     let paris = &archives["chunk2"];
     assert_eq!(paris[&0x00D0_0000_0000_0001].0, b"thing");
     assert_eq!(paris[&0x00D0_0000_0000_0001].1, [PARIS_PRIM, IN_CHUNK0]);
     assert_eq!(paris[&SHARED].0, b"mine");
     assert_eq!(archives["chunk3"][&SHARED].0, b"mine");
-    let base = &archives["chunk1"];
-    assert_eq!(base.keys().copied().collect::<Vec<_>>(), {
-        let mut v = vec![both_hash, PARIS_PRIM, PARIS_MATI, MIAMI_PRIM];
+    assert_eq!(paris.keys().copied().collect::<Vec<_>>(), {
+        let mut v = vec![0x00D0_0000_0000_0001, both_hash, SHARED, MIAMI_PRIM];
         v.sort_unstable();
         v
     });
-    assert_eq!(base[&PARIS_PRIM].0, b"paris prim");
+    assert_eq!(paris[&MIAMI_PRIM].0, b"miami prim");
     assert!(desired.warnings.is_empty(), "{:?}", desired.warnings);
 
     // The flags references are given with.
     let both_resource = resource(
-        &placed(&env, &desired, "Runtime/chunk1patch300.rpkg"),
+        &placed(&env, &desired, "Runtime/chunk2patch300.rpkg"),
         both_hash,
     );
     assert_eq!(both_resource.resource_type, "PRIM");
@@ -716,6 +712,72 @@ fn smf3_resources_are_laid_out_by_what_they_reference() {
         super::references(&thing),
         [(PARIS_PRIM, 0x1F), (IN_CHUNK0, 0x5F)]
     );
+}
+
+#[test]
+fn smf3_streamed_references_arent_copied_in() {
+    let env = layout_env();
+    let m = layout_mod(
+        &env,
+        &[],
+        &[
+            // Goes in Paris; what it streams from Miami is loaded with
+            // Miami, so it isn't copied in.
+            ("streams.PRIM", "streams"),
+            (
+                "streams.PRIM.metadata.json",
+                &metadata(
+                    "00D0000000000003",
+                    json!([
+                        format!("{PARIS_PRIM:016X}"),
+                        { "id": format!("{MIAMI_PRIM:016X}"), "type": "streamed" },
+                    ]),
+                ),
+            ),
+        ],
+    );
+    let desired = env.build(&[m]).unwrap();
+    let archives = archives(&env, &desired);
+    assert_eq!(archives.keys().collect::<Vec<_>>(), ["chunk2"]);
+    assert_eq!(
+        archives["chunk2"].keys().copied().collect::<Vec<_>>(),
+        [0x00D0_0000_0000_0003]
+    );
+    let streams = resource(
+        &placed(&env, &desired, "Runtime/chunk2patch300.rpkg"),
+        0x00D0_0000_0000_0003,
+    );
+    assert_eq!(
+        super::references(&streams),
+        [(PARIS_PRIM, 0x1F), (MIAMI_PRIM, 0xDF)]
+    );
+}
+
+#[test]
+fn smf3_copying_too_much_in_stops_the_build() {
+    let env = layout_env();
+    let m = layout_mod(
+        &env,
+        &[],
+        &[
+            // Goes in Paris, so Miami's PRIM has to be copied in: more than
+            // the limit allows.
+            ("both.PRIM", "both"),
+            (
+                "both.PRIM.metadata.json",
+                &metadata(
+                    "00D0000000000002",
+                    json!([format!("{MIAMI_PRIM:016X}"), format!("{PARIS_PRIM:016X}")]),
+                ),
+            ),
+        ],
+    );
+    crate::TEST_COPY_LIMIT.set(Some(4));
+    let error = env.build(&[m]).unwrap_err().to_string();
+    crate::TEST_COPY_LIMIT.set(None);
+    assert!(error.contains("Layout"), "{error}");
+    assert!(error.contains("chunk2"), "{error}");
+    assert!(error.contains("00D0000000000002"), "{error}");
 }
 
 #[test]

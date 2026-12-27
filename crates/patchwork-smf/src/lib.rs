@@ -92,6 +92,7 @@ mod subst;
 mod text;
 mod texture;
 mod version;
+mod worker;
 mod xmlpatch;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -113,6 +114,8 @@ use patchwork_core::relpath::RelPath;
 use patchwork_core::{Error, Result};
 use rayon::prelude::*;
 use rpkg_rs::resource::pdefs::PartitionId;
+use rpkg_rs::resource::resource_info::ResourceInfo;
+use rpkg_rs::resource::resource_package::ReferenceType;
 use rpkg_rs::resource::resource_partition::PatchId;
 use rpkg_rs::resource::runtime_resource_id::RuntimeResourceID;
 use serde_json::Value;
@@ -123,6 +126,8 @@ use manifest::{Dependency, Manifest, PackageDefinitionEntry};
 use meta::Meta;
 use ores::Ores;
 use resource::{Archives, Header, Loaded, Resource, read_package};
+
+pub use worker::WORKER;
 
 /// HITMAN World of Assassination, with mods made for Simple Mod Framework.
 pub struct Smf;
@@ -195,6 +200,27 @@ const UNSUPPORTED_TYPES3: &[&str] = &["behavior.txt", "rtlv.json", "sfx.wem", "d
 
 /// The partition SMF puts edits to the game's lookup tables in.
 const BASE: &str = "chunk0";
+
+/// The most an SMF 3 mod may have copied into one partition, as stored, for
+/// what it put there to see what it uses. An archive is held in memory while
+/// it's written, so a wrong layout copying whole missions in stops the
+/// build instead of the computer. Freelancer Variations, which uses other
+/// missions' bricks as external scenes, copies about 1.5 GiB into one.
+const COPY_LIMIT: u64 = 2 << 30;
+
+#[cfg(test)]
+thread_local! {
+    /// A smaller [`COPY_LIMIT`] for a test.
+    static TEST_COPY_LIMIT: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+fn copy_limit() -> u64 {
+    #[cfg(test)]
+    if let Some(limit) = TEST_COPY_LIMIT.get() {
+        return limit;
+    }
+    COPY_LIMIT
+}
 
 /// The manifest keys string changes come from.
 const LOCALISATION: &str = "localisation";
@@ -406,8 +432,7 @@ struct EntityPatch {
     factory: u64,
     blueprint: u64,
     file: RelPath,
-    patch: entity::Patch,
-    /// The patch file's contents, for the cache key.
+    /// The patch file's contents, for the cache key and to apply.
     source: Vec<u8>,
 }
 
@@ -1004,7 +1029,14 @@ impl<'a> Build<'a> {
             .iter()
             .map(|(&hash, resource)| (hash, references_of(resource)))
             .collect();
-        let placed = layout::place(tree, &references, homes);
+        let uses = |hash: u64| match staged.values().find_map(|s| s.get(&hash)) {
+            Some(resource) => references_of(resource),
+            None => game
+                .live(RuntimeResourceID::from(hash))
+                .map(|(_, info)| info_references(info))
+                .unwrap_or_default(),
+        };
+        let placed = layout::place(tree, &references, homes, uses);
 
         let mut queue = Vec::new();
         for (hash, partitions) in placed {
@@ -1014,9 +1046,11 @@ impl<'a> Build<'a> {
                     .entry(partition.clone())
                     .or_default()
                     .insert(hash, resource.clone());
-                queue.push((partition, hash));
+                queue.push((partition, hash, hash));
             }
         }
+        // How much each partition has had copied in for this mod.
+        let mut copied: HashMap<String, u64> = HashMap::new();
 
         // What placed resources can't see, copied in with them. A reference
         // the game's own version of a resource already has that can't be
@@ -1031,7 +1065,7 @@ impl<'a> Build<'a> {
                         .any(|(r, _)| u64::from(*r) == reference)
                 })
         };
-        while let Some((partition, hash)) = queue.pop() {
+        while let Some((partition, hash, origin)) = queue.pop() {
             let resource = &self.staged[&partition][&hash];
             let restoring = restorable.contains(&hash);
             for reference in references_of(resource) {
@@ -1080,11 +1114,22 @@ impl<'a> Build<'a> {
                         }
                     }
                 };
+                let total = copied.entry(partition.clone()).or_default();
+                *total += copy.size_hint();
+                if *total > copy_limit() {
+                    return Err(tr!(
+                        "smf3-too-much-copied",
+                        name = label.to_string(),
+                        partition = partition.clone(),
+                        resource = format!("{origin:016X}"),
+                        limit = format!("{} MiB", copy_limit() >> 20)
+                    ));
+                }
                 self.staged
                     .entry(partition.clone())
                     .or_default()
                     .insert(reference, copy);
-                queue.push((partition.clone(), reference));
+                queue.push((partition.clone(), reference, origin));
             }
         }
         for (key, found) in [
@@ -1467,7 +1512,7 @@ impl<'a> Build<'a> {
                     Ahead::Texture { .. } | Ahead::Texture3 { .. } => texture_weight(size),
                 }
             },
-            conversion_memory(),
+            parallel::Limit::System,
             |(file, ahead)| {
                 // A file that can't be read is left to staging to report.
                 let conversion = match ahead {
@@ -1486,7 +1531,7 @@ impl<'a> Build<'a> {
                 reporter.report(Event::Building {
                     step: conversion.step(file),
                 });
-                let kept = conversion.make().and_then(cache::Built::pack);
+                let kept = conversion.make();
                 if let Ok(kept) = &kept {
                     cache::put(cache_dir, &key, kept);
                 }
@@ -1525,7 +1570,7 @@ impl<'a> Build<'a> {
         &self,
         key: &cache::Key,
         step: &str,
-        make: impl FnOnce() -> Result<cache::Built, String>,
+        make: impl FnOnce() -> Result<cache::Kept, String>,
     ) -> Result<cache::Kept, String> {
         if let Some(kept) = cache::get(self.ctx.cache, key) {
             return Ok(kept);
@@ -1533,7 +1578,7 @@ impl<'a> Build<'a> {
         self.ctx.reporter.report(Event::Building {
             step: step.to_owned(),
         });
-        let kept = make()?.pack()?;
+        let kept = make()?;
         cache::put(self.ctx.cache, key, &kept);
         Ok(kept)
     }
@@ -1541,14 +1586,12 @@ impl<'a> Build<'a> {
     fn queue_entity_patch(&mut self, file: &ModFile, partition: &str) -> Result<(), String> {
         let data = fs::read(&file.src).map_err(|e| e.to_string())?;
         let patch = entity::parse_patch(&data)?;
-        let source = data;
         self.entity_patches.push(EntityPatch {
             partition: partition.to_owned(),
             factory: patch.factory(),
             blueprint: patch.blueprint(),
             file: file.rel.clone(),
-            patch,
-            source,
+            source: data,
         });
         Ok(())
     }
@@ -1557,7 +1600,7 @@ impl<'a> Build<'a> {
     /// version of each entity. Converting an entity is slow, so each is
     /// converted once for all its patches, and the entities that aren't in
     /// the cache are converted side by side, as many at once as memory
-    /// allows (see [`conversion_memory`]).
+    /// allows (see [`parallel::Limit::System`]).
     fn apply_entity_patches(&mut self, label: &str) -> Result<(), String> {
         let mut groups: Vec<Vec<EntityPatch>> = Vec::new();
         for patch in std::mem::take(&mut self.entity_patches) {
@@ -1681,10 +1724,11 @@ impl<'a> Build<'a> {
         let built = parallel::run_bounded(
             pending,
             |p| entity_weight(p.size),
-            conversion_memory(),
+            parallel::Limit::System,
             |p| {
                 let PendingEntity {
                     factory,
+                    blueprint,
                     key,
                     group,
                     inputs,
@@ -1695,9 +1739,15 @@ impl<'a> Build<'a> {
                     step: format!("entity {factory:016X} ({i}/{total})"),
                 });
                 let (factory_data, blueprint_data) = (load(&inputs.0)?, load(&inputs.1)?);
-                let kept = patch_entity(group, &factory_data, &blueprint_data)
-                    .map(entity::Resources::into_built)
-                    .and_then(cache::Built::pack)?;
+                let kept = worker::Job::Patch {
+                    factory: (factory, factory_data),
+                    blueprint: (blueprint, blueprint_data),
+                    patches: group
+                        .into_iter()
+                        .map(|patch| (patch.file.to_string(), patch.source))
+                        .collect(),
+                }
+                .run()?;
                 cache::put(cache_dir, &key, &kept);
                 Ok::<_, String>(kept)
             },
@@ -2518,38 +2568,37 @@ impl Conversion {
         }
     }
 
-    fn make(&self) -> Result<cache::Built, String> {
-        match self {
-            Self::Entity(data) => {
-                let entity = entity::parse_entity(data)?;
-                Ok(entity::generate(&entity)?.into_built())
-            }
+    /// Converts it: an entity in a helper process (see [`worker`]).
+    fn make(self) -> Result<cache::Kept, String> {
+        let built = match self {
+            Self::Entity(data) => return worker::Job::Entity(data).run(),
             Self::Texture {
                 tga,
                 meta,
                 text,
                 texd,
             } => {
-                let texture::Resources { text, texd } = texture::build(tga, meta, *text, *texd)?;
-                Ok(cache::Built {
+                let texture::Resources { text, texd } = texture::build(&tga, &meta, text, texd)?;
+                cache::Built {
                     resources: [Some(text), texd].into_iter().flatten().collect(),
                     ..Default::default()
-                })
+                }
             }
             Self::Texture3 {
                 settings,
                 image,
                 kind,
             } => {
-                let settings = std::str::from_utf8(settings).map_err(|e| e.to_string())?;
+                let settings = std::str::from_utf8(&settings).map_err(|e| e.to_string())?;
                 let settings = texture::Settings::parse(settings)?;
-                let texture::Resources { text, texd } = texture::build3(image, *kind, &settings)?;
-                Ok(cache::Built {
+                let texture::Resources { text, texd } = texture::build3(&image, kind, &settings)?;
+                cache::Built {
                     resources: [Some(text), texd].into_iter().flatten().collect(),
                     ..Default::default()
-                })
+                }
             }
-        }
+        };
+        built.pack()
     }
 }
 
@@ -2564,49 +2613,6 @@ fn entity_weight(size: u64) -> u64 {
 /// small, so this hardly matters.
 fn texture_weight(size: u64) -> u64 {
     size.saturating_mul(16)
-}
-
-/// How much memory conversions run side by side may take between them:
-/// half of what's available when they start, and at least 1 GiB. Memory
-/// the process holds on to after earlier conversions isn't counted as
-/// available, so after a heavy mod this tends to the minimum.
-fn conversion_memory() -> u64 {
-    let available = fs::read_to_string("/proc/meminfo").ok().and_then(|info| {
-        info.lines()
-            .find_map(|line| line.strip_prefix("MemAvailable:"))
-            .and_then(|kib| kib.trim().trim_end_matches("kB").trim().parse::<u64>().ok())
-            .map(|kib| kib << 10)
-    });
-    (available.unwrap_or(4 << 30) / 2).max(1 << 30)
-}
-
-/// Applies a group of patches to the same entity, given its resources.
-fn patch_entity(
-    patches: Vec<EntityPatch>,
-    factory: &Loaded,
-    blueprint: &Loaded,
-) -> Result<entity::Resources, String> {
-    let first = &patches[0];
-    let (factory_hash, blueprint_hash, first_file) =
-        (first.factory, first.blueprint, first.file.clone());
-    // Read in the first patch's QuickEntity version; a later patch in the
-    // other converts it again (see entity::apply).
-    let mut entity = entity::decode(
-        first.patch.version(),
-        (factory_hash, factory),
-        (blueprint_hash, blueprint),
-    )
-    .map_err(|e| format!("{first_file}: couldn't read entity {factory_hash:016X}: {e}"))?;
-    let mut unknown = Vec::new();
-    for EntityPatch { file, patch, .. } in patches {
-        entity::apply(&mut entity, patch, &mut unknown).map_err(|e| format!("{file}: {e}"))?;
-    }
-    let mut built = entity::generate(&entity)
-        .map_err(|e| format!("{first_file}: couldn't rebuild entity {factory_hash:016X}: {e}"))?;
-    built.unknown.extend(unknown);
-    built.unknown.sort();
-    built.unknown.dedup();
-    Ok(built)
 }
 
 /// The mods and manifest keys a group of string changes come from, each
@@ -2629,18 +2635,38 @@ fn ends_with_type(lower: &str, file_type: &str) -> bool {
         .is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
 }
 
-/// What a staged resource references.
+/// What a staged resource references, other than what's streamed in
+/// later: SMF 3 doesn't follow streamed references when it lays a mod out,
+/// so neither do we.
 fn references_of(resource: &Resource) -> Vec<u64> {
-    let references: Vec<RuntimeResourceID> = match resource {
+    match resource {
         Resource::File { meta, .. } => meta
             .iter()
-            .flat_map(|m| m.references.iter().map(|(r, _)| *r))
+            .flat_map(|m| loaded_references(&m.references))
             .collect(),
-        Resource::Packaged { info, .. } => info.references().iter().map(|(r, _)| *r).collect(),
-        Resource::Built(loaded) => loaded.header.references.iter().map(|(r, _)| *r).collect(),
-        Resource::Packed(packed) => packed.header.references.iter().map(|(r, _)| *r).collect(),
-    };
-    references.into_iter().map(u64::from).collect()
+        Resource::Packaged { info, .. } => info_references(info),
+        Resource::Built(loaded) => loaded_references(&loaded.header.references),
+        Resource::Packed(packed) => loaded_references(&packed.header.references),
+    }
+}
+
+/// What a resource in an archive references, other than what's streamed.
+fn info_references(info: &ResourceInfo) -> Vec<u64> {
+    info.references()
+        .iter()
+        .filter(|(_, flags)| flags.to_standard().reference_type() != ReferenceType::STREAMED)
+        .map(|(r, _)| u64::from(*r))
+        .collect()
+}
+
+/// References with their flags, other than streamed ones (type `11` in the
+/// top two bits).
+fn loaded_references(references: &[(RuntimeResourceID, u8)]) -> Vec<u64> {
+    references
+        .iter()
+        .filter(|(_, flags)| flags >> 6 != 0b11)
+        .map(|(r, _)| u64::from(*r))
+        .collect()
 }
 
 fn dedupe(items: &mut Vec<String>) {

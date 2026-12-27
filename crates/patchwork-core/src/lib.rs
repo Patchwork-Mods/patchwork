@@ -71,6 +71,7 @@ pub mod update;
 mod vdf;
 pub mod version;
 pub mod versions;
+pub mod worker;
 
 mod builtin;
 mod patchwork;

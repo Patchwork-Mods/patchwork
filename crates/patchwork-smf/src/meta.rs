@@ -29,6 +29,7 @@ const COMPRESSED_SIZE: u32 = 0x3FFF_FFFF;
 const INSTALL: u8 = 0x1F;
 const NORMAL: u8 = 0x5F;
 const WEAK: u8 = 0x9F;
+const STREAMED: u8 = 0xDF;
 /// The low five bits of a reference's flags: its language, all set for
 /// none in particular.
 const NO_LANGUAGE: u8 = 0x1F;
@@ -148,10 +149,11 @@ impl Meta {
             Install,
             Normal,
             Weak,
+            Streamed,
         }
 
         let json: Json = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| {
-            format!("{e} (a reference is an ID, or {{ id, type, language }} with type install, normal or weak)")
+            format!("{e} (a reference is an ID, or {{ id, type, language }} with type install, normal, weak or streamed)")
         })?;
         let references = json
             .references
@@ -163,6 +165,7 @@ impl Meta {
                         Kind::Install => INSTALL,
                         Kind::Normal => NORMAL,
                         Kind::Weak => WEAK,
+                        Kind::Streamed => STREAMED,
                     };
                     let language = match language {
                         Some(l) => super::locr::language(&l)
