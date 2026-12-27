@@ -631,7 +631,9 @@ function modRow(m, { movable, onToggle, onRemove, onVersion }) {
           requirementsMark(m),
           followToggle(m),
         ),
-        // who made it, then its settings, each named; see settingsChips()
+        // who made it, then its settings that are changed here or warn
+        // about something, each named (all of them while the row's open);
+        // see settingsChips()
         h(
           "span",
           { class: "row-sub" },
@@ -674,6 +676,9 @@ function modRow(m, { movable, onToggle, onRemove, onVersion }) {
   if (movable) row.append(modHandle(m, movable));
   row.append(
     head,
+    // a bubble of its own, so it's easy to find; the chips under the name
+    // say which settings are changed or warn about something
+    settingsButton(m, { row: true }),
     update,
     priorityInput(m),
     h(

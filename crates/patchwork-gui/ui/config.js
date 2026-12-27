@@ -11,6 +11,7 @@ import { showConfig, showOptions } from "./form.js";
 import { showProfile } from "./profile.js";
 import { andList, t } from "./i18n.js";
 import { openTake } from "./send.js";
+import { selectTab } from "./browse.js";
 
 /** The tab key for the Mod config tab. */
 export const CONFIG_TAB = "config";
@@ -113,15 +114,18 @@ async function forget(f) {
 $("#config-filter").addEventListener("input", renderConfig);
 $("#config-from-code").addEventListener("click", () => openTake());
 
-// Each mod's own settings: a button on its card, and a chip for each on its
-// list row. They cover all of the mod's settings: its sets of choices (like SMF's options or a FOMOD
-// installer, from the profile) and the config files for it (see `owner` in
-// config_files), which are loaded in the background after the profile is,
-// like its conflicts. They only show when there's something. A card's
-// button opens one thing straight away, or a menu of them.
+// Each mod's own settings: a button on its card and on its list row, and a
+// chip for each on its list row. They cover all of the mod's settings: its
+// sets of choices (like SMF's options or a FOMOD installer, from the
+// profile) and the config files for it (see `owner` in config_files),
+// which are loaded in the background after the profile is,
+// like its conflicts, along with what their choices warn about. They only
+// show when there's something. A button opens one thing straight away, or a
+// menu of them, and wears a ⚠ while any of them warns about something.
 
-/** Each mod's config files by name, for the profile they were loaded for. */
-let owned = { id: null, byMod: new Map() };
+/** Each mod's config files by name, for the profile they were loaded for,
+ * and what each of its choices warns about, by mod name and choices id. */
+let owned = { id: null, byMod: new Map(), warned: new Map() };
 
 /** The settings button of each mod on screen, and the mod, by name. */
 const buttons = new Map();
@@ -137,20 +141,22 @@ export async function loadModConfigs() {
   const p = state.profile;
   if (!p) return;
   const seq = ++ownerLoads;
-  let list = [];
-  if (p.hasConfig) {
-    try {
-      list = await run("config_files", { id: p.id });
-    } catch {
-      // the game isn't set up, say; the Mod config tab tells why
-    }
-  }
+  const [list, warnings] = await Promise.all([
+    // the game isn't set up, say; the Mod config tab tells why
+    p.hasConfig ? run("config_files", { id: p.id }).catch(() => []) : [],
+    // if this fails, the options dialog still says what's wrong once opened
+    run("options_warnings", { id: p.id }).catch(() => ({})),
+  ]);
   if (seq !== ownerLoads || state.profile?.id !== p.id) return;
   const byMod = new Map();
   for (const f of list) {
-    if (f.owner && !f.missing) byMod.set(f.owner, [...(byMod.get(f.owner) ?? []), f]);
+    // one that's missing only matters if the profile changes it
+    if (f.owner && (!f.missing || f.edited)) byMod.set(f.owner, [...(byMod.get(f.owner) ?? []), f]);
   }
-  owned = { id: p.id, byMod };
+  const warned = new Map(
+    Object.entries(warnings).map(([name, all]) => [name, new Map(all.map((o) => [o.id, o.warnings]))]),
+  );
+  owned = { id: p.id, byMod, warned };
   for (const [name, { button, m }] of buttons) {
     if (button.isConnected) fillSettings(button, m);
     else buttons.delete(name);
@@ -161,7 +167,9 @@ export async function loadModConfigs() {
   }
 }
 
-const filesOwned = () => (owned.id === state.profile?.id ? owned.byMod : new Map());
+const ours = () => owned.id === state.profile?.id;
+const filesOwned = () => (ours() ? owned.byMod : new Map());
+const optionWarnings = (m, o) => (ours() && owned.warned.get(m.name)?.get(o.id)) || [];
 
 /** The settings a mod has: its installer options and the config files it owns. */
 export function settingsOf(m) {
@@ -170,13 +178,16 @@ export function settingsOf(m) {
     ...(m.options ?? []).map((o) => ({
       label: o.title,
       about: t("config-pick-options", { title: o.title }),
+      warnings: optionWarnings(m, o),
       open: () => showOptions(m, o),
     })),
     ...(filesOwned().get(m.name) ?? []).map((f) => ({
       label: fileName(f),
       about: f.edited ? t("config-changed-here", { path: f.path }) : f.path,
       edited: f.edited,
-      open: () => showConfig(f),
+      // it can't be opened, so the Mod config tab, where it can be forgotten
+      warnings: f.missing ? [t("config-missing-warning", { path: f.path })] : [],
+      open: () => (f.missing ? selectTab(CONFIG_TAB) : showConfig(f)),
       path: f.path,
     })),
   ];
@@ -197,12 +208,22 @@ export function settingsOf(m) {
   return all;
 }
 
-/** A mod's settings button (a cog), hidden while it has none. */
-export function settingsButton(m) {
+/** What a mod's settings warn about, each named if there's more than one. */
+function warningsOf(all) {
+  return all.flatMap((s) => s.warnings.map((w) => (all.length > 1 ? `${s.label}: ${w}` : w)));
+}
+
+/**
+ * A mod's settings button (a cog; `row` for a list row's, in a bubble of
+ * its own), hidden while it has none. A ⚠ sits on its corner while any of
+ * them warns about something.
+ */
+export function settingsButton(m, { row = false } = {}) {
   const button = h(
     "button",
     { type: "button", class: "mod-settings", hidden: true, "aria-haspopup": "menu" },
     gearIcon(),
+    h("span", { class: "settings-warning", hidden: true, "aria-hidden": "true" }, "⚠"),
   );
   button.addEventListener("click", (e) => {
     // it sits on a list row, which expands when clicked
@@ -211,28 +232,33 @@ export function settingsButton(m) {
     if (all.length === 1) all[0].open();
     else if (all.length > 1) openMenu(button, all);
   });
-  buttons.set(m.name, { button, m });
+  // a list row and its card can both be on the page
+  buttons.set(`${m.name}\n${row}`, { button, m });
   fillSettings(button, m);
   return button;
 }
 
 function fillSettings(button, m) {
   const all = settingsOf(m);
+  const warnings = warningsOf(all);
   button.hidden = !all.length;
   button.classList.toggle("edited", all.some((s) => s.edited));
-  button.title =
+  button.classList.toggle("warned", warnings.length > 0);
+  button.querySelector(".settings-warning").hidden = !warnings.length;
+  const what =
     all.length === 1
       ? t("config-button-one", { mod: m.name, setting: all[0].label, about: all[0].about })
       : t("config-button-many", { mod: m.name, settings: all.map((s) => s.label).join(", ") });
+  button.title = warnings.length ? `${what}\n\n⚠ ${warnings.join("\n⚠ ")}` : what;
   button.setAttribute("aria-label", button.title);
 }
 
 /**
  * A mod's settings for its list row: a chip for each, named, so it's plain
  * what's there without opening anything. While the row's closed, only the
- * ones changed here keep their chips (.quiet ones are hidden, see
- * default.css), and one gear stands for the rest, opening one or a menu
- * of them. Empty while it has none.
+ * ones changed here or warning about something keep their chips (.quiet
+ * ones are hidden, see default.css); the row's settings button has the
+ * rest. Empty while it has none.
  */
 export function settingsChips(m) {
   const el = h("span", { class: "setting-chips" });
@@ -242,38 +268,16 @@ export function settingsChips(m) {
 }
 
 function fillChips(el, m) {
-  const all = settingsOf(m);
-  const rest = all.filter((s) => !s.edited);
-  const gear =
-    rest.length > 0 &&
-    h(
-      "button",
-      {
-        type: "button",
-        class: "setting-chips-more",
-        title:
-          rest.length === 1
-            ? t("config-button-one", { mod: m.name, setting: rest[0].label, about: rest[0].about })
-            : t("config-button-many", { mod: m.name, settings: rest.map((s) => s.label).join(", ") }),
-        "aria-haspopup": rest.length > 1 ? "menu" : null,
-        onclick: (e) => {
-          // it sits on a list row, which expands when clicked
-          e.stopPropagation();
-          if (rest.length === 1) rest[0].open();
-          else openMenu(e.currentTarget, rest);
-        },
-      },
-      gearIcon(),
-    );
-  if (gear) gear.setAttribute("aria-label", gear.title);
   el.replaceChildren(
-    ...all.map((s) =>
+    ...settingsOf(m).map((s) =>
       h(
         "button",
         {
           type: "button",
-          class: s.edited ? "setting-chip edited" : "setting-chip quiet",
-          title: s.about,
+          class: ["setting-chip", s.edited && "edited", s.warnings.length && "warned", !s.edited && !s.warnings.length && "quiet"]
+            .filter(Boolean)
+            .join(" "),
+          title: s.warnings.length ? `${s.about}\n\n⚠ ${s.warnings.join("\n⚠ ")}` : s.about,
           "aria-label": t("config-chip-label", { mod: m.name, setting: s.label }),
           onclick: (e) => {
             // it sits on a list row, which expands when clicked
@@ -281,11 +285,10 @@ function fillChips(el, m) {
             s.open();
           },
         },
-        gearIcon(),
+        s.warnings.length ? h("span", { class: "chip-warning", "aria-hidden": "true" }, "⚠") : gearIcon(),
         h("span", {}, s.label),
       ),
     ),
-    ...(gear ? [gear] : []),
   );
 }
 
@@ -311,14 +314,15 @@ function openMenu(button, all) {
         {
           type: "button",
           role: "menuitem",
-          class: s.edited ? "edited" : null,
-          title: s.about,
+          class: [s.edited && "edited", s.warnings.length && "warned"].filter(Boolean).join(" ") || null,
+          title: s.warnings.length ? `${s.about}\n\n⚠ ${s.warnings.join("\n⚠ ")}` : s.about,
           onclick: () => {
             closeMenu();
             s.open();
           },
         },
         s.label,
+        s.warnings.length > 0 && h("span", { class: "menu-warning", "aria-hidden": "true" }, " ⚠"),
       ),
     ),
   );

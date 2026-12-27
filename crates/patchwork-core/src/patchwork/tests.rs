@@ -3297,7 +3297,12 @@ impl crate::options::ModOptions for Looks {
                 ],
             }],
             summary: None,
-            warnings: Vec::new(),
+            // so the settings button has something to flag
+            warnings: if picked == "fancy" {
+                vec!["Fancy needs a big screen".to_owned()]
+            } else {
+                Vec::new()
+            },
             answers: vec![
                 Answer::picks("look", vec![picked]),
                 Answer::values(
@@ -3413,9 +3418,19 @@ async fn mod_options_change_what_mods_install() {
     assert!(view.form.pages[0].groups[0].items()[1].picked);
     assert_eq!(pw.deploy_status(&profile).unwrap(), DeployStatus::Deployed);
 
+    assert!(pw.options_warnings(&profile).unwrap().is_empty());
     pw.set_mod_options(&profile, "Pretty", None, Some(&view.form.answers))
         .unwrap();
     assert!(pw.mods_with_options(&profile).unwrap()["Pretty"][0].saved);
+    // what the saved picks warn about is there before the form's opened
+    assert_eq!(
+        pw.options_warnings(&profile).unwrap()["Pretty"],
+        [crate::ModOptionsWarnings {
+            id: "looks.pick".to_owned(),
+            title: "Looks".to_owned(),
+            warnings: vec!["Fancy needs a big screen".to_owned()],
+        }]
+    );
     assert_eq!(pw.deploy_status(&profile).unwrap(), DeployStatus::Stale);
     pw.apply(&pw.plan_deploy(&profile).await.unwrap()).unwrap();
     assert_eq!(fs::read_to_string(&look).unwrap(), "fancy");

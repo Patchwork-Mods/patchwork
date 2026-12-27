@@ -31,6 +31,18 @@ pub struct ModOptionsInfo {
     pub saved: bool,
 }
 
+/// What a mod's choices warn about as they stand, from
+/// [`Patchwork::options_warnings`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModOptionsWarnings {
+    /// `<extension>.<options>`.
+    pub id: String,
+    pub title: String,
+    /// Whole sentences, as the choices' form has them.
+    pub warnings: Vec<String>,
+}
+
 /// A mod's choices as a frontend shows them, from
 /// [`Patchwork::mod_options`].
 #[derive(Debug, Clone, Serialize)]
@@ -179,6 +191,89 @@ impl Patchwork {
                             id: (*id).to_owned(),
                             title: hook.hook.title().to_owned(),
                             saved: ctx.saved(),
+                        });
+                }
+            }
+        }
+        Ok(found)
+    }
+
+    /// What the choices of `profile`'s mods warn about with what's saved
+    /// (or the defaults), by mod, leaving out those that warn about
+    /// nothing, so frontends can flag them before they're opened. Works
+    /// out every form, so it's slower than [`Self::mods_with_options`]: a
+    /// frontend should call it in the background. A form that can't be
+    /// worked out counts as a warning.
+    pub fn options_warnings(
+        &self,
+        profile: &ProfileRef,
+    ) -> Result<BTreeMap<String, Vec<ModOptionsWarnings>>> {
+        let loaded = self.load_profile(profile)?;
+        let registry = self.registry();
+        let game = &registry.game(&loaded.game)?.value;
+        let hooks = self.options_on(game);
+        let mut found: BTreeMap<String, Vec<ModOptionsWarnings>> = BTreeMap::new();
+        if hooks.is_empty() {
+            return Ok(found);
+        }
+        let Some(lock) = self.load_lock(profile)? else {
+            return Ok(found);
+        };
+        let target = self.deploy_target(&loaded)?;
+        let root = self.target_root(&target)?;
+        let deployed = self.deploy_state(&target)?;
+        let files = root.as_deref().map(|root| GameFiles::new(root, &deployed));
+        // listed once for every form that asks
+        let mods = OnceCell::new();
+        let load = || {
+            deploy_order(&loaded, &lock)
+                .into_iter()
+                .filter_map(|l| self.packed(&loaded, l).ok())
+                .collect()
+        };
+        let empty = toml::Table::new();
+        for locked in &lock.mods {
+            if !loaded.mods.iter().any(|m| m.name == locked.name) {
+                continue;
+            }
+            let Some(dir) = self.store.unpacked(&locked.hash, locked.format) else {
+                continue;
+            };
+            let peek = ModPeek::dir(&locked.name, super::kind_of(&loaded, locked), &dir);
+            let mut installed = None;
+            for (id, hook) in &hooks {
+                let state = self.mod_state(&loaded, hook.ext, &locked.name)?;
+                let config = game.hook_config(hook.ext, hook.name).unwrap_or(&empty);
+                let ctx = ModContext::lazy(
+                    game,
+                    config,
+                    hook.ext,
+                    &state,
+                    (&mods, &load),
+                    files.as_ref(),
+                );
+                if !hook.hook.applies(&ctx, &peek) {
+                    continue;
+                }
+                if installed.is_none() {
+                    installed = Some(self.packed(&loaded, locked));
+                }
+                let warnings = match installed.as_ref().unwrap() {
+                    Ok(m) => match hook.hook.form(&ctx, m, None) {
+                        Ok(form) => form.warnings,
+                        Err(e) => vec![e.to_string()],
+                    },
+                    // what's wrong is said wherever the mod's files are needed
+                    Err(_) => continue,
+                };
+                if !warnings.is_empty() {
+                    found
+                        .entry(locked.name.clone())
+                        .or_default()
+                        .push(ModOptionsWarnings {
+                            id: (*id).to_owned(),
+                            title: hook.hook.title().to_owned(),
+                            warnings,
                         });
                 }
             }

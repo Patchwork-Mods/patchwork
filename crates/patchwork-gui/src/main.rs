@@ -68,7 +68,7 @@ use patchwork_core::source::{FileChoice, ModSpec, SourceFile};
 use patchwork_core::versions::Channel;
 use patchwork_core::{
     ConfigFileInfo, ConfigView, DeployStatus, GameInstall, HistoryEntry, ImportOptions, ListInfo,
-    ModOptionsInfo, ModOptionsView, Patchwork, Received, SentView,
+    ModOptionsInfo, ModOptionsView, ModOptionsWarnings, Patchwork, Received, SentView,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -2405,6 +2405,16 @@ async fn mod_options(
     Ok(UiModOptions { view, pictures })
 }
 
+/// What each mod's choices warn about as they stand, for the warning on
+/// its settings button. Async since it works out every mod's form.
+#[tauri::command]
+async fn options_warnings(
+    app: State<'_, App>,
+    id: String,
+) -> CmdResult<BTreeMap<String, Vec<ModOptionsWarnings>>> {
+    app.pw.options_warnings(&profile_ref(&id)?).map_err(msg)
+}
+
 /// Saves `answers` as what's picked in `name`'s choices `options`, or with
 /// `None` goes back to the defaults.
 #[tauri::command]
@@ -4620,6 +4630,7 @@ fn run_app() {
             set_list,
             run_action,
             mod_options,
+            options_warnings,
             set_mod_options,
             config_files,
             config_form,

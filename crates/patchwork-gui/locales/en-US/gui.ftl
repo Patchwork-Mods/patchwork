@@ -1236,6 +1236,7 @@ config-same-title = { $title } ({ $folder })
 config-button-one = { $mod }'s settings: { $setting } ({ $about })
 config-chip-label = { $mod }'s settings: { $setting }
 config-button-many = { $mod }'s settings: { $settings }
+config-missing-warning = { $path } isn't there now, so the settings changed in it aren't applied. Mods often make theirs the first time the game starts with them.
 
 ## Add mods
 

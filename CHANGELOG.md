@@ -14,6 +14,7 @@ dialog shows, so the heading has to match the version being released.
 ### UI
 
 - Added Slab, a new neo-brutalist theme
+- Improved Settings cog placement and added warning icons for settings errors
 - Pressing F5 or Ctrl+r now refreshes the page that you're using
 - Improved game search for initials, so "ror2" will now find "risk of rain 2"
 - Made it easier to get out of the "Add Mods" tab

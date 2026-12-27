@@ -4102,12 +4102,61 @@ body.dragging-mod .mod-card .card-more-room>.card-more {
   transition: none;
 }
 
-/* A mod's settings: its config files (see config.js). A cog on a list row,
-   and a labelled button on a card. Accented once the profile changes any. */
+/* A mod's settings: its choices and config files (see config.js). A cog
+   in a round bubble on a list row, and a plain cog on a card. Accented once the
+   profile changes any, with a ⚠ on its corner while any warns about
+   something. */
 .mod-settings {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+
+/* On a list row, it's a round bubble of its own beside the name, big
+   enough to find at a glance. */
+.mod-row>.mod-settings {
+  flex: none;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 50%;
+}
+
+.mod-row>.mod-settings svg {
+  width: 17px;
+  height: 17px;
+}
+
+.mod-row>.mod-settings:hover {
+  border-color: var(--pw-muted);
+}
+
+.mod-row>.mod-settings.edited {
+  border-color: color-mix(in srgb, var(--pw-accent) 50%, transparent);
+}
+
+.mod-row>.mod-settings.warned {
+  border-color: var(--pw-warning);
+}
+
+.settings-warning {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--pw-accent-text);
+  background: var(--pw-warning);
+  border: 2px solid var(--pw-surface);
+  border-radius: 50%;
+  pointer-events: none;
 }
 
 .mod-settings svg {
@@ -4147,8 +4196,7 @@ body.dragging-mod .mod-card .card-more-room>.card-more {
   display: none;
 }
 
-.setting-chip,
-.setting-chips-more {
+.setting-chip {
   flex: none;
   max-width: 100%;
   display: inline-flex;
@@ -4171,8 +4219,7 @@ body.dragging-mod .mod-card .card-more-room>.card-more {
   white-space: nowrap;
 }
 
-.setting-chip svg,
-.setting-chips-more svg {
+.setting-chip svg {
   flex: none;
   width: 11px;
   height: 11px;
@@ -4183,26 +4230,30 @@ body.dragging-mod .mod-card .card-more-room>.card-more {
   stroke-linejoin: round;
 }
 
-.setting-chip:hover,
-.setting-chips-more:hover {
+.setting-chip:hover {
   color: var(--pw-text);
   border-color: var(--pw-muted);
 }
 
-/* The settings not changed here have one gear between them while the row
-   is closed, and chips of their own once it's open. */
-.setting-chips-more {
-  padding: 0 4px;
-}
-
-.mod-row:not(.expanded) .setting-chip.quiet,
-.mod-row.expanded .setting-chips-more {
+/* The settings not changed here and warning about nothing get chips once
+   the row's open; closed, the row's settings button has them. */
+.mod-row:not(.expanded) .setting-chip.quiet {
   display: none;
 }
 
 .setting-chip.edited {
   color: var(--pw-accent);
   border-color: color-mix(in srgb, var(--pw-accent) 50%, transparent);
+}
+
+.setting-chip.warned {
+  color: var(--pw-warning);
+  border-color: var(--pw-warning);
+}
+
+.chip-warning {
+  flex: none;
+  font-size: 10px;
 }
 
 .result.disabled .switch {
@@ -6626,6 +6677,10 @@ dialog.settings.page .settings-saved {
 
 .settings-menu button.edited {
   color: var(--pw-accent);
+}
+
+.settings-menu .menu-warning {
+  color: var(--pw-warning);
 }
 
 /* Settings → Appearance: the theme picker (see theme.js). Each choice is a
