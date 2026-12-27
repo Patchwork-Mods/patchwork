@@ -88,6 +88,28 @@
   display: none !important;
 }
 
+/* While sliding between the game picker and a game (see slide.js), the
+   page that isn't shown is shown too, beside it, and only their transforms
+   change, which slide.js sets on each. Both have the same place in the
+   grid. */
+body[data-slide] #games-screen[hidden] {
+  display: block !important;
+}
+
+body[data-slide]:not([data-view="overview"]) #sidebar[hidden],
+body[data-slide] #main[hidden] {
+  display: flex !important;
+}
+
+body[data-slide] :is(#games-screen, #sidebar, #main) {
+  will-change: transform;
+}
+
+/* What slides past the window's edges doesn't make it scroll. */
+html {
+  overflow-x: hidden;
+}
+
 /* Controls and settings few people need, unless Settings → Advanced is on
    or one's in use anyway; see advanced.js. */
 :root:not([data-advanced]) [data-advanced-only]:not([data-in-use]) {
@@ -110,12 +132,6 @@ body {
   color: var(--pw-text);
 }
 
-body[data-screen="games"] {
-  grid-template-columns: 1fr;
-  grid-template-areas:
-    "games"
-    "status";
-}
 
 a {
   color: var(--pw-link);
@@ -393,7 +409,11 @@ textarea:focus-visible,
 /* Game picker */
 
 #games-screen {
-  grid-area: games;
+  /* over the sidebar and main area, which are hidden while it's shown */
+  grid-row: 1;
+  grid-column: 1 / -1;
+  display: block;
+  min-height: 0;
   overflow-y: auto;
   padding: calc(var(--pw-gap) * 2) calc(var(--pw-gap) * 3);
 }
@@ -863,7 +883,7 @@ button.link {
    expanded sidebar, so nothing moves or changes height: what the rail shows
    keeps its place on the left, a profile's name takes the place of its
    start, and the rest is cut off on the right while it's closed. */
-body[data-sidebar="collapsed"]:not([data-screen="games"]) {
+body[data-sidebar="collapsed"] {
   grid-template-columns: 76px minmax(0, 1fr);
 }
 
@@ -1299,6 +1319,57 @@ body:not([data-sidebar="collapsed"]) #game-link.has-banner #game-art {
   text-align: left;
 }
 
+/* Picking a profile by dragging up or down with the middle button, or with
+   Alt+↑/↓ (see slide.js): the one it'll open is marked in the sidebar, and
+   shown in a box over the page until it's let go. */
+#profiles button[data-picking] {
+  outline: 2px solid var(--pw-focus);
+  outline-offset: -2px;
+}
+
+#profile-pick {
+  position: fixed;
+  top: 40%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 50;
+  pointer-events: none;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  min-width: 220px;
+  max-width: min(420px, 90vw);
+  padding: calc(var(--pw-gap) * 1.5) calc(var(--pw-gap) * 2);
+  background: var(--pw-surface);
+  color: var(--pw-text);
+  border: 1px solid var(--pw-border);
+  border-radius: var(--pw-radius);
+  box-shadow: var(--pw-shadow-lg);
+}
+
+.profile-pick-profile {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 1.15em;
+}
+
+.profile-pick-profile .profile-name {
+  font-weight: 600;
+}
+
+.profile-pick-arrow {
+  min-height: 1em;
+  color: var(--pw-muted);
+  font-size: 0.8em;
+}
+
+.profile-pick-place {
+  font-size: 0.85em;
+}
+
 #profiles button[aria-current="true"] {
   background: var(--pw-surface);
   font-weight: 600;
@@ -1434,14 +1505,14 @@ body:not([data-sidebar="collapsed"]) #game-link.has-banner #game-art {
 }
 
 /* The overview takes the sidebar's place: its cards are the profiles. */
-body[data-screen="game"][data-view="overview"] {
+body[data-view="overview"] {
   grid-template-columns: 1fr;
   grid-template-areas:
     "main"
     "status";
 }
 
-body[data-screen="game"][data-view="overview"] #sidebar {
+body[data-view="overview"] #sidebar {
   display: none;
 }
 

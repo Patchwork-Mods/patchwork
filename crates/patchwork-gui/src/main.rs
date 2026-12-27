@@ -4051,6 +4051,8 @@ struct Theme {
     density: themes::Density,
     /// Whether the expanded sidebar shows the game's picture.
     sidebar_picture: themes::SidebarPicture,
+    /// Which way swiping between the game picker and a game goes.
+    swipe: themes::Swipe,
     /// The modes the themes in use have looks for; empty for either.
     modes: Vec<themes::Mode>,
     /// Themes or preferences that couldn't be read.
@@ -4176,6 +4178,7 @@ fn theme_for(app: &App, game: Option<String>, pick: Option<String>) -> Theme {
         reduce_motion: prefs.reduce_motion,
         density: prefs.density,
         sidebar_picture: prefs.sidebar_picture,
+        swipe: prefs.swipe,
         modes: resolved.modes(),
         global: resolved.global.map(applied),
         game: resolved.game.map(applied),

@@ -9,9 +9,10 @@ import { ADD_TAB, canBrowse, selectTab } from "./browse.js";
 import { listTab } from "./list.js";
 import { OVERVIEW, overviewShown, showOverview } from "./overview.js";
 import { cancelDialog } from "./dom.js";
+import { slideNav } from "./slide.js";
 
 /** Where the user is now. */
-const here = () => ({
+export const here = () => ({
   game: state.game,
   profile: state.game ? (state.profile?.id ?? null) : null,
   tab: state.game ? (overviewShown() ? OVERVIEW : (state.tab ?? "mods")) : null,
@@ -48,7 +49,7 @@ export function go(navigate) {
 }
 
 /** Whether a remembered place still exists. */
-function exists(place) {
+export function exists(place) {
   // a dialog closed by Back, left behind once it's been moved past
   if (isDialog(place)) return false;
   if (!place.game) return true;
@@ -74,6 +75,21 @@ async function restore(place) {
     selectTab(place.tab);
   }
 }
+
+/** Goes to `place` (as `here()` gave it), as a new step. */
+export const goTo = (place) => go(() => restore(place));
+
+/** Where Back (or Forward) would go, without going: null if nowhere, and
+ *  `{ dialog: true }` for a dialog that Forward would open again. */
+function peek(stack) {
+  for (let i = stack.length - 1; i >= 0; i--) {
+    if (isDialog(stack[i]) && stack === forwardStack) return { dialog: true };
+    if (exists(stack[i])) return stack[i];
+  }
+  return null;
+}
+export const peekBack = () => peek(backStack);
+export const peekForward = () => peek(forwardStack);
 
 /** Moves one step through `from`, pushing where the user was onto `to`. */
 function step(from, to) {
@@ -135,7 +151,7 @@ function closeForBack(dialog) {
 function moveBack(target) {
   const dialog = topModal(target) ?? page();
   if (dialog) closeForBack(dialog);
-  else back();
+  else if (!slideNav("back")) back();
 }
 
 function moveForward(target) {
@@ -150,7 +166,7 @@ function moveForward(target) {
     } finally {
       reopening = false;
     }
-  } else if (!page()) {
+  } else if (!page() && !slideNav("forward")) {
     forward();
   }
 }

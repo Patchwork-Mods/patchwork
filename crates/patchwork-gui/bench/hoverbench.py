@@ -64,7 +64,7 @@ binary, mode = sys.argv[1], sys.argv[2]
 env = dict(os.environ, PATCHWORK_BENCH=mode)
 proc = subprocess.Popen([binary], env=env, stderr=subprocess.PIPE, stdout=subprocess.DEVNULL, text=True)
 marks = {}
-deadline = time.monotonic() + 120
+deadline = time.monotonic() + float(os.environ.get("BENCH_TIMEOUT", 120))
 try:
     log = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "app.log"), "w")
     for line in proc.stderr:
@@ -80,6 +80,14 @@ try:
             print(line.strip())
             report(name, marks[name], snap(proc.pid))
         elif line.startswith("HOVER-DONE"):
+            pss = 0
+            for p in tree(proc.pid):
+                try:
+                    with open(f"/proc/{p}/smaps_rollup") as f:
+                        pss += sum(int(l.split()[1]) for l in f if l.startswith("Pss:"))
+                except OSError:
+                    pass
+            print(f"PSS (app + webview processes): {pss / 1024:.0f} MB")
             break
         elif line.startswith("HOVER failed"):
             print(line.strip())

@@ -537,6 +537,25 @@ impl SidebarPicture {
     }
 }
 
+/// Which way a sideways swipe (or middle-drag) moves between the game
+/// picker and a game. The two sit side by side, the picker on the left.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Swipe {
+    /// As if scrolling a strip of the two pages, so the pages follow the
+    /// fingers as far as the system's own scrolling does.
+    #[default]
+    Natural,
+    /// The other way.
+    Reversed,
+}
+
+impl Swipe {
+    fn is_natural(&self) -> bool {
+        *self == Swipe::Natural
+    }
+}
+
 /// The `[theme]` table in `<config>/gui.toml`.
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -568,6 +587,9 @@ pub struct ThemePrefs {
     /// `data-sidebar-picture` on `:root`.
     #[serde(skip_serializing_if = "SidebarPicture::is_on")]
     pub sidebar_picture: SidebarPicture,
+    /// Which way swiping between the game picker and a game goes.
+    #[serde(skip_serializing_if = "Swipe::is_natural")]
+    pub swipe: Swipe,
     /// Keys this version doesn't know, kept when saving.
     #[serde(flatten)]
     pub rest: toml::Table,

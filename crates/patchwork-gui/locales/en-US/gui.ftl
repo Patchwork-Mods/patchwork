@@ -335,6 +335,8 @@ sidebar-synced = Synced, so far only with your own computers
 sidebar-shared = Shared with other people
 sidebar-not-synced = Not synced with your other computers
 sidebar-no-profiles = No profiles yet.
+# While picking a profile by dragging with the middle mouse button or with Alt+↑/↓: which of the game's profiles it is.
+profile-pick-place = { $at } of { $of }
 sidebar-expand = Keep the sidebar open
 sidebar-collapse = Collapse the sidebar: show it in full only while the pointer is over it
 
@@ -2041,6 +2043,10 @@ settings-sidebar-picture = Game picture in the sidebar
 settings-sidebar-picture-note = Shown in place of the game's name. The collapsed sidebar always shows it.
 settings-reduce-motion = Reduce motion
 settings-reduce-motion-note = Also on when your system asks for it.
+settings-swipe = Swiping between games and a game
+settings-swipe-natural = Like scrolling
+settings-swipe-reversed = Reversed
+settings-swipe-note = Swipe sideways with two fingers, or drag with the middle mouse button. The games are to the left of a game.
 settings-tab-advanced = Advanced
 settings-advanced = Advanced
 settings-advanced-show = Show advanced options
@@ -2086,6 +2092,7 @@ autosave-label-mode = mode
 autosave-label-game-themes = game themes setting
 autosave-label-reduce-motion = reduce motion setting
 autosave-label-sidebar-picture = sidebar picture setting
+autosave-label-swipe = swipe direction setting
 autosave-label-density = density setting
 autosave-label-advanced = advanced options setting
 autosave-label-theme-options = { $theme } options

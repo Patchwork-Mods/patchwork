@@ -40,6 +40,7 @@ import "./addfile.js";
 import "./sourcesearch.js";
 import "./editmod.js";
 import "./sidebar.js";
+import "./slide.js";
 import "./undo.js";
 
 // Whether the last thing pressed was the pointer rather than a key, which

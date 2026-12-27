@@ -8,13 +8,16 @@ const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimat
 let probe = null;
 /** Stalls over 30 ms in the last 3 s, as [start, length]. */
 let recent = [];
-let lastBeat = performance.now();
-setInterval(() => {
-  const now = performance.now();
-  if (now - lastBeat > 30) recent.push([lastBeat, now - lastBeat]);
-  recent = recent.filter(([at]) => now - at < 3000);
-  lastBeat = now;
-}, 4);
+/** Notes stalls for the probe, which says what came before each click. */
+function heartbeat() {
+  let lastBeat = performance.now();
+  setInterval(() => {
+    const now = performance.now();
+    if (now - lastBeat > 30) recent.push([lastBeat, now - lastBeat]);
+    recent = recent.filter(([at]) => now - at < 3000);
+    lastBeat = now;
+  }, 4);
+}
 let press = null;
 
 const inner = undoHooks.tracked;
@@ -76,6 +79,7 @@ function start(label, t0) {
     return import("./shots.js")
       .then((m) => m.shots(mode))
       .catch((e) => log(`SHOTS failed: ${e}`));
+  heartbeat();
   log("BENCH probe on: click games and Back; each line covers 2 s after the click");
   addEventListener(
     "pointerdown",

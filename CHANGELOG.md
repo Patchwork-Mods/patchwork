@@ -5,14 +5,15 @@ dialog shows, so the heading has to match the version being released.
 
 ## 0.4.1
 
-- Minecraft now parses the mod's files for unlisted dependencies
 - Improved background notifications quite a bit
 - Hitman deploys (in builds from source) are much faster, especially after a
   small change
-- Hitman deploys with many mods no longer run out of memory
+- Added Hitman SMF 3 support
+- Minecraft now parses the mod's files for unlisted dependencies
 
 ### UI
 
+- Added cool slide transitions for going back/forward
 - Added Slab, a new neo-brutalist theme
 - Improved Settings cog placement and added warning icons for settings errors
 - Pressing F5 or Ctrl+r now refreshes the page that you're using

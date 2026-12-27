@@ -17,7 +17,7 @@ import { $, copyString, h, initials, pickFile, pickFolder } from "./dom.js";
 import { onContext, popupMenu } from "./menu.js";
 import { refresh, renderProfile, renderSidebar, switchProfile } from "./profile.js";
 import { selectTab } from "./browse.js";
-import { go } from "./nav.js";
+import { go, here } from "./nav.js";
 import { defineScope, openSettingsPage } from "./settingspage.js";
 import { openSettings, readSetting, settingField } from "./settings.js";
 import { applyTheme, renderGameTheme } from "./theme.js";
@@ -34,7 +34,13 @@ function showScreen(screen) {
   $("#main").hidden = screen !== "game";
 }
 
+/** The game page last shown, as nav.js's `here()` gave it as it was left,
+ *  which the sidebar and main area still hold while the games are shown. */
+let left = null;
+export const lastGamePage = () => left;
+
 export async function showGames() {
+  if (state.game) left = here();
   state.game = null;
   state.profile = null;
   // problems are the open profile's

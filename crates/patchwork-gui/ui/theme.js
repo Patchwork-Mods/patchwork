@@ -59,6 +59,16 @@ const layer = (name, css) => (css ? `@layer ${name} {\n${css}\n}` : "");
  *  being used, and the cache is cleared when themes or their settings change. */
 const cache = new Map();
 
+/** Whether going between the game picker and `game` changes the look, as
+ *  far as the cache knows: true if it doesn't know. */
+export function needsCrossfade(game) {
+  const a = cache.get("");
+  const b = cache.get(game ?? "");
+  if (!a || !b) return true;
+  const look = (t) => JSON.stringify([t.global, t.game, t.accent]);
+  return look(a) !== look(b);
+}
+
 /** How long after a screen is shown from the cache to check its theme
  *  again, so the check doesn't compete with loading the screen itself. */
 const RECHECK_MS = 1500;
@@ -150,6 +160,10 @@ function optionAttrs(themes) {
     }
   }
 }
+
+/** Whether swiping between the games and a game goes the other way than
+ *  scrolling would (Settings → Appearance). */
+export const swipeReversed = () => current?.swipe === "reversed";
 
 function applyMotion(theme = current) {
   const reduced = systemReduced.matches || !!theme?.reduce_motion;
@@ -403,6 +417,7 @@ const gameThemesSelect = $("#appearance-game-themes");
 const reduceMotion = $("#appearance-reduce-motion");
 const densitySelect = $("#appearance-density");
 const sidebarPicture = $("#appearance-sidebar-picture");
+const swipeSelect = $("#appearance-swipe");
 const themeOptions = $("#theme-options");
 /** gui.toml's [theme] table as last read, sent back with changes. */
 let prefs = null;
@@ -425,6 +440,7 @@ export async function renderAppearance() {
   reduceMotion.checked = !!prefs.reduce_motion;
   densitySelect.value = prefs.density ?? "normal";
   sidebarPicture.checked = (prefs.sidebar_picture ?? "on") === "on";
+  swipeSelect.value = prefs.swipe ?? "natural";
   renderPicker();
   renderModeNote();
   renderThemeOptions();
@@ -749,6 +765,9 @@ sidebarPicture.addEventListener("change", () =>
     { sidebar_picture: sidebarPicture.checked ? "on" : "off" },
     t("autosave-label-sidebar-picture"),
   ).catch(() => {}),
+);
+swipeSelect.addEventListener("change", () =>
+  savePrefs({ swipe: swipeSelect.value }, t("autosave-label-swipe")).catch(() => {}),
 );
 reduceMotion.addEventListener("change", () =>
   savePrefs({ reduce_motion: reduceMotion.checked }, t("autosave-label-reduce-motion")).catch(() => {}),
