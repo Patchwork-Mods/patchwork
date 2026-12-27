@@ -23,6 +23,7 @@ use crate::manifest::{Manifest, Options};
 use crate::manifest3::Settings;
 use crate::options;
 use crate::{PACKAGE_DEFINITION, meta, text};
+use glacier_texture::GlacierGame;
 
 /// A mod with one of each kind of option, shaped like real SMF 3 mods'.
 const MANIFEST: &str = r##"{
@@ -584,6 +585,20 @@ fn layout_env() -> Env {
 
 /// An SMF 3 mod whose `content` folder holds `files`.
 fn layout_mod(env: &Env, restore: &[&str], files: &[(&str, &str)]) -> InstalledMod {
+    let files: Vec<(&str, &[u8])> = files.iter().map(|(r, t)| (*r, t.as_bytes())).collect();
+    layout_mod_bytes(env, restore, &files)
+}
+
+fn layout_mod_bytes(env: &Env, restore: &[&str], files: &[(&str, &[u8])]) -> InstalledMod {
+    layout_mod_with(env, restore, json!([]), files)
+}
+
+fn layout_mod_with(
+    env: &Env,
+    restore: &[&str],
+    options: Json,
+    files: &[(&str, &[u8])],
+) -> InstalledMod {
     let manifest = json!({
         "id": "Me.Layout",
         "name": "Layout",
@@ -592,13 +607,14 @@ fn layout_mod(env: &Env, restore: &[&str], files: &[(&str, &str)]) -> InstalledM
         "version": "1.0.0",
         "frameworkVersion": "3.0.5",
         "data": { "contentFolders": ["content"], "restoreResources": restore },
+        "options": options,
     })
     .to_string();
     let mut all = vec![("manifest.json".to_owned(), manifest.into_bytes())];
     all.extend(
         files
             .iter()
-            .map(|(rel, text)| (format!("content/{rel}"), text.as_bytes().to_vec())),
+            .map(|(rel, data)| (format!("content/{rel}"), data.to_vec())),
     );
     let all: Vec<(&str, &[u8])> = all
         .iter()
@@ -750,6 +766,34 @@ fn smf3_mods_restore_deleted_resources_they_ask_for() {
 }
 
 #[test]
+fn smf3_references_the_game_already_had_arent_warned_about() {
+    let env = layout_env();
+    let replaced = 0x00C1_0000_0000_00BB_u64;
+    let also_nowhere = 0x00EE_0000_0000_0002_u64;
+    env.archive(
+        "chunk2",
+        PatchId::Patch(3),
+        &[(replaced, "PRIM", b"game".to_vec(), &[NOWHERE])],
+    );
+    let refs = json!([format!("{NOWHERE:016X}"), format!("{also_nowhere:016X}")]);
+    let m = layout_mod(
+        &env,
+        &[],
+        &[
+            ("replaced.PRIM", "mine"),
+            (
+                "replaced.PRIM.metadata.json",
+                &metadata(&format!("{replaced:016X}"), refs),
+            ),
+        ],
+    );
+    let desired = env.build(&[m]).unwrap();
+    let warnings = desired.warnings.join("\n");
+    assert!(warnings.contains("(00EE000000000002)"), "{warnings}");
+    assert!(!warnings.contains("00EE000000000001"), "{warnings}");
+}
+
+#[test]
 fn smf3_entities_and_patches_are_laid_out() {
     let env = layout_env();
     let entity = super::entity_json_32().to_string();
@@ -764,25 +808,461 @@ fn smf3_entities_and_patches_are_laid_out() {
 }
 
 #[test]
+fn smf3_json_patches_name_what_they_patch_by_id() {
+    let env = layout_env();
+    let paris_json = 0x00C1_0000_0000_00AA;
+    env.archive(
+        "chunk2",
+        PatchId::Patch(3),
+        &[(paris_json, "JSON", br#"{"List":[1]}"#.to_vec(), &[])],
+    );
+    let m = layout_mod(
+        &env,
+        &[],
+        &[
+            (
+                "menu.JSON.patch.json",
+                &json!({
+                    "id": format!("{paris_json:016X}"),
+                    "patch": [{ "op": "add", "path": "/List/-", "value": 2 }],
+                })
+                .to_string(),
+            ),
+            // The unlockables are patched keyed by Id, as in SMF 2.
+            (
+                "deep/unlockables.JSON.patch.json",
+                &json!({
+                    "patch": [{ "op": "add", "path": "/GUN/Properties/Unlocks", "value": ["X"] }],
+                    "id": format!("{:016X}", crate::json::UNLOCKABLES),
+                })
+                .to_string(),
+            ),
+        ],
+    );
+    let desired = env.build(&[m]).unwrap();
+    let archives = archives(&env, &desired);
+    let paris: Json = serde_json::from_slice(&archives["chunk2"][&paris_json].0).unwrap();
+    assert_eq!(paris, json!({ "List": [1, 2] }));
+    let unlockables = super::ores_json(&archives["chunk0"][&crate::json::UNLOCKABLES].0);
+    assert_eq!(unlockables[0]["Properties"]["Unlocks"], json!(["X"]));
+    assert_eq!(unlockables[0]["Id"], "GUN");
+
+    let missing = layout_mod(
+        &env,
+        &[],
+        &[(
+            "x.JSON.patch.json",
+            r#"{ "file": "00DD000000000001", "patch": [] }"#,
+        )],
+    );
+    let error = env.build(&[missing]).unwrap_err().to_string();
+    assert!(error.contains("the patch has no `id`"), "{error}");
+}
+
+#[test]
+fn smf3_localisation_patches_set_strings_in_a_locr() {
+    let env = layout_env();
+    env.archive(
+        "chunk3",
+        PatchId::Patch(2),
+        &[(super::LOCR, "LOCR", super::game_locr(), &[])],
+    );
+    let locr = format!("{:016X}", super::LOCR);
+    let m = layout_mod(
+        &env,
+        &[],
+        &[
+            // As real mods write them: by string, then language.
+            (
+                "a.localisation.patch.json",
+                &json!({
+                    "id": locr,
+                    "lines": {
+                        "572662306": { "english": "Patched", "french": null, "klingon": "Qapla'" },
+                        "UI_NEW": { "german": "Neu" },
+                    },
+                })
+                .to_string(),
+            ),
+            // As SMF 3's docs show them: by language, then string.
+            (
+                "b.localisation.patch.json",
+                &json!({ "id": locr, "lines": { "italian": { "UI_NEW": "Nuovo" } } }).to_string(),
+            ),
+        ],
+    );
+    let desired = env.build(&[m]).unwrap();
+    let archives = archives(&env, &desired);
+    let strings = crate::locr::Locr::parse(&archives["chunk3"][&super::LOCR].0).unwrap();
+    let language = |l| crate::locr::language(l).unwrap();
+    let new = crc32fast::hash(b"UI_NEW");
+    assert_eq!(
+        strings.get(language("en"), 0x1111_1111).as_deref(),
+        Some("Kept")
+    );
+    assert_eq!(
+        strings.get(language("en"), 0x2222_2222).as_deref(),
+        Some("Patched")
+    );
+    // English is the fallback's too.
+    assert_eq!(
+        strings.get(language("xx"), 0x2222_2222).as_deref(),
+        Some("Patched")
+    );
+    // A null is the first text given.
+    assert_eq!(
+        strings.get(language("fr"), 0x2222_2222).as_deref(),
+        Some("Patched")
+    );
+    assert_eq!(
+        strings.get(language("fr"), 0x1111_1111).as_deref(),
+        Some("Gardé")
+    );
+    assert_eq!(strings.get(language("de"), new).as_deref(), Some("Neu"));
+    assert_eq!(strings.get(language("it"), new).as_deref(), Some("Nuovo"));
+    assert!(desired.warnings.is_empty(), "{:?}", desired.warnings);
+}
+
+/// Where a resource ended up, and what it is.
+fn find(archives: &BTreeMap<String, Contents>, hash: u64) -> (&str, &(Vec<u8>, Vec<u64>)) {
+    archives
+        .iter()
+        .find_map(|(partition, contents)| Some((partition.as_str(), contents.get(&hash)?)))
+        .unwrap_or_else(|| panic!("{hash:016X} wasn't deployed"))
+}
+
+#[test]
+fn smf3_textures_are_converted_from_their_image() {
+    let env = layout_env();
+    let text = "[assembly:/mine/thing.tex].pc_tex";
+    let text_hash = u64::from(meta::parse_hash(text));
+    let (big_text, big_texd) = (0x00D1_0000_0000_0001_u64, 0x00D1_0000_0000_0002_u64);
+
+    let pixels: Vec<u8> = (0..16 * 16 * 4).map(|i| i as u8).collect();
+    let mut png = Vec::new();
+    image::RgbaImage::from_raw(16, 16, pixels.clone())
+        .unwrap()
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    let big: Vec<u8> = (0..256 * 256)
+        .flat_map(|i| [i as u8, (i >> 8) as u8, 0, 255])
+        .collect();
+    let tga = super::tga(256, 256, &big);
+    let settings = json!({ "text": text, "type": "Colour", "format": "R8G8B8A8" }).to_string();
+    let big_settings = json!({
+        "text": format!("{big_text:016X}"),
+        "texd": format!("{big_texd:016X}"),
+        "type": "Normal",
+        "format": "BC1",
+        "interpretAs": "Normal",
+    })
+    .to_string();
+    let m = layout_mod_bytes(
+        &env,
+        &[],
+        &[
+            ("deep/thing.texture.json", settings.as_bytes()),
+            ("deep/thing.texture.png", &png),
+            ("Big.TEXTURE.JSON", big_settings.as_bytes()),
+            ("Big.texture.tga", &tga),
+        ],
+    );
+    let desired = env.build(&[m]).unwrap();
+    let archives = archives(&env, &desired);
+
+    let (_, (data, references)) = find(&archives, text_hash);
+    assert!(references.is_empty());
+    let texture =
+        glacier_texture::texture_map::TextureMap::from_memory(data, GlacierGame::HM3).unwrap();
+    assert_eq!((texture.width(), texture.height()), (16, 16));
+    assert_eq!(texture.num_mip_levels(), 1);
+    assert_eq!(texture.mipmap(0).unwrap().data, pixels);
+
+    let (_, (_, references)) = find(&archives, big_text);
+    assert_eq!(references, &[big_texd]);
+    let (_, (texd, _)) = find(&archives, big_texd);
+    assert!(!texd.is_empty());
+    assert!(desired.warnings.is_empty(), "{:?}", desired.warnings);
+
+    let broken = layout_mod(
+        &env,
+        &[],
+        &[
+            ("lonely.texture.png", "?"),
+            ("imageless.texture.json", &settings),
+            (
+                "bad.texture.json",
+                r#"{ "text": "00D1000000000003", "type": "Shiny" }"#,
+            ),
+            ("bad.texture.tga", "?"),
+        ],
+    );
+    let error = env.build(&[broken]).unwrap_err().to_string();
+    assert!(
+        error.contains("lonely.texture.png: the texture has no .texture.json next to it"),
+        "{error}"
+    );
+    assert!(
+        error.contains("imageless.texture.json: the texture has no .texture.dds"),
+        "{error}"
+    );
+    assert!(error.contains("`Shiny` isn't a texture type"), "{error}");
+}
+
+#[test]
+fn smf3_options_are_substituted_into_content() {
+    let env = layout_env();
+    let paris_json = 0x00C1_0000_0000_00AA_u64;
+    env.archive(
+        "chunk2",
+        PatchId::Patch(3),
+        &[(paris_json, "JSON", br#"{"List":[]}"#.to_vec(), &[])],
+    );
+    let options = json!([
+        { "id": "count", "type": "number", "name": "Count", "defaultValue": 3 },
+        { "id": "on", "type": "boolean", "name": "On", "defaultValue": true },
+        { "id": "who", "type": "string", "name": "Who", "defaultValue": "47" },
+    ]);
+    let patch = format!(
+        r##"{{ "id": "{paris_json:016X}", "patch": [
+            {{ "op": "add", "path": "/List/-", "value": "#{{option:count}}" }},
+            {{ "op": "add", "path": "/List/-", "value": "#{{option:on}}" }},
+            {{ "op": "add", "path": "/List/-", "value": "Agent #{{option:who}}" }},
+            {{ "op": "add", "path": "/List/-", "value": "#{{option-raw:count}}" }}
+        ] }}"##
+    );
+    let m = layout_mod_with(
+        &env,
+        &[],
+        options,
+        &[("a.JSON.patch.json", patch.as_bytes())],
+    );
+    let desired = env.build(&[m]).unwrap();
+    let archives = archives(&env, &desired);
+    let patched: Json = serde_json::from_slice(&archives["chunk2"][&paris_json].0).unwrap();
+    assert_eq!(patched, json!({ "List": [3, true, "Agent 47", "3"] }));
+
+    let broken = layout_mod(&env, &[], &[("b.JSON.patch.json", "\"#{option:nope}\"")]);
+    let error = env.build(&[broken]).unwrap_err().to_string();
+    assert!(
+        error.contains("b.JSON.patch.json: `#{option:nope}` names an option the mod hasn't got"),
+        "{error}"
+    );
+}
+
+#[test]
+fn smf3_aspects_are_built_and_laid_out() {
+    let env = layout_env();
+    let aspect = json!({
+        "factory": "00D2000000000001",
+        "blueprint": "00D2000000000002",
+        "resources": [
+            { "factory": format!("{PARIS_PRIM:016X}"), "blueprint": format!("{PARIS_MATI:016X}") },
+        ],
+    })
+    .to_string();
+    let m = layout_mod(&env, &[], &[("deep/thing.aspect.entity.json", &aspect)]);
+    let desired = env.build(&[m]).unwrap();
+    let archives = archives(&env, &desired);
+    let (partition, (data, references)) = find(&archives, 0x00D2_0000_0000_0001);
+    // What it's made of is in Paris, so it is too.
+    assert_eq!(partition, "chunk2");
+    assert_eq!(data, &[0, 0, 0, 0, 1, 0, 0, 0]);
+    assert_eq!(references, &[PARIS_PRIM, 0x00D2_0000_0000_0002]);
+    let (_, (_, references)) = find(&archives, 0x00D2_0000_0000_0002);
+    assert_eq!(references, &[PARIS_MATI]);
+}
+
+#[test]
+fn smf3_material_entities_are_built_and_laid_out() {
+    let env = layout_env();
+    let entity = json!({
+        "factory": "00D4000000000001",
+        "blueprint": "00D4000000000002",
+        "material": format!("{PARIS_MATI:016X}"),
+        "overrides": {
+            "Tint": { "type": "color", "value": "#ff0000" },
+            "Diffuse": { "type": "texture", "value": format!("{PARIS_PRIM:016X}") },
+            "Gone": { "type": "texture", "value": null },
+            "Shine": { "type": "float", "value": 0.5 },
+            "Offset": { "type": "vector", "value": [1.0, 2.0] },
+        },
+    })
+    .to_string();
+    let m = layout_mod(&env, &[], &[("thing.material.entity.json", &entity)]);
+    let desired = env.build(&[m]).unwrap();
+    let archives = archives(&env, &desired);
+    let (partition, (data, references)) = find(&archives, 0x00D4_0000_0000_0001);
+    // Its material and texture are in Paris, so it is too.
+    assert_eq!(partition, "chunk2");
+    let mut matt = vec![2];
+    for v in [1.0f32, 0.0, 0.0] {
+        matt.extend(v.to_le_bytes());
+    }
+    matt.push(1);
+    matt.extend(3u32.to_le_bytes());
+    matt.push(1);
+    matt.extend(u32::MAX.to_le_bytes());
+    matt.push(4);
+    matt.extend(0.5f32.to_le_bytes());
+    matt.push(5);
+    for v in [1.0f32, 2.0] {
+        matt.extend(v.to_le_bytes());
+    }
+    assert_eq!(data, &matt);
+    assert_eq!(
+        references,
+        &[
+            0x00B4_B11D_A327_CAD0,
+            0x00D4_0000_0000_0002,
+            PARIS_MATI,
+            PARIS_PRIM
+        ]
+    );
+    let (_, (data, references)) = find(&archives, 0x00D4_0000_0000_0002);
+    let mut matb = Vec::new();
+    for (kind, name) in [
+        (2u8, "Tint"),
+        (1, "Diffuse"),
+        (1, "Gone"),
+        (4, "Shine"),
+        (5, "Offset"),
+    ] {
+        matb.push(kind);
+        matb.extend((name.len() as u32 + 1).to_le_bytes());
+        matb.extend(name.as_bytes());
+        matb.push(0);
+    }
+    assert_eq!(data, &matb);
+    assert_eq!(references, &[0x00A1_595C_0918_E2C9]);
+}
+
+#[test]
+fn smf3_xml_blobs_are_xmlb_and_can_be_patched() {
+    let env = layout_env();
+    let path = "[assembly:/_pro/online/default/cloudstorage/resources/ui/menu.xml].pc_bechaml";
+    let patch = format!(
+        r#"<p:patch xmlns:p="urn:ietf:rfc:7351" target="{path}">
+    <p:replace sel="menu/item[@id='a']/@label">Patched</p:replace>
+    <p:add sel="menu"><item id="b"/></p:add>
+</p:patch>"#
+    );
+    let manifest = json!({
+        "id": "Me.Xml",
+        "name": "Xml",
+        "description": "",
+        "authors": ["Me"],
+        "version": "1.0.0",
+        "frameworkVersion": "3.0.5",
+        "data": { "contentFolders": ["content"], "blobFolders": ["blobs"] },
+    })
+    .to_string();
+    let m = env.installed(
+        "xml",
+        &[
+            ("manifest.json", manifest.as_bytes()),
+            (
+                "blobs/ui/Menu.xml",
+                br#"<menu><item id="a" label="A"/></menu>"#,
+            ),
+            ("blobs/ui/clip.usm", b"video"),
+            ("content/menu.xmlb.patch.xml", patch.as_bytes()),
+        ],
+    );
+    let desired = env.build(&[m]).unwrap();
+    let archives = archives(&env, &desired);
+    let hash = u64::from(meta::parse_hash(path));
+    let (partition, (data, _)) = find(&archives, hash);
+    assert_eq!(partition, "chunk0");
+    assert_eq!(
+        std::str::from_utf8(data).unwrap(),
+        r#"<menu><item id="a" label="Patched"/><item id="b"/></menu>"#
+    );
+    let (_, video_type) = crate::json::blob3("ui/clip.usm").unwrap();
+    assert_eq!(video_type, "GFXV");
+    let video = u64::from(meta::parse_hash(
+        "[assembly:/_pro/online/default/cloudstorage/resources/ui/clip.usm].pc_gfxv",
+    ));
+    assert_eq!(find(&archives, video).1.0, b"video");
+
+    // A patch to something no mod has added fails.
+    let m = layout_mod(&env, &[], &[("menu.xmlb.patch.xml", &patch)]);
+    let error = env.build(&[m]).unwrap_err().to_string();
+    assert!(error.contains("nothing has [assembly:"), "{error}");
+}
+
+#[test]
+fn smf3_sound_definitions_replace_or_patch_the_sdef() {
+    let env = layout_env();
+    let (game_sdef, new_sdef) = (0x00C1_0000_0000_00CC_u64, 0x00D3_0000_0000_0001_u64);
+    let (one, two) = (0x00A5_0000_0000_0001_u64, 0x00A5_0000_0000_0002_u64);
+    // Slots 0-2 of the game's: no sound, then `one` twice.
+    let mut game = 3u32.to_le_bytes().to_vec();
+    for (slot, index) in [(0u32, u32::MAX), (1, 0), (2, 1)] {
+        game.extend(slot.to_le_bytes());
+        game.extend(index.to_le_bytes());
+    }
+    env.archive(
+        "chunk2",
+        PatchId::Patch(3),
+        &[(game_sdef, "SDEF", game, &[one, one])],
+    );
+    let patch = json!({
+        "id": format!("{game_sdef:016X}"),
+        "definitions": { "Dth_BrkNck": null, "Dth_GnSht": format!("{two:016X}") },
+    })
+    .to_string();
+    let whole = json!({
+        "id": format!("{new_sdef:016X}"),
+        "definitions": { "_NoSound": null, "Dth_Fll": format!("{two:016X}") },
+    })
+    .to_string();
+    let m = layout_mod(
+        &env,
+        &[],
+        &[
+            ("a.sounddefs.patch.json", &patch),
+            ("b.sounddefs.json", &whole),
+        ],
+    );
+    let desired = env.build(&[m]).unwrap();
+    let archives = archives(&env, &desired);
+    let (partition, (data, references)) = find(&archives, game_sdef);
+    assert_eq!(partition, "chunk2");
+    assert_eq!(references, &[one, two]);
+    let entries: Vec<(u32, u32)> = data[4..]
+        .chunks(8)
+        .map(|c| {
+            (
+                u32::from_le_bytes(c[..4].try_into().unwrap()),
+                u32::from_le_bytes(c[4..].try_into().unwrap()),
+            )
+        })
+        .collect();
+    assert_eq!(entries, [(0, u32::MAX), (1, u32::MAX), (2, 0), (3, 1)]);
+    let (_, (data, references)) = find(&archives, new_sdef);
+    assert_eq!(data.len(), 4 + 425 * 8);
+    assert_eq!(references, &[two]);
+}
+
+#[test]
 fn smf3_files_patchwork_cant_deploy_yet_fail() {
     let env = layout_env();
     let m = layout_mod(
         &env,
         &[],
         &[
-            ("a.JSON.patch.json", "{}"),
-            ("thing.aspect.entity.json", "{}"),
+            ("a.behavior.txt", "?"),
             (
                 "tint.entity.patch.json",
-                r##"{ "colour": "#{option:tint}" }"##,
+                r##"{ "colour": "#{script:tint}" }"##,
             ),
             ("misnamed.PRIM", "?"),
         ],
     );
     let error = env.build(&[m]).unwrap_err().to_string();
-    assert!(error.contains(".json.patch.json files"), "{error}");
-    assert!(error.contains(".aspect.entity.json files"), "{error}");
-    assert!(error.contains("`#{option…}` substitutions"), "{error}");
+    assert!(error.contains(".behavior.txt files"), "{error}");
+    assert!(error.contains("`#{script…}` substitutions"), "{error}");
     assert!(
         error.contains("misnamed.PRIM: isn't named after a runtime ID"),
         "{error}"

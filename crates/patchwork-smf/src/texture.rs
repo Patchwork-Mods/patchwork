@@ -8,15 +8,22 @@
 //! `<TEXT>~<TEXD>.texture.tga` for both, with a full set of mips split
 //! between them. Next to it, a `.texture.tga.meta` from HMTextureTools says
 //! how to encode it.
+//!
+//! SMF 3 mods instead give a `.texture.json` ([`Settings`]) saying what to
+//! make and how, with the image next to it as a `.texture.dds`, `.png` or
+//! `.tga` ([`build3`]).
 
 use std::io::Cursor;
 
 use glacier_texture::GlacierGame;
-use glacier_texture::enums::{RenderFormat, RenderFormatMapping, TextureType, WoaRenderFormat};
+use glacier_texture::enums::{
+    InterpretAs, RenderFormat, RenderFormatMapping, TextureType, WoaRenderFormat,
+};
 use glacier_texture::pack::{TextureMapBuilder, TextureMapParameters};
 use glacier_texture::texture_map::TextureMap;
 use rpkg_rs::resource::runtime_resource_id::RuntimeResourceID;
 use rpkg_rs::{GlacierResource, WoaVersion};
+use serde::Deserialize;
 
 use super::json;
 use super::meta;
@@ -97,9 +104,158 @@ impl TextureMeta {
 /// Converts a TGA into a texture's resources, as HMTextureTools would.
 pub fn build(tga: &[u8], meta: &[u8], text: u64, texd: Option<u64>) -> Result<Resources, String> {
     let meta = TextureMeta::parse(meta)?;
-    let texture = TextureMapBuilder::from_tga(Cursor::new(tga))
-        .map_err(|e| format!("couldn't read the TGA: {e}"))?
-        .with_params(meta.params())
+    let builder = TextureMapBuilder::from_tga(Cursor::new(tga))
+        .map_err(|e| format!("couldn't read the TGA: {e}"))?;
+    finish(builder, meta.params(), text, texd)
+}
+
+/// The kinds of image an SMF 3 texture can be given as, in the order
+/// they're looked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImageKind {
+    Dds,
+    Png,
+    Tga,
+}
+
+impl ImageKind {
+    pub const ALL: [Self; 3] = [Self::Dds, Self::Png, Self::Tga];
+
+    /// Its file type, as in `<name>.texture.dds`.
+    pub fn file_type(self) -> &'static str {
+        match self {
+            Self::Dds => "texture.dds",
+            Self::Png => "texture.png",
+            Self::Tga => "texture.tga",
+        }
+    }
+}
+
+/// An SMF 3 `.texture.json`: the TEXT (and TEXD) to make, and how.
+pub struct Settings {
+    pub text: u64,
+    pub texd: Option<u64>,
+    params: TextureMapParameters,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawSettings {
+    text: String,
+    texd: Option<String>,
+    #[serde(rename = "type")]
+    texture_type: String,
+    format: Option<String>,
+    interpret_as: Option<String>,
+}
+
+impl Settings {
+    pub fn parse(json: &str) -> Result<Self, String> {
+        let raw: RawSettings =
+            serde_json::from_str(json.trim_start_matches('\u{feff}')).map_err(|e| e.to_string())?;
+        let texture_type = texture_type(&raw.texture_type)
+            .ok_or_else(|| format!("`{}` isn't a texture type", raw.texture_type))?;
+        let format = match &raw.format {
+            Some(format) => {
+                render_format(format).ok_or_else(|| format!("`{format}` isn't a texture format"))?
+            }
+            None => RenderFormat::BC7,
+        };
+        let interpret_as = match &raw.interpret_as {
+            Some(name) => interpret_as(name).ok_or_else(|| {
+                format!("`{name}` isn't something a texture can be interpreted as")
+            })?,
+            None => InterpretAs::Normal,
+        };
+        let mut params = TextureMapParameters::new(format);
+        params.set_texture_type(texture_type);
+        params.set_interpret_as(interpret_as);
+        Ok(Self {
+            text: u64::from(meta::parse_hash(&raw.text)),
+            texd: raw.texd.as_deref().map(|t| u64::from(meta::parse_hash(t))),
+            params,
+        })
+    }
+}
+
+fn texture_type(name: &str) -> Option<TextureType> {
+    Some(match name.to_ascii_lowercase().as_str() {
+        "colour" | "color" => TextureType::Colour,
+        "normal" => TextureType::Normal,
+        "height" => TextureType::Height,
+        "compoundnormal" => TextureType::CompoundNormal,
+        "billboard" => TextureType::Billboard,
+        "projection" => TextureType::Projection,
+        "emission" => TextureType::Emission,
+        _ => return None,
+    })
+}
+
+fn render_format(name: &str) -> Option<RenderFormat> {
+    Some(match name.to_ascii_uppercase().as_str() {
+        "R32G32B32A32" => RenderFormat::R32G32B32A32,
+        "R16G16B16A16" => RenderFormat::R16G16B16A16,
+        "R8G8B8A8" => RenderFormat::R8G8B8A8,
+        "R32" => RenderFormat::R32,
+        "R8G8" => RenderFormat::R8G8,
+        "A8" => RenderFormat::A8,
+        "BC1" => RenderFormat::BC1,
+        "BC2" => RenderFormat::BC2,
+        "BC3" => RenderFormat::BC3,
+        "BC4" => RenderFormat::BC4,
+        "BC5" => RenderFormat::BC5,
+        "BC6" => RenderFormat::BC6,
+        "BC7" => RenderFormat::BC7,
+        _ => return None,
+    })
+}
+
+fn interpret_as(name: &str) -> Option<InterpretAs> {
+    Some(match name.to_ascii_lowercase().as_str() {
+        "colour" | "color" => InterpretAs::Colour,
+        "normal" => InterpretAs::Normal,
+        "height" => InterpretAs::Height,
+        "compoundnormal" => InterpretAs::CompoundNormal,
+        "billboard" => InterpretAs::Billboard,
+        "cubemap" => InterpretAs::Cubemap,
+        "emission" => InterpretAs::Emission,
+        "volume" => InterpretAs::Volume,
+        _ => return None,
+    })
+}
+
+/// Converts an SMF 3 texture's image into its resources, as its
+/// `.texture.json` says.
+pub fn build3(image: &[u8], kind: ImageKind, settings: &Settings) -> Result<Resources, String> {
+    let builder = match kind {
+        ImageKind::Dds => TextureMapBuilder::from_dds(Cursor::new(image))
+            .map_err(|e| format!("couldn't read the DDS: {e}"))?,
+        ImageKind::Tga => TextureMapBuilder::from_tga(Cursor::new(image))
+            .map_err(|e| format!("couldn't read the TGA: {e}"))?,
+        ImageKind::Png => {
+            let png = image::load_from_memory_with_format(image, image::ImageFormat::Png)
+                .map_err(|e| format!("couldn't read the PNG: {e}"))?;
+            // glacier-texture takes 8 or 16 bits a channel, with alpha.
+            let png = match png.color().bytes_per_pixel() / png.color().channel_count() {
+                1 => image::DynamicImage::ImageRgba8(png.to_rgba8()),
+                _ => image::DynamicImage::ImageRgba16(png.to_rgba16()),
+            };
+            TextureMapBuilder::from_dynamic_image(png)
+                .map_err(|e| format!("couldn't read the PNG: {e}"))?
+        }
+    };
+    finish(builder, settings.params, settings.text, settings.texd)
+}
+
+/// Builds a texture's TEXT, and its TEXD if it's to have one.
+fn finish(
+    builder: TextureMapBuilder,
+    params: TextureMapParameters,
+    text: u64,
+    texd: Option<u64>,
+) -> Result<Resources, String> {
+    let texture = builder
+        .with_params(params)
         .with_mipblock1(texd.is_some())
         .build(GlacierGame::HM3)
         .map_err(|e| format!("couldn't convert the texture: {e}"))?;

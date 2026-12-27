@@ -45,11 +45,13 @@
 //! resource can't see from where it goes is copied in with it. Raw
 //! resources can be named anything, with a `.metadata.json` giving their
 //! runtime ID, type and references. Of the special file types SMF 3
-//! changed or added, none is supported yet, and nor is substituting
-//! options' values into content files.
+//! changed or added, JSON and localisation patches, textures
+//! (`.texture.json` with a DDS, PNG or TGA), aspects, material entities,
+//! sound definitions and XML patches are supported, and options'
+//! values are substituted into content files (see [`subst`]).
 //!
 //! Not supported yet: SMF's other special file types (sounds,
-//! `.rtlv.json` and deltas), entities made for QuickEntity versions
+//! `.rtlv.json`, deltas and SMF 3's `.behavior.txt` behaviour trees), entities made for QuickEntity versions
 //! before 3.1 (3.1 and 3.2 work, see [`entity`]), and scripts. Mods that need them fail to deploy rather than
 //! half working.
 
@@ -63,6 +65,7 @@ macro_rules! tr {
     ($($t:tt)*) => { patchwork_core::tr!(in $crate::MESSAGES; $($t)*) };
 }
 
+mod aspect;
 mod cache;
 mod condition;
 mod condition3;
@@ -84,9 +87,12 @@ mod parallel;
 mod peacock;
 mod resource;
 mod reuse;
+mod sdef;
+mod subst;
 mod text;
 mod texture;
 mod version;
+mod xmlpatch;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
@@ -153,6 +159,9 @@ const UNPLACED: &str = "";
 /// The special file types SMF 3 mods can have that are deployed as SMF 2's
 /// are. JSON patches, textures and the like changed or are new in SMF 3.
 const SPECIAL_TYPES3: &[&str] = &[
+    // Before `entity.json`, which they also end with.
+    "aspect.entity.json",
+    "material.entity.json",
     "unlockables.json",
     "repository.json",
     "contract.json",
@@ -163,27 +172,26 @@ const SPECIAL_TYPES3: &[&str] = &[
     "clng.json",
     "material.json",
     "locr.json",
-];
-
-/// SMF 3's special file types patchwork can't deploy yet, checked before
-/// [`SPECIAL_TYPES3`] (an `aspect.entity.json` isn't an `entity.json`).
-const UNSUPPORTED_TYPES3: &[&str] = &[
     "json.patch.json",
     "localisation.patch.json",
-    "aspect.entity.json",
-    "material.entity.json",
     "texture.json",
-    "texture.png",
-    "texture.dds",
-    "texture.tga",
     "sounddefs.json",
     "sounddefs.patch.json",
-    "behavior.txt",
     "xmlb.patch.xml",
-    "rtlv.json",
-    "sfx.wem",
-    "delta",
 ];
+
+/// Whole entities in an SMF 3 mod: `entity.json` files that aren't one of
+/// the special types also ending with it.
+fn is_whole_entity3(lower: &str) -> bool {
+    ends_with_type(lower, "entity.json")
+        && !["aspect.entity.json", "material.entity.json"]
+            .iter()
+            .any(|t| ends_with_type(lower, t))
+}
+
+/// SMF 3's special file types patchwork can't deploy yet, checked before
+/// [`SPECIAL_TYPES3`] (a `material.entity.json` isn't an `entity.json`).
+const UNSUPPORTED_TYPES3: &[&str] = &["behavior.txt", "rtlv.json", "sfx.wem", "delta"];
 
 /// The partition SMF puts edits to the game's lookup tables in.
 const BASE: &str = "chunk0";
@@ -191,6 +199,9 @@ const BASE: &str = "chunk0";
 /// The manifest keys string changes come from.
 const LOCALISATION: &str = "localisation";
 const LOCALISATION_OVERRIDES: &str = "localisationOverrides";
+/// What SMF 3's patches to a LOCR are called in errors. They're applied
+/// with `localisationOverrides`, after `localisation`.
+const LOCALISATION_PATCH: &str = "localisation.patch.json";
 
 /// The flag a LINE resource's reference to its LOCR has.
 const LINE_REFERENCE: u8 = 0x1F;
@@ -281,6 +292,9 @@ struct Build<'a> {
     checks: Vec<(String, Vec<String>, Vec<String>)>,
     /// The current mod's entity patches, applied once its content's staged.
     entity_patches: Vec<EntityPatch>,
+    /// The current mod's `.xmlb.patch.xml` files, applied after its blobs,
+    /// which add the XMLB resources they patch.
+    xml_patches: Vec<ModFile>,
     /// What the current mod's whole entities and textures made, by file,
     /// converted ahead of staging them (see [`Build::convert_ahead`]).
     converted: HashMap<PathBuf, Result<cache::Kept, String>>,
@@ -290,6 +304,9 @@ struct Build<'a> {
     server_side: peacock::ServerSide,
     /// The plugins to place, from the mods they're in.
     plugin_placements: Vec<Placement>,
+    /// How many files have been written with substitutions made, which
+    /// names the next (see [`Build::substitute`]).
+    substituted: usize,
 }
 
 /// About how much of what's staged for archives is held in memory at once
@@ -411,10 +428,12 @@ impl<'a> Build<'a> {
             env: env::Env::default(),
             checks: Vec::new(),
             entity_patches: Vec::new(),
+            xml_patches: Vec::new(),
             converted: HashMap::new(),
             string_overrides: Vec::new(),
             server_side: peacock::ServerSide::default(),
             plugin_placements: Vec::new(),
+            substituted: 0,
         }
     }
 
@@ -540,7 +559,6 @@ impl<'a> Build<'a> {
             )
         })?;
         let root = file.rel.parent();
-        let files = ModFiles::new(m, root.as_ref());
         let label = format!("`{}` ({})", m.name, manifest.id);
 
         let picked = options::picked(m).unwrap_or_else(|e| {
@@ -556,6 +574,12 @@ impl<'a> Build<'a> {
         for blocker in active.blockers {
             self.errors.push(format!("{label}: {blocker}"));
         }
+        let substituted = if v3 {
+            self.substitute(&label, m, root.as_ref(), &active.data, &active.values)?
+        } else {
+            None
+        };
+        let files = ModFiles::new(substituted.as_ref().unwrap_or(m), root.as_ref());
         let active = active.data;
         self.convert_ahead(&files, &active, v3);
         let mut requirements = Vec::new();
@@ -580,7 +604,7 @@ impl<'a> Build<'a> {
                 }
             }
             for folder in &data.blobs_folders {
-                if let Err(e) = self.stage_blobs(&files, folder) {
+                if let Err(e) = self.stage_blobs(&files, folder, v3) {
                     self.errors
                         .push(format!("{label}: blobs in `{folder}`: {e}"));
                 }
@@ -598,6 +622,11 @@ impl<'a> Build<'a> {
             incompatibilities.extend(data.incompatibilities.iter().map(|r| r.id().to_owned()));
             restore.extend(data.restore_resources.iter().cloned());
         }
+        for file in std::mem::take(&mut self.xml_patches) {
+            if let Err(e) = self.apply_xml_patch(&file) {
+                self.errors.push(format!("{label}: {}: {e}", file.rel));
+            }
+        }
         self.apply_entity_patches(&label)?;
         if v3 {
             self.lay_out(&label, &restore)?;
@@ -606,6 +635,64 @@ impl<'a> Build<'a> {
         self.ids.insert(manifest.id.clone());
         self.checks.push((label, requirements, incompatibilities));
         Ok(())
+    }
+
+    /// Makes the substitutions in an SMF 3 mod's text files (see
+    /// [`subst`]): those in the content folders of `active` data that are
+    /// UTF-8 and not too big to be anything but resources. Each changed one
+    /// is written to the build's output, and the mod returned has it there
+    /// instead, or `None` if nothing changed. A file whose substitutions
+    /// can't be made is left out, with an error.
+    fn substitute(
+        &mut self,
+        label: &str,
+        m: &InstalledMod,
+        root: Option<&RelPath>,
+        active: &[&manifest::ModData],
+        values: &serde_json::Map<String, Value>,
+    ) -> Result<Option<InstalledMod>, String> {
+        const MAX_TEXT: u64 = 16 << 20;
+        let prefix = root.map(|r| format!("{r}/")).unwrap_or_default();
+        let folders: Vec<String> = active
+            .iter()
+            .flat_map(|d| &d.content_folders)
+            .map(|f| format!("{prefix}{}/", f.trim_matches('/')).to_ascii_lowercase())
+            .collect();
+        let mut changed = m.clone();
+        let mut any = false;
+        let mut kept = Vec::with_capacity(m.files.len());
+        for file in std::mem::take(&mut changed.files) {
+            let rel = file.rel.as_str().to_ascii_lowercase();
+            let small = fs::metadata(&file.src).is_ok_and(|md| md.len() <= MAX_TEXT);
+            if !small || !folders.iter().any(|f| rel.starts_with(f.as_str())) {
+                kept.push(file);
+                continue;
+            }
+            let Ok(text) = fs::read(&file.src).map(String::from_utf8) else {
+                kept.push(file);
+                continue;
+            };
+            let Ok(text) = text else {
+                kept.push(file);
+                continue;
+            };
+            match subst::substitute(&text, values) {
+                Ok(None) => kept.push(file),
+                Ok(Some(text)) => {
+                    let dst = self.output(&format!(".smf-substituted/{}", self.substituted))?;
+                    self.substituted += 1;
+                    fs::write(&dst, text).map_err(|e| format!("{}: {e}", dst.display()))?;
+                    kept.push(ModFile { src: dst, ..file });
+                    any = true;
+                }
+                Err(e) => {
+                    self.errors.push(format!("{label}: {}: {e}", file.rel));
+                    any = true;
+                }
+            }
+        }
+        changed.files = kept;
+        Ok(any.then_some(changed))
     }
 
     /// Places a Peacock plugin, to be listed in the deploy summary.
@@ -751,13 +838,22 @@ impl<'a> Build<'a> {
                 continue;
             }
             let rel = format!("{}/{rest}", folder.trim_matches('/'));
-            let special = SPECIAL_TYPES3.iter().find(|e| ends_with_type(&lower, e));
-            if special.is_some_and(|e| e.ends_with("json"))
-                && let Err(e) = check_no_substitution(file)
+            // A texture's image is converted with its `.texture.json`.
+            if let Some(kind) = texture::ImageKind::ALL
+                .into_iter()
+                .find(|k| ends_with_type(&lower, k.file_type()))
             {
-                self.errors.push(format!("{label}: {}: {e}", file.rel));
+                let settings =
+                    format!("{}texture.json", &rel[..rel.len() - kind.file_type().len()]);
+                if files.get(&settings).is_none() {
+                    self.errors.push(format!(
+                        "{label}: {}: the texture has no .texture.json next to it",
+                        file.rel
+                    ));
+                }
                 continue;
             }
+            let special = SPECIAL_TYPES3.iter().find(|e| ends_with_type(&lower, e));
             let result = match special.copied() {
                 Some("unlockables.json") => self.stage_unlockables(file),
                 Some("repository.json") => self.stage_repository(file),
@@ -769,6 +865,17 @@ impl<'a> Build<'a> {
                 Some("clng.json") => self.stage_dialogue(file, UNPLACED, "CLNG"),
                 Some("material.json") => self.stage_material(file, UNPLACED),
                 Some("locr.json") => self.stage_locr(file, UNPLACED),
+                Some("json.patch.json") => self.stage_json_patch3(file),
+                Some("localisation.patch.json") => self.queue_locr_patch(label, file),
+                Some("texture.json") => self.stage_texture3(files, &rel, file),
+                Some("aspect.entity.json") => self.stage_aspect(file),
+                Some("material.entity.json") => self.stage_material_entity(file),
+                Some("sounddefs.json") => self.stage_sound_defs(file, false),
+                Some("sounddefs.patch.json") => self.stage_sound_defs(file, true),
+                Some("xmlb.patch.xml") => {
+                    self.xml_patches.push(file.clone());
+                    Ok(())
+                }
                 _ => self.stage_raw3(files, &rel, file),
             };
             if let Err(e) = result {
@@ -911,9 +1018,19 @@ impl<'a> Build<'a> {
             }
         }
 
-        // What placed resources can't see, copied in with them.
+        // What placed resources can't see, copied in with them. A reference
+        // the game's own version of a resource already has that can't be
+        // found isn't the mod's doing, so it isn't warned about.
         let mut missing = BTreeMap::new();
         let mut deleted = BTreeMap::new();
+        let inherited = |hash: u64, reference: u64| {
+            game.latest(RuntimeResourceID::from(hash))
+                .is_some_and(|(_, info)| {
+                    info.references()
+                        .iter()
+                        .any(|(r, _)| u64::from(*r) == reference)
+                })
+        };
         while let Some((partition, hash)) = queue.pop() {
             let resource = &self.staged[&partition][&hash];
             let restoring = restorable.contains(&hash);
@@ -938,6 +1055,7 @@ impl<'a> Build<'a> {
                             None if restoring || restorable.contains(&reference) => {
                                 game.latest(rrid)
                             }
+                            None if inherited(hash, reference) => continue,
                             None => {
                                 if game.latest(rrid).is_some() {
                                     deleted.insert(reference, ());
@@ -948,7 +1066,9 @@ impl<'a> Build<'a> {
                             }
                         };
                         let Some((archive, info)) = found else {
-                            missing.insert(reference, ());
+                            if !inherited(hash, reference) {
+                                missing.insert(reference, ());
+                            }
                             continue;
                         };
                         if restoring {
@@ -1184,16 +1304,52 @@ impl<'a> Build<'a> {
             .get("file")
             .and_then(Value::as_str)
             .ok_or("the patch has no `file`")?;
-        let hash = u64::from(meta::parse_hash(target));
         let resource_type = patch.get("type").and_then(Value::as_str).unwrap_or("JSON");
         let operations = patch
             .get("patch")
             .cloned()
             .ok_or("the patch has no `patch`")?;
+        self.patch_json(partition, target, Some(resource_type), operations)
+    }
+
+    /// An SMF 3 `JSON.patch.json`, which names the resource it patches by
+    /// `id` and leaves its type to be the patched resource's own. Like an
+    /// `unlockables.json`, a patch to one of the lookup tables stays in
+    /// chunk0; anything else is laid out with the rest of the mod.
+    fn stage_json_patch3(&mut self, file: &ModFile) -> Result<(), String> {
+        let patch = read_json(file)?;
+        let target = patch
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or("the patch has no `id`")?;
+        let operations = patch
+            .get("patch")
+            .cloned()
+            .ok_or("the patch has no `patch`")?;
+        let hash = u64::from(meta::parse_hash(target));
+        let partition = if [json::UNLOCKABLES, json::REPOSITORY, json::CONTRACTS].contains(&hash) {
+            BASE
+        } else {
+            UNPLACED
+        };
+        self.patch_json(partition, target, None, operations)
+    }
+
+    /// Applies an RFC 6902 patch to the current version of `target`, as a
+    /// resource of `resource_type` (or of its own type).
+    fn patch_json(
+        &mut self,
+        partition: &str,
+        target: &str,
+        resource_type: Option<&str>,
+        operations: Value,
+    ) -> Result<(), String> {
+        let hash = u64::from(meta::parse_hash(target));
         let current = self
             .current(partition, hash)?
             .ok_or_else(|| format!("the game has no {target} to patch"))?;
-        let data = json::apply_patch(resource_type, &current.data, operations)?;
+        let resource_type = resource_type.unwrap_or(&current.resource_type).to_owned();
+        let data = json::apply_patch(&resource_type, &current.data, operations)?;
         self.note_patched_contract(hash, &data)?;
         self.stage_built(partition, hash, current.with_data(data));
         Ok(())
@@ -1246,8 +1402,22 @@ impl<'a> Build<'a> {
                     if v3 {
                         // SMF 3 mods' content can be at any depth, and their
                         // textures aren't TGA.
-                        if ends_with_type(&lower, "entity.json") && seen.insert(&file.src) {
-                            jobs.push((file, Ahead::Entity));
+                        let ahead = if is_whole_entity3(&lower) {
+                            Ahead::Entity
+                        } else if ends_with_type(&lower, "texture.json") {
+                            let rel = format!("{}/{rest}", folder.trim_matches('/'));
+                            let Some((image, kind)) = texture_image(files, &rel) else {
+                                continue;
+                            };
+                            Ahead::Texture3 {
+                                image: image.src.clone(),
+                                kind,
+                            }
+                        } else {
+                            continue;
+                        };
+                        if seen.insert(&file.src) {
+                            jobs.push((file, ahead));
                         }
                         continue;
                     }
@@ -1289,11 +1459,12 @@ impl<'a> Build<'a> {
                 let size = size(&file.src)
                     + match ahead {
                         Ahead::Texture { meta, .. } => size(meta),
+                        Ahead::Texture3 { image, .. } => size(image),
                         Ahead::Entity => 0,
                     };
                 match ahead {
                     Ahead::Entity => entity_weight(size),
-                    Ahead::Texture { .. } => texture_weight(size),
+                    Ahead::Texture { .. } | Ahead::Texture3 { .. } => texture_weight(size),
                 }
             },
             conversion_memory(),
@@ -1303,6 +1474,9 @@ impl<'a> Build<'a> {
                     Ahead::Entity => Conversion::entity(&file.src).ok(),
                     Ahead::Texture { meta, text, texd } => {
                         Conversion::texture(&file.src, &meta, text, texd).ok()
+                    }
+                    Ahead::Texture3 { image, kind } => {
+                        Conversion::texture3(&file.src, &image, kind).ok()
                     }
                 }?;
                 let key = conversion.key();
@@ -1636,12 +1810,68 @@ impl<'a> Build<'a> {
         }
     }
 
+    /// Queues an SMF 3 `localisation.patch.json`: strings set in one LOCR,
+    /// `lines` giving each string's text by language, as the manifest's
+    /// `localisation` does. Its docs show them the other way round (by
+    /// language, then string), so that's taken too when every key is a
+    /// language. As in the manifest, a null text is the first one given,
+    /// and languages the game hasn't are left out. Applied like
+    /// `localisationOverrides`.
+    fn queue_locr_patch(&mut self, label: &str, file: &ModFile) -> Result<(), String> {
+        let patch = read_json(file)?;
+        let target = patch
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or("the patch has no `id`")?;
+        let locr = u64::from(meta::parse_hash(target));
+        let Some(Value::Object(lines)) = patch.get("lines") else {
+            return Err("the patch has no `lines` object".to_owned());
+        };
+        let by_language = !lines.is_empty() && lines.keys().all(|k| locr::language(k).is_some());
+        let mut strings = Vec::new();
+        for (outer, inner) in lines {
+            let Value::Object(inner) = inner else {
+                return Err(format!("`lines`.`{outer}` isn't an object"));
+            };
+            let first = inner.values().find(|t| !t.is_null());
+            for (key, text) in inner {
+                let text = match (text, first) {
+                    (Value::String(text), _) => text,
+                    (Value::Null, Some(Value::String(first))) if !by_language => first,
+                    (Value::Null, None) if !by_language => continue,
+                    _ => return Err(format!("`lines`.`{outer}`.`{key}` isn't a string")),
+                };
+                let (language, key) = if by_language {
+                    (outer, key)
+                } else {
+                    (key, outer)
+                };
+                // Languages the game hasn't are left out, as SMF 3 does.
+                let Some(index) = locr::language(language) else {
+                    continue;
+                };
+                strings.push((index, locr::string_hash(key), text.clone()));
+            }
+        }
+        for (language, hash, text) in strings {
+            self.queue_string(StringOverride {
+                label: label.to_owned(),
+                feature: LOCALISATION_PATCH,
+                locr,
+                language,
+                hash,
+                text,
+            });
+        }
+        Ok(())
+    }
+
     /// Applies every mod's changes to localised strings, in load order, to
     /// the current version of each LOCR. Each is staged in the partition
     /// its current version is in.
     fn apply_string_overrides(&mut self) -> Result<(), String> {
         let mut strings = std::mem::take(&mut self.string_overrides);
-        strings.sort_by_key(|o| o.feature == LOCALISATION_OVERRIDES);
+        strings.sort_by_key(|o| o.feature != LOCALISATION);
         let mut by_locr: Vec<(u64, Vec<StringOverride>)> = Vec::new();
         for o in strings {
             match by_locr.iter_mut().find(|(hash, _)| *hash == o.locr) {
@@ -1764,7 +1994,23 @@ impl<'a> Build<'a> {
     /// what memory they need.
     fn stage_material(&mut self, file: &ModFile, partition: &str) -> Result<(), String> {
         let text = fs::read_to_string(&file.src).map_err(|e| e.to_string())?;
-        for (built, resource_type) in material::build(&text)? {
+        self.stage_materials(partition, material::build(&text)?);
+        Ok(())
+    }
+
+    /// Builds the MATT and MATB an SMF 3 `.material.entity.json` describes.
+    fn stage_material_entity(&mut self, file: &ModFile) -> Result<(), String> {
+        let text = fs::read_to_string(&file.src).map_err(|e| e.to_string())?;
+        self.stage_materials(UNPLACED, material::build_entity(&text)?);
+        Ok(())
+    }
+
+    fn stage_materials(
+        &mut self,
+        partition: &str,
+        built: impl IntoIterator<Item = (dlge::Built, &'static str)>,
+    ) {
+        for (built, resource_type) in built {
             let header = Header {
                 references: built.references,
                 system_memory: u32::MAX,
@@ -1780,7 +2026,6 @@ impl<'a> Build<'a> {
                 },
             );
         }
-        Ok(())
     }
 
     /// Converts a TGA into a TEXT, and a TEXD if its name gives one.
@@ -1817,9 +2062,103 @@ impl<'a> Build<'a> {
         Ok(())
     }
 
+    /// Applies an SMF 3 `.xmlb.patch.xml` to the XML resource it targets
+    /// (see [`xmlpatch`]). The game has no XMLB resources of its own, so
+    /// the target comes from a blob folder, this mod's or an earlier one's.
+    fn apply_xml_patch(&mut self, file: &ModFile) -> Result<(), String> {
+        let patch = fs::read_to_string(&file.src).map_err(|e| e.to_string())?;
+        let target = xmlpatch::target(&patch)?;
+        let hash = u64::from(meta::parse_hash(&target));
+        let partition = if self.staged_in(BASE, hash).is_some() {
+            BASE
+        } else {
+            UNPLACED
+        };
+        let current = self.current(partition, hash)?.ok_or_else(|| {
+            format!("nothing has {target} to patch (blob folders add XMLB resources)")
+        })?;
+        let text = String::from_utf8(current.data.clone())
+            .map_err(|_| format!("{target} isn't XML text"))?;
+        let patched = xmlpatch::apply(&text, &patch)?;
+        self.stage_built(partition, hash, current.with_data(patched.into_bytes()));
+        Ok(())
+    }
+
+    /// Builds the ASET and ASEB an SMF 3 `.aspect.entity.json` describes.
+    fn stage_aspect(&mut self, file: &ModFile) -> Result<(), String> {
+        let text = fs::read_to_string(&file.src).map_err(|e| e.to_string())?;
+        for (hash, loaded) in aspect::build(&text)? {
+            self.stage_built(UNPLACED, hash, loaded);
+        }
+        Ok(())
+    }
+
+    /// Builds an SDEF from an SMF 3 `.sounddefs.json`, or applies a
+    /// `.sounddefs.patch.json` to the current one (see [`sdef`]). One that
+    /// replaces a resource keeps its header.
+    fn stage_sound_defs(&mut self, file: &ModFile, patch: bool) -> Result<(), String> {
+        let text = fs::read_to_string(&file.src).map_err(|e| e.to_string())?;
+        let definitions = sdef::Definitions::parse(&text)?;
+        let hash = u64::from(meta::parse_hash(&definitions.id));
+        let current = self.current(UNPLACED, hash)?;
+        let defs = match (&current, patch) {
+            (Some(current), true) => {
+                let references: Vec<_> =
+                    current.header.references.iter().map(|(r, _)| *r).collect();
+                let mut defs = sdef::SoundDefs::parse(&current.data, &references)?;
+                defs.patch(&definitions)?;
+                defs
+            }
+            (None, true) => return Err(format!("the game has no {} to patch", definitions.id)),
+            (_, false) => sdef::SoundDefs::from_definitions(&definitions)?,
+        };
+        let (data, references) = defs.serialize();
+        let mut loaded = match current {
+            Some(current) => current.with_data(data),
+            // Like the game's own.
+            None => Loaded {
+                resource_type: "SDEF".to_owned(),
+                header: Header {
+                    system_memory: u32::MAX,
+                    ..Header::default_for(data.len() as u32)
+                },
+                data,
+            },
+        };
+        loaded.header.references = references;
+        self.stage_built(UNPLACED, hash, loaded);
+        Ok(())
+    }
+
+    /// Converts an SMF 3 texture, as its `.texture.json` (`file`) says, from
+    /// the image next to it.
+    fn stage_texture3(
+        &mut self,
+        files: &ModFiles<'_>,
+        rel: &str,
+        file: &ModFile,
+    ) -> Result<(), String> {
+        let built = match self.converted.remove(&file.src) {
+            Some(built) => built?,
+            None => {
+                let (image, kind) = texture_image(files, rel).ok_or(
+                    "the texture has no .texture.dds, .texture.png or .texture.tga next to it",
+                )?;
+                let conversion = Conversion::texture3(&file.src, &image.src, kind)?;
+                self.cached(&conversion.key(), &conversion.step(file), || {
+                    conversion.make()
+                })?
+            }
+        };
+        for (hash, packed) in built.resources {
+            self.stage(UNPLACED, hash, Resource::Packed(packed));
+        }
+        Ok(())
+    }
+
     /// Adds files to the game's online resources, listing each in the blobs
     /// ORES by its path in the folder.
-    fn stage_blobs(&mut self, files: &ModFiles<'_>, folder: &str) -> Result<(), String> {
+    fn stage_blobs(&mut self, files: &ModFiles<'_>, folder: &str, v3: bool) -> Result<(), String> {
         let blobs: Vec<_> = files.under(folder).collect();
         if blobs.is_empty() {
             return Ok(());
@@ -1831,7 +2170,11 @@ impl<'a> Build<'a> {
         let mut references = Vec::new();
         for (rest, file) in blobs {
             let path = rest.to_lowercase();
-            let (rrid, resource_type) = json::blob(&path);
+            let (rrid, resource_type) = if v3 {
+                json::blob3(&path).map_err(|e| format!("{rest}: {e}"))?
+            } else {
+                json::blob(&path)
+            };
             let hash = u64::from(rrid);
             match entries.iter_mut().find(|(h, _)| *h == hash) {
                 Some(entry) => entry.1 = path,
@@ -2023,6 +2366,15 @@ impl<'a> ModFiles<'a> {
     }
 }
 
+/// The image next to an SMF 3 texture's `.texture.json` at `rel`, and what
+/// kind it is. A DDS wins over a PNG, and that over a TGA.
+fn texture_image<'a>(files: &ModFiles<'a>, rel: &str) -> Option<(&'a ModFile, texture::ImageKind)> {
+    let stem = &rel[..rel.len().checked_sub("texture.json".len())?];
+    texture::ImageKind::ALL
+        .into_iter()
+        .find_map(|kind| Some((files.get(&format!("{stem}{}", kind.file_type()))?, kind)))
+}
+
 /// The meta file next to a raw resource, if it has one. Like RPKG Tool, a
 /// binary `.meta` wins over `.meta.json`.
 /// `rel` is the resource's path relative to the manifest.
@@ -2068,6 +2420,11 @@ enum Ahead {
         text: u64,
         texd: Option<u64>,
     },
+    /// An SMF 3 texture, found by its `.texture.json`.
+    Texture3 {
+        image: PathBuf,
+        kind: texture::ImageKind,
+    },
 }
 
 /// A conversion made from a mod's own files alone, read in.
@@ -2078,6 +2435,11 @@ enum Conversion {
         meta: Vec<u8>,
         text: u64,
         texd: Option<u64>,
+    },
+    Texture3 {
+        settings: Vec<u8>,
+        image: Vec<u8>,
+        kind: texture::ImageKind,
     },
 }
 
@@ -2103,6 +2465,16 @@ impl Conversion {
         })
     }
 
+    fn texture3(settings: &Path, image: &Path, kind: texture::ImageKind) -> Result<Self, String> {
+        let settings = fs::read(settings).map_err(|e| e.to_string())?;
+        let image = fs::read(image).map_err(|e| e.to_string())?;
+        Ok(Self::Texture3 {
+            settings,
+            image,
+            kind,
+        })
+    }
+
     fn key(&self) -> cache::Key {
         match self {
             Self::Entity(data) => {
@@ -2123,6 +2495,17 @@ impl Conversion {
                     .field(tga);
                 key
             }
+            Self::Texture3 {
+                settings,
+                image,
+                kind,
+            } => {
+                let mut key = cache::Key::new("texture3");
+                key.field(settings)
+                    .field(kind.file_type().as_bytes())
+                    .field(image);
+                key
+            }
         }
     }
 
@@ -2131,6 +2514,7 @@ impl Conversion {
         match self {
             Self::Entity(_) => format!("entity {}", file.rel),
             Self::Texture { text, .. } => format!("texture {text:016X}"),
+            Self::Texture3 { .. } => format!("texture {}", file.rel),
         }
     }
 
@@ -2147,6 +2531,19 @@ impl Conversion {
                 texd,
             } => {
                 let texture::Resources { text, texd } = texture::build(tga, meta, *text, *texd)?;
+                Ok(cache::Built {
+                    resources: [Some(text), texd].into_iter().flatten().collect(),
+                    ..Default::default()
+                })
+            }
+            Self::Texture3 {
+                settings,
+                image,
+                kind,
+            } => {
+                let settings = std::str::from_utf8(settings).map_err(|e| e.to_string())?;
+                let settings = texture::Settings::parse(settings)?;
+                let texture::Resources { text, texd } = texture::build3(image, *kind, &settings)?;
                 Ok(cache::Built {
                     resources: [Some(text), texd].into_iter().flatten().collect(),
                     ..Default::default()
@@ -2230,23 +2627,6 @@ fn ends_with_type(lower: &str, file_type: &str) -> bool {
     lower
         .strip_suffix(file_type)
         .is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
-}
-
-/// Fails if an SMF 3 content file has values substituted into it
-/// (`#{option:…}` and the like), which patchwork doesn't do yet.
-fn check_no_substitution(file: &ModFile) -> Result<(), String> {
-    let data = fs::read(&file.src).map_err(|e| e.to_string())?;
-    const PATTERNS: [&[u8]; 3] = [b"#{option", b"#{script", b"#{enum"];
-    let found = PATTERNS
-        .iter()
-        .find(|pattern| data.windows(pattern.len()).any(|w| w == **pattern));
-    match found {
-        Some(pattern) => Err(format!(
-            "it has `{}…}}` substitutions, which patchwork can't deploy yet",
-            String::from_utf8_lossy(pattern)
-        )),
-        None => Ok(()),
-    }
 }
 
 /// What a staged resource references.

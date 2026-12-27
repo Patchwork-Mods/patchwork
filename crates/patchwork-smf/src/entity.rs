@@ -311,6 +311,12 @@ fn convert_lenient<T: Serialize, U: DeserializeOwned>(
     from_value(value)
 }
 
+/// The variants of one of the game's enums, such as `EActorSoundDefs`, as
+/// `(name, value)`.
+pub fn enum_variants(enum_type: &str) -> Option<&'static [(&'static str, i64)]> {
+    ENUMS.get(enum_type).map(Vec::as_slice)
+}
+
 /// The variants of each enum the game has, by its type name, as
 /// `(name, value)`.
 static ENUMS: LazyLock<HashMap<&'static str, Vec<(&'static str, i64)>>> = LazyLock::new(|| {

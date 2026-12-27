@@ -12,6 +12,7 @@
 //! bytes.
 
 use rpkg_rs::resource::runtime_resource_id::RuntimeResourceID;
+use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use super::dlge::Built;
@@ -295,30 +296,149 @@ pub fn build(text: &str) -> Result<Vec<(Built, &'static str)>, String> {
     )];
     if let Some((matt, matb)) = entity {
         let overrides = build_overrides(json.get("Overrides"), &texture_names)?;
-        let mut matt_references = vec![
-            (RuntimeResourceID::from(MATT_CPPT), FLAG_INSTALL),
-            (matb, FLAG_INSTALL),
-            (mati, FLAG_LOAD),
-        ];
-        matt_references.extend(overrides.textures.into_iter().map(|t| (t, FLAG_LOAD)));
-        built.push((
+        built.extend(entity_resources(matt, matb, mati, overrides));
+    }
+    Ok(built)
+}
+
+/// The MATT and MATB of a material entity whose material instance is
+/// `mati`.
+fn entity_resources(
+    matt: RuntimeResourceID,
+    matb: RuntimeResourceID,
+    mati: RuntimeResourceID,
+    overrides: Overrides,
+) -> [(Built, &'static str); 2] {
+    let mut matt_references = vec![
+        (RuntimeResourceID::from(MATT_CPPT), FLAG_INSTALL),
+        (matb, FLAG_INSTALL),
+        (mati, FLAG_LOAD),
+    ];
+    matt_references.extend(overrides.textures.into_iter().map(|t| (t, FLAG_LOAD)));
+    [
+        (
             Built {
                 hash: matt,
                 data: overrides.matt,
                 references: matt_references,
             },
             "MATT",
-        ));
-        built.push((
+        ),
+        (
             Built {
                 hash: matb,
                 data: overrides.matb,
                 references: vec![(RuntimeResourceID::from(MATB_CBLU), FLAG_INSTALL)],
             },
             "MATB",
-        ));
+        ),
+    ]
+}
+
+/// SMF 3's `.material.entity.json`, as GlacierKit extracts one: a material
+/// entity's MATT (`factory`) and MATB (`blueprint`) on their own, for the
+/// material instance `material`. Each override is `{"type": "texture",
+/// "value": <ID or null>}`, `{"type": "color", "value": "#RRGGBB[AA]"}`,
+/// `{"type": "float", "value": <number>}` or `{"type": "vector", "value":
+/// [2 to 4 numbers]}`, written in the order the file has them.
+///
+/// Checked against 3000 of the game's own: rebuilt from what GlacierKit
+/// would extract, they're the same byte for byte, apart from colours,
+/// which `#RRGGBB` rounds to 8 bits.
+pub fn build_entity(text: &str) -> Result<[(Built, &'static str); 2], String> {
+    #[derive(Deserialize)]
+    struct Entity {
+        factory: String,
+        blueprint: String,
+        material: String,
+        #[serde(default)]
+        overrides: Map<String, Value>,
     }
-    Ok(built)
+    #[derive(Deserialize)]
+    #[serde(tag = "type", content = "value", rename_all = "camelCase")]
+    enum Override {
+        Texture(Option<String>),
+        Color(String),
+        Float(f32),
+        Vector(Vec<f32>),
+    }
+
+    let entity: Entity =
+        serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| e.to_string())?;
+    let mut overrides = Overrides {
+        matt: Vec::new(),
+        matb: Vec::new(),
+        textures: Vec::new(),
+    };
+    for (name, value) in entity.overrides {
+        let value: Override =
+            serde_json::from_value(value).map_err(|e| format!("override `{name}`: {e}"))?;
+        let mut matt = Writer::default();
+        let kind = match value {
+            Override::Texture(texture) => {
+                // Its reference's index, after the MATT's type, MATB and
+                // MATI. A texture used twice is referenced once, as in the
+                // game's own.
+                match texture.map(|t| meta::parse_hash(&t)) {
+                    Some(texture) => {
+                        let textures = &mut overrides.textures;
+                        let index = textures.iter().position(|t| *t == texture);
+                        let index = index.unwrap_or_else(|| {
+                            textures.push(texture);
+                            textures.len() - 1
+                        });
+                        matt.u32(index as u32 + 3);
+                    }
+                    None => matt.u32(u32::MAX),
+                }
+                1
+            }
+            Override::Color(color) => {
+                let digits = color
+                    .strip_prefix('#')
+                    .filter(|d| matches!(d.len(), 6 | 8) && d.is_ascii())
+                    .ok_or_else(|| {
+                        format!("colour `{name}` has to be written #RRGGBB or #RRGGBBAA")
+                    })?;
+                for i in (0..digits.len()).step_by(2) {
+                    let channel = u8::from_str_radix(&digits[i..i + 2], 16)
+                        .map_err(|_| format!("colour `{name}` isn't hex: {color}"))?;
+                    matt.u32((f32::from(channel) / 255.0).to_bits());
+                }
+                if digits.len() == 6 { 2 } else { 3 }
+            }
+            Override::Float(value) => {
+                matt.u32(value.to_bits());
+                4
+            }
+            Override::Vector(values) => {
+                let kind = match values.len() {
+                    2 => 5,
+                    3 => 6,
+                    4 => 7,
+                    n => return Err(format!("vector `{name}` has {n} values, not 2 to 4")),
+                };
+                for value in values {
+                    matt.u32(value.to_bits());
+                }
+                kind
+            }
+        };
+        overrides.matt.push(kind);
+        overrides.matt.extend(matt.out);
+        overrides.matb.push(kind);
+        overrides
+            .matb
+            .extend_from_slice(&(name.len() as u32 + 1).to_le_bytes());
+        overrides.matb.extend_from_slice(name.as_bytes());
+        overrides.matb.push(0);
+    }
+    Ok(entity_resources(
+        meta::parse_hash(&entity.factory),
+        meta::parse_hash(&entity.blueprint),
+        meta::parse_hash(&entity.material),
+        overrides,
+    ))
 }
 
 /// What entities can override: each is a type byte, then in the MATT its

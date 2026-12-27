@@ -162,6 +162,25 @@ pub fn blob(path: &str) -> (RuntimeResourceID, String) {
     (cloud_resource(path, &kind), resource_type)
 }
 
+/// The runtime ID and resource type of a blob in an SMF 3 mod, which
+/// knows fewer kinds than SMF 2 and names some differently: XML is an
+/// XMLB (`pc_bechaml`) and video a GFXV.
+pub fn blob3(path: &str) -> Result<(RuntimeResourceID, String), String> {
+    let extension = path.rsplit_once('.').map_or("", |(_, e)| e);
+    let (kind, resource_type) = match extension {
+        "png" | "jpg" | "jpeg" => ("gfx", "GFXI"),
+        "json" => ("json", "JSON"),
+        "xml" => ("bechaml", "XMLB"),
+        "usm" => ("gfxv", "GFXV"),
+        other => {
+            return Err(format!(
+                "SMF 3 blobs are .png, .jpg, .jpeg, .json, .xml or .usm, not .{other}"
+            ));
+        }
+    };
+    Ok((cloud_resource(path, kind), resource_type.to_owned()))
+}
+
 /// The runtime ID a contract added by a mod is stored under.
 pub fn contract_hash(id: &str) -> RuntimeResourceID {
     RuntimeResourceID::from_raw_string(&format!("smfContract{id}").to_lowercase())

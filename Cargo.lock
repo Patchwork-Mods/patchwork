@@ -2954,6 +2954,7 @@ dependencies = [
  "directxtex",
  "glacier-base",
  "half",
+ "image",
  "lz4",
  "memmap2",
  "png 0.18.1",
@@ -3594,6 +3595,7 @@ dependencies = [
  "byteorder-lite",
  "moxcms",
  "num-traits",
+ "png 0.18.1",
 ]
 
 [[package]]
@@ -6298,6 +6300,7 @@ dependencies = [
  "glacier-commons",
  "glacier-texture",
  "hitman-commons",
+ "image",
  "json-patch",
  "json5",
  "lzzzz",
@@ -6306,6 +6309,7 @@ dependencies = [
  "quickentity-rs 3.2.0",
  "rayon",
  "regex",
+ "roxmltree",
  "rpkg-rs",
  "rune",
  "semver",

@@ -207,8 +207,14 @@ impl Meta {
 }
 
 /// A runtime ID written as 16 hex digits, or as the resource path it's the
-/// hash of.
+/// hash of. GlacierKit (and so SMF 3) writes IDs it thinks of as
+/// platform-agnostic as `0x` and 14 digits, which on PC are tagged `01`.
 pub fn parse_hash(s: &str) -> RuntimeResourceID {
+    if let Some(digits) = s.strip_prefix("0x").filter(|d| d.len() == 14)
+        && let Ok(hash) = u64::from_str_radix(digits, 16)
+    {
+        return RuntimeResourceID::from(hash | 1 << 56);
+    }
     match u64::from_str_radix(s, 16) {
         Ok(hash) if s.len() == 16 => RuntimeResourceID::from(hash),
         _ => RuntimeResourceID::from_raw_string(&s.to_lowercase()),

@@ -126,6 +126,9 @@ pub struct Active<'a> {
     pub warnings: Vec<String>,
     /// Why the mod can't be deployed (SMF 3's own conditions).
     pub blockers: Vec<String>,
+    /// SMF 3 options' values, by id, for content to substitute (see
+    /// [`crate::subst`]).
+    pub values: Map<String, Value>,
 }
 
 /// What a mod contributes. Both the manifest itself and each of its options
@@ -347,6 +350,7 @@ impl Manifest {
                     data: resolved.data,
                     warnings,
                     blockers: resolved.blockers,
+                    values: resolved.values,
                 }
             }
         }

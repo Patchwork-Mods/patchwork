@@ -21,6 +21,8 @@ rayon = "1.12.0"
 json5 = "1.3.3"
 serde_json = { workspace = true, features = ["preserve_order"] }
 json-patch = "4.2.0"
+# SMF 3's XML patches.
+roxmltree.workspace = true
 # Hashes the names of localised strings.
 crc32fast = "1.4.0"
 # Entities: QuickEntity converts and patches them, glacier-bin1 reads and
@@ -41,8 +43,10 @@ serde_path_to_error = "0.1.20"
 semver = "1.0.28"
 rune = { version = "0.14.2", default-features = false, features = ["std"] }
 regex.workspace = true
-# Textures: converts SMF's TGAs into the game's TEXT and TEXD resources.
-glacier-texture = { version = "2.2.0", default-features = false, features = ["rpkg"] }
+# Textures: converts SMF's TGAs, DDSs and PNGs into the game's TEXT and
+# TEXD resources. `image` reads the PNGs (DirectXTex reads the others).
+glacier-texture = { version = "2.2.0", default-features = false, features = ["rpkg", "image"] }
+image = { version = "0.25.10", default-features = false, features = ["png"] }
 
 [dev-dependencies]
 tempfile.workspace = true
