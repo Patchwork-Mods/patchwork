@@ -51,7 +51,7 @@ export function go(navigate) {
 
 /** Whether a remembered place still exists. */
 export function exists(place) {
-  // a dialog closed by Back, left behind once it's been moved past
+  // a closed dialog, left behind once it's been moved past
   if (isDialog(place)) return false;
   if (!place.game) return true;
   if (!gameInfo(place.game)) return false;
@@ -100,25 +100,44 @@ function step(from, to) {
 
 // Dialogs and pages are steps too: Back closes the one on top (as its Cancel
 // or Escape would), and Forward opens it again if it was opened through
-// `reopens`. Forward only reopens one where it was closed: anywhere else it's
-// forgotten.
+// `reopens`, however it was closed (Back, its own buttons, Escape). Forward
+// only reopens one where it was opened: anywhere else it's skipped.
 
-/** How to open each dialog again, as it was last opened. */
+/** How to open each open dialog again, as it was opened, and where. */
 const reopeners = new WeakMap();
-/** Set while Forward reopens a dialog, so that isn't a new step. */
-let reopening = false;
+/** The dialogs opened through `reopens` that haven't sent `close` yet. */
+const live = new Set();
+/** The dialog Forward is opening again, until it's done (it may load first),
+ * so that isn't a new step. */
+let reopening = null;
 
 /**
  * Notes that `dialog` (a modal or a page) was just opened, and that
- * `reopen()` opens it again the same way, for Forward after Back closes it.
+ * `reopen()` opens it again the same way, for Forward once it's closed.
  * Call it as the dialog opens.
  */
 export function reopens(dialog, reopen) {
-  reopeners.set(dialog, reopen);
-  if (!reopening) forwardStack.length = 0;
+  if (reopening !== dialog) {
+    forwardStack.length = 0;
+    // one closed just now to make way for this (another page), its close
+    // event still to come, isn't somewhere Forward goes either
+    for (const d of live) if (d !== dialog && !d.open) reopeners.get(d).skip = true;
+  }
+  reopeners.set(dialog, { reopen, at: here() });
+  if (live.has(dialog)) return;
+  live.add(dialog);
+  dialog.addEventListener("close", function closed() {
+    // open again already (reopened at once): still the same step
+    if (dialog.open) return;
+    dialog.removeEventListener("close", closed);
+    live.delete(dialog);
+    const entry = reopeners.get(dialog);
+    reopeners.delete(dialog);
+    if (entry && !entry.skip) forwardStack.push({ reopen: entry.reopen, at: entry.at, dialog });
+  });
 }
 
-/** A dialog or page closed by Back, to open again on Forward. */
+/** A dialog or page closed, to open again on Forward. */
 const isDialog = (entry) => "reopen" in entry;
 
 /** The modal dialog on top, if any: the one the pointer or focus is in,
@@ -133,14 +152,10 @@ function topModal(target) {
 /** A settings page that's open (see page.js). */
 const page = () => document.querySelector("dialog.page[open]");
 
-/** Closes `dialog` as Back does, remembering how to open it again. */
+/** Closes `dialog` as Back does (it's remembered for Forward as it closes). */
 function closeForBack(dialog) {
-  const at = here();
-  const reopen = reopeners.get(dialog);
   if (dialog.classList.contains("page")) dialog.close();
   else cancelDialog(dialog);
-  // a busy dialog stays open
-  if (!dialog.open && reopen) forwardStack.push({ reopen, at, dialog });
 }
 
 // What Back and Forward would do from here, without doing it, so slide.js
@@ -178,7 +193,9 @@ export function forwardAction(target) {
   return last && exists(last) ? { dir: "forward", kind: "place", place: last, fresh: true } : null;
 }
 
-/** Does what `backAction` or `forwardAction` said, at once. */
+/** Does what `backAction` or `forwardAction` said, at once. For a reopen,
+ * returns a promise that settles once the dialog's open and filled in (or
+ * it didn't open, its mod gone, say). */
 export function runAction(action) {
   if (action.kind === "dialog") return closeForBack(action.dialog);
   if (action.kind === "reopen") {
@@ -186,13 +203,20 @@ export function runAction(action) {
     const at = forwardStack.lastIndexOf(action.entry);
     if (at < 0) return;
     forwardStack.length = at;
-    reopening = true;
+    const { dialog } = action.entry;
+    reopening = dialog;
+    let done;
     try {
-      Promise.resolve(action.entry.reopen()).catch(() => {});
-    } finally {
-      reopening = false;
+      done = Promise.resolve(action.entry.reopen());
+    } catch (e) {
+      done = Promise.reject(e);
     }
-    return;
+    const over = () => {
+      if (reopening === dialog) reopening = null;
+    };
+    done.then(over, over);
+    // settles once it's open and filled in, or didn't open
+    return done.catch(() => {});
   }
   if (action.fresh) return goTo(action.place);
   return action.dir === "back" ? back() : forward();

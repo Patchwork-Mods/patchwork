@@ -111,7 +111,7 @@ export async function showOptions(m, options) {
   reopens($("#options-dialog"), () => {
     const cur = modKeyed(m.key);
     const opts = cur?.options?.find((o) => o.id === options.id);
-    if (opts) showOptions(cur, opts);
+    if (opts) return showOptions(cur, opts);
   });
   await load(null);
 }

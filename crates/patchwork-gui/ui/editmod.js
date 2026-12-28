@@ -44,7 +44,7 @@ export async function showEditMod(m) {
   dialog.showModal();
   reopens(dialog, () => {
     const cur = state.profile?.mods.find((x) => x.key === m.key);
-    if (cur) showEditMod(cur);
+    if (cur) return showEditMod(cur);
   });
   open.views[0]?.control.focus();
 }

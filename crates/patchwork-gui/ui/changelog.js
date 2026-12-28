@@ -76,7 +76,7 @@ export async function showChangelog(m) {
   $("#changelog-dialog").showModal();
   reopens($("#changelog-dialog"), () => {
     const cur = state.profile?.mods.find((x) => x.key === key);
-    if (cur) showChangelog(cur);
+    if (cur) return showChangelog(cur);
   });
   let entries;
   try {

@@ -11,15 +11,16 @@
 //     default.css) and only the pages' transforms change. It's hidden the
 //     rest of the time, as keeping it ready costs everything else more
 //     than the moment it takes to show it when a slide starts.
-//   - Forward to a page Back closed (Settings, Activity) slides it back in:
-//     closed, it still holds what it showed, so it's shown as it was (but
-//     can't be used) until it's in place, and only then opened again, which
-//     fills it in afresh behind what's already showing.
-//   - Anything else (another profile or tab, a dialog Forward opens again)
-//     isn't drawn anywhere to slide in under the fingers, so a swipe pulls
-//     an arrow in from the edge instead; once it's let go the step is taken
-//     and slides in as a button's would, the window as it was sliding out
-//     (a view transition), or the dialog sliding in.
+//   - Forward to a dialog or page Back closed slides it back in: closed, it
+//     still holds what it showed, so it's shown as it was (but can't be
+//     used) until it's in place, and only then opened again. A page fills
+//     itself in afresh behind what's already showing; a dialog may show
+//     "Loading…" first, so a copy of what it held covers it until it's
+//     filled in, then fades away.
+//   - Anything else (another profile or tab) isn't drawn anywhere to slide
+//     in under the fingers, so a swipe pulls an arrow in from the edge
+//     instead; once it's let go the step is taken and slides in as a
+//     button's would, the window as it was sliding out (a view transition).
 //
 // Also here: the All games button slides to the games, and dragging up and
 // down with the middle button picks a game's profile. Reduce motion moves
@@ -38,7 +39,10 @@ const body = document.body;
 const picker = $("#games-screen");
 const gamePage = [$("#sidebar"), $("#main")];
 const arrow = h("div", { id: "swipe-arrow", "aria-hidden": "true", hidden: "" }, h("span", {}));
-body.append(arrow);
+/** Stands in for the backdrop of a modal dialog sliding back in, which
+ *  has none until it's open. */
+const backdrop = h("div", { id: "swipe-backdrop", "aria-hidden": "true", hidden: "" });
+body.append(arrow, backdrop);
 
 /** A swipe's touchpad movement to the page's: a full swipe across the
  *  touchpad is about 2000 px of wheel delta. */
@@ -60,6 +64,9 @@ const STRAY = 1.5;
 const STEP_MS = 240;
 /** How far the arrow comes in from the edge (px). */
 const ARROW_TRAVEL = 72;
+/** How long a dialog opened again may take filling in, with what it held
+ *  still showing, before it's shown as it is (ms). */
+const FILL_WAIT = 5000;
 
 const onPicker = () => body.dataset.screen === "games";
 const reduced = () => document.documentElement.dataset.motion === "reduced";
@@ -74,15 +81,16 @@ function sameAsShown(place) {
 
 /**
  * What going `dir` ("back" or "forward") from here would do, as nav.js says,
- * and how it slides (`look`): "dialog", "page" (a page opened again),
- * "strip" (the picker and the game page), or "jump" (anything else). Null
+ * and how it slides (`look`): "dialog", "peek" (a dialog or page opened
+ * again), "strip" (the picker and the game page), or "jump" (anything
+ * else). Null
  * if there's nothing to do.
  */
 function plan(dir, target) {
   const action = dir === "back" ? backAction(target) : forwardAction(target);
   if (!action) return null;
   if (action.kind === "dialog") return { action, look: "dialog" };
-  if (action.kind === "reopen" && action.dialog && !modal(action.dialog)) return { action, look: "page" };
+  if (action.kind === "reopen") return { action, look: "peek" };
   if (action.kind === "place") {
     const strip = onPicker() ? sameAsShown(action.place) : !action.place.game;
     if (strip) return { action, look: "strip" };
@@ -117,11 +125,16 @@ function begin(dir, step) {
     slide.dialog = step.action.dialog;
     slide.dialog.dataset.sliding = "";
     slide.cur = [slide.dialog];
-  } else if (look === "page") {
+  } else if (look === "peek") {
     slide.page = step.action.dialog;
     slide.page.dataset.peek = "";
     slide.page.inert = true;
     slide.dest = [slide.page];
+    if (modal(slide.page)) {
+      lookLikeBackdrop(slide.page);
+      backdrop.hidden = false;
+      slide.backdrop = backdrop;
+    }
   } else if (look === "jump") {
     arrow.dataset.side = dir;
     arrow.hidden = false;
@@ -153,6 +166,7 @@ function draw(x) {
     d.style.opacity = fade;
     d.style.setProperty("--pw-slide-fade", fade);
   }
+  if (slide.backdrop) slide.backdrop.style.opacity = Math.max(0, Math.min(1, x / slide.w));
   if (!arrow.hidden) {
     const k = Math.max(0, Math.min(1, x / (slide.w * COMMIT)));
     arrow.style.transform = `translate3d(${s * (k * ARROW_TRAVEL)}px, -50%, 0)`;
@@ -192,7 +206,7 @@ function animate(x, ms) {
     return Promise.resolve();
   }
   return new Promise((done) => {
-    const els = [...slide.cur, ...slide.dest, arrow];
+    const els = [...slide.cur, ...slide.dest, arrow, backdrop];
     const curve = `${ms}ms cubic-bezier(0.2, 0.7, 0.3, 1)`;
     for (const el of els) el.style.transition = `transform ${curve}, opacity ${curve}`;
     // the transition starts from where things are now
@@ -209,7 +223,7 @@ function animate(x, ms) {
 function clear() {
   const s = slide;
   if (!s) return;
-  for (const el of [...s.cur, ...s.dest, arrow]) {
+  for (const el of [...s.cur, ...s.dest, arrow, backdrop]) {
     el.style.transform = "";
     el.style.opacity = "";
   }
@@ -222,6 +236,7 @@ function clear() {
     s.dialog.style.removeProperty("--pw-slide-fade");
   }
   arrow.hidden = true;
+  backdrop.hidden = true;
   delete body.dataset.slide;
   slide = null;
 }
@@ -253,15 +268,7 @@ async function finish(ms) {
     if (s.dialog.open) await animate(0, 200);
     return clear();
   }
-  if (s.step.look === "page") {
-    // shown as it was until it's open again
-    return run(async () => {
-      const opened = whenOpen(s.page);
-      act(s.step.action);
-      await opened;
-      clear();
-    });
-  }
+  if (s.step.look === "peek") return run(() => reopenPeeked(s));
   await run(() => arrive(s.step.action));
 }
 
@@ -296,10 +303,6 @@ async function arrive(action) {
 /** Takes a step that can't slide under the fingers, sliding in as it's
  *  taken: the window as it was slides out, or the dialog in. */
 async function jump(action) {
-  if (action.kind === "reopen") {
-    slideIn(action.dialog);
-    return act(action);
-  }
   if (reduced() || !document.startViewTransition) return act(action);
   const root = document.documentElement;
   root.dataset.navSlide = action.dir;
@@ -310,40 +313,101 @@ async function jump(action) {
   }
 }
 
-/** Resolves once `dialog` opens, or after a while if it doesn't. */
-function whenOpen(dialog) {
-  return new Promise((done) => {
+/** Opens the dialog or page `s` (a finished "peek" slide) shows again, it
+ *  showing as it was until it's open, and a dialog until it's filled in. */
+async function reopenPeeked(s) {
+  const dialog = s.page;
+  // a dialog may empty itself to "Loading…" while it loads again, so a
+  // copy of it as it was covers it until it's done
+  let cover = null;
+  if (modal(dialog)) {
+    // in place already; a transform would place the copy against it
+    dialog.style.transform = "";
+    cover = coverWith(dialog);
+  }
+  const done = Promise.resolve(act(s.step.action));
+  await whenOpen(dialog, done);
+  clear();
+  if (!cover) return;
+  if (!dialog.open) return uncover(dialog, cover);
+  // more steps can be taken meanwhile
+  Promise.race([done, wait(FILL_WAIT)]).then(() => uncover(dialog, cover));
+}
+
+/** Covers `dialog` with a copy of itself as it is now, which can't be used.
+ *  The copy is a dialog in it, placed as a closed dialog sliding in is
+ *  (default.css), which is where it opens. Ids stay, for the look, and the
+ *  dialog's own come first, so they're what's found by id. */
+function coverWith(dialog) {
+  const cover = dialog.cloneNode(true);
+  cover.removeAttribute("open");
+  cover.dataset.cover = "";
+  cover.dataset.peek = "";
+  cover.inert = true;
+  cover.setAttribute("aria-hidden", "true");
+  for (const el of cover.querySelectorAll("[name], [autofocus]")) {
+    // a radio button's name would join the dialog's own
+    el.removeAttribute("name");
+    el.removeAttribute("autofocus");
+  }
+  dialog.append(cover);
+  // where each was scrolled to
+  const from = [dialog, ...dialog.querySelectorAll("*")];
+  const to = [cover, ...cover.querySelectorAll("*")];
+  for (let i = 0; i < to.length; i++) {
+    if (from[i].scrollTop || from[i].scrollLeft) {
+      to[i].scrollTop = from[i].scrollTop;
+      to[i].scrollLeft = from[i].scrollLeft;
+    }
+  }
+  dialog.dataset.covered = "";
+  // closed while it's loading: gone at once
+  dialog.addEventListener("close", () => uncover(dialog, cover), { once: true });
+  return cover;
+}
+
+/** Takes `cover` off `dialog`, fading it out. */
+async function uncover(dialog, cover) {
+  if (!cover.isConnected) return;
+  delete dialog.dataset.covered;
+  if (dialog.open && !reduced()) {
+    cover.style.transition = "opacity 140ms ease-out";
+    cover.getBoundingClientRect();
+    cover.style.opacity = "0";
+    await wait(150);
+  }
+  cover.remove();
+}
+
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+
+/** Resolves once `dialog` opens, or `done` settles (it may not open), or
+ *  after a while. */
+function whenOpen(dialog, done) {
+  if (dialog.open) return Promise.resolve();
+  return new Promise((resolve) => {
     const watch = new MutationObserver(() => {
-      if (!dialog.open) return;
-      watch.disconnect();
-      done();
+      if (dialog.open) end();
     });
-    watch.observe(dialog, { attributes: true, attributeFilter: ["open"] });
-    setTimeout(() => {
+    const end = () => {
       watch.disconnect();
-      done();
-    }, 5000);
+      resolve();
+    };
+    watch.observe(dialog, { attributes: true, attributeFilter: ["open"] });
+    done.then(end, end);
+    setTimeout(end, 5000);
   });
 }
 
-/** Slides `dialog` in from the right as it next opens. */
-function slideIn(dialog) {
-  if (reduced() || !dialog || dialog.open) return;
-  const watch = new MutationObserver(() => {
-    if (!dialog.open) return;
-    watch.disconnect();
-    dialog.dataset.slideIn = "";
-    const done = (e) => {
-      if (e && e.target !== dialog) return;
-      dialog.removeEventListener("animationend", done);
-      delete dialog.dataset.slideIn;
-    };
-    dialog.addEventListener("animationend", done);
-    setTimeout(done, STEP_MS + 200);
-  });
-  watch.observe(dialog, { attributes: true, attributeFilter: ["open"] });
-  // a reopen that never opens it
-  setTimeout(() => watch.disconnect(), 5000);
+/** Gives #swipe-backdrop the look `dialog`'s backdrop will have, themes
+ *  styling that. */
+function lookLikeBackdrop(dialog) {
+  const own = getComputedStyle(dialog, "::backdrop");
+  const none = (v) => !v || v === "none" || v === "rgba(0, 0, 0, 0)" || v === "transparent";
+  backdrop.style.background = none(own.backgroundColor) && none(own.backgroundImage) ? "" : own.background || own.backgroundColor;
+  const filter = own.backdropFilter || own.webkitBackdropFilter;
+  backdrop.style.backdropFilter = none(filter) ? "" : filter;
+  backdrop.style.webkitBackdropFilter = backdrop.style.backdropFilter;
 }
 
 /** Slides through `step` on its own, as a button does. */
