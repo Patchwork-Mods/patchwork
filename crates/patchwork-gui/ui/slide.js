@@ -20,8 +20,11 @@
 //     "Loading…" first, so a copy of what it held covers it until it's
 //     filled in, then fades away.
 //   - Anywhere there's a picture of, as it was left (snap.js), that slides
-//     in, over what's shown and all but the status bar. Once it's in place
-//     the step is taken under it, and it fades away, the place drawn.
+//     in, over what's shown and all but the status bar. Back instead lays
+//     it there still, under a picture of what's shown, which slides off to
+//     the right (a picture, so the page itself doesn't move, which would
+//     hold the slide up as it starts). Once it's in place the step is
+//     taken under it, and it fades away, the place drawn.
 //     Another profile or tab isn't drawn anywhere else. Until then it can
 //     be swiped away again like the place itself: the next picture slides
 //     in over it, and the step left loading gives way (see nav.js).
@@ -158,11 +161,21 @@ const leaves = (look) => look === "strip" || look === "shot" || look === "jump";
 function begin(dir, step) {
   const w = width();
   const look = step?.look;
+  // Back to a picture: what's shown slides off it, as a picture too
+  const reveal = look === "shot" && dir === "back";
+  // what's shown may be a picture already, of a place still loading: that
+  // slides off as it is
+  // (one fading out, its place drawn under it, goes now instead)
+  for (const box of standing) if (box.dataset.drawn !== undefined) unstand(box);
+  const held = reveal ? [...standing].at(-1) : null;
   // a picture of the place being left, before anything moves, loaded once
-  // the step's taken (`act`), as that holds the page up anyway
-  const kept = leaves(look) ? keep(here(), { later: true }) : Promise.resolve();
+  // the step's taken (`act`), as that holds the page up anyway; or now, to
+  // slide off
+  let kept = leaves(look) && !held ? keep(here(), { later: !reveal }) : Promise.resolve();
+  if (reveal && !held) kept = kept.then(async (own) => (await own?.decoded, own?.ready ? own : null));
   const s = (slide = { dir, step, w, p: 0, shown: 0, samples: [], cur: [], dest: [], kept, ready: false });
-  kept.then(() => {
+  s.kept = kept.then((own) => {
+    if (reveal && !held && slide === s) slideOff(s, own);
     s.ready = true;
     if (slide === s && !s.settling) draw(shownAt(s.p));
   });
@@ -193,6 +206,17 @@ function begin(dir, step) {
     img.style.width = `${shotWidth}px`;
     box.replaceChildren(img);
     box.style.height = `${$("#statusbar").getBoundingClientRect().top}px`;
+    if (held) {
+      // under it
+      held.before(box);
+      slide.over = held;
+      slide.held = true;
+      slide.cur = [held];
+    } else if (reveal) {
+      // shown once the picture to slide off it is ready
+      slide.dest = [];
+      box.style.visibility = "hidden";
+    }
   } else if (look === "jump") {
     arrow.dataset.side = dir;
     arrow.hidden = false;
@@ -201,6 +225,21 @@ function begin(dir, step) {
     slide.cur = onPicker() ? [picker] : gamePage;
   }
   draw(0);
+}
+
+/** Lays a Back "shot" slide's picture still, under `own` (the picture of
+ *  what's shown), which slides off it; or, without that, slides it in. */
+function slideOff(s, own) {
+  s.box.style.visibility = "";
+  if (!own) {
+    s.dest = [s.box];
+    return;
+  }
+  const over = (s.over = shotBox());
+  own.img.style.width = `${own.width}px`;
+  over.replaceChildren(own.img);
+  over.style.height = s.box.style.height;
+  s.cur = [over];
 }
 
 /** Where the slide is drawn for `p`, which resists going past either end,
@@ -287,6 +326,9 @@ function clear() {
   }
   // a picture that slid all the way in stays until the place is drawn
   if (!s.landing) s.box?.remove();
+  // one standing in for a place still loading stays if the slide went back,
+  // unless the place was drawn meanwhile
+  if (s.over && (!s.held || s.landing || s.over.dataset.drawn !== undefined)) unstand(s.over);
   if (s.page) {
     delete s.page.dataset.peek;
     s.page.inert = false;
@@ -306,6 +348,8 @@ async function settle(v = speed()) {
   const s = slide;
   if (!s || s.settling) return;
   s.settling = true;
+  // with what's to slide in place
+  await s.kept;
   const through = !!s.step && s.p > 0 && (v > FLICK ? s.p > 10 : v > -FLICK && s.p > s.w * COMMIT);
   if (!through) {
     await animate(0, duration(s.shown, v));
@@ -379,6 +423,9 @@ async function land(s) {
     scrollAsShot(s.step.shot);
     // drawn before the picture goes
     await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    // being slid off, it goes once that's over (clear)
+    box.dataset.drawn = "";
+    if (slide?.over === box) return;
     if (overtaken(n) || reduced()) return;
     box.style.transition = "opacity 140ms ease-out";
     box.getBoundingClientRect();
@@ -386,7 +433,7 @@ async function land(s) {
     await wait(150);
   } finally {
     // overtaken, it goes at once: what overtook it is over it, or there
-    unstand(box);
+    if (slide?.over !== box) unstand(box);
   }
 }
 

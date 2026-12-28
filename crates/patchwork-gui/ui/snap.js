@@ -37,7 +37,8 @@ export function pauseWhile(test) {
 
 /**
  * Keeps a picture of `place`, which is what's shown now, about to be left.
- * Resolves once it's taken (or isn't), so it's taken before anything moves.
+ * Resolves once it's taken (or isn't), so it's taken before anything moves,
+ * to the picture (or nothing): its `decoded` settles once it can be shown.
  * Loading it holds the page up for a few frames, so with `later` that waits
  * for `loadKept()`, to happen when the page is held up anyway.
  */
@@ -84,7 +85,7 @@ export async function keep(place, { later = false } = {}) {
   shot.load = () => {
     shot.load = null;
     img.src = core.convertFileSrc(name, "pw-snap");
-    img.decode().then(
+    shot.decoded = img.decode().then(
       () => {
         shot.ready = true;
         // replaced meanwhile, the one before it went to its replacement
@@ -102,6 +103,7 @@ export async function keep(place, { later = false } = {}) {
     );
   };
   if (!later) shot.load();
+  return shot;
 }
 
 /** Loads the pictures `keep` was told to load later. */
