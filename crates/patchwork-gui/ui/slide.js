@@ -1,30 +1,44 @@
-// Sliding between the game picker and a game, and picking a game's profile
-// by dragging up and down. The two sit side by side, the
-// picker on the left, and slide past each other: under the fingers with a
-// two-finger sideways swipe, under the pointer while dragging with the
-// middle mouse button, and on their own for Back and Forward (Alt+←/→, the
-// mouse's back and forward buttons) when those go between them.
+// Back and Forward, sliding: every step nav.js takes slides into place,
+// whether it's asked for with a button (Alt+←/→, the mouse's back and
+// forward buttons) or a sideways swipe, which moves it along under the
+// fingers and goes through once it's gone far or fast enough. The swipe
+// that shows what's to the left is Back. How each step slides:
 //
-// While sliding, the page not shown is shown beside the other (see
-// default.css) and only the pages' transforms change. It's hidden the rest of
-// the time, as keeping it ready costs everything else more than the moment
-// it takes to show it when a slide starts. The game page it shows is the
-// one left last, which the sidebar and main area still hold. The navigation
-// itself, through nav.js, runs once the slide's done, and with it any change
-// of theme, crossfaded. Reduce motion moves at once instead.
+//   - Back over a dialog or page slides that off, showing what's under it.
+//   - Between the game picker and the game page left last, which the
+//     sidebar and main area still hold, the two slide past each other.
+//     While sliding, the page not shown is shown beside the other (see
+//     default.css) and only the pages' transforms change. It's hidden the
+//     rest of the time, as keeping it ready costs everything else more
+//     than the moment it takes to show it when a slide starts.
+//   - Forward to a page Back closed (Settings, Activity) slides it back in:
+//     closed, it still holds what it showed, so it's shown as it was (but
+//     can't be used) until it's in place, and only then opened again, which
+//     fills it in afresh behind what's already showing.
+//   - Anything else (another profile or tab, a dialog Forward opens again)
+//     isn't drawn anywhere to slide in under the fingers, so a swipe pulls
+//     an arrow in from the edge instead; once it's let go the step is taken
+//     and slides in as a button's would, the window as it was sliding out
+//     (a view transition), or the dialog sliding in.
+//
+// Also here: the All games button slides to the games, and dragging up and
+// down with the middle button picks a game's profile. Reduce motion moves
+// at once instead.
 
 import { $, h } from "./dom.js";
 import { profilesOf, state } from "./state.js";
 import { switchProfile } from "./profile.js";
 import { overviewShown } from "./overview.js";
 import { t } from "./i18n.js";
-import { back, exists, forward, go, goTo, peekBack, peekForward } from "./nav.js";
+import { backAction, forwardAction, go, runAction } from "./nav.js";
 import { lastGamePage, showGames } from "./games.js";
 import { needsCrossfade, swipeReversed } from "./theme.js";
 
 const body = document.body;
 const picker = $("#games-screen");
 const gamePage = [$("#sidebar"), $("#main")];
+const arrow = h("div", { id: "swipe-arrow", "aria-hidden": "true", hidden: "" }, h("span", {}));
+body.append(arrow);
 
 /** A swipe's touchpad movement to the page's: a full swipe across the
  *  touchpad is about 2000 px of wheel delta. */
@@ -42,99 +56,148 @@ const FLICK_SILENCE = 100;
 const SLOW_SILENCE = 250;
 /** Wheel events smaller than this (px) are those strays. */
 const STRAY = 1.5;
+/** How long a step taken with a button slides (ms). */
+const STEP_MS = 240;
+/** How far the arrow comes in from the edge (px). */
+const ARROW_TRAVEL = 72;
 
 const onPicker = () => body.dataset.screen === "games";
 const reduced = () => document.documentElement.dataset.motion === "reduced";
 const width = () => body.clientWidth;
+const modal = (dialog) => !dialog.classList.contains("page");
 
-/**
- * Where a slide from here can go: the game page or the picker, and how to
- * get there. Null when there's nowhere (no game's been opened yet, or
- * something's open over the page).
- */
-function destination() {
-  if (onPicker()) {
-    const page = lastGamePage();
-    if (!page || !exists(page)) return null;
-    const next = peekForward();
-    const same = next && !next.dialog && next.game === page.game && next.profile === page.profile;
-    return { toPicker: false, navigate: same ? forward : () => goTo(page) };
-  }
-  if (!state.game) return null;
-  const prev = peekBack();
-  return { toPicker: true, navigate: prev && !prev.game ? back : () => go(showGames) };
+/** Whether `place` is the game page the sidebar and main area still hold. */
+function sameAsShown(place) {
+  const page = lastGamePage();
+  return !!page && page.game === place.game && page.profile === place.profile;
 }
 
-/** Whether something's in the way of sliding: a dialog or page, a mod
- *  being dragged. */
-const blocked = () =>
-  !!document.querySelector("dialog[open]") || body.classList.contains("dragging-mod");
+/**
+ * What going `dir` ("back" or "forward") from here would do, as nav.js says,
+ * and how it slides (`look`): "dialog", "page" (a page opened again),
+ * "strip" (the picker and the game page), or "jump" (anything else). Null
+ * if there's nothing to do.
+ */
+function plan(dir, target) {
+  const action = dir === "back" ? backAction(target) : forwardAction(target);
+  if (!action) return null;
+  if (action.kind === "dialog") return { action, look: "dialog" };
+  if (action.kind === "reopen" && action.dialog && !modal(action.dialog)) return { action, look: "page" };
+  if (action.kind === "place") {
+    const strip = onPicker() ? sameAsShown(action.place) : !action.place.game;
+    if (strip) return { action, look: "strip" };
+  }
+  return { action, look: "jump" };
+}
 
-// The slide: `pos` is how far along the strip [picker | game] the window
-// is, 0 showing the picker and the window's width the game.
+/** Takes the step `action` describes: a nav.js action, or `{ run }`. */
+const act = (action) => (action.run ? action.run() : runAction(action));
+
+// The slide: `p` is how far along it is, from 0 (nothing's moved) to the
+// window's width (the step's taken). Back moves what's shown to the right,
+// Forward to the left.
 
 /** The slide going on, if any. */
 let slide = null;
-/** Set while a finished slide's navigation runs. */
+/** Set while a finished slide's step runs. */
 let busy = false;
 let frameAsked = false;
 
-function begin(dest) {
+/** Starts sliding `dir`'s way, as `step` (from `plan`, or null for nowhere
+ *  to go) says. */
+function begin(dir, step) {
   const w = width();
-  const from = onPicker() ? 0 : w;
-  slide = { dest, w, from, pos: from, shown: from, samples: [] };
-  body.dataset.slide = "";
-  place(from);
+  slide = { dir, step, w, p: 0, shown: 0, samples: [], cur: [], dest: [] };
+  const look = step?.look;
+  if (look === "strip") {
+    body.dataset.slide = "";
+    slide.cur = onPicker() ? [picker] : gamePage;
+    slide.dest = onPicker() ? gamePage : [picker];
+  } else if (look === "dialog") {
+    slide.dialog = step.action.dialog;
+    slide.dialog.dataset.sliding = "";
+    slide.cur = [slide.dialog];
+  } else if (look === "page") {
+    slide.page = step.action.dialog;
+    slide.page.dataset.peek = "";
+    slide.page.inert = true;
+    slide.dest = [slide.page];
+  } else if (look === "jump") {
+    arrow.dataset.side = dir;
+    arrow.hidden = false;
+  } else if (!document.querySelector("dialog[open]")) {
+    // nowhere to go: what's shown gives a little and comes back
+    slide.cur = onPicker() ? [picker] : gamePage;
+  }
+  draw(0);
 }
 
-/** Where the pages are drawn for `pos`, which resists going anywhere it
- *  can't: past either end, or anywhere at all with nowhere to go. */
-function shownAt(pos) {
-  const { dest, w, from } = slide;
-  const lo = dest ? 0 : from;
-  const hi = dest ? w : from;
+/** Where the slide is drawn for `p`, which resists going past either end,
+ *  or anywhere at all with nowhere to go. */
+function shownAt(p) {
+  const hi = slide.step ? slide.w : 0;
   const give = (d) => 70 * (1 - Math.exp(-d / 200));
-  if (pos < lo) return lo - give(lo - pos);
-  if (pos > hi) return hi + give(pos - hi);
-  return pos;
+  if (p < 0) return -give(-p);
+  if (p > hi) return hi + give(p - hi);
+  return p;
 }
 
-function place(x) {
+function draw(x) {
   slide.shown = x;
-  picker.style.transform = `translate3d(${-x}px, 0, 0)`;
-  const game = `translate3d(${slide.w - x}px, 0, 0)`;
-  for (const el of gamePage) el.style.transform = game;
+  const s = slide.dir === "back" ? 1 : -1;
+  for (const el of slide.cur) el.style.transform = `translate3d(${s * x}px, 0, 0)`;
+  for (const el of slide.dest) el.style.transform = `translate3d(${s * (x - slide.w)}px, 0, 0)`;
+  const d = slide.dialog;
+  if (d && modal(d)) {
+    const fade = Math.max(0, 1 - x / (slide.w * 0.6));
+    d.style.opacity = fade;
+    d.style.setProperty("--pw-slide-fade", fade);
+  }
+  if (!arrow.hidden) {
+    const k = Math.max(0, Math.min(1, x / (slide.w * COMMIT)));
+    arrow.style.transform = `translate3d(${s * (k * ARROW_TRAVEL)}px, -50%, 0)`;
+    arrow.style.opacity = k;
+    arrow.toggleAttribute("data-ready", k >= 1);
+  }
 }
 
-/** Moves the slide to `pos` at the next frame. */
-function moveTo(pos, at) {
-  slide.pos = pos;
-  slide.samples.push({ at, pos });
+/** Moves the slide to `p` at the next frame. */
+function moveTo(p, at) {
+  slide.p = p;
+  slide.samples.push({ at, p });
   while (slide.samples.length > 2 && at - slide.samples[0].at > 80) slide.samples.shift();
   if (frameAsked) return;
   frameAsked = true;
   requestAnimationFrame(() => {
     frameAsked = false;
-    if (slide && !slide.settling) place(shownAt(slide.pos));
+    if (slide && !slide.settling) draw(shownAt(slide.p));
   });
 }
 
-/** How fast the slide's been going lately, px/ms toward the game. */
+/** How fast the slide's been going lately, px/ms toward taking the step. */
 function speed() {
   const s = slide.samples;
   if (s.length < 2) return 0;
   const dt = s.at(-1).at - s[0].at;
-  return dt > 0 ? (s.at(-1).pos - s[0].pos) / dt : 0;
+  return dt > 0 ? (s.at(-1).p - s[0].p) / dt : 0;
 }
 
-/** Animates the pages to `x` over `ms`. */
+/** How long to take over `distance` px when it was last going `v`. */
+const duration = (distance, v) => Math.round(Math.min(280, Math.max(120, Math.abs(distance) / Math.max(Math.abs(v), 2.5))));
+
+/** Animates the slide to `x` over `ms`. */
 function animate(x, ms) {
+  if (reduced()) {
+    draw(x);
+    return Promise.resolve();
+  }
   return new Promise((done) => {
-    const els = [picker, ...gamePage];
-    for (const el of els) el.style.transition = `transform ${ms}ms cubic-bezier(0.2, 0.7, 0.3, 1)`;
-    // the transition starts from where the pages are now
-    picker.getBoundingClientRect();
-    place(x);
+    const els = [...slide.cur, ...slide.dest, arrow];
+    const curve = `${ms}ms cubic-bezier(0.2, 0.7, 0.3, 1)`;
+    for (const el of els) el.style.transition = `transform ${curve}, opacity ${curve}`;
+    // the transition starts from where things are now
+    body.getBoundingClientRect();
+    draw(x);
     setTimeout(() => {
       for (const el of els) el.style.transition = "";
       done();
@@ -144,84 +207,178 @@ function animate(x, ms) {
 
 /** Puts everything back as it is without a slide. */
 function clear() {
-  for (const el of [picker, ...gamePage]) el.style.transform = "";
+  const s = slide;
+  if (!s) return;
+  for (const el of [...s.cur, ...s.dest, arrow]) {
+    el.style.transform = "";
+    el.style.opacity = "";
+  }
+  if (s.page) {
+    delete s.page.dataset.peek;
+    s.page.inert = false;
+  }
+  if (s.dialog) {
+    delete s.dialog.dataset.sliding;
+    s.dialog.style.removeProperty("--pw-slide-fade");
+  }
+  arrow.hidden = true;
   delete body.dataset.slide;
   slide = null;
 }
 
-/** Ends the slide, going through if it went far or fast enough. */
-async function settle(velocity = speed()) {
+/** Ends a swipe, taking the step if it went far or fast enough. */
+async function settle(v = speed()) {
   const s = slide;
   if (!s || s.settling) return;
   s.settling = true;
-  const toward = s.from === 0 ? 1 : -1;
-  const moved = (s.pos - s.from) * toward;
-  const v = velocity * toward;
-  const through =
-    s.dest && moved > 0 && (v > FLICK ? moved > 10 : v > -FLICK && moved > s.w * COMMIT);
-  const end = through ? s.w - s.from : s.from;
-  const left = Math.abs(end - s.shown);
-  if (reduced()) place(end);
-  else await animate(end, Math.round(Math.min(280, Math.max(120, left / Math.max(Math.abs(v), 2.5)))));
-  if (through) await arrive(s.dest);
-  else clear();
+  const through = !!s.step && s.p > 0 && (v > FLICK ? s.p > 10 : v > -FLICK && s.p > s.w * COMMIT);
+  if (!through) {
+    await animate(0, duration(s.shown, v));
+    return clear();
+  }
+  if (s.step.look === "jump") {
+    clear();
+    return run(() => jump(s.step.action));
+  }
+  await finish(duration(s.w - s.shown, v));
 }
 
-/** Runs the navigation the slide went to, crossfading any change of theme,
- *  then leaves the pages where they are without the slide. */
-async function arrive(dest) {
-  busy = true;
-  const game = dest.toPicker ? state.game : lastGamePage().game;
-  const run = async () => {
-    try {
-      await dest.navigate();
-    } finally {
+/** Slides the rest of the way, over `ms`, and takes the step. */
+async function finish(ms) {
+  const s = slide;
+  await animate(s.w, ms);
+  if (s.step.look === "dialog") {
+    act(s.step.action);
+    // still open (busy, or asking first): it comes back
+    if (s.dialog.open) await animate(0, 200);
+    return clear();
+  }
+  if (s.step.look === "page") {
+    // shown as it was until it's open again
+    return run(async () => {
+      const opened = whenOpen(s.page);
+      act(s.step.action);
+      await opened;
       clear();
-    }
-  };
+    });
+  }
+  await run(() => arrive(s.step.action));
+}
+
+/** Runs `task`, ignoring more steps until it's done. */
+async function run(task) {
+  busy = true;
   try {
-    if (!reduced() && document.startViewTransition && needsCrossfade(game)) {
-      await document.startViewTransition(run).finished.catch(() => {});
-    } else {
-      await run();
-    }
+    await task();
   } finally {
     busy = false;
   }
 }
 
-/**
- * Back or Forward from the keyboard or the mouse's buttons (nav.js): slides
- * there when it's between the picker and the game page that's ready to show.
- * Returns whether it took care of it.
- */
-export function slideNav(direction) {
-  if (slide || busy) return true;
-  if (reduced()) return false;
-  const target = direction === "back" ? peekBack() : peekForward();
-  if (!target || target.dialog) return false;
-  const dest = destination();
-  if (!dest) return false;
-  if (dest.toPicker ? target.game : !sameAsShown(target)) return false;
-  const navigate = direction === "back" ? back : forward;
-  begin({ ...dest, navigate });
-  slide.settling = true;
-  // once the page shown beside is drawn, which takes a moment
-  requestAnimationFrame(() =>
-    requestAnimationFrame(() => animate(slide.w - slide.from, 240).then(() => arrive(slide.dest))),
-  );
-  return true;
+/** Takes a strip slide's step, crossfading any change of theme, then
+ *  leaves the pages where they are without the slide. */
+async function arrive(action) {
+  const game = onPicker() ? lastGamePage()?.game : state.game;
+  const step = async () => {
+    try {
+      await act(action);
+    } finally {
+      clear();
+    }
+  };
+  if (!reduced() && document.startViewTransition && needsCrossfade(game)) {
+    await document.startViewTransition(step).finished.catch(() => {});
+  } else {
+    await step();
+  }
 }
 
-/** Whether `place` is the game page the sidebar and main area still hold. */
-function sameAsShown(place) {
-  const page = lastGamePage();
-  return !!page && page.game === place.game && page.profile === place.profile;
+/** Takes a step that can't slide under the fingers, sliding in as it's
+ *  taken: the window as it was slides out, or the dialog in. */
+async function jump(action) {
+  if (action.kind === "reopen") {
+    slideIn(action.dialog);
+    return act(action);
+  }
+  if (reduced() || !document.startViewTransition) return act(action);
+  const root = document.documentElement;
+  root.dataset.navSlide = action.dir;
+  try {
+    await document.startViewTransition(() => act(action)).finished.catch(() => {});
+  } finally {
+    delete root.dataset.navSlide;
+  }
+}
+
+/** Resolves once `dialog` opens, or after a while if it doesn't. */
+function whenOpen(dialog) {
+  return new Promise((done) => {
+    const watch = new MutationObserver(() => {
+      if (!dialog.open) return;
+      watch.disconnect();
+      done();
+    });
+    watch.observe(dialog, { attributes: true, attributeFilter: ["open"] });
+    setTimeout(() => {
+      watch.disconnect();
+      done();
+    }, 5000);
+  });
+}
+
+/** Slides `dialog` in from the right as it next opens. */
+function slideIn(dialog) {
+  if (reduced() || !dialog || dialog.open) return;
+  const watch = new MutationObserver(() => {
+    if (!dialog.open) return;
+    watch.disconnect();
+    dialog.dataset.slideIn = "";
+    const done = (e) => {
+      if (e && e.target !== dialog) return;
+      dialog.removeEventListener("animationend", done);
+      delete dialog.dataset.slideIn;
+    };
+    dialog.addEventListener("animationend", done);
+    setTimeout(done, STEP_MS + 200);
+  });
+  watch.observe(dialog, { attributes: true, attributeFilter: ["open"] });
+  // a reopen that never opens it
+  setTimeout(() => watch.disconnect(), 5000);
+}
+
+/** Slides through `step` on its own, as a button does. */
+function slideThrough(dir, step) {
+  if (reduced()) return run(() => act(step.action));
+  if (step.look === "jump") return run(() => jump(step.action));
+  begin(dir, step);
+  slide.settling = true;
+  if (step.look === "dialog") return finish(STEP_MS - 40);
+  // once the page shown beside is drawn, which takes a moment
+  requestAnimationFrame(() => requestAnimationFrame(() => finish(STEP_MS)));
+}
+
+/**
+ * Back or Forward (`dir`) from a button: the keyboard's or the mouse's
+ * (nav.js), with the pointer or focus in `target`.
+ */
+export function navigate(dir, target) {
+  if (slide || busy) return;
+  const step = plan(dir, target);
+  if (step) slideThrough(dir, step);
+}
+
+/** The All games button: to the games, as a new step, sliding as Back. */
+export function toGames() {
+  if (slide || busy) return;
+  const action = { dir: "back", run: () => go(showGames) };
+  if (!state.game) return act(action);
+  slideThrough("back", { action, look: "strip" });
 }
 
 // Two-finger swipes: wheel events with deltaX, each purely sideways or up
 // and down. Only sideways ones are looked at, and never stopped: vertical
-// scrolling is left alone.
+// scrolling is left alone. "Like scrolling" treats them as scrolling what's
+// earlier into view from the left; the setting flips that.
 
 /** Until when (event time) the wheel gesture going on is someone else's. */
 let ignoreUntil = 0;
@@ -237,6 +394,13 @@ function scrollsSideways(target, dx) {
   return false;
 }
 
+/** Whether a mod's being dragged, which a slide would get in the way of. */
+const dragging = () => body.classList.contains("dragging-mod");
+
+/** Whether something's open over the page, which picking a profile waits
+ *  for. */
+const blocked = () => !!document.querySelector("dialog[open]") || dragging();
+
 addEventListener(
   "wheel",
   (e) => {
@@ -247,14 +411,16 @@ addEventListener(
       ignoreUntil = e.timeStamp + FLICK_SILENCE;
       return;
     }
+    const flip = swipeReversed() ? -1 : 1;
     if (!slide) {
       if (Math.abs(dx) < 4) return;
-      const ignore = e.timeStamp < ignoreUntil || blocked() || scrollsSideways(e.target, dx);
+      const ignore = e.timeStamp < ignoreUntil || dragging() || scrollsSideways(e.target, dx);
       if (ignore) {
         ignoreUntil = e.timeStamp + FLICK_SILENCE;
         return;
       }
-      begin(destination());
+      const dir = dx * flip < 0 ? "back" : "forward";
+      begin(dir, plan(dir, e.target));
       slide.wheel = true;
     }
     if (slide.settling) {
@@ -262,7 +428,8 @@ addEventListener(
       return;
     }
     if (Math.abs(dx) < STRAY) return;
-    moveTo(slide.pos + dx * WHEEL_SCALE * (swipeReversed() ? -1 : 1), e.timeStamp);
+    const along = dx * flip * (slide.dir === "back" ? -1 : 1);
+    moveTo(slide.p + along * WHEEL_SCALE, e.timeStamp);
     clearTimeout(wheelTimer);
     const fast = Math.abs(speed()) > FLICK;
     wheelTimer = setTimeout(() => {
@@ -273,9 +440,10 @@ addEventListener(
   { passive: true },
 );
 
-// Dragging with the middle mouse button: sideways between the picker and
-// the game. Its press is cancelled (except in a text field, where it pastes
-// as usual), so GTK's middle-click paste doesn't land in whatever has focus.
+// Dragging with the middle mouse button: sideways for Back and Forward,
+// what's shown following the pointer. Its press is cancelled (except in a
+// text field, where it pastes as usual), so GTK's middle-click paste
+// doesn't land in whatever has focus.
 
 /** The middle-button press being watched, until it's moved far enough to
  *  be a drag or let go. */
@@ -291,8 +459,8 @@ addEventListener(
     if (e.button !== 1 || editable(e.target)) return;
     e.preventDefault();
     dragged = false;
-    if (slide || busy || blocked()) return;
-    press = { x: e.clientX, y: e.clientY };
+    if (slide || busy || dragging()) return;
+    press = { x: e.clientX, y: e.clientY, target: e.target };
   },
   { capture: true },
 );
@@ -311,7 +479,8 @@ addEventListener("mousemove", (e) => {
     const steps = Math.round((e.clientY - pick.mouse.y) / PICK_STEP);
     return movePick(pick.from - steps * (swipeReversed() ? -1 : 1));
   }
-  const dx = e.clientX - (slide?.mouse ?? press).x;
+  const flip = swipeReversed() ? -1 : 1;
+  const dx = (e.clientX - (slide?.mouse ?? press).x) * flip;
   if (!slide) {
     if (Math.hypot(dx, e.clientY - press.y) < 8) return;
     const sideways = Math.abs(dx) > Math.abs(e.clientY - press.y);
@@ -322,12 +491,12 @@ addEventListener("mousemove", (e) => {
       if (startPick()) pick.mouse = start;
       return;
     }
-    begin(destination());
+    const dir = dx > 0 ? "back" : "forward";
+    begin(dir, plan(dir, start.target));
     slide.mouse = start;
   }
   if (slide.settling) return;
-  // natural: the pages follow the pointer
-  moveTo(slide.from - dx * (swipeReversed() ? -1 : 1), e.timeStamp);
+  moveTo(slide.dir === "back" ? dx : -dx, e.timeStamp);
   window.getSelection()?.removeAllRanges();
 });
 

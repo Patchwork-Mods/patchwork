@@ -1,15 +1,16 @@
 // Back and forward through the places the user has been: the game picker, or
 // a game's profile and tab, and the dialogs and pages opened there. Mouse
-// back/forward buttons and Alt+←/→ move through them, like a browser.
+// back/forward buttons, Alt+←/→ and sideways swipes move through them, like
+// a browser, each step sliding into place (see slide.js).
 
 import { gameInfo, profilesOf, state } from "./state.js";
-import { openGame, showGames } from "./games.js";
+import { lastGamePage, openGame, showGames } from "./games.js";
 import { switchProfile } from "./profile.js";
 import { ADD_TAB, canBrowse, selectTab } from "./browse.js";
 import { listTab } from "./list.js";
 import { OVERVIEW, overviewShown, showOverview } from "./overview.js";
 import { cancelDialog } from "./dom.js";
-import { slideNav } from "./slide.js";
+import { navigate } from "./slide.js";
 
 /** Where the user is now. */
 export const here = () => ({
@@ -77,19 +78,13 @@ async function restore(place) {
 }
 
 /** Goes to `place` (as `here()` gave it), as a new step. */
-export const goTo = (place) => go(() => restore(place));
+const goTo = (place) => go(() => restore(place));
 
-/** Where Back (or Forward) would go, without going: null if nowhere, and
- *  `{ dialog: true }` for a dialog that Forward would open again. */
-function peek(stack) {
-  for (let i = stack.length - 1; i >= 0; i--) {
-    if (isDialog(stack[i]) && stack === forwardStack) return { dialog: true };
-    if (exists(stack[i])) return stack[i];
-  }
+/** The place Back would go to: null if nowhere. */
+function peekBack() {
+  for (let i = backStack.length - 1; i >= 0; i--) if (exists(backStack[i])) return backStack[i];
   return null;
 }
-export const peekBack = () => peek(backStack);
-export const peekForward = () => peek(forwardStack);
 
 /** Moves one step through `from`, pushing where the user was onto `to`. */
 function step(from, to) {
@@ -145,30 +140,62 @@ function closeForBack(dialog) {
   if (dialog.classList.contains("page")) dialog.close();
   else cancelDialog(dialog);
   // a busy dialog stays open
-  if (!dialog.open && reopen) forwardStack.push({ reopen, at });
+  if (!dialog.open && reopen) forwardStack.push({ reopen, at, dialog });
 }
 
-function moveBack(target) {
+// What Back and Forward would do from here, without doing it, so slide.js
+// can show it happening (and under the fingers, for a swipe) before
+// `runAction` does it:
+//   { kind: "dialog", dialog }  Back closes the dialog or page on top
+//   { kind: "reopen", dialog }  Forward opens a dialog Back closed again
+//   { kind: "place", place }    a step to another place
+// with `dir`, "back" or "forward". Null when there's nothing to do.
+
+/** What Back would do, with the pointer or focus in `target`. */
+export function backAction(target) {
   const dialog = topModal(target) ?? page();
-  if (dialog) closeForBack(dialog);
-  else if (!slideNav("back")) back();
+  if (dialog) return { dir: "back", kind: "dialog", dialog };
+  const place = peekBack();
+  return place && { dir: "back", kind: "place", place };
 }
 
-function moveForward(target) {
-  if (topModal(target)) return;
-  const next = forwardStack.at(-1);
-  if (next && isDialog(next)) {
-    forwardStack.pop();
-    if (!same(next.at, here())) return moveForward(target);
+/** What Forward would do, with the pointer or focus in `target`. */
+export function forwardAction(target) {
+  if (topModal(target)) return null;
+  for (let i = forwardStack.length - 1; i >= 0; i--) {
+    const entry = forwardStack[i];
+    if (isDialog(entry)) {
+      // reopened only where it was closed: anywhere else it's skipped
+      if (same(entry.at, here())) return { dir: "forward", kind: "reopen", dialog: entry.dialog, entry };
+      continue;
+    }
+    if (page()) return null;
+    if (exists(entry)) return { dir: "forward", kind: "place", place: entry };
+  }
+  // On the games with nowhere ahead, Forward goes back into the game left
+  // last, as a new step.
+  const last = !state.game && !page() && lastGamePage();
+  return last && exists(last) ? { dir: "forward", kind: "place", place: last, fresh: true } : null;
+}
+
+/** Does what `backAction` or `forwardAction` said, at once. */
+export function runAction(action) {
+  if (action.kind === "dialog") return closeForBack(action.dialog);
+  if (action.kind === "reopen") {
+    // the dialogs skipped on the way are forgotten
+    const at = forwardStack.lastIndexOf(action.entry);
+    if (at < 0) return;
+    forwardStack.length = at;
     reopening = true;
     try {
-      Promise.resolve(next.reopen()).catch(() => {});
+      Promise.resolve(action.entry.reopen()).catch(() => {});
     } finally {
       reopening = false;
     }
-  } else if (!page() && !slideNav("forward")) {
-    forward();
+    return;
   }
+  if (action.fresh) return goTo(action.place);
+  return action.dir === "back" ? back() : forward();
 }
 
 export const back = () => step(backStack, forwardStack);
@@ -176,23 +203,23 @@ export const forward = () => step(forwardStack, backStack);
 
 // Mouse buttons 3 and 4 are back and forward. Their default is cancelled so
 // the webview doesn't try to navigate the page itself.
-const NAV_BUTTONS = { 3: moveBack, 4: moveForward };
+const NAV_BUTTONS = { 3: "back", 4: "forward" };
 for (const type of ["mousedown", "auxclick"]) {
   document.addEventListener(type, (e) => {
     if (NAV_BUTTONS[e.button]) e.preventDefault();
   });
 }
 document.addEventListener("mouseup", (e) => {
-  const move = NAV_BUTTONS[e.button];
-  if (!move) return;
+  const dir = NAV_BUTTONS[e.button];
+  if (!dir) return;
   e.preventDefault();
-  move(e.target);
+  navigate(dir, e.target);
 });
 
 document.addEventListener("keydown", (e) => {
   if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-  const move = e.key === "ArrowLeft" ? moveBack : e.key === "ArrowRight" ? moveForward : null;
-  if (!move) return;
+  const dir = e.key === "ArrowLeft" ? "back" : e.key === "ArrowRight" ? "forward" : null;
+  if (!dir) return;
   e.preventDefault();
-  move(e.target);
+  navigate(dir, e.target);
 });

@@ -18,6 +18,7 @@ import { onContext, popupMenu } from "./menu.js";
 import { refresh, renderProfile, renderSidebar, switchProfile } from "./profile.js";
 import { selectTab } from "./browse.js";
 import { go, here } from "./nav.js";
+import { toGames } from "./slide.js";
 import { defineScope, openSettingsPage } from "./settingspage.js";
 import { openSettings, readSetting, settingField } from "./settings.js";
 import { applyTheme, renderGameTheme } from "./theme.js";
@@ -889,7 +890,7 @@ export async function openGame(id, profile = null) {
   }
 }
 
-$("#back").addEventListener("click", () => go(showGames));
+$("#back").addEventListener("click", () => toGames());
 
 // Adding a game. Writes <config>/games/<id>.toml through create_game in
 // main.rs; anything the form doesn't cover can be added to that file later.

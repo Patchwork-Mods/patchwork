@@ -161,7 +161,7 @@ function optionAttrs(themes) {
   }
 }
 
-/** Whether swiping between the games and a game goes the other way than
+/** Whether swiping back and forward goes the other way than
  *  scrolling would (Settings → Appearance). */
 export const swipeReversed = () => current?.swipe === "reversed";
 

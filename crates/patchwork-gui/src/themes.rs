@@ -537,13 +537,12 @@ impl SidebarPicture {
     }
 }
 
-/// Which way a sideways swipe (or middle-drag) moves between the game
-/// picker and a game. The two sit side by side, the picker on the left.
+/// Which way a sideways swipe (or middle-drag) goes back and forward.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Swipe {
-    /// As if scrolling a strip of the two pages, so the pages follow the
-    /// fingers as far as the system's own scrolling does.
+    /// As if scrolling a strip with what's earlier on the left, so what's
+    /// shown follows the fingers as far as the system's own scrolling does.
     #[default]
     Natural,
     /// The other way.

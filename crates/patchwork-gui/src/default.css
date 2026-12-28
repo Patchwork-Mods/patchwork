@@ -105,6 +105,143 @@ body[data-slide] :is(#games-screen, #sidebar, #main) {
   will-change: transform;
 }
 
+/* Back over a dialog sliding it off under the fingers: its backdrop fades
+   as it goes. */
+dialog[data-sliding]::backdrop {
+  opacity: var(--pw-slide-fade, 1);
+}
+
+/* A page Forward opens again, shown as it was while it slides in (see
+   slide.js), before it's open. */
+dialog.page[data-peek]:not([open]) {
+  display: block;
+}
+
+/* A dialog Forward opens again slides in from the right. */
+dialog[data-slide-in] {
+  animation: pw-dialog-in 240ms cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+
+dialog[data-slide-in]::backdrop {
+  animation: pw-fade-in 240ms ease-out;
+}
+
+:root[data-motion="reduced"] dialog[data-slide-in],
+:root[data-motion="reduced"] dialog[data-slide-in]::backdrop {
+  animation: none;
+}
+
+@keyframes pw-dialog-in {
+  from {
+    transform: translateX(min(40vw, 320px));
+    opacity: 0;
+  }
+}
+
+@keyframes pw-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* A swipe toward a step that isn't drawn anywhere to slide in (another
+   profile or tab) pulls this arrow in from the edge; it fills once letting
+   go would take the step. slide.js moves it. */
+#swipe-arrow {
+  position: fixed;
+  top: 50%;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: 0 -52px;
+  border-radius: 50%;
+  background: var(--pw-surface);
+  color: var(--pw-text);
+  border: 1px solid var(--pw-border);
+  box-shadow: var(--pw-shadow-lg);
+  pointer-events: none;
+  transform: translate3d(0, -50%, 0);
+  opacity: 0;
+}
+
+#swipe-arrow[data-side="back"] {
+  left: 0;
+}
+
+#swipe-arrow[data-side="forward"] {
+  right: 0;
+}
+
+#swipe-arrow[data-side="back"] > span::before {
+  content: "←";
+}
+
+#swipe-arrow[data-side="forward"] > span::before {
+  content: "→";
+}
+
+#swipe-arrow[data-ready] {
+  background: var(--pw-accent);
+  color: var(--pw-accent-text);
+  border-color: transparent;
+}
+
+/* Back and Forward to a step that slides in once it's taken (see
+   slide.js's jump): the window as it was slides out, the new one in, the
+   status bar staying put. */
+:root[data-nav-slide] #statusbar {
+  view-transition-name: pw-statusbar;
+}
+
+:root[data-nav-slide]::view-transition-old(root),
+:root[data-nav-slide]::view-transition-new(root) {
+  animation-duration: 240ms;
+  animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1);
+  mix-blend-mode: normal;
+}
+
+:root[data-nav-slide="back"]::view-transition-old(root) {
+  animation-name: pw-nav-out-right;
+}
+
+:root[data-nav-slide="back"]::view-transition-new(root) {
+  animation-name: pw-nav-in-left;
+}
+
+:root[data-nav-slide="forward"]::view-transition-old(root) {
+  animation-name: pw-nav-out-left;
+}
+
+:root[data-nav-slide="forward"]::view-transition-new(root) {
+  animation-name: pw-nav-in-right;
+}
+
+@keyframes pw-nav-out-right {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes pw-nav-out-left {
+  to {
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes pw-nav-in-left {
+  from {
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes pw-nav-in-right {
+  from {
+    transform: translateX(100%);
+  }
+}
+
 /* What slides past the window's edges doesn't make it scroll. */
 html {
   overflow-x: hidden;
@@ -6373,7 +6510,7 @@ dialog.settings .other-tab {
    status bar, rather than as a box in the middle. They're dialogs shown
    without being modal, so themes' dialog frames and shadows are undone
    here. */
-dialog.settings.page[open] {
+dialog.settings.page:is([open], [data-peek]) {
   position: relative;
   inset: auto;
   /* the collapsed sidebar's, and after it, so over it; under menus */
