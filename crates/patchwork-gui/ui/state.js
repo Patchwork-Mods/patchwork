@@ -180,12 +180,26 @@ export const activity = {
  */
 export function status(text, isError = false, { record = isError } = {}) {
   const el = $("#status");
-  el.textContent = text;
+  // One line, however long the message: the bar mustn't grow. The whole of
+  // it is the tooltip, and an error kept in Activity opens it there.
+  el.textContent = String(text).split("\n", 1)[0];
+  el.title = text;
   el.classList.toggle("error", isError);
+  // cancelling a blocker isn't news
+  const recorded = record && !cancellations.has(text);
+  const opens = isError && recorded;
+  el.classList.toggle("opens", opens);
+  if (opens) {
+    el.setAttribute("role", "button");
+    el.tabIndex = 0;
+    el.title = `${text}\n\n${t("status-error-open")}`;
+  } else {
+    el.removeAttribute("role");
+    el.removeAttribute("tabindex");
+  }
   // An undo only makes sense next to the message it's about.
   undoHooks.offerUndo(isError);
-  // cancelling a blocker isn't news
-  if (record && !cancellations.has(text)) activity.event({ kind: "error", message: text, failed: true });
+  if (recorded) activity.event({ kind: "error", message: text, failed: true });
 }
 
 /**

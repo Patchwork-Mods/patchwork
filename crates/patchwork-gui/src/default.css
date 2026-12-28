@@ -4523,8 +4523,27 @@ body.dragging-mod .mod-card .card-more-room>.card-more {
   padding-right: 24px;
 }
 
+/* One line, however long the message (see status in state.js): a long
+   error is cut short rather than growing the bar over the page. */
+#status {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 #status.error {
   color: var(--pw-danger);
+}
+
+/* An error kept in Activity opens it, for the whole message. */
+#status.opens {
+  cursor: pointer;
+}
+
+#status.opens:hover {
+  text-decoration: underline;
 }
 
 /* Activity (see activity.js), at the bar's right end so it stays put

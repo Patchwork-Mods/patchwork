@@ -311,6 +311,19 @@ $("#status-activity").addEventListener("click", () => {
   openActivity();
 });
 
+// An error in the status bar shows only its first line, cut short; it opens
+// here, where the whole of it is kept (see state.js's status).
+const statusText = $("#status");
+const openFromStatus = () => {
+  if (statusText.classList.contains("opens")) openActivity();
+};
+statusText.addEventListener("click", openFromStatus);
+statusText.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" && e.key !== " ") return;
+  e.preventDefault();
+  openFromStatus();
+});
+
 /** Opens the Activity page, at mod `mod`'s problems if given. What was news
  * shows as such until it's next opened, but stops counting on the button
  * straight away. */

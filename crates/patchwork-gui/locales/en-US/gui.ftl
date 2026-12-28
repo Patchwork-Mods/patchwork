@@ -1535,6 +1535,8 @@ profile-copy-name-n = { $profile } (copy { $n })
 status-downloads =
     .aria-label = Downloads
 status-ready = Ready
+# Under an error's full text in the status bar's tooltip; clicking opens Activity.
+status-error-open = Click to see it in Activity
 status-undo = Undo
 # Undoing a change to a profile (undo.js): $change is one of the
 # undo-change- messages below, as these sentences put it.
