@@ -154,8 +154,9 @@ dialog[data-covered]::after {
 
 /* Another profile or tab sliding in over the page, as a picture of how it
    looked when it was left (snap.js): over all but the status bar, whose
-   top slide.js sets as its height. */
-#swipe-shot {
+   top slide.js sets as its height. One slid in for a place that's still
+   loading stays until it's drawn, and another can slide in over it. */
+.swipe-shot {
   position: fixed;
   top: 0;
   left: 0;
@@ -167,7 +168,7 @@ dialog[data-covered]::after {
   will-change: transform;
 }
 
-#swipe-shot > img {
+.swipe-shot > img {
   display: block;
   max-width: none;
 }

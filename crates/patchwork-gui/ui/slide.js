@@ -22,7 +22,9 @@
 //   - Anywhere there's a picture of, as it was left (snap.js), that slides
 //     in, over what's shown and all but the status bar. Once it's in place
 //     the step is taken under it, and it fades away, the place drawn.
-//     Another profile or tab isn't drawn anywhere else.
+//     Another profile or tab isn't drawn anywhere else. Until then it can
+//     be swiped away again like the place itself: the next picture slides
+//     in over it, and the step left loading gives way (see nav.js).
 //   - Without a picture (none taken yet, or the window's changed size
 //     since), a swipe pulls an arrow in from the edge instead; once it's
 //     let go the step is taken and slides in as a button's would, the
@@ -37,7 +39,7 @@ import { profilesOf, state } from "./state.js";
 import { switchProfile } from "./profile.js";
 import { overviewShown } from "./overview.js";
 import { t } from "./i18n.js";
-import { backAction, forwardAction, go, here, runAction } from "./nav.js";
+import { backAction, forwardAction, go, here, navigating, navigation, overtaken, runAction } from "./nav.js";
 import { keep, loadKept, pauseWhile, scrollAsShot, shotOf } from "./snap.js";
 import { lastGamePage, showGames } from "./games.js";
 import { needsCrossfade, swipeReversed } from "./theme.js";
@@ -49,9 +51,16 @@ const arrow = h("div", { id: "swipe-arrow", "aria-hidden": "true", hidden: "" },
 /** Stands in for the backdrop of a modal dialog sliding back in, which
  *  has none until it's open. */
 const backdrop = h("div", { id: "swipe-backdrop", "aria-hidden": "true", hidden: "" });
-/** Holds the picture of a place sliding in (see snap.js). */
-const shotBox = h("div", { id: "swipe-shot", "aria-hidden": "true", hidden: "" });
-body.append(arrow, backdrop, shotBox);
+body.append(arrow, backdrop);
+/** A box for the picture of a place sliding in (see snap.js), over any
+ *  standing in for places still loading. */
+const shotBox = () => {
+  const box = h("div", { class: "swipe-shot", "aria-hidden": "true" });
+  body.append(box);
+  return box;
+};
+/** The pictures that slid in standing in for places still loading. */
+const standing = new Set();
 
 /** A swipe's touchpad movement to the page's: a full swipe across the
  *  touchpad is about 2000 px of wheel delta. */
@@ -109,10 +118,22 @@ function plan(dir, target) {
   return { action, look: "jump" };
 }
 
-/** Takes the step `action` describes: a nav.js action, or `{ run }`. */
-function act(action) {
+/** Takes the step `action` describes: a nav.js action, or `{ run }`. A
+ *  step to another place takes away the pictures standing in for places
+ *  still loading once it's there, as it's left them. */
+async function act(action) {
   loadKept();
-  return action.run ? action.run() : runAction(action);
+  const left = action.run || action.kind === "place" ? [...standing] : [];
+  try {
+    return await (action.run ? action.run() : runAction(action));
+  } finally {
+    for (const box of left) unstand(box);
+  }
+}
+
+function unstand(box) {
+  standing.delete(box);
+  box.remove();
 }
 
 // The slide: `p` is how far along it is, from 0 (nothing's moved) to the
@@ -125,8 +146,9 @@ let slide = null;
 let busy = false;
 let frameAsked = false;
 
-// no pictures while things are moving: they'd be caught halfway
-pauseWhile(() => !!slide || busy);
+// no pictures while things are moving, they'd be caught halfway, or while
+// a place is loading, as it isn't drawn yet
+pauseWhile(() => !!slide || busy || standing.size > 0 || navigating());
 
 /** Whether `look` leaves the place shown (rather than a dialog over it). */
 const leaves = (look) => look === "strip" || look === "shot" || look === "jump";
@@ -165,12 +187,12 @@ function begin(dir, step) {
   } else if (look === "shot") {
     // over what's shown, which stays put: moving it too would put it in a
     // layer of its own, drawing it all again as the slide starts
-    slide.dest = [shotBox];
+    const box = (slide.box = shotBox());
+    slide.dest = [box];
     const { img, width: shotWidth } = step.shot;
     img.style.width = `${shotWidth}px`;
-    shotBox.replaceChildren(img);
-    shotBox.style.height = `${$("#statusbar").getBoundingClientRect().top}px`;
-    shotBox.hidden = false;
+    box.replaceChildren(img);
+    box.style.height = `${$("#statusbar").getBoundingClientRect().top}px`;
   } else if (look === "jump") {
     arrow.dataset.side = dir;
     arrow.hidden = false;
@@ -264,7 +286,7 @@ function clear() {
     el.style.opacity = "";
   }
   // a picture that slid all the way in stays until the place is drawn
-  if (!s.landing) hideShot();
+  if (!s.landing) s.box?.remove();
   if (s.page) {
     delete s.page.dataset.peek;
     s.page.inert = false;
@@ -307,7 +329,8 @@ async function finish(ms) {
     return clear();
   }
   if (s.step.look === "peek") return run(() => reopenPeeked(s));
-  if (s.step.look === "shot") return run(() => land(s));
+  // more steps can be taken while it's landing
+  if (s.step.look === "shot") return land(s);
   await run(() => arrive(s.step.action));
 }
 
@@ -342,31 +365,29 @@ async function arrive(action) {
 /** Takes a "shot" slide's step under the picture that slid in, then fades
  *  the picture away, the place drawn under it. */
 async function land(s) {
+  const { box } = s;
   s.landing = true;
   // what slid out goes back, under the picture
   clear();
+  const done = act(s.step.action);
+  // the step just started, which a later one overtakes
+  const n = navigation();
+  standing.add(box);
   try {
-    await act(s.step.action);
+    await done;
+    if (overtaken(n)) return;
     scrollAsShot(s.step.shot);
     // drawn before the picture goes
     await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    if (overtaken(n) || reduced()) return;
+    box.style.transition = "opacity 140ms ease-out";
+    box.getBoundingClientRect();
+    box.style.opacity = "0";
+    await wait(150);
   } finally {
-    if (!reduced()) {
-      shotBox.style.transition = "opacity 140ms ease-out";
-      shotBox.getBoundingClientRect();
-      shotBox.style.opacity = "0";
-      await wait(150);
-    }
-    hideShot();
+    // overtaken, it goes at once: what overtook it is over it, or there
+    unstand(box);
   }
-}
-
-function hideShot() {
-  shotBox.hidden = true;
-  shotBox.style.transform = "";
-  shotBox.style.transition = "";
-  shotBox.style.opacity = "";
-  shotBox.replaceChildren();
 }
 
 /** Takes a step that can't slide under the fingers, sliding in as it's
@@ -525,6 +546,12 @@ export function toGames() {
 
 /** Until when (event time) the wheel gesture going on is someone else's. */
 let ignoreUntil = 0;
+/** Which way (deltaX's sign) the gesture went that's being slid or let
+ *  run out: one going the other way is a new one, a swipe straight back. */
+let tailSign = 0;
+/** How far a swipe straight back went while the step before it was still
+ *  sliding into place, for it to start from once that's done. */
+let carry = 0;
 let wheelTimer = 0;
 
 /** Whether something under the pointer scrolls sideways itself `dx`'s way. */
@@ -549,7 +576,8 @@ addEventListener(
   (e) => {
     // pinch zooming, or selecting with a button held
     if (e.deltaX === 0 || e.ctrlKey || e.buttons) return;
-    const dx = e.deltaMode === 0 ? e.deltaX : e.deltaX * 16;
+    let dx = e.deltaMode === 0 ? e.deltaX : e.deltaX * 16;
+    const back = Math.sign(dx) !== tailSign;
     if (slide?.wheel === undefined && (slide || busy)) {
       ignoreUntil = e.timeStamp + FLICK_SILENCE;
       return;
@@ -557,20 +585,31 @@ addEventListener(
     const flip = swipeReversed() ? -1 : 1;
     if (!slide) {
       if (Math.abs(dx) < 4) return;
-      const ignore = e.timeStamp < ignoreUntil || dragging() || scrollsSideways(e.target, dx);
+      const ignore = (e.timeStamp < ignoreUntil && !back) || dragging() || scrollsSideways(e.target, dx);
       if (ignore) {
         ignoreUntil = e.timeStamp + FLICK_SILENCE;
+        carry = 0;
         return;
       }
+      if (Math.sign(carry) === Math.sign(dx)) dx += carry;
+      carry = 0;
+      tailSign = Math.sign(dx);
       const dir = dx * flip < 0 ? "back" : "forward";
       begin(dir, plan(dir, e.target));
       slide.wheel = true;
     }
     if (slide.settling) {
-      ignoreUntil = e.timeStamp + FLICK_SILENCE;
+      if (back && Math.abs(dx) >= STRAY) {
+        // a swipe straight back, taken up once this one's in place
+        carry += dx;
+        ignoreUntil = 0;
+      } else if (!back) {
+        ignoreUntil = e.timeStamp + FLICK_SILENCE;
+      }
       return;
     }
     if (Math.abs(dx) < STRAY) return;
+    tailSign = Math.sign(dx);
     const along = dx * flip * (slide.dir === "back" ? -1 : 1);
     moveTo(slide.p + along * WHEEL_SCALE, e.timeStamp);
     clearTimeout(wheelTimer);

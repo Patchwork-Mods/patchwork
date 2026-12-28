@@ -71,6 +71,8 @@ const playedText = (at) =>
 /** Opens profile `p`, then starts it as Play in its header would. */
 async function playProfile(p) {
   await switchProfile(p.id);
+  // somewhere else was asked for meanwhile
+  if (state.profile?.id !== p.id) return;
   const play = $("#play");
   if (!$("#play-split").hidden && !play.disabled) play.click();
 }

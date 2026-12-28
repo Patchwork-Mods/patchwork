@@ -25,7 +25,7 @@ import { ADD_TAB, renderTabs } from "./browse.js";
 import { clearLink } from "./addlink.js";
 import { markUpdates } from "./deploy.js";
 import { renderPlay } from "./play.js";
-import { go } from "./nav.js";
+import { go, navigation, overtaken } from "./nav.js";
 import { setupSummary } from "./setup.js";
 import { showGameVersions } from "./gameversions.js";
 import { freeName, nameProblem, openNewProfile, profileStarter } from "./profilestart.js";
@@ -148,13 +148,17 @@ function syncMark(p, linked) {
 }
 
 export async function switchProfile(id) {
+  // another step taken while this loads wins: this then shows nothing
+  const n = navigation();
   modSearch.value = "";
   clearLink();
   await run("use_profile", { id });
+  if (overtaken(n)) return;
   state.overview.current = id;
   const game = state.overview.profiles.find((p) => p.id === id)?.game;
   if (game) state.overview.lastProfiles[game] = id;
-  await openProfile(id);
+  const profile = await run("profile", { id });
+  if (!overtaken(n)) showProfile(profile);
 }
 
 export async function openProfile(id, options) {

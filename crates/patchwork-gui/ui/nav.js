@@ -25,32 +25,68 @@ const same = (a, b) => a.game === b.game && a.profile === b.profile && a.tab ===
 
 const backStack = [];
 const forwardStack = [];
-/** Navigations run one at a time, so quick presses don't trip over each other. */
-let queue = Promise.resolve();
 
-function enqueue(task) {
-  queue = queue.then(task).catch(() => {});
-  return queue;
+// A step starts at once, even while the last one is still loading (a game's
+// profile, say): the newer one wins, and the older one, finding it's been
+// overtaken (`overtaken`), stops without showing anything. So a swipe back
+// straight after a swipe forward doesn't wait for the place it's leaving.
+
+/** How many steps have started. */
+let started = 0;
+/** The step still loading, if any, and where it's going (`to`: null when
+ *  that isn't known until it's there). */
+let current = null;
+
+/** The step started last, to check later with `overtaken`. */
+export const navigation = () => started;
+/** Whether a step has started since `navigation()` said `n`. */
+export const overtaken = (n) => n !== started;
+/** Whether a step is still loading. */
+export const navigating = () => !!current;
+
+/** Where the user is, as Back and Forward see it: where the step still
+ *  loading is going, if that's known, since that's where they asked to be. */
+const where = () => current?.to ?? here();
+
+/** Runs `task` as step `n` (a new one if not given) to `to` (or somewhere
+ *  not known yet), resolving once it's done, failed (which it's said) or
+ *  been overtaken. */
+async function stepTo(to, task, n = ++started) {
+  const mine = (current = { n, to });
+  try {
+    await task(n);
+  } catch {
+    // said already (see state.js's run)
+  } finally {
+    if (current === mine) current = null;
+  }
 }
 
 /**
  * Runs a navigation the user asked for, remembering where they were so Back
  * can return there.
  */
-export function go(navigate) {
-  return enqueue(async () => {
-    const from = here();
-    // for Back to slide in, before anything changes (see snap.js)
-    await keep(from);
+export async function go(navigate) {
+  const from = where();
+  const n = ++started;
+  // for Back to slide in, before anything changes (see snap.js); a place
+  // still loading isn't drawn yet
+  if (!current) await keep(from);
+  if (overtaken(n)) return;
+  // Back can go there straight away, while this is still loading
+  backStack.push(from);
+  const ahead = forwardStack.splice(0);
+  await stepTo(null, async () => {
     try {
       await navigate();
     } finally {
-      if (!same(from, here())) {
-        backStack.push(from);
-        forwardStack.length = 0;
+      // nowhere else after all: not a step
+      if (!overtaken(n) && same(from, here())) {
+        if (backStack.at(-1) === from) backStack.pop();
+        forwardStack.push(...ahead);
       }
     }
-  });
+  }, n);
 }
 
 /** Whether a remembered place still exists. */
@@ -62,15 +98,16 @@ export function exists(place) {
   return !place.profile || profilesOf(place.game).some((p) => p.id === place.profile);
 }
 
-async function restore(place) {
+async function restore(place, n) {
   if (!place.game) return showGames();
   if (place.tab === OVERVIEW) {
     if (state.game !== place.game) await openGame(place.game);
-    if (!overviewShown()) showOverview();
+    if (!overtaken(n) && !overviewShown()) showOverview();
     return;
   }
   if (state.game !== place.game) await openGame(place.game, place.profile);
   else if (place.profile && state.profile?.id !== place.profile) await switchProfile(place.profile);
+  if (overtaken(n)) return;
   const p = state.profile;
   if (
     place.tab === "mods" ||
@@ -82,7 +119,7 @@ async function restore(place) {
 }
 
 /** Goes to `place` (as `here()` gave it), as a new step. */
-const goTo = (place) => go(() => restore(place));
+const goTo = (place) => go(() => restore(place, navigation()));
 
 /** The place Back would go to: null if nowhere. */
 function peekBack() {
@@ -92,14 +129,12 @@ function peekBack() {
 
 /** Moves one step through `from`, pushing where the user was onto `to`. */
 function step(from, to) {
-  return enqueue(async () => {
-    // places that have since been deleted are skipped
-    let place;
-    while ((place = from.pop()) && !exists(place));
-    if (!place) return;
-    to.push(here());
-    await restore(place);
-  });
+  // places that have since been deleted are skipped
+  let place;
+  while ((place = from.pop()) && !exists(place));
+  if (!place) return Promise.resolve();
+  to.push(where());
+  return stepTo(place, (n) => restore(place, n));
 }
 
 // Dialogs and pages are steps too: Back closes the one on top (as its Cancel

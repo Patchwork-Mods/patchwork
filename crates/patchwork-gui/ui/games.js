@@ -17,7 +17,7 @@ import { $, copyString, h, initials, pickFile, pickFolder } from "./dom.js";
 import { onContext, popupMenu } from "./menu.js";
 import { refresh, renderProfile, renderSidebar, switchProfile } from "./profile.js";
 import { selectTab } from "./browse.js";
-import { go, here } from "./nav.js";
+import { go, here, navigation, overtaken } from "./nav.js";
 import { toGames } from "./slide.js";
 import { defineScope, openSettingsPage } from "./settingspage.js";
 import { openSettings, readSetting, settingField } from "./settings.js";
@@ -41,7 +41,10 @@ let left = null;
 export const lastGamePage = () => left;
 
 export async function showGames() {
-  if (state.game) left = here();
+  // a game still loading hasn't been drawn (see openGame): the page left
+  // is the one that still shows
+  if (state.game && document.body.dataset.game === state.game) left = here();
+  const n = navigation();
   state.game = null;
   state.profile = null;
   // problems are the open profile's
@@ -49,6 +52,7 @@ export async function showGames() {
   // Theme first, so the menu doesn't show for a frame in the game's look.
   // It's cached after the first time, so this doesn't wait on main.rs.
   await applyTheme(null);
+  if (overtaken(n)) return;
   renderGames();
   showScreen("games");
   // Updates may have been found or made since the overview was fetched,
@@ -868,6 +872,8 @@ gameSearch.addEventListener("keydown", (e) => {
  * and any other on the profile last used for it, or else its first one.
  */
 export async function openGame(id, profile = null) {
+  // another step taken while this loads wins: this then shows nothing
+  const n = navigation();
   state.game = id;
   state.profile = null;
   // a profile opening forgets these too, but there may not be one
@@ -884,9 +890,13 @@ export async function openGame(id, profile = null) {
     else if (pick) await switchProfile(pick.id);
     else renderProfile();
   } finally {
-    await applyTheme(id);
-    renderSidebar();
-    showScreen("game");
+    if (!overtaken(n)) {
+      await applyTheme(id);
+      if (!overtaken(n)) {
+        renderSidebar();
+        showScreen("game");
+      }
+    }
   }
 }
 

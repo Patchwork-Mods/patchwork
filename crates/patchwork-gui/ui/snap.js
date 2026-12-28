@@ -68,7 +68,14 @@ export async function keep(place, { later = false } = {}) {
   };
   const k = key(place);
   const old = shots.get(k);
-  if (old) forget(k, old);
+  if (old) {
+    shots.delete(k);
+    // shown in its place until this one's loaded, so there's always one
+    // to slide in, even straight after leaving
+    const prev = old.ready ? old : old.prev;
+    if (prev?.ready) shot.prev = prev;
+    for (const s of [old, old.prev]) if (s && s !== shot.prev) drop([s.name]);
+  }
   shots.set(k, shot);
   for (const [k2, s] of shots) {
     if (shots.size <= MAX) break;
@@ -78,8 +85,20 @@ export async function keep(place, { later = false } = {}) {
     shot.load = null;
     img.src = core.convertFileSrc(name, "pw-snap");
     img.decode().then(
-      () => (shot.ready = true),
-      () => shots.get(k) === shot && forget(k, shot),
+      () => {
+        shot.ready = true;
+        // replaced meanwhile, the one before it went to its replacement
+        if (shots.get(k) !== shot) return;
+        if (shot.prev) drop([shot.prev.name]);
+        shot.prev = null;
+      },
+      () => {
+        if (shots.get(k) !== shot) return;
+        // the one before it does instead, if there is one
+        if (shot.prev) shots.set(k, shot.prev);
+        else shots.delete(k);
+        drop([shot.name]);
+      },
     );
   };
   if (!later) shot.load();
@@ -90,15 +109,21 @@ export function loadKept() {
   for (const shot of shots.values()) shot.load?.();
 }
 
-/** The picture of `place`, if there's one ready to show as it is. */
+/** The picture of `place`, if there's one to show as it is: one still
+ *  loading gives way to the one before it, or else shows once it's loaded
+ *  (soon: it was taken just now). */
 export function shotOf(place) {
-  const shot = shots.get(key(place));
-  if (!shot?.ready) return null;
+  const k = key(place);
+  const shot = shots.get(k);
+  if (!shot) return null;
   if (shot.size !== size() || Date.now() - shot.at > MAX_AGE) {
-    forget(key(place), shot);
+    forget(k, shot);
     return null;
   }
-  return shot;
+  if (shot.ready) return shot;
+  if (shot.prev?.ready && shot.prev.size === size()) return shot.prev;
+  // its load has started (not left for later)
+  return shot.load ? null : shot;
 }
 
 /** Scrolls what was scrolled when `shot` was taken back to where it was. */
@@ -126,7 +151,7 @@ const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 
 function forget(k, shot) {
   if (shots.get(k) === shot) shots.delete(k);
-  drop([shot.name]);
+  drop(shot.prev ? [shot.name, shot.prev.name] : [shot.name]);
 }
 
 function drop(names) {
@@ -135,7 +160,7 @@ function drop(names) {
 
 /** Forgets every picture: they don't look like the window any more. */
 export function forgetAll() {
-  const names = [...shots.values()].map((s) => s.name);
+  const names = [...shots.values()].flatMap((s) => (s.prev ? [s.name, s.prev.name] : [s.name]));
   shots.clear();
   if (names.length) drop(names);
 }
