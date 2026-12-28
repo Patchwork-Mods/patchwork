@@ -6,7 +6,9 @@
 //
 //   - Back over a dialog or page slides that off, showing what's under it.
 //   - Between the game picker and the game page left last, which the
-//     sidebar and main area still hold, the two slide past each other.
+//     sidebar and main area still hold, the two slide past each other, if
+//     there's no picture of where it's going (below), which shows it in its
+//     own theme and doesn't hold the slide up as it starts.
 //     While sliding, the page not shown is shown beside the other (see
 //     default.css) and only the pages' transforms change. It's hidden the
 //     rest of the time, as keeping it ready costs everything else more
@@ -17,10 +19,14 @@
 //     itself in afresh behind what's already showing; a dialog may show
 //     "Loading…" first, so a copy of what it held covers it until it's
 //     filled in, then fades away.
-//   - Anything else (another profile or tab) isn't drawn anywhere to slide
-//     in under the fingers, so a swipe pulls an arrow in from the edge
-//     instead; once it's let go the step is taken and slides in as a
-//     button's would, the window as it was sliding out (a view transition).
+//   - Anywhere there's a picture of, as it was left (snap.js), that slides
+//     in, over what's shown and all but the status bar. Once it's in place
+//     the step is taken under it, and it fades away, the place drawn.
+//     Another profile or tab isn't drawn anywhere else.
+//   - Without a picture (none taken yet, or the window's changed size
+//     since), a swipe pulls an arrow in from the edge instead; once it's
+//     let go the step is taken and slides in as a button's would, the
+//     window as it was sliding out (a view transition).
 //
 // Also here: the All games button slides to the games, and dragging up and
 // down with the middle button picks a game's profile. Reduce motion moves
@@ -31,7 +37,8 @@ import { profilesOf, state } from "./state.js";
 import { switchProfile } from "./profile.js";
 import { overviewShown } from "./overview.js";
 import { t } from "./i18n.js";
-import { backAction, forwardAction, go, runAction } from "./nav.js";
+import { backAction, forwardAction, go, here, runAction } from "./nav.js";
+import { keep, loadKept, pauseWhile, scrollAsShot, shotOf } from "./snap.js";
 import { lastGamePage, showGames } from "./games.js";
 import { needsCrossfade, swipeReversed } from "./theme.js";
 
@@ -42,7 +49,9 @@ const arrow = h("div", { id: "swipe-arrow", "aria-hidden": "true", hidden: "" },
 /** Stands in for the backdrop of a modal dialog sliding back in, which
  *  has none until it's open. */
 const backdrop = h("div", { id: "swipe-backdrop", "aria-hidden": "true", hidden: "" });
-body.append(arrow, backdrop);
+/** Holds the picture of a place sliding in (see snap.js). */
+const shotBox = h("div", { id: "swipe-shot", "aria-hidden": "true", hidden: "" });
+body.append(arrow, backdrop, shotBox);
 
 /** A swipe's touchpad movement to the page's: a full swipe across the
  *  touchpad is about 2000 px of wheel delta. */
@@ -82,8 +91,8 @@ function sameAsShown(place) {
 /**
  * What going `dir` ("back" or "forward") from here would do, as nav.js says,
  * and how it slides (`look`): "dialog", "peek" (a dialog or page opened
- * again), "strip" (the picker and the game page), or "jump" (anything
- * else). Null
+ * again), "strip" (the picker and the game page), "shot" (anywhere else
+ * there's a picture of, which is `shot`), or "jump" (anywhere else). Null
  * if there's nothing to do.
  */
 function plan(dir, target) {
@@ -92,6 +101,8 @@ function plan(dir, target) {
   if (action.kind === "dialog") return { action, look: "dialog" };
   if (action.kind === "reopen") return { action, look: "peek" };
   if (action.kind === "place") {
+    const shot = shotOf(action.place);
+    if (shot) return { action, look: "shot", shot };
     const strip = onPicker() ? sameAsShown(action.place) : !action.place.game;
     if (strip) return { action, look: "strip" };
   }
@@ -99,7 +110,10 @@ function plan(dir, target) {
 }
 
 /** Takes the step `action` describes: a nav.js action, or `{ run }`. */
-const act = (action) => (action.run ? action.run() : runAction(action));
+function act(action) {
+  loadKept();
+  return action.run ? action.run() : runAction(action);
+}
 
 // The slide: `p` is how far along it is, from 0 (nothing's moved) to the
 // window's width (the step's taken). Back moves what's shown to the right,
@@ -111,12 +125,25 @@ let slide = null;
 let busy = false;
 let frameAsked = false;
 
+// no pictures while things are moving: they'd be caught halfway
+pauseWhile(() => !!slide || busy);
+
+/** Whether `look` leaves the place shown (rather than a dialog over it). */
+const leaves = (look) => look === "strip" || look === "shot" || look === "jump";
+
 /** Starts sliding `dir`'s way, as `step` (from `plan`, or null for nowhere
  *  to go) says. */
 function begin(dir, step) {
   const w = width();
-  slide = { dir, step, w, p: 0, shown: 0, samples: [], cur: [], dest: [] };
   const look = step?.look;
+  // a picture of the place being left, before anything moves, loaded once
+  // the step's taken (`act`), as that holds the page up anyway
+  const kept = leaves(look) ? keep(here(), { later: true }) : Promise.resolve();
+  const s = (slide = { dir, step, w, p: 0, shown: 0, samples: [], cur: [], dest: [], kept, ready: false });
+  kept.then(() => {
+    s.ready = true;
+    if (slide === s && !s.settling) draw(shownAt(s.p));
+  });
   if (look === "strip") {
     body.dataset.slide = "";
     slide.cur = onPicker() ? [picker] : gamePage;
@@ -135,6 +162,15 @@ function begin(dir, step) {
       backdrop.hidden = false;
       slide.backdrop = backdrop;
     }
+  } else if (look === "shot") {
+    // over what's shown, which stays put: moving it too would put it in a
+    // layer of its own, drawing it all again as the slide starts
+    slide.dest = [shotBox];
+    const { img, width: shotWidth } = step.shot;
+    img.style.width = `${shotWidth}px`;
+    shotBox.replaceChildren(img);
+    shotBox.style.height = `${$("#statusbar").getBoundingClientRect().top}px`;
+    shotBox.hidden = false;
   } else if (look === "jump") {
     arrow.dataset.side = dir;
     arrow.hidden = false;
@@ -184,7 +220,7 @@ function moveTo(p, at) {
   frameAsked = true;
   requestAnimationFrame(() => {
     frameAsked = false;
-    if (slide && !slide.settling) draw(shownAt(slide.p));
+    if (slide?.ready && !slide.settling) draw(shownAt(slide.p));
   });
 }
 
@@ -227,6 +263,8 @@ function clear() {
     el.style.transform = "";
     el.style.opacity = "";
   }
+  // a picture that slid all the way in stays until the place is drawn
+  if (!s.landing) hideShot();
   if (s.page) {
     delete s.page.dataset.peek;
     s.page.inert = false;
@@ -269,6 +307,7 @@ async function finish(ms) {
     return clear();
   }
   if (s.step.look === "peek") return run(() => reopenPeeked(s));
+  if (s.step.look === "shot") return run(() => land(s));
   await run(() => arrive(s.step.action));
 }
 
@@ -298,6 +337,36 @@ async function arrive(action) {
   } else {
     await step();
   }
+}
+
+/** Takes a "shot" slide's step under the picture that slid in, then fades
+ *  the picture away, the place drawn under it. */
+async function land(s) {
+  s.landing = true;
+  // what slid out goes back, under the picture
+  clear();
+  try {
+    await act(s.step.action);
+    scrollAsShot(s.step.shot);
+    // drawn before the picture goes
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  } finally {
+    if (!reduced()) {
+      shotBox.style.transition = "opacity 140ms ease-out";
+      shotBox.getBoundingClientRect();
+      shotBox.style.opacity = "0";
+      await wait(150);
+    }
+    hideShot();
+  }
+}
+
+function hideShot() {
+  shotBox.hidden = true;
+  shotBox.style.transform = "";
+  shotBox.style.transition = "";
+  shotBox.style.opacity = "";
+  shotBox.replaceChildren();
 }
 
 /** Takes a step that can't slide under the fingers, sliding in as it's
@@ -413,12 +482,21 @@ function lookLikeBackdrop(dialog) {
 /** Slides through `step` on its own, as a button does. */
 function slideThrough(dir, step) {
   if (reduced()) return run(() => act(step.action));
-  if (step.look === "jump") return run(() => jump(step.action));
+  if (step.look === "jump") {
+    // taken before run(), during which no pictures are
+    const kept = keep(here(), { later: true });
+    return run(async () => {
+      await kept;
+      await jump(step.action);
+    });
+  }
   begin(dir, step);
-  slide.settling = true;
+  const s = slide;
+  s.settling = true;
   if (step.look === "dialog") return finish(STEP_MS - 40);
-  // once the page shown beside is drawn, which takes a moment
-  requestAnimationFrame(() => requestAnimationFrame(() => finish(STEP_MS)));
+  // once the picture's taken, and the page shown beside is drawn, which
+  // takes a moment
+  s.kept.then(() => requestAnimationFrame(() => requestAnimationFrame(() => finish(STEP_MS))));
 }
 
 /**
@@ -436,7 +514,8 @@ export function toGames() {
   if (slide || busy) return;
   const action = { dir: "back", run: () => go(showGames) };
   if (!state.game) return act(action);
-  slideThrough("back", { action, look: "strip" });
+  const shot = shotOf({ game: null, profile: null, tab: null });
+  slideThrough("back", shot ? { action, look: "shot", shot } : { action, look: "strip" });
 }
 
 // Two-finger swipes: wheel events with deltaX, each purely sideways or up

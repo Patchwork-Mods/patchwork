@@ -152,9 +152,29 @@ dialog[data-covered]::after {
   background: var(--pw-backdrop);
 }
 
+/* Another profile or tab sliding in over the page, as a picture of how it
+   looked when it was left (snap.js): over all but the status bar, whose
+   top slide.js sets as its height. */
+#swipe-shot {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  z-index: 55;
+  overflow: hidden;
+  pointer-events: none;
+  box-shadow: var(--pw-shadow-lg);
+  will-change: transform;
+}
+
+#swipe-shot > img {
+  display: block;
+  max-width: none;
+}
+
 /* A swipe toward a step that isn't drawn anywhere to slide in (another
-   profile or tab) pulls this arrow in from the edge; it fills once letting
-   go would take the step. slide.js moves it. */
+   profile or tab) and has no picture pulls this arrow in from the edge; it
+   fills once letting go would take the step. slide.js moves it. */
 #swipe-arrow {
   position: fixed;
   top: 50%;

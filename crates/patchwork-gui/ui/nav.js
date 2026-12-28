@@ -1,7 +1,8 @@
 // Back and forward through the places the user has been: the game picker, or
 // a game's profile and tab, and the dialogs and pages opened there. Mouse
 // back/forward buttons, Alt+←/→ and sideways swipes move through them, like
-// a browser, each step sliding into place (see slide.js).
+// a browser, each step sliding into place (see slide.js), with pictures of
+// the places left (snap.js) for those that aren't drawn anywhere.
 
 import { gameInfo, profilesOf, state } from "./state.js";
 import { lastGamePage, openGame, showGames } from "./games.js";
@@ -11,6 +12,7 @@ import { listTab } from "./list.js";
 import { OVERVIEW, overviewShown, showOverview } from "./overview.js";
 import { cancelDialog } from "./dom.js";
 import { navigate } from "./slide.js";
+import { keep } from "./snap.js";
 
 /** Where the user is now. */
 export const here = () => ({
@@ -38,6 +40,8 @@ function enqueue(task) {
 export function go(navigate) {
   return enqueue(async () => {
     const from = here();
+    // for Back to slide in, before anything changes (see snap.js)
+    await keep(from);
     try {
       await navigate();
     } finally {

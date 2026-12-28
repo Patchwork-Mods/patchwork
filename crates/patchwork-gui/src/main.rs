@@ -21,6 +21,7 @@ mod locations;
 mod opening;
 mod selfupdate;
 mod setup;
+mod snapshots;
 mod sync;
 mod theme_files;
 mod theme_options;
@@ -4423,6 +4424,10 @@ fn run_app() {
         // link to this one and exits before doing anything else
         .plugin(single_instance.build())
         .plugin(tauri_plugin_deep_link::init())
+        // pictures of places left, for Back and Forward to slide in
+        .register_uri_scheme_protocol(snapshots::SCHEME, |_, request| {
+            snapshots::respond(request.uri().path())
+        })
         // the pictures in theme folders
         .register_uri_scheme_protocol(theme_files::SCHEME, |ctx, request| {
             let dirs: Vec<_> = ctx
@@ -4537,6 +4542,8 @@ fn run_app() {
             opening::take_place,
             bench_enabled,
             bench_log,
+            snapshots::snapshot_keep,
+            snapshots::snapshot_drop,
             native_color_picker,
             system_dark,
             overview,
