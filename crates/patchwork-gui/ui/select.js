@@ -76,6 +76,8 @@ const AREA = "#mods, #hidden-mods, #dependencies, #mods-empty";
 const NOT_BOX = `${CONTROLS}, .row-details, .menu-items, [role="menu"]`;
 
 const tab = $("#tab-mods");
+/** The part of it that scrolls, under the search box. */
+const pane = $("#mods-scroll");
 
 /**
  * The mods (or dependencies) on screen, in order, leaving out ones in a
@@ -400,7 +402,7 @@ function overText(el, x, y) {
 function boxCanStart(e) {
   const el = e.target;
   // the tab's own padding, but not its scroll bar
-  if (el === tab) return e.offsetX < tab.clientWidth;
+  if (el === tab || el === pane) return e.offsetX < el.clientWidth;
   if (!(el instanceof Element) || !el.closest(AREA) || el.closest(NOT_BOX)) return false;
   return !overText(el, e.clientX, e.clientY);
 }
@@ -416,21 +418,21 @@ tab.addEventListener("pointerdown", (e) => {
   // what to add to, with Ctrl or Shift, if the box is of the same kind
   const before = { kind, ids: keep ? new Set(selected) : new Set() };
   let boxKind = boxKindAt(e.target);
-  // where it started, in the tab's scrolled content, so scrolling grows it
-  const top0 = tab.getBoundingClientRect().top;
-  const start = { x: e.clientX, y: e.clientY - top0 + tab.scrollTop };
+  // where it started, in the list's scrolled content, so scrolling grows it
+  const top0 = pane.getBoundingClientRect().top;
+  const start = { x: e.clientX, y: e.clientY - top0 + pane.scrollTop };
   let at = { x: e.clientX, y: e.clientY };
   let box = null;
   let scroller = 0;
 
   const draw = () => {
-    const bounds = tab.getBoundingClientRect();
-    const startY = start.y - tab.scrollTop + bounds.top;
+    const bounds = pane.getBoundingClientRect();
+    const startY = start.y - pane.scrollTop + bounds.top;
     const left = Math.min(start.x, at.x);
     const right = Math.max(start.x, at.x);
     const top = Math.min(startY, at.y);
     const bottom = Math.max(startY, at.y);
-    // only the part inside the tab shows
+    // only the part inside the list's pane shows
     Object.assign(box.style, {
       left: `${Math.max(left, bounds.left)}px`,
       top: `${Math.max(top, bounds.top)}px`,
@@ -462,11 +464,11 @@ tab.addEventListener("pointerdown", (e) => {
     showSelection();
   };
   const scroll = () => {
-    const bounds = tab.getBoundingClientRect();
+    const bounds = pane.getBoundingClientRect();
     const speed =
       at.y < bounds.top + SCROLL_EDGE ? -SCROLL_SPEED : at.y > bounds.bottom - SCROLL_EDGE ? SCROLL_SPEED : 0;
     if (speed) {
-      tab.scrollTop += speed;
+      pane.scrollTop += speed;
       draw();
     }
     scroller = requestAnimationFrame(scroll);

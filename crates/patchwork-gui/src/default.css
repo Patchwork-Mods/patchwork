@@ -282,6 +282,18 @@ html {
   display: none !important;
 }
 
+/* Game settings' Deploying, with nothing left in it once how files are put
+   in place is hidden; see advanced.js. */
+:root:not([data-advanced]) #game-settings-deploying:has(> [data-advanced-only]:not([data-in-use])):not(:has(#game-settings-deployer > *)) {
+  display: none;
+}
+
+/* Marks on a mod that only show while they say something, like its
+   priority once it's set; see inUseOnly() in mods.js. */
+[data-in-use-only]:not([data-in-use]) {
+  display: none !important;
+}
+
 body {
   margin: 0;
   height: 100vh;
@@ -2082,6 +2094,25 @@ body[data-view="overview"] #sidebar {
   padding: 0;
 }
 
+/* The Mods tab: the box (search, From file…, Add mods) stays put and the
+   rest under it scrolls, reaching the tab's edges as the tab would, as on
+   Add mods (#browse-scroll). The tab itself still scrolls when there's
+   only the start of a profile (#no-profile) in it. */
+#mods-link {
+  flex: none;
+}
+
+#mods-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--pw-gap);
+  margin: 0 calc(var(--pw-gap) * -1.5) calc(var(--pw-gap) * -1);
+  padding: 0 calc(var(--pw-gap) * 1.5) var(--pw-gap);
+}
+
 /* Sorting on the left, cards or list on the right, above the Mods tab. */
 #mods-toolbar {
   justify-content: space-between;
@@ -2650,7 +2681,8 @@ button.link.ties-more:is(:hover, :focus-visible) {
   min-width: 0;
 }
 
-.row-sub:not(:has(> *:not(:empty))) {
+.row-sub:not(:has(> *:not(:empty))),
+.mod-row:not(.expanded) .row-sub:not(:has(> .author)) {
   display: none;
 }
 
@@ -3664,6 +3696,16 @@ span.mod-version {
   white-space: nowrap;
 }
 
+/* On a list row, a version followed automatically (Auto) reads as quiet
+   text with its arrow, as on a card; a pinned one keeps its box, so the
+   ones held back stand out. See fillVersions() in mods.js. */
+.mod-row select.mod-version.auto:not(:hover, :focus-visible) {
+  color: var(--pw-muted);
+  background-color: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
 /* A newer version than the one in use, as a small arrow just above the
    version, so the switches line up along the bottom of a row. */
 .card-update {
@@ -4472,9 +4514,9 @@ body.dragging-mod .mod-card .card-more-room>.card-more {
   border-color: var(--pw-muted);
 }
 
-/* The settings not changed here and warning about nothing get chips once
-   the row's open; closed, the row's settings button has them. */
-.mod-row:not(.expanded) .setting-chip.quiet {
+/* A closed row has only its settings button (.mod-settings, with ⚠ while
+   one warns about something); the chips, each named, show once it's open. */
+.mod-row:not(.expanded) .setting-chips {
   display: none;
 }
 

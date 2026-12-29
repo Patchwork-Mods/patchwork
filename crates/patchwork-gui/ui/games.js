@@ -394,7 +394,6 @@ function gameCard(g, profiles, favorite) {
       g.missing
         ? h("span", { class: "badge", title: t("games-missing-title", { path: g.install }) }, t("games-missing"))
         : null,
-      g.origin === "user" ? h("span", { class: "badge" }, t("games-added-by-you")) : null,
     ),
   );
   onContext(card, () => gameMenu(g));
@@ -1174,6 +1173,7 @@ function renderLaunching(settings, install) {
   const dlls = settingsForm.elements.dllOverrides;
   dlls.defaultValue = install.dll_overrides ?? "";
   dlls.value = dlls.defaultValue;
+  $("#game-settings-dll-overrides").toggleAttribute("data-in-use", !!dlls.defaultValue);
   $("#game-settings-runner-fields").replaceChildren(
     ...runnerChoices.runners
       .filter((r) => r.settings.length)
@@ -1284,6 +1284,8 @@ async function fillGeneral(id) {
   const defaultLabel = [...link.options].find((o) => o.value === settings.defaultLink)?.text;
   link.options[0].text = t("game-settings-link-default", { link: defaultLabel ?? settings.defaultLink });
   link.value = settings.install?.link ?? "";
+  // Advanced-only, unless it's been changed (see advanced.js)
+  $("#game-settings-link").toggleAttribute("data-in-use", !!settings.install?.link);
   deployerSettings = settings.deployer;
   $("#game-settings-deployer").replaceChildren(
     ...deployerSettings.map((s) => settingField(s, { idPrefix: "game-setting" })),

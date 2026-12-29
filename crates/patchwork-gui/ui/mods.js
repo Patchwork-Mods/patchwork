@@ -54,7 +54,6 @@ import { notNeededOf, notNeededRows, requirementsList, requirementsMark } from "
 import { settingsButton, settingsChips, settingsOf } from "./config.js";
 import { sendMine } from "./send.js";
 import { onContext, popupMenu } from "./menu.js";
-import { advanced, advancedOnly, onAdvanced } from "./advanced.js";
 import {
   clearSelection,
   dependencyInSelection,
@@ -239,16 +238,14 @@ export function revealMod(name) {
  * A bell that follows the mod when clicked, so the daemon's update check
  * sends a desktop notification when a new version is out, or stops
  * following it. Mods are followed by source and id, so in every profile
- * that has them. Filled in while followed; otherwise it only shows with
- * Settings → Advanced on (the mod's menu has Follow either way), and then
- * only while the mod is hovered or focused (see .follow-toggle in
- * default.css).
+ * that has them. Only shown while followed (see inUseOnly()): the mod's
+ * menu has Follow.
  */
 function followToggle(m) {
   if (!m.versioned && !m.followed) return null;
   const button = h("button", { type: "button", class: "follow-toggle" }, bellIcon());
   const show = () => {
-    advancedOnly(button, m.followed);
+    inUseOnly(button, m.followed);
     button.setAttribute("aria-pressed", String(!!m.followed));
     button.title = m.followed ? t("mods-followed-title") : t("mods-follow-title");
     button.setAttribute("aria-label", t("mods-follow-label", { mod: m.name }));
@@ -284,6 +281,17 @@ async function setFollowed(m, follow) {
   if (!follow) status(t("mods-unfollowed", { mod: m.name }));
   else if (unheard) status(t("mods-followed-unheard", { mod: m.name, reason: unheard }));
   else status(t("mods-followed", { mod: m.name }));
+}
+
+/**
+ * Marks `el` as only shown while it's in use (`inUse`, or its data-in-use
+ * set later): the follow bell and the priority chip, which the mod's menu
+ * has either way. See [data-in-use-only] in default.css.
+ */
+function inUseOnly(el, inUse = el.hasAttribute("data-in-use")) {
+  el.setAttribute("data-in-use-only", "");
+  el.toggleAttribute("data-in-use", !!inUse);
+  return el;
 }
 
 /** A small icon button with its name as a hidden label (which themes may
@@ -539,9 +547,9 @@ function priorityIcon() {
 }
 
 /**
- * A mod's priority, as a small chip: a faint pair of arrows while it's 0
- * (only with Settings → Advanced on, and on a card only while it's
- * hovered), and a pill saying "+2" or "−1" once it's set. Clicking it opens a popover to change it; the arrow
+ * A mod's priority, as a small chip: only shown once it's set (see
+ * inUseOnly(); the mod's menu sets it), as a pill saying "+2" or "−1", or
+ * while its popover is open. Clicking it opens a popover to change it; the arrow
  * keys change it directly (Page Up and Down by 10), Delete resets it, and
  * typing a number opens the popover with it.
  */
@@ -558,7 +566,7 @@ function priorityInput(m) {
   // what the arrow keys have it at, saved once they stop for a moment
   let pending = null;
   let timer = null;
-  advancedOnly(chip);
+  inUseOnly(chip);
   const show = (n) => {
     chip.classList.toggle("set", n !== 0);
     chip.toggleAttribute("data-in-use", n !== 0 || chip.classList.contains("open"));
@@ -735,8 +743,8 @@ function rowDetails(m, item, onRemove, menu) {
       ),
     count(item.downloads, "mods-downloads"),
     count(item.rating, "mods-likes"),
-    // plain, to select and copy, with Advanced on; the menu has Copy ID
-    advanced() && h("span", { class: "source-id" }, `${m.source}:${m.shownId}`),
+    // plain, to select and copy; the menu has Copy ID
+    h("span", { class: "source-id" }, `${m.source}:${m.shownId}`),
     worksWith(m),
   ].filter(Boolean);
   return [
@@ -1833,6 +1841,13 @@ function versionSelect(m, onVersion) {
   };
   select.addEventListener("focus", fillAll);
   select.addEventListener("pointerdown", fillAll);
+  // back to just the version showing, as "1.2.3" rather than "Auto (1.2.3)"
+  // (see fillVersions()), once it's left; not while a save's under way
+  select.addEventListener("blur", () => {
+    if (!filledSelects.has(select) || select.disabled) return;
+    filledSelects.delete(select);
+    fillVersions(select, m);
+  });
   fillVersions(select, m);
   versionSelects.set(m.key, select);
   // a dependency's (see dependencyPick()) has its own menu, on its row
@@ -1915,7 +1930,8 @@ function fitVersions(...lists) {
       };
       looks.set(el.tagName, look);
     }
-    const text = el.tagName === "SELECT" ? (el.selectedOptions[0]?.textContent ?? "") : el.textContent;
+    const text =
+      el.tagName === "SELECT" ? (el.dataset.closed ?? el.selectedOptions[0]?.textContent ?? "") : el.textContent;
     widest = Math.max(widest, Math.ceil(textWidth(text, look.font) + look.around) + 2);
   }
   for (const list of lists) {
@@ -2001,13 +2017,25 @@ export function shownVersion(m, number) {
   return m.versions?.find((v) => v.number === number)?.short ?? number;
 }
 
+/**
+ * Fills a version dropdown: only the version showing until it's used (see
+ * versionSelect()), every version once it is. Closed, Auto shows just the
+ * version it's at, as a pinned one does, and the dropdown's .auto says
+ * which it is (drawn quieter; see default.css); open, Auto says so.
+ */
 export function fillVersions(select, m) {
   // keep whatever's showing, which may be a choice that's still being saved
   const current = select.options.length ? select.value : (m.version ?? "");
   const versions = m.versions ?? [];
-  const auto =
-    !m.version && m.locked ? t("mods-version-auto-is", { version: shownVersion(m, m.locked) }) : t("mods-version-auto");
-  const listed = filledSelects.has(select) ? versions : versions.filter((v) => v.number === current);
+  const open = filledSelects.has(select);
+  const at = !m.version && m.locked ? shownVersion(m, m.locked) : null;
+  const auto = at ? (open ? t("mods-version-auto-is", { version: at }) : at) : t("mods-version-auto");
+  select.classList.toggle("auto", !current);
+  // what fitVersions() sizes the column by: the closed look, so opening one
+  // doesn't move the rest of the row
+  if (current) delete select.dataset.closed;
+  else select.dataset.closed = at ?? t("mods-version-auto");
+  const listed = open ? versions : versions.filter((v) => v.number === current);
   const options = [
     h("option", { value: "" }, auto),
     ...listed.map((v) => h("option", { value: v.number, title: v.short ? v.number : null }, versionLabel(v))),
@@ -2088,7 +2116,7 @@ async function toggleMod(m, input) {
   if (folder) refreshFolder(folder);
   // dependencies only disabled mods need show as disabled too
   renderDependencies(modQuery());
-  if (item.isConnected) $("#tab-mods").scrollTop += item.getBoundingClientRect().top - top;
+  if (item.isConnected) $("#mods-scroll").scrollTop += item.getBoundingClientRect().top - top;
 }
 
 /** Counts renderMods() calls, so one still waiting on a search gives way to a later one. */
@@ -2249,7 +2277,7 @@ const firstBlocks = {};
  * that are drawn first the next time.
  */
 function measureFirst(count) {
-  const tab = $("#tab-mods").clientHeight;
+  const tab = $("#mods-scroll").clientHeight;
   const drawn = $("#mods").offsetHeight;
   if (!tab || !drawn) return;
   const fill = Math.ceil((count * tab) / drawn);
@@ -2895,6 +2923,3 @@ export function renderModsSoon() {
     else if (state.profile) renderMods(state.profile.mods);
   });
 }
-
-// what an open row shows changes with Advanced (see rowDetails())
-onAdvanced(renderModsSoon);

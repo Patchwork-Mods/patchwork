@@ -1,6 +1,9 @@
 // Advanced: a Patchwork setting (Settings → Patchwork → Advanced, kept in
-// gui.toml) that brings back the controls and settings few people need.
-// Fewer things on screen at once is the default.
+// gui.toml) that shows the settings that can change a lot about how a game
+// runs, like how files are put in its folder. It's only about settings:
+// what's on the main screens is the same either way (marks that only matter
+// once something's set, like a mod's priority, go by data-in-use-only; see
+// inUseOnly() in mods.js).
 //
 // While it's on, <html> has data-advanced, so CSS can go by
 // :root[data-advanced]. Mark what only shows with it on, in HTML or made in

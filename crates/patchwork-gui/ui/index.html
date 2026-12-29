@@ -29,11 +29,11 @@
 					<button id="install-cli" data-l10n-id="games-install-cli" type="button" title="Put the patchwork command on your PATH, to use Patchwork from a terminal" hidden>
 						Install command-line tool
 					</button>
-					<!-- Marked with a "!" while a newer patchwork is out; see
-               selfupdate.js. -->
-					<button id="self-update" data-l10n-id="games-self-update-button" type="button" title="Check for a newer version of Patchwork">
-						<span data-l10n-id="games-self-update">Check for updates</span>
-						<span class="update-mark" data-l10n-id="games-update-mark" aria-label="An update is available" hidden>!</span>
+					<!-- Only shown while a newer patchwork is out; checking by hand
+					     is in Settings → Advanced. See selfupdate.js. -->
+					<button id="self-update" data-l10n-id="games-self-update-button" type="button" title="A newer version of Patchwork is out" hidden>
+						<span class="update-mark" aria-hidden="true">!</span>
+						<span data-l10n-id="games-self-update">Update available</span>
 					</button>
 					<!-- Settings, on Patchwork's own (see settingspage.js), as the
 					     game's and profile's gears open it on theirs. Last, in the
@@ -280,8 +280,6 @@
 					<div class="row">
 						<input id="mod-search" data-l10n-id="mods-search" class="link-url" name="link" type="search" placeholder="Search mods or paste a link" aria-label="Search this profile's mods, or add one from a link" title="Searches mods or adds a mod from a link" autocomplete="off" spellcheck="false">
 						<button type="submit" class="link-submit" hidden data-l10n-id="link-add">Add</button>
-						<!-- Adds mods from files on this computer; see addfile.js. -->
-						<button type="button" class="link-pick-file" data-l10n-id="link-from-file" title="Add mods from files on this computer (or drop them on the window)">From file…</button>
 						<!-- Opens #tab-browse to search for more of the tab's kind of
 						     mod; its words are the kind's (see renderKindTab() in
 						     browse.js). -->
@@ -300,90 +298,94 @@
 					</div>
 					<p class="link-error error" hidden></p>
 				</form>
-				<div id="mods-toolbar" class="row">
-					<div class="row">
-						<!-- Sorting rearranges the mods once; it doesn't keep them sorted.
-                 Each item's data-keys go to sort_mods in main.rs; items whose
-                 fields the mods' sources can't give are hidden, see
-                 renderSortMenu() in toolbar.js. -->
-						<details id="sort-menu" class="menu">
-							<summary data-l10n-id="mods-sort" title="Rearrange the load order. Mods further down win when two change the same file.">Sort</summary>
-							<div class="menu-items" role="menu">
-								<button type="button" role="menuitem" data-keys="name">
-									<span data-l10n-id="mods-sort-name">Name</span> <span class="muted" data-l10n-id="mods-sort-a-to-z">A to Z</span>
-								</button>
-								<button type="button" role="menuitem" data-keys="name:desc">
-									<span data-l10n-id="mods-sort-name">Name</span> <span class="muted" data-l10n-id="mods-sort-z-to-a">Z to A</span>
-								</button>
-								<button type="button" role="menuitem" data-keys="tags name">
-									<span data-l10n-id="mods-sort-category">Category</span> <span class="muted" data-l10n-id="mods-sort-category-note">grouped by their tags</span>
-								</button>
-								<button type="button" role="menuitem" data-keys="source name">
-									<span data-l10n-id="mods-sort-source">Source</span> <span class="muted" data-l10n-id="mods-sort-source-note">grouped by where they're from</span>
-								</button>
-								<button type="button" role="menuitem" data-keys="updated:desc name">
-									<span data-l10n-id="mods-sort-updated">Last updated</span> <span class="muted" data-l10n-id="mods-sort-updated-note">most recently updated on top</span>
-								</button>
-								<button type="button" role="menuitem" data-keys="dependents:desc name">
-									<span data-l10n-id="mods-sort-libraries">Libraries first</span> <span class="muted" data-l10n-id="mods-sort-libraries-note">mods that others need on top</span>
-								</button>
-								<button type="button" role="menuitem" data-keys="dependencies:desc name">
-									<span data-l10n-id="mods-sort-dependencies">Most dependencies first</span> <span class="muted" data-l10n-id="mods-sort-dependencies-note">mods that need the most on top</span>
-								</button>
-							</div>
-						</details>
-						<!-- Mods with a hidden tag, or without a tag shown only, move to
-                 #hidden-mods below. The tags are filled in each time it
-                 opens; see renderTagFilter() in toolbar.js. -->
-						<details id="filter-menu" class="menu">
-							<summary data-l10n-id="mods-filter" title="Only show mods with some tags, or move ones with others, like libraries, out of the way">Filter</summary>
-							<div class="menu-items"></div>
-						</details>
-						<!-- Folders group mods to show them together and turn them on or
-                 off at once; see folders.js. -->
-						<button type="button" id="new-folder" data-l10n-id="mods-new-folder" aria-haspopup="menu" title="Group mods in a folder, to keep them together and turn them on or off at once; or use a folder from another of the game's profiles">Add folder</button>
+				<!-- Only this scrolls, so the box above stays put over the mods,
+				     as #browse-scroll does on Add mods. -->
+				<div id="mods-scroll">
+					<div id="mods-toolbar" class="row">
+						<div class="row">
+							<!-- Sorting rearranges the mods once; it doesn't keep them sorted.
+	                 Each item's data-keys go to sort_mods in main.rs; items whose
+	                 fields the mods' sources can't give are hidden, see
+	                 renderSortMenu() in toolbar.js. -->
+							<details id="sort-menu" class="menu">
+								<summary data-l10n-id="mods-sort" title="Rearrange the load order. Mods further down win when two change the same file.">Sort</summary>
+								<div class="menu-items" role="menu">
+									<button type="button" role="menuitem" data-keys="name">
+										<span data-l10n-id="mods-sort-name">Name</span> <span class="muted" data-l10n-id="mods-sort-a-to-z">A to Z</span>
+									</button>
+									<button type="button" role="menuitem" data-keys="name:desc">
+										<span data-l10n-id="mods-sort-name">Name</span> <span class="muted" data-l10n-id="mods-sort-z-to-a">Z to A</span>
+									</button>
+									<button type="button" role="menuitem" data-keys="tags name">
+										<span data-l10n-id="mods-sort-category">Category</span> <span class="muted" data-l10n-id="mods-sort-category-note">grouped by their tags</span>
+									</button>
+									<button type="button" role="menuitem" data-keys="source name">
+										<span data-l10n-id="mods-sort-source">Source</span> <span class="muted" data-l10n-id="mods-sort-source-note">grouped by where they're from</span>
+									</button>
+									<button type="button" role="menuitem" data-keys="updated:desc name">
+										<span data-l10n-id="mods-sort-updated">Last updated</span> <span class="muted" data-l10n-id="mods-sort-updated-note">most recently updated on top</span>
+									</button>
+									<button type="button" role="menuitem" data-keys="dependents:desc name">
+										<span data-l10n-id="mods-sort-libraries">Libraries first</span> <span class="muted" data-l10n-id="mods-sort-libraries-note">mods that others need on top</span>
+									</button>
+									<button type="button" role="menuitem" data-keys="dependencies:desc name">
+										<span data-l10n-id="mods-sort-dependencies">Most dependencies first</span> <span class="muted" data-l10n-id="mods-sort-dependencies-note">mods that need the most on top</span>
+									</button>
+								</div>
+							</details>
+							<!-- Mods with a hidden tag, or without a tag shown only, move to
+	                 #hidden-mods below. The tags are filled in each time it
+	                 opens; see renderTagFilter() in toolbar.js. -->
+							<details id="filter-menu" class="menu">
+								<summary data-l10n-id="mods-filter" title="Only show mods with some tags, or move ones with others, like libraries, out of the way">Filter</summary>
+								<div class="menu-items"></div>
+							</details>
+							<!-- Folders group mods to show them together and turn them on or
+	                 off at once; see folders.js. -->
+							<button type="button" id="new-folder" data-l10n-id="mods-new-folder" aria-haspopup="menu" title="Group mods in a folder, to keep them together and turn them on or off at once; or use a folder from another of the game's profiles">Add folder</button>
+						</div>
+						<!-- Shown while several mods are selected (Ctrl+click, Shift+click
+	               or dragging a box from empty space); Actions has what
+	               right-clicking one of them does. See select.js. -->
+						<div id="mods-selection" class="row" hidden>
+							<span id="mods-selection-count"></span>
+							<button type="button" id="mods-selection-actions" data-l10n-id="mods-selection-actions" aria-haspopup="menu">Actions</button>
+							<button type="button" id="mods-selection-clear" data-l10n-id="mods-selection-clear" title="Clear the selection (Esc)">Clear</button>
+						</div>
+						<!-- Cards look like a source's search results; the list is denser,
+	               with rows that expand to show the rest. See setModsView() in
+	               mods.js. -->
+						<div id="mods-view" data-l10n-id="mods-view" class="segmented" role="group" aria-label="Layout">
+							<button type="button" data-view="cards" data-l10n-id="mods-view-cards" aria-pressed="false">Cards</button>
+							<button type="button" data-view="list" data-l10n-id="mods-view-list" aria-pressed="true">List</button>
+						</div>
+						<!-- The mods as arranged, or in the order they deploy in with
+	               priorities applied; only shown once a mod has a priority.
+	               See setModsOrder() in mods.js. -->
+						<div id="mods-order" data-l10n-id="mods-order" class="segmented" role="group" aria-label="Order" hidden>
+							<button type="button" data-order="arranged" data-l10n-id="mods-order-arranged" aria-pressed="true" title="The order you've put the mods in. Mods with the same priority load in this order.">Your order</button>
+							<button type="button" data-order="load" data-l10n-id="mods-order-load" aria-pressed="false" title="The order mods deploy in, with priorities applied: further down wins when two change the same file. Switch back to Your order to rearrange them.">Load order</button>
+						</div>
 					</div>
-					<!-- Shown while several mods are selected (Ctrl+click, Shift+click
-               or dragging a box from empty space); Actions has what
-               right-clicking one of them does. See select.js. -->
-					<div id="mods-selection" class="row" hidden>
-						<span id="mods-selection-count"></span>
-						<button type="button" id="mods-selection-actions" data-l10n-id="mods-selection-actions" aria-haspopup="menu">Actions</button>
-						<button type="button" id="mods-selection-clear" data-l10n-id="mods-selection-clear" title="Clear the selection (Esc)">Clear</button>
-					</div>
-					<!-- Cards look like a source's search results; the list is denser,
-               with rows that expand to show the rest. See setModsView() in
-               mods.js. -->
-					<div id="mods-view" data-l10n-id="mods-view" class="segmented" role="group" aria-label="Layout">
-						<button type="button" data-view="cards" data-l10n-id="mods-view-cards" aria-pressed="false">Cards</button>
-						<button type="button" data-view="list" data-l10n-id="mods-view-list" aria-pressed="true">List</button>
-					</div>
-					<!-- The mods as arranged, or in the order they deploy in with
-               priorities applied; only shown once a mod has a priority.
-               See setModsOrder() in mods.js. -->
-					<div id="mods-order" data-l10n-id="mods-order" class="segmented" role="group" aria-label="Order" hidden>
-						<button type="button" data-order="arranged" data-l10n-id="mods-order-arranged" aria-pressed="true" title="The order you've put the mods in. Mods with the same priority load in this order.">Your order</button>
-						<button type="button" data-order="load" data-l10n-id="mods-order-load" aria-pressed="false" title="The order mods deploy in, with priorities applied: further down wins when two change the same file. Switch back to Your order to rearrange them.">Load order</button>
-					</div>
+					<ul id="mods" class="result-grid"></ul>
+					<details id="hidden-mods" hidden>
+						<summary></summary>
+						<p class="muted" data-l10n-id="mods-hidden-note">These are only out of the way here; they're still deployed while they're enabled.</p>
+						<ul id="hidden-mods-list" class="result-grid"></ul>
+					</details>
+					<!-- What the mods above need, from the lockfile, so they're only here
+					     once it's locked; see renderDependencies() in mods.js. -->
+					<details id="dependencies" hidden>
+						<summary></summary>
+						<p class="muted" data-l10n-id="mods-dependencies-note">Downloaded because the mods above need them.</p>
+						<ul id="dependencies-list" class="mod-list"></ul>
+					</details>
+					<p id="mods-empty" class="empty" hidden></p>
+					<!-- While searching the mods, a button to search one of the game's
+					     sources for the same thing, then what it found; see
+					     sourcesearch.js. -->
+					<section id="mods-more" class="stack" hidden></section>
 				</div>
-				<ul id="mods" class="result-grid"></ul>
-				<details id="hidden-mods" hidden>
-					<summary></summary>
-					<p class="muted" data-l10n-id="mods-hidden-note">These are only out of the way here; they're still deployed while they're enabled.</p>
-					<ul id="hidden-mods-list" class="result-grid"></ul>
-				</details>
-				<!-- What the mods above need, from the lockfile, so they're only here
-				     once it's locked; see renderDependencies() in mods.js. -->
-				<details id="dependencies" hidden>
-					<summary></summary>
-					<p class="muted" data-l10n-id="mods-dependencies-note">Downloaded because the mods above need them.</p>
-					<ul id="dependencies-list" class="mod-list"></ul>
-				</details>
-				<p id="mods-empty" class="empty" hidden></p>
-				<!-- While searching the mods, a button to search one of the game's
-				     sources for the same thing, then what it found; see
-				     sourcesearch.js. -->
-				<section id="mods-more" class="stack" hidden></section>
 			</section>
 
 			<!-- One of the game's ordered lists, like the plugin load order;
@@ -925,7 +927,16 @@
 								<div class="field">
 									<label class="row checkbox-after"><span data-l10n-id="settings-advanced-show">Show advanced options</span>
 										<input type="checkbox" id="app-advanced"></label>
-									<small class="muted" data-l10n-id="settings-advanced-note">Brings back controls and settings that most people don't need, like each mod's priority, how files are deployed and games' Wine settings. A setting you've changed shows either way, and a mod's right-click menu always has everything.</small>
+									<small class="muted" data-l10n-id="settings-advanced-note">Shows settings that can change a lot about how games run, like how files are put in the game's folder and Wine's DLL overrides. One you've changed shows either way.</small>
+								</div>
+							</fieldset>
+							<!-- Checking for a newer Patchwork by hand; the game picker's
+							     header only has a button while one's out. See selfupdate.js. -->
+							<fieldset id="app-updates" class="stack" data-panel="advanced" data-autosave="off">
+								<legend data-l10n-id="settings-updates">Updates</legend>
+								<div class="row">
+									<button type="button" id="settings-check-update" data-l10n-id="settings-check-update">Check for updates</button>
+									<small id="settings-update-result" class="muted" aria-live="polite"></small>
 								</div>
 							</fieldset>
 							<p id="settings-error" class="error settings-error" hidden></p>
@@ -958,9 +969,12 @@
 							<p id="game-settings-env" class="muted" data-panel="general" hidden></p>
 							<!-- Filled in from what the game's deployer takes; see
 			             settingField() in settings.js. -->
-							<fieldset class="stack" data-panel="general">
+							<!-- How files are put in place, and Wine's DLL overrides below, are
+							     Advanced-only unless changed; see advanced.js and fillGeneral()
+							     in games.js. -->
+							<fieldset id="game-settings-deploying" class="stack" data-panel="general">
 								<legend data-l10n-id="game-settings-deploying">Deploying</legend>
-								<label class="field">
+								<label id="game-settings-link" class="field" data-advanced-only>
 									<span data-l10n-id="link-mode">Put files in the game folder by</span>
 									<select name="link" data-label="autosave-label-link">
 										<option value="" data-l10n-id="option-default">Default</option>
@@ -994,7 +1008,7 @@
 									<small id="game-settings-runner-note" class="muted"></small>
 								</label>
 								<div id="game-settings-runner-fields" class="stack"></div>
-								<div id="game-settings-dll-overrides" class="field" hidden>
+								<div id="game-settings-dll-overrides" class="field" data-advanced-only hidden>
 									<label for="game-settings-dll-overrides-input" data-l10n-id="game-settings-dll-overrides">Wine DLL overrides</label>
 									<input id="game-settings-dll-overrides-input" name="dllOverrides" autocomplete="off" spellcheck="false" placeholder="dxgi=n,b;mscoree=" data-label="autosave-label-dll-overrides">
 									<small class="muted" data-l10n-id="game-settings-dll-overrides-note">Which copy of each DLL Wine loads, as WINEDLLOVERRIDES takes them: n is the game's own, b is Wine's, n,b tries the game's first, and nothing turns the DLL off. They win over the ones Patchwork adds for mods. Started through Steam, they're written into the game's Wine prefix and stay there if you take them out here.</small>

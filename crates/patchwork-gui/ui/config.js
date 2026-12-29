@@ -254,11 +254,10 @@ function fillSettings(button, m) {
 }
 
 /**
- * A mod's settings for its list row: a chip for each, named, so it's plain
- * what's there without opening anything. While the row's closed, only the
- * ones changed here or warning about something keep their chips (.quiet
- * ones are hidden, see default.css); the row's settings button has the
- * rest. Empty while it has none.
+ * A mod's settings for its list row: a chip for each, named, shown once the
+ * row's open (a closed row has only its settings button, marked when one's
+ * changed or warns; see default.css). .quiet ones are neither changed here
+ * nor warning about anything. Empty while it has none.
  */
 export function settingsChips(m) {
   const el = h("span", { class: "setting-chips" });

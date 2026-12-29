@@ -105,8 +105,9 @@ function startDrag(e, save, into, bundle) {
     list,
     save,
     into,
-    // the tab that scrolls when it's dragged near an edge
-    scroller: item.closest(".tab"),
+    // what scrolls when it's dragged near an edge: the Mods tab's list
+    // (#mods-scroll), or the tab
+    scroller: item.closest("#mods-scroll, .tab"),
     before: names(list),
     // rows only move up and down; cards follow the pointer anywhere
     vertical: getComputedStyle(list).display !== "grid",

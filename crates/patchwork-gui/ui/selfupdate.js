@@ -1,5 +1,6 @@
-// Updating patchwork itself: the button at the top of the game picker, and
-// the dialog it opens when there's a newer release. See check_for_update,
+// Updating patchwork itself: the button at the top of the game picker,
+// only there while a newer release is out, Check for updates in Settings →
+// Advanced, and the dialog either opens when there's a newer release. See check_for_update,
 // install_update and cancel_update in selfupdate.rs.
 
 import { invoke, status, windowFixes } from "./state.js";
@@ -13,11 +14,13 @@ const { Channel } = window.__TAURI__.core;
 // A blocker's or issue's Update Patchwork (see state.js) opens the update
 // dialog. Whatever it was for can't go ahead until Patchwork restarts.
 windowFixes.updatePatchwork = () => {
-  button.click();
+  openUpdate();
   return false;
 };
 
 const button = $("#self-update");
+const settingsButton = $("#settings-check-update");
+const settingsResult = $("#settings-update-result");
 const dialog = $("#self-update-dialog");
 const install = $("#self-update-install");
 const later = $("#self-update-later");
@@ -33,7 +36,7 @@ let updating = false;
 
 async function check() {
   found = await invoke("check_for_update");
-  button.querySelector(".update-mark").hidden = !found.available;
+  button.hidden = !found.available;
   return found;
 }
 
@@ -47,27 +50,35 @@ function resetDialog() {
   install.textContent = t("self-update-install");
 }
 
-button.addEventListener("click", async () => {
+/**
+ * Checks for a newer patchwork, and opens the dialog if there is one;
+ * otherwise says so in the status bar and beside Settings' button (`said`).
+ */
+async function openUpdate(said = null) {
   // Closed mid-update somehow; show how it's going again.
   if (updating) {
     dialog.showModal();
     return;
   }
-  button.disabled = true;
-  status(t("self-update-checking"));
+  const say = (text, error = false) => {
+    status(text, error);
+    if (said) said.textContent = text;
+  };
+  button.disabled = settingsButton.disabled = true;
+  say(t("self-update-checking"));
   try {
     await check();
   } catch (e) {
-    status(t("self-update-check-failed", { error: String(e) }), true);
+    say(t("self-update-check-failed", { error: String(e) }), true);
     return;
   } finally {
-    button.disabled = false;
+    button.disabled = settingsButton.disabled = false;
   }
   if (!found.available) {
-    status(t("self-update-up-to-date", { version: found.current }));
+    say(t("self-update-up-to-date", { version: found.current }));
     return;
   }
-  status(t("self-update-available", { version: found.latest }));
+  say(t("self-update-available", { version: found.latest }));
   $("#self-update-summary").textContent = t("self-update-summary", { latest: found.latest, current: found.current });
   const notes = $("#self-update-notes");
   notes.replaceChildren(...(found.notesHtml ? renderEntries([{ html: found.notesHtml }]) : []));
@@ -86,7 +97,10 @@ button.addEventListener("click", async () => {
   error.hidden = true;
   resetDialog();
   dialog.showModal();
-});
+}
+
+button.addEventListener("click", () => openUpdate());
+settingsButton.addEventListener("click", () => openUpdate(settingsResult));
 
 $("#self-update-copy").addEventListener("click", () => copyText($("#self-update-command")));
 

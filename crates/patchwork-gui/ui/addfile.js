@@ -1,6 +1,6 @@
 // Adding mods from files on this computer, like `patchwork add local:<path>`:
-// the "From file…" button by each link box (.link-pick-file) opens the
-// system's file picker, and files or folders dropped on the window while a
+// the "From file…" button by Add mods' link box (.link-pick-file) opens the
+// system's file picker (the Mods tab leaves it to Add mods and dropping), and files or folders dropped on the window while a
 // game is open are added the same way. Each one becomes a `local` mod (see
 // local.rs in patchwork-sources): an archive is unpacked, a folder is taken
 // as it is, and any other file is deployed as-is. Added on a kind's tab
@@ -81,7 +81,8 @@ function visibleForm() {
   return state.tab === "add" ? $("#browse-link") : $("#mods-link");
 }
 
-for (const form of [$("#mods-link"), $("#browse-link")]) {
+{
+  const form = $("#browse-link");
   form.querySelector(".link-pick-file").addEventListener("click", async () => {
     let picked;
     try {

@@ -206,7 +206,7 @@ async function hoverBench(mode) {
   }
   await sleep(500);
   // two points a row (its picture and its name), down the visible rows and back
-  const scroller = document.getElementById("tab-mods");
+  const scroller = document.getElementById("mods-scroll");
   const box = scroller.getBoundingClientRect();
   const points = [];
   for (const row of document.querySelectorAll("#mods > :is(.mod-row, .mod-card)")) {
@@ -349,7 +349,7 @@ async function dragBench(mode) {
     for (const k in timed) timed[k] = [];
   };
 
-  const scroller = document.getElementById("tab-mods");
+  const scroller = document.getElementById("mods-scroll");
   const mods = document.getElementById("mods");
   const items = () => [...mods.querySelectorAll(":scope > :is(.mod-row, .mod-card)")];
   const box = scroller.getBoundingClientRect();
