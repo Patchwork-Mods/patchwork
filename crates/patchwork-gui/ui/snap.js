@@ -35,6 +35,10 @@ export function pauseWhile(test) {
   busy = test;
 }
 
+/** Whether what's shown is moving (sliding) or a place is still loading:
+ *  work that would hold a frame up waits for it to be over. */
+export const moving = () => busy();
+
 /**
  * Keeps a picture of `place`, which is what's shown now, about to be left.
  * Resolves once it's taken (or isn't), so it's taken before anything moves,

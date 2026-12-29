@@ -173,10 +173,12 @@ systemReduced.addEventListener("change", () => applyMotion());
 
 /** Puts `theme` (a theme() answer, or a preview made from one) on the page. */
 function paint(theme) {
+  const root = document.documentElement;
+  const before = attrs(root);
+  restyled = false;
   applyMode(theme);
   applyMotion(theme);
   // Which themes are in use, for user.css to target with [data-theme=...].
-  const root = document.documentElement;
   root.dataset.theme = theme.global?.id ?? "";
   root.dataset.gameTheme = theme.game?.id ?? "";
   optionAttrs([theme.global, theme.game]);
@@ -184,20 +186,41 @@ function paint(theme) {
   root.dataset.sidebarPicture = theme.sidebar_picture ?? "on";
   // Density comes after the theme for every game, so it tightens a roomy
   // one too, but before the game's own (see compact.css).
-  $("#theme-builtin").textContent =
+  setCss(
+    "#theme-builtin",
     "@layer pw-builtin, pw-theme, pw-theme-options, pw-density, pw-accent, pw-game, pw-game-options;\n" +
     layer("pw-builtin", theme.builtin) +
-    layer("pw-density", theme.density_css);
-  $("#theme-global").textContent =
-    layer("pw-theme", theme.global?.css) + optionsLayer("pw-theme-options", theme.global);
+    layer("pw-density", theme.density_css),
+  );
+  setCss("#theme-global", layer("pw-theme", theme.global?.css) + optionsLayer("pw-theme-options", theme.global));
   // Checked to be a hex color by patchwork, so safe to put in CSS.
   const accent = theme.accent;
-  $("#theme-accent").textContent = accent
-    ? layer("pw-accent", `:root { --pw-accent: ${accent.color}; --pw-accent-text: ${accent.text}; }`)
-    : "";
-  $("#theme-game").textContent =
-    layer("pw-game", theme.game?.css) + optionsLayer("pw-game-options", theme.game);
-  $("#theme-user").textContent = theme.user ?? "";
+  setCss(
+    "#theme-accent",
+    accent ? layer("pw-accent", `:root { --pw-accent: ${accent.color}; --pw-accent-text: ${accent.text}; }`) : "",
+  );
+  setCss("#theme-game", layer("pw-game", theme.game?.css) + optionsLayer("pw-game-options", theme.game));
+  setCss("#theme-user", theme.user ?? "");
+  if (restyled || attrs(root) !== before) document.dispatchEvent(new Event(RESTYLED));
+}
+
+/** Fired on `document` when paint() changed the page's CSS or the root's
+ *  attributes, for what keeps computed styles (see mods.js fitVersions). */
+export const RESTYLED = "pw-restyled";
+/** Whether a setCss() call in this paint() changed a sheet. */
+let restyled = false;
+const attrs = (el) => el.getAttributeNames().map((n) => `${n}=${el.getAttribute(n)}`).join("\n");
+
+/**
+ * Puts `css` in style element `selector`, unless it's there already: setting
+ * it has WebKit parse the sheet again and restyle the whole page, which
+ * cost ~15-30 ms of every game open for themes that hadn't changed.
+ */
+function setCss(selector, css) {
+  const el = $(selector);
+  if (el.textContent === css) return;
+  el.textContent = css;
+  restyled = true;
 }
 
 /** The mode to show: the one picked, unless the themes in use only have one. */

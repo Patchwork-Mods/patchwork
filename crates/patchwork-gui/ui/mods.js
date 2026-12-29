@@ -35,7 +35,19 @@ import { isHidden, modQuery, modTags, renderTagFilterCount } from "./toolbar.js"
 import { markUpdates, updateMod, updateModNow, updateMods } from "./deploy.js";
 import { renderEntries, showChangelog } from "./changelog.js";
 import { dragHandle, dragging } from "./reorder.js";
-import { arrange, intoFolder, folderItems, folderItemsForAll, folderOf, folderSection, modBundle, refreshFolder, saveTop } from "./folders.js";
+import {
+  arrange,
+  drawLater,
+  intoFolder,
+  folderItems,
+  folderItemsForAll,
+  folderOf,
+  folderSection,
+  isCollapsed,
+  modBundle,
+  refreshFolder,
+  saveTop,
+} from "./folders.js";
 import { conflictMark } from "./conflicts.js";
 import { describeVersions, gameVersionsOf, showGameVersions } from "./gameversions.js";
 import { notNeededOf, notNeededRows, requirementsList, requirementsMark } from "./requirements.js";
@@ -63,6 +75,8 @@ import { showEditMod } from "./editmod.js";
 import { ADD_TAB, selectTab } from "./browse.js";
 import { MODS_TAB, modsOnTab, shownKindTab, tabOf } from "./kinds.js";
 import { go } from "./nav.js";
+import { moving } from "./snap.js";
+import { RESTYLED } from "./theme.js";
 import { andList, andListParts, lang, t, translate } from "./i18n.js";
 import { bringsIn, forMods, neededByOf, needsOf, standsInFor, stillNeeding } from "./ties.js";
 
@@ -203,6 +217,8 @@ export function revealMod(name) {
   // a dependency isn't one of the mods, and its row is on the first tab
   const tab = m ? tabOf(m) : MODS_TAB;
   if (state.tab !== tab) selectTab(tab);
+  // one of those an opening profile left for later
+  drawRest?.();
   const rows = [...document.querySelectorAll("#tab-mods .mod-row, #tab-mods .mod-card")].filter(
     (el) => el.dataset.name === name,
   );
@@ -1885,12 +1901,12 @@ async function setVersions(picks) {
  */
 function fitVersions(...lists) {
   const fields = lists.flatMap((list) => [...list.querySelectorAll(".mod-row > .mod-version")]);
-  // how much a field adds around its text, and its font, by kind of field
-  const looks = new Map();
   let widest = 0;
   for (const el of fields) {
     let look = looks.get(el.tagName);
     if (!look) {
+      // has WebKit restyle the whole page there and then, which a profile
+      // being drawn paid for again in its first frame (~30-70 ms)
       const s = getComputedStyle(el);
       const sides = ["paddingLeft", "paddingRight", "borderLeftWidth", "borderRightWidth"];
       look = {
@@ -1900,8 +1916,7 @@ function fitVersions(...lists) {
       looks.set(el.tagName, look);
     }
     const text = el.tagName === "SELECT" ? (el.selectedOptions[0]?.textContent ?? "") : el.textContent;
-    measurer.font = look.font;
-    widest = Math.max(widest, Math.ceil(measurer.measureText(text).width + look.around) + 2);
+    widest = Math.max(widest, Math.ceil(textWidth(text, look.font) + look.around) + 2);
   }
   for (const list of lists) {
     if (widest) list.style.setProperty("--pw-version-width", `${Math.min(widest, 150)}px`);
@@ -1910,6 +1925,40 @@ function fitVersions(...lists) {
 }
 
 const measurer = document.createElement("canvas").getContext("2d");
+
+/**
+ * How much a version field adds around its text, and its font, by kind of
+ * field (tag), as fitVersions() last found them: kept until the theme or
+ * the window's size changes, since asking means a restyle.
+ */
+const looks = new Map();
+/** How wide each text is in each font, as measured by textWidth(). */
+const widths = new Map();
+document.addEventListener(RESTYLED, () => {
+  looks.clear();
+  fitVersionsSoon();
+});
+addEventListener("resize", () => looks.clear());
+// a theme's font measures differently once it's loaded
+document.fonts?.addEventListener("loadingdone", () => widths.clear());
+
+/**
+ * How wide `text` is in `font`. Setting the canvas's font has WebKit
+ * restyle the page first, as asking for a computed style does, so it's
+ * only set for a font it hasn't got, and widths are kept.
+ */
+function textWidth(text, font) {
+  const key = `${font}\n${text}`;
+  let width = widths.get(key);
+  if (width === undefined) {
+    if (measurerFont !== font) measurer.font = measurerFont = font;
+    width = measurer.measureText(text).width;
+    if (widths.size > 5000) widths.clear();
+    widths.set(key, width);
+  }
+  return width;
+}
+let measurerFont = null;
 
 /** Fits every list's version column; see fitVersions(). */
 function fitAllVersions() {
@@ -1977,6 +2026,25 @@ export function fillVersions(select, m) {
 
 /** The mods in the Hidden section, as last rendered. */
 let hiddenMods = [];
+/** Makes a row or card for one of `hiddenMods`, as renderMods last did. */
+let hiddenItem = null;
+
+/**
+ * Fills the Hidden section's rows, only while it's open: it's closed most of
+ * the time, and building its rows cost as much as the list's own (31 hidden
+ * mods on a Risk of Rain 2 profile: ~40-75 ms of every open).
+ */
+function fillHidden() {
+  const list = $("#hidden-mods-list");
+  const open = $("#hidden-mods").open && hiddenItem;
+  list.replaceChildren(...(open ? hiddenMods.map((m) => hiddenItem(m)) : []));
+}
+
+$("#hidden-mods").addEventListener("toggle", () => {
+  fillHidden();
+  fitAllVersions();
+  showSelection();
+});
 
 function renderHiddenCount() {
   const off = hiddenMods.filter((m) => !m.enabled).length;
@@ -2079,18 +2147,40 @@ export async function renderMods(all) {
     });
   hiddenMods = shown.filter(isHidden);
   const layout = modsView === "cards" ? "result-grid" : "mod-list";
+  const blocks = folders ? arrange(shown, isHidden) : shown.filter((m) => !isHidden(m)).map((mod) => ({ mod }));
+  const make = (block) =>
+    !folders
+      ? item(block.mod)
+      : block.mod
+        ? item(block.mod, saveTop)
+        : folderSection(block, { item: (m) => item(m), layout, movable: true });
+  // A profile being opened shows a screenful of its mods straight away and
+  // the rest (Dependencies too) once the page is up: drawing every row held
+  // the page up.
+  const opening = drawnProfile !== id || document.body.dataset.screen !== "game";
+  drawnProfile = id;
+  const { now, rows, cut } = opening
+    ? firstScreen(blocks, firstBlocks[modsView] ?? FIRST_BLOCKS)
+    : { now: blocks, rows: 0, cut: null };
   $("#mods").className = layout;
-  $("#mods").replaceChildren(
-    ...(folders
-      ? arrange(shown, isHidden).map((block) =>
-          block.mod
-            ? item(block.mod, saveTop)
-            : folderSection(block, { item: (m) => item(m), layout, movable: true }),
-        )
-      : shown.filter((m) => !isHidden(m)).map((m) => item(m))),
-  );
+  $("#mods").replaceChildren(...now.map(make));
+  drawRest = null;
+  const deps = opening && (state.profile.dependencies ?? []).some((d) => !d.inProfile);
+  if (now.length < blocks.length || cut || deps) {
+    drawRest = () => {
+      drawRest = null;
+      if (now.length < blocks.length || cut) measureFirst(rows);
+      if (cut) drawLater($("#mods").children[now.length - 1], cut.map((m) => item(m)));
+      $("#mods").append(...blocks.slice(now.length).map(make));
+      $("#hidden-mods").hidden = !hiddenMods.length;
+      renderDependencies(query);
+      showSelection();
+    };
+    drawRestSoon(render);
+  }
   $("#hidden-mods-list").className = layout;
-  $("#hidden-mods-list").replaceChildren(...hiddenMods.map((m) => item(m)));
+  hiddenItem = (m) => item(m);
+  fillHidden();
   $("#hidden-mods").hidden = !hiddenMods.length;
   renderHiddenCount();
   $("#mods-empty").hidden = shown.length > 0;
@@ -2104,8 +2194,95 @@ export async function renderMods(all) {
         ]),
   );
   renderTagFilterCount();
-  renderDependencies(query);
+  if (drawRest) {
+    // after the mods, so not before the rest of them; and Dependencies
+    // would be the last profile's until then
+    $("#hidden-mods").hidden = true;
+    $("#dependencies").hidden = true;
+    fitAllVersions();
+  } else {
+    renderDependencies(query);
+  }
   showSelection();
+}
+
+/**
+ * The first of `blocks` (renderMods()'s mods and folders), up to about
+ * `count` rows of them: a folder is its head's row and, open, its mods'.
+ * A folder cut short holds its first mods (`later` counts the rest), and
+ * `cut` is the rest; `rows` is how many rows that makes.
+ */
+function firstScreen(blocks, count) {
+  const now = [];
+  let rows = 0;
+  for (const block of blocks) {
+    if (rows >= count) break;
+    rows += 1;
+    if (block.mod || isCollapsed(block.folder)) {
+      now.push(block);
+      continue;
+    }
+    const room = Math.max(count - rows, 1);
+    if (block.mods.length <= room) {
+      rows += block.mods.length;
+      now.push(block);
+      continue;
+    }
+    rows += room;
+    now.push({ ...block, mods: block.mods.slice(0, room), later: block.mods.length - room });
+    return { now, rows, cut: block.mods.slice(room) };
+  }
+  return { now, rows, cut: null };
+}
+
+/** The profile whose mods were last drawn, so another one's are drawn as
+ *  it opens (see renderMods()). */
+let drawnProfile = null;
+/** How many rows (mods and folders) an opening profile draws straight
+ *  away until it's known how many fill the tab (`firstBlocks`, by view). */
+const FIRST_BLOCKS = 20;
+const firstBlocks = {};
+
+/**
+ * Works out how many rows (mods and folders) fill the tab in the view
+ * shown, from the `count` drawn first, laid out by now: a few more than
+ * that are drawn first the next time.
+ */
+function measureFirst(count) {
+  const tab = $("#tab-mods").clientHeight;
+  const drawn = $("#mods").offsetHeight;
+  if (!tab || !drawn) return;
+  const fill = Math.ceil((count * tab) / drawn);
+  firstBlocks[modsView] = Math.min(Math.max(fill + 4, 8), 80);
+}
+
+/** Draws the mods an opening profile left for later, and the Dependencies
+ *  section after them, if there are any still to draw. */
+let drawRest = null;
+/** How long the rest waits at most for the page to show and for a slide
+ *  or a loading place to be over (ms), so a step that never ends can't
+ *  keep them away. */
+const REST_WAIT = 1000;
+
+/**
+ * Draws the rest of renderMods() call `render`'s mods (`drawRest`) after
+ * a frame has been painted with the game's page showing what's drawn
+ * already, and once nothing's sliding or loading, as it would hold that up.
+ */
+function drawRestSoon(render) {
+  const since = performance.now();
+  const later = () =>
+    requestAnimationFrame(() => {
+      // as this frame starts: it's painted with the page as it is now
+      const ready = !moving() && document.body.dataset.screen === "game";
+      // a timer set as a frame starts runs once it's been painted
+      setTimeout(() => {
+        if (render !== renders || !drawRest) return;
+        if (ready || performance.now() - since >= REST_WAIT) drawRest();
+        else later();
+      });
+    });
+  later();
 }
 
 // The Dependencies section: mods the profile's mods brought in, which are

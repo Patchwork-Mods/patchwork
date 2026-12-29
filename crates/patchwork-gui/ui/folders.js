@@ -135,7 +135,7 @@ export async function saveTop(after, _before, moved) {
  * them and a menu; then its mods, made by `item`, in a list laid out like
  * the rest (`layout`).
  */
-export function folderSection({ folder, mods, all }, { item, layout, movable }) {
+export function folderSection({ folder, mods, all, later = 0 }, { item, layout, movable }) {
   const open = !collapsed.has(folder.id);
   const list = h("ul", { class: `${layout} folder-mods` }, ...mods.map(item));
   const empty = h(
@@ -272,8 +272,24 @@ export function folderSection({ folder, mods, all }, { item, layout, movable }) 
   ]);
   section.append(head, list, empty);
   setOpen(open);
+  if (later) toCome.set(section, later);
   refreshFolder(section);
   return section;
+}
+
+/** How many of a section's mods are still to be drawn (made with `later`),
+ *  so its counts don't take them for hidden meanwhile. */
+const toCome = new WeakMap();
+
+/** Is a folder's section shown closed? */
+export const isCollapsed = (folder) => collapsed.has(folder.id);
+
+/** Adds the rows of a section's mods drawn after it (`later`, see
+ *  folderSection()) to it. */
+export function drawLater(section, rows) {
+  section.querySelector(".folder-mods").append(...rows);
+  toCome.delete(section);
+  refreshFolder(section);
 }
 
 /**
@@ -285,7 +301,7 @@ export function refreshFolder(section) {
   const all = state.profile.mods.filter((m) => m.folder === id);
   const on = all.filter((m) => m.enabled).length;
   const off = all.length - on;
-  const hidden = all.length - section.querySelector(".folder-mods").childElementCount;
+  const hidden = all.length - section.querySelector(".folder-mods").childElementCount - (toCome.get(section) ?? 0);
   const toggle = section.querySelector(".folder-head input");
   toggle.checked = all.length > 0 && off === 0;
   toggle.disabled = !all.length;

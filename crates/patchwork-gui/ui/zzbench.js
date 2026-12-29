@@ -74,6 +74,7 @@ function start(label, t0) {
   const mode = await core.invoke("bench_enabled");
   if (!mode) return;
   if (mode.startsWith("hover")) return hoverBench(mode).catch((e) => log(`HOVER failed: ${e}`));
+  if (mode.startsWith("open")) return openBench(mode).catch((e) => log(`OPEN failed: ${e}`));
   if (mode.startsWith("drag")) return dragBench(mode).catch((e) => log(`HOVER failed: ${e}`));
   if (mode.startsWith("shots"))
     return import("./shots.js")
@@ -470,4 +471,64 @@ async function dragBench(mode) {
   Element.prototype.setPointerCapture = capture;
   window.requestAnimationFrame = raf;
   log("HOVER-DONE");
+}
+
+// Open bench: PATCHWORK_BENCH="open|<game>|<profile id>|<rounds>" goes back
+// to the games and opens the profile, `rounds` times, as Back and a game
+// card's click do. Per round: when openGame resolves, when the frame after
+// it is drawn, main-thread stalls over 30 ms, and the IPC calls made.
+async function openBench(mode) {
+  const [, game, profile, rounds = "8", other] = mode.split("|");
+  const { state } = await import("./state.js");
+  const { openGame, showGames } = await import("./games.js");
+  while (!state.overview?.profiles?.length || !state.overview?.games?.length) await sleep(200);
+  await sleep(3000);
+  const measure = async (label, run) => {
+    const t0 = performance.now();
+    const p = { done: false, t0, ipc: [] };
+    probe = p;
+    const gaps = [];
+    let last = t0;
+    const beat = setInterval(() => {
+      const now = performance.now();
+      if (now - last > 30) gaps.push(`${(last - t0).toFixed(0)}+${(now - last).toFixed(0)}`);
+      last = now;
+    }, 4);
+    await run();
+    const resolved = performance.now() - t0;
+    // style + layout, forced now (the frame would do it anyway)
+    void document.body.offsetHeight;
+    const laid = performance.now() - t0;
+    // the first frame with the page in it starts (painted straight after)
+    const [first, firstRows] = await new Promise((r) => requestAnimationFrame(() => r([performance.now() - t0, document.querySelectorAll("#mods > li").length])));
+    // every row drawn: mods.js draws the rest of a long list after that frame
+    await frame();
+    await frame();
+    const painted = performance.now() - t0;
+    await sleep(1500);
+    clearInterval(beat);
+    p.done = true;
+    log(`OPEN ${label.padEnd(5)} resolved=${resolved.toFixed(0)} laid=${laid.toFixed(0)} first=${first.toFixed(0)} firstRows=${firstRows} rows=${document.querySelectorAll("#mods > li").length} painted=${painted.toFixed(0)} stalls(at+ms)=[${gaps.join(" ")}] ipc=[${p.ipc.join(" ")}]`);
+    return label === "open" ? first : painted;
+  };
+  const opens = [];
+  const backs = [];
+  if (other) {
+    await openGame(game, profile);
+    await sleep(2000);
+  }
+  for (let i = 0; i < Number(rounds); i++) {
+    if (other) {
+      const { switchProfile } = await import("./profile.js");
+      backs.push(await measure("other", () => switchProfile(other)));
+      opens.push(await measure("switch", () => switchProfile(profile)));
+      continue;
+    }
+    backs.push(await measure("back", () => showGames()));
+    opens.push(await measure("open", () => openGame(game, profile)));
+  }
+  const med = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)].toFixed(0);
+  // the first open is the cold one (theme not cached yet)
+  log(`OPEN-SUMMARY first=${opens[0].toFixed(0)} median(open, rest)=${med(opens.slice(1))} median(back)=${med(backs.slice(1))} win=${innerWidth}x${innerHeight}@${devicePixelRatio}`);
+  log("OPEN-DONE");
 }
