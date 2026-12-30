@@ -730,6 +730,21 @@ mod deploying {
     }
 
     #[test]
+    fn a_deploy_is_current_once_its_done() {
+        // Hyperspace replaces both the archive and the script, so the
+        // game's own are in the backups afterwards: the same files, which
+        // mustn't look like a game update.
+        let t = linux_game().mod_files("Hyperspace", hyperspace("Linux"));
+        t.deploy().unwrap();
+        let pw = t.patchwork();
+        assert_eq!(
+            pw.deploy_status(t.profile()).unwrap(),
+            patchwork_core::DeployStatus::Deployed
+        );
+        assert!(t.plan().unwrap().placed().is_empty());
+    }
+
+    #[test]
     fn hyperspace_for_other_linux_builds_is_1_6_12() {
         let t = linux_game().mod_files("Hyperspace", hyperspace("Linux"));
         let plan = t.deploy().unwrap();

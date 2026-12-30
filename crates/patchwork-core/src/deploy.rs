@@ -1078,8 +1078,10 @@ fn remove_empty_dirs(roots: &Roots, created: &mut BTreeSet<Dest>) {
 
 fn move_file(from: &Path, to: &Path) -> Result<()> {
     if fs::rename(from, to).is_err() {
-        // Probably different filesystems.
-        fs::copy(from, to).at(from)?;
+        // Probably different filesystems. With its modification time, as
+        // renaming keeps it: deployers' fingerprints of the game's files
+        // read their backups' (see `GameFiles::original`).
+        copy(from, to).at(from)?;
         fs::remove_file(from).at(from)?;
     }
     Ok(())

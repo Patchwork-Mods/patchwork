@@ -522,6 +522,10 @@ fn rollback_patches(m: &InstalledMod) -> Vec<&ModFile> {
 }
 
 /// The path, size and modification time of the file at `path`.
+/// The size and modification time of the file at `path`. Not where it
+/// is: a game file that a deploy replaced is the same file once it's been
+/// moved to the backups, and counting where it is would make every deploy
+/// look stale right after it was done.
 fn stamp(path: &Path) -> Result<String> {
     let meta = fs::metadata(path).at(path)?;
     let modified = meta
@@ -529,7 +533,7 @@ fn stamp(path: &Path) -> Result<String> {
         .ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map_or(0, |d| d.as_nanos());
-    Ok(format!("{} {} {modified}", path.display(), meta.len()))
+    Ok(format!("{} {modified}", meta.len()))
 }
 
 /// Places `m`'s code (Hyperspace's DLLs or `.so`s) that's for `platform`,
