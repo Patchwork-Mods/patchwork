@@ -1,6 +1,6 @@
-// Advanced: a Patchwork setting (Settings → Patchwork → Advanced, kept in
-// gui.toml) that shows the settings that can change a lot about how a game
-// runs, like how files are put in its folder. It's only about settings:
+// Advanced: a Patchwork setting (Settings → Patchwork → Advanced, the
+// "advanced" pref; see prefs.js) that shows the settings that can change a
+// lot about how a game runs, like how files are put in its folder. It's only about settings:
 // what's on the main screens is the same either way (marks that only matter
 // once something's set, like a mod's priority, go by data-in-use-only; see
 // inUseOnly() in mods.js).
@@ -17,16 +17,10 @@
 //
 // What script builds differently goes by `advanced()`, and draws itself
 // again on the "pw-advanced" event, sent on window when it's changed.
-//
-// Like i18n.js, it reads the setting at the top level, so anything
-// importing it can go by it straight away.
 
-let on = false;
-try {
-  on = await window.__TAURI__.core.invoke("advanced");
-} catch {
-  // gui.toml unreadable: the everyday look, as with no setting
-}
+import { onPref, pref, setPref } from "./prefs.js";
+
+let on = !!pref("advanced");
 
 /** Puts the setting on <html>. */
 function apply() {
@@ -42,11 +36,15 @@ export const advanced = () => on;
  * shows it everywhere.
  */
 export async function setAdvanced(value) {
-  await window.__TAURI__.core.invoke("set_advanced", { on: value });
-  on = value;
+  await setPref("advanced", value);
+}
+
+// turned on or off here or anywhere else
+onPref("advanced", (value) => {
+  on = !!value;
   apply();
   window.dispatchEvent(new Event("pw-advanced"));
-}
+});
 
 /** Runs `redraw` each time Advanced is turned on or off. */
 export function onAdvanced(redraw) {

@@ -9,7 +9,7 @@
 // first, so the page's own text is in the user's language before anything
 // else runs (see i18n.js)
 import "./i18n.js";
-import { modsView, setModsView } from "./mods.js";
+import "./mods.js";
 import { refresh } from "./profile.js";
 import { recordMissed } from "./daemon.js";
 import { invoke, listen, state } from "./state.js";
@@ -96,8 +96,6 @@ addEventListener("focus", syncInactive);
 addEventListener("blur", syncInactive);
 document.addEventListener("visibilitychange", syncInactive);
 syncInactive();
-
-setModsView(modsView);
 
 // The window starts hidden (see tauri.conf.json) and is shown once the
 // first screen has its theme and content and has been drawn, rather than

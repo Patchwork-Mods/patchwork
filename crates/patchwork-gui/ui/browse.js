@@ -26,6 +26,7 @@ import { asLink } from "./addlink.js";
 import { sourcesChanged } from "./sourcesearch.js";
 import { askForProfile } from "./profilestart.js";
 import { andList, lang, t } from "./i18n.js";
+import { onPref, pref, setPref } from "./prefs.js";
 import { filterMenuLoading, renderFilterMenu, updateFilterMenu } from "./filtermenu.js";
 
 /** The Add mods tab's key in state.tab. */
@@ -972,13 +973,8 @@ function markHidden(page) {
   return page.items;
 }
 
-/** Whether the Add mods tab shows hidden mods too; remembered on this computer. */
-let showHidden = false;
-try {
-  showHidden = localStorage.getItem("showHiddenMods") === "true";
-} catch {
-  // storage is off: hidden mods stay hidden
-}
+/** Whether the Add mods tab shows hidden mods too; the "browse.show_hidden" pref. */
+let showHidden = !!pref("browse.show_hidden");
 
 /** Whether the Add mods tab shows `item`. */
 const shows = (item) => showHidden || !item.hidden;
@@ -994,12 +990,10 @@ function renderHiddenToggle() {
 }
 
 $("#show-hidden").addEventListener("click", () => {
-  showHidden = !showHidden;
-  try {
-    localStorage.setItem("showHiddenMods", String(showHidden));
-  } catch {
-    // only lasts until patchwork closes, then
-  }
+  setPref("browse.show_hidden", !showHidden).catch((e) => status(errorText(e), true));
+});
+onPref("browse.show_hidden", (value) => {
+  showHidden = !!value;
   if (state.search) renderResults(state.search);
   renderHiddenToggle();
 });

@@ -26,6 +26,7 @@ import { renderGameAppearance, saveGameAppearance, setGameAppearance } from "./e
 import { autosave } from "./autosave.js";
 import { leaveOverview, opensOnOverview, showOverview } from "./overview.js";
 import { lang, t } from "./i18n.js";
+import { onPref, pref, setPref } from "./prefs.js";
 
 function showScreen(screen) {
   if (screen !== "games" && document.body.dataset.screen === "games") trimOthers();
@@ -155,17 +156,14 @@ function opened(profiles, profile = null) {
   return profiles.find((p) => p.id === profile) ?? profiles.find((p) => p.id === last) ?? profiles[0];
 }
 const gameSortSelect = $("#game-sort");
-let gameSort = "name";
-try {
-  const saved = localStorage.getItem("gameSort");
-  if (saved in SORTS) gameSort = saved;
-} catch {}
+let gameSort = pref("games.sort") in SORTS ? pref("games.sort") : "name";
 gameSortSelect.value = gameSort;
 gameSortSelect.addEventListener("change", () => {
-  gameSort = gameSortSelect.value in SORTS ? gameSortSelect.value : "name";
-  try {
-    localStorage.setItem("gameSort", gameSort);
-  } catch {}
+  setPref("games.sort", gameSortSelect.value).catch((e) => status(errorText(e), true));
+});
+onPref("games.sort", (sort) => {
+  gameSort = sort in SORTS ? sort : "name";
+  gameSortSelect.value = gameSort;
   if (state.overview) renderGames();
 });
 

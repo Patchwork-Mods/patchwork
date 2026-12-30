@@ -19,6 +19,7 @@ mod keep;
 mod links;
 mod locations;
 mod opening;
+mod prefs;
 mod selfupdate;
 mod setup;
 mod snapshots;
@@ -4253,19 +4254,37 @@ fn set_favorite(app: State<'_, App>, game: String, favorite: bool) -> CmdResult<
     Ok(file.save(config)?)
 }
 
-/// Whether Settings → Advanced is on; see advanced.js.
+/// Every GUI preference and the values picked for them; see prefs.rs.
 #[tauri::command]
-fn advanced(app: State<'_, App>) -> CmdResult<bool> {
-    Ok(themes::GuiPrefs::load(&app.pw.paths().config)?.advanced)
+fn prefs(app: State<'_, App>) -> CmdResult<prefs::Prefs> {
+    Ok(prefs::load(&app.pw.paths().config)?)
 }
 
-/// Turns Settings → Advanced on or off.
+/// A pref's new value, sent to every window as `patchwork://prefs`.
+#[derive(Clone, Serialize)]
+struct PrefChanged {
+    id: String,
+    value: prefs::PrefValue,
+}
+
+/// Sets pref `id` to `value`, or back to its default for none, and tells
+/// every window.
 #[tauri::command]
-fn set_advanced(app: State<'_, App>, on: bool) -> CmdResult<()> {
-    let config = &app.pw.paths().config;
-    let mut file = themes::GuiPrefs::load(config)?;
-    file.advanced = on;
-    Ok(file.save(config)?)
+fn set_pref(
+    app: State<'_, App>,
+    handle: AppHandle,
+    id: String,
+    value: Option<prefs::PrefValue>,
+) -> CmdResult<prefs::PrefValue> {
+    let value = prefs::set(&app.pw.paths().config, &id, value)?;
+    let _ = handle.emit(
+        "patchwork://prefs",
+        PrefChanged {
+            id,
+            value: value.clone(),
+        },
+    );
+    Ok(value)
 }
 
 /// Orders `game`'s profiles by `sort`, keeping any order they were dragged
@@ -4714,8 +4733,8 @@ fn run_app() {
             theme_list,
             set_theme_prefs,
             set_favorite,
-            advanced,
-            set_advanced,
+            prefs,
+            set_pref,
             set_profile_sort,
             set_profile_order,
             set_mod_hidden,

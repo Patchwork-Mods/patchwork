@@ -26,7 +26,10 @@ The data folder can be moved somewhere else (Settings → Folders, or
   unplugged drive, say) is an error, never a fresh empty one
 - `<config>/gui.toml`: the app's own preferences, such as which theme is
   picked, for every game and for single games (`[theme.games]`), and the
-  games starred as favorites (`favorites`)
+  games starred as favorites (`favorites`). Those meant for Settings and
+  loadouts are declared in `patchwork-gui/src/prefs.rs`, each by its
+  dotted path here (`mods.view` is `view` in `[mods]`); see
+  `docs/design/ui-settings.md`
 
 ## Registries
 

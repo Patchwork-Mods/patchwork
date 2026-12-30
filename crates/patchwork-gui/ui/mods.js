@@ -78,6 +78,7 @@ import { showEditMod } from "./editmod.js";
 import { ADD_TAB, selectTab } from "./browse.js";
 import { MODS_TAB, modsOnTab, shownKindTab, tabOf } from "./kinds.js";
 import { go } from "./nav.js";
+import { onPref, pref, setPref } from "./prefs.js";
 import { moving } from "./snap.js";
 import { RESTYLED } from "./theme.js";
 import { andList, andListParts, lang, t, translate } from "./i18n.js";
@@ -86,22 +87,26 @@ import { bringsIn, forMods, neededByOf, needsOf, standsInFor, stillNeeding } fro
 // The Mods tab shows mods either as cards, like a source's search results,
 // or as a denser list of rows that each expand to show the rest.
 
-/** "cards" or "list"; remembered between runs. */
-export let modsView = "list";
-try {
-  if (localStorage.getItem("modsView") === "cards") modsView = "cards";
-} catch {}
+/** "cards" or "list"; the "mods.view" pref. */
+export let modsView = pref("mods.view");
 
 export function setModsView(view) {
-  modsView = view;
-  try {
-    localStorage.setItem("modsView", view);
-  } catch {}
-  for (const button of document.querySelectorAll("#mods-view button")) {
-    button.setAttribute("aria-pressed", String(button.dataset.view === view));
-  }
-  if (state.profile) renderMods(state.profile.mods);
+  setPref("mods.view", view).catch((e) => status(errorText(e), true));
 }
+
+/** Marks the view switch's button for `modsView`. */
+function markModsView() {
+  for (const button of document.querySelectorAll("#mods-view button")) {
+    button.setAttribute("aria-pressed", String(button.dataset.view === modsView));
+  }
+}
+markModsView();
+
+onPref("mods.view", (view) => {
+  modsView = view;
+  markModsView();
+  if (state.profile) renderMods(state.profile.mods);
+});
 
 for (const button of document.querySelectorAll("#mods-view button")) {
   button.addEventListener("click", () => setModsView(button.dataset.view));
@@ -112,18 +117,16 @@ for (const button of document.querySelectorAll("#mods-view button")) {
  * (the order mods deploy in, with priorities applied); remembered between
  * runs. The two only differ once a mod has a priority.
  */
-let modsOrder = "arranged";
-try {
-  if (localStorage.getItem("modsOrder") === "load") modsOrder = "load";
-} catch {}
+let modsOrder = pref("mods.order");
 
 function setModsOrder(order) {
-  modsOrder = order;
-  try {
-    localStorage.setItem("modsOrder", order);
-  } catch {}
-  if (state.profile) renderMods(state.profile.mods);
+  setPref("mods.order", order).catch((e) => status(errorText(e), true));
 }
+
+onPref("mods.order", (order) => {
+  modsOrder = order;
+  if (state.profile) renderMods(state.profile.mods);
+});
 
 for (const button of document.querySelectorAll("#mods-order button")) {
   button.addEventListener("click", () => setModsOrder(button.dataset.order));
