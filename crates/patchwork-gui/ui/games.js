@@ -382,7 +382,7 @@ function gameCard(g, profiles, favorite) {
       "button",
       { class: "game-card", "data-game": g.id, onclick: () => go(() => openGame(g.id)) },
       gameArt(g),
-      h("span", { class: "game-name" }, g.name),
+      h("span", { class: "game-name" }, g.name, g.wip ? " " : null, wipBadge(g)),
       h(
         "span",
         { class: "game-meta" },
@@ -396,6 +396,21 @@ function gameCard(g, profiles, favorite) {
   );
   onContext(card, () => gameMenu(g));
   return card;
+}
+
+/**
+ * What a game whose support is a work in progress (`wip` in its
+ * definition) says so with; null for the rest.
+ */
+export function wipBadge(g) {
+  if (!g.wip) return null;
+  return h("span", { class: "badge wip", title: wipTitle(g) }, t("games-wip"));
+}
+
+/** Why a game is marked WIP, for tooltips; null if it isn't. */
+export function wipTitle(g) {
+  if (!g.wip) return null;
+  return g.wipNote ? t("games-wip-note", { note: g.wipNote }) : t("games-wip-title");
 }
 
 /**

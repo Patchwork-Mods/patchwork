@@ -310,6 +310,11 @@ struct GameInfo {
     own_folders: bool,
     /// Where the definition came from, e.g. `builtin` or `builtin + user`.
     origin: String,
+    /// Whether its support is a work in progress (see `GameDef::wip`), so
+    /// its card is marked as such.
+    wip: bool,
+    /// What's missing or untested about it, if its definition says.
+    wip_note: Option<String>,
     /// Something an `<img>` can load: the definition's URL, or a local
     /// image file inlined as a data URL, since the webview can't read paths.
     image: Option<String>,
@@ -643,6 +648,8 @@ async fn overview(app: State<'_, App>) -> CmdResult<Overview> {
                 install: install.map(|p| p.display().to_string()),
                 own_folders: game.instances.as_ref().is_some_and(|i| i.default),
                 origin: entry.origins(),
+                wip: game.wip.is_on(),
+                wip_note: game.wip.note().map(str::to_owned),
                 image: match &game.image {
                     Some(image) => image_src(image),
                     None => game.detect.steam.first().map(|&app| steam_capsule(app)),
@@ -1499,6 +1506,7 @@ fn create_game(app: State<'_, App>, game: NewGame) -> CmdResult<()> {
         image: None,
         banner: None,
         hidden: false,
+        wip: Default::default(),
         accent: None,
         provided: Vec::new(),
         sources,

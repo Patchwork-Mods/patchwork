@@ -84,6 +84,11 @@ games-add = Add a game
 games-add-note = Set up one patchwork doesn't know yet
 games-missing = Folder missing
 games-missing-title = Not found at { $path }
+# On a game whose support is a work in progress (its definition says `wip`),
+# and its tooltip, with what's missing or untested when the definition says.
+games-wip = WIP
+games-wip-title = Support for this game is a work in progress: some of it may not be tested or may not work yet.
+games-wip-note = Support for this game is a work in progress: { $note }
 # Under a game's name, when sorted by mods: its mods, and for each profile.
 games-mods =
     { $count ->
@@ -325,8 +330,7 @@ sidebar-profiles =
 sidebar-new-profile-button =
     .title = Make, import or join a profile
 sidebar-new-profile = New profile
-sidebar-game-title =
-    .title = All of { $game }'s profiles
+sidebar-game-title = All of { $game }'s profiles
 sidebar-following = Following someone's profile; mods you add stay on this computer
 sidebar-synced = Synced, so far only with your own computers
 sidebar-shared = Shared with other people

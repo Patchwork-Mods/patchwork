@@ -30,7 +30,7 @@ import { setupSummary } from "./setup.js";
 import { showGameVersions } from "./gameversions.js";
 import { freeName, nameProblem, openNewProfile, profileStarter } from "./profilestart.js";
 import { renderNotices } from "./requirements.js";
-import { gameArt } from "./games.js";
+import { gameArt, wipTitle } from "./games.js";
 import { draggingProfile, leaveOverview, overviewShown, pressProfile, renderOverview, showOverview } from "./overview.js";
 import { andList, t } from "./i18n.js";
 
@@ -55,7 +55,7 @@ export function renderSidebar() {
   // Settings → Appearance, for its name, but not while collapsed)
   const link = $("#game-link");
   Object.assign(link, {
-    title: t("sidebar-game-title", { game: game.name }),
+    title: [t("sidebar-game-title", { game: game.name }), wipTitle(game)].filter(Boolean).join("\n"),
     onclick: () => go(showOverview),
   });
   link.setAttribute("aria-current", String(overviewShown()));

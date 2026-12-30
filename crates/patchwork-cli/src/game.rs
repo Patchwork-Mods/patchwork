@@ -171,8 +171,9 @@ pub(crate) async fn run(pw: &Patchwork, command: GameCommand) -> Result<()> {
                     None => "not set up".to_owned(),
                 };
                 let hidden = if game.hidden { " (hidden)" } else { "" };
+                let wip = if game.wip.is_on() { " (WIP)" } else { "" };
                 println!(
-                    "{}  {}{hidden} [{}]  {installed}",
+                    "{}  {}{wip}{hidden} [{}]  {installed}",
                     game.id,
                     game.name,
                     entry.origins()

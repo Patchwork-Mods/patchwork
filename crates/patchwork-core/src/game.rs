@@ -34,6 +34,15 @@ pub struct GameDef {
     /// Left out of game lists, for builtin games a user doesn't play.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    /// Whether support for it is a work in progress: not tried in the game
+    /// itself yet, say, or only partly. Frontends mark it as such. `true`,
+    /// or a note on what's missing or untested, which they show with it.
+    ///
+    /// ```toml
+    /// wip = "Deploying works; not tried in-game yet."
+    /// ```
+    #[serde(default, skip_serializing_if = "Wip::is_off")]
+    pub wip: Wip,
     /// The game's colour, which the GUI uses for its accent while the game
     /// is open, unless the game has a theme of its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -114,6 +123,38 @@ pub struct GameDef {
     /// ```
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub ext: BTreeMap<String, toml::Table>,
+}
+
+/// [`GameDef::wip`]: `true`/`false`, or a note, which means `true`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Wip {
+    Flag(bool),
+    Note(String),
+}
+
+impl Default for Wip {
+    fn default() -> Self {
+        Wip::Flag(false)
+    }
+}
+
+impl Wip {
+    pub fn is_on(&self) -> bool {
+        !self.is_off()
+    }
+
+    pub fn is_off(&self) -> bool {
+        matches!(self, Wip::Flag(false))
+    }
+
+    /// What's missing or untested, if it says.
+    pub fn note(&self) -> Option<&str> {
+        match self {
+            Wip::Note(note) => Some(note.trim()).filter(|n| !n.is_empty()),
+            Wip::Flag(_) => None,
+        }
+    }
 }
 
 /// One of [`GameDef::kinds`].
@@ -1057,5 +1098,31 @@ mod accent_tests {
         // Black has more contrast with it than white does.
         assert!(Accent::try_from("#c4643f".to_owned()).unwrap().is_light());
         assert!(!Accent::try_from("#8b2e16".to_owned()).unwrap().is_light());
+    }
+}
+
+#[cfg(test)]
+mod wip_tests {
+    use super::*;
+
+    fn parse(extra: &str) -> GameDef {
+        toml::from_str(&format!(
+            "schema = 1\nid = \"g\"\nname = \"G\"\n{extra}\n[deployer]\nkind = \"rules\"\n"
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn wip_flag_or_note() {
+        let game = parse("");
+        assert!(game.wip.is_off());
+        assert!(!toml::to_string(&game).unwrap().contains("wip"));
+        assert!(parse("wip = false").wip.is_off());
+        let flag = parse("wip = true").wip;
+        assert!(flag.is_on());
+        assert_eq!(flag.note(), None);
+        let note = parse("wip = \"Not tried in-game.\"").wip;
+        assert!(note.is_on());
+        assert_eq!(note.note(), Some("Not tried in-game."));
     }
 }

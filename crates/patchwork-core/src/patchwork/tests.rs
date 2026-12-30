@@ -139,6 +139,7 @@ pub(super) fn new_game(id: &str, kind: &str) -> GameDef {
         image: None,
         banner: None,
         hidden: false,
+        wip: Default::default(),
         accent: None,
         provided: Vec::new(),
         sources: BTreeMap::new(),

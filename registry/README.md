@@ -63,6 +63,8 @@ image = "https://..."            # a URL, or a path relative to this file;
 banner = "https://..."           # optional: a wide picture (Steam's wide cover
                                  # if left out), shown as the collapsed sidebar opens
 accent = "#e8a33d"               # optional: the app's accent while it's open
+wip = true                       # optional: support isn't fully tested yet; or a
+                                 # note on what's missing, like "Not tried in-game."
 
 [sources.thunderstore]
 community = "atlyss"

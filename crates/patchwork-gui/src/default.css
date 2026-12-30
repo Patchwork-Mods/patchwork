@@ -1027,6 +1027,14 @@ button.link {
   color: var(--pw-muted);
 }
 
+/* A game whose support is a work in progress; see wipBadge in games.js. */
+.badge.wip {
+  vertical-align: 1px;
+  font-weight: 600;
+  color: var(--pw-warning);
+  border-color: color-mix(in srgb, var(--pw-warning) 50%, transparent);
+}
+
 /* Sidebar */
 
 #sidebar {
