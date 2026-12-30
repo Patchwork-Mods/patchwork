@@ -1418,7 +1418,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 3.0.10",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -2197,12 +2197,11 @@ checksum = "64cd1e32ddd350061ae6edb1b082d7c54915b5c672c389143b9a63403a109f24"
 
 [[package]]
 name = "field-offset"
-version = "0.3.6"
+version = "0.3.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "38e2275cc4e4fc009b0669731a1e5ab7ebf11f469eaede2bab9309a5b4d6057f"
+checksum = "ad8997c5852f91b33ca373ba3682ce7bb3f17e42f92b801a138cd9ecec0b596c"
 dependencies = [
  "memoffset",
- "rustc_version",
 ]
 
 [[package]]
@@ -6050,7 +6049,7 @@ checksum = "57c0d7b74b563b49d38dae00a0c37d4d6de9b432382b2892f0574ddcae73fd0a"
 
 [[package]]
 name = "patchwork-bethesda"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "async-trait",
  "patchwork-core",
@@ -6066,7 +6065,7 @@ dependencies = [
 
 [[package]]
 name = "patchwork-bg3"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "flate2",
  "lz4_flex",
@@ -6082,7 +6081,7 @@ dependencies = [
 
 [[package]]
 name = "patchwork-builtin"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "patchwork-bethesda",
  "patchwork-bg3",
@@ -6102,7 +6101,7 @@ dependencies = [
 
 [[package]]
 name = "patchwork-celeste"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "async-trait",
  "patchwork-core",
@@ -6115,7 +6114,7 @@ dependencies = [
 
 [[package]]
 name = "patchwork-cli"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -6135,7 +6134,7 @@ dependencies = [
 
 [[package]]
 name = "patchwork-core"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "async-trait",
  "axoupdater",
@@ -6175,7 +6174,7 @@ dependencies = [
 
 [[package]]
 name = "patchwork-daemon"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anyhow",
  "directories",
@@ -6194,7 +6193,7 @@ dependencies = [
 
 [[package]]
 name = "patchwork-deployers"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "globset",
  "patchwork-core",
@@ -6205,7 +6204,7 @@ dependencies = [
 
 [[package]]
 name = "patchwork-drg"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "flate2",
  "include_dir",
@@ -6221,7 +6220,7 @@ dependencies = [
 
 [[package]]
 name = "patchwork-formats"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -6244,7 +6243,7 @@ dependencies = [
 
 [[package]]
 name = "patchwork-ftl"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "crc32fast",
  "patchwork-core",
@@ -6254,7 +6253,7 @@ dependencies = [
 
 [[package]]
 name = "patchwork-gui"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anyhow",
  "ashpd",
@@ -6289,7 +6288,7 @@ dependencies = [
 
 [[package]]
 name = "patchwork-helldivers"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "patchwork-core",
  "serde",
@@ -6299,7 +6298,7 @@ dependencies = [
 
 [[package]]
 name = "patchwork-minecraft"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -6317,7 +6316,7 @@ dependencies = [
 
 [[package]]
 name = "patchwork-smf"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "blake3",
  "crc32fast",
@@ -6348,7 +6347,7 @@ dependencies = [
 
 [[package]]
 name = "patchwork-sources"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "async-trait",
  "jiff 0.2.38",
@@ -6367,7 +6366,7 @@ dependencies = [
 
 [[package]]
 name = "patchwork-sync"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anyhow",
  "futures-util",
@@ -6504,9 +6503,9 @@ dependencies = [
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.17"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "piper"
@@ -7246,7 +7245,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "registry-gen"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anyhow",
  "clap",

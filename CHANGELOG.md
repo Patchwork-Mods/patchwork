@@ -6,9 +6,8 @@ dialog shows, so the heading has to match the version being released.
 ## 0.4.1
 
 - Improved background notifications quite a bit
-- Hitman deploys (in builds from source) are much faster, especially after a
-  small change
-- Added Hitman SMF 3 support, and Hitman now works with the executable install
+- Added Hitman SMF 3 support, and Hitman is now included in release builds
+  - Hitman deploys are much faster now too :)
 - Minecraft now parses the mod's files for unlisted dependencies
 - Cancelling a deploy now stops faster
 
