@@ -80,6 +80,7 @@ async fn r2z_round_trips() {
         links: Default::default(),
         reporter: &Silent,
         scratch: scratch.path(),
+        env: None,
     };
     let shared = SharedProfile {
         name: Some("My Pack".to_owned()),

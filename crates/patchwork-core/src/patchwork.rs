@@ -447,6 +447,11 @@ pub struct ImportOptions<'a> {
     /// [`Patchwork::find_pack`]): its version number. The version the link
     /// pins if not given, or else the pack's default.
     pub pack_version: Option<&'a str>,
+    /// What to pick for the game's `[env]` axes (as a new profile's are:
+    /// Minecraft's version and mod loader, say), for imports that don't say
+    /// themselves, like a list of mod links. Their mods are looked up for
+    /// it. Left out for imports that say, like a modpack.
+    pub env: Option<&'a BTreeMap<String, String>>,
 }
 
 /// A pack that a link is to; see [`Patchwork::find_pack`].
@@ -4085,6 +4090,7 @@ impl Patchwork {
             links: self.registry().links().clone(),
             reporter: self.reporter.as_ref(),
             scratch,
+            env: None,
         }
     }
 
@@ -4366,7 +4372,14 @@ impl Patchwork {
             fs::remove_dir_all(&scratch).at(&scratch)?;
         }
         fs::create_dir_all(&scratch).at(&scratch)?;
-        let ctx = self.format_context(game, &scratch);
+        let mut ctx = self.format_context(game, &scratch);
+        if let (Some(game), Some(env)) = (game, options.env) {
+            let mut picks = BTreeMap::new();
+            for (axis, value) in env {
+                picks.insert(axis.clone(), game.env.check(axis, value)?);
+            }
+            ctx.env = Some(GameEnv::from_picks(&game.env.picks(&picks)));
+        }
         let result = match format.import(&ctx, input).await {
             Ok(shared) => self.save_import(shared, format.id(), game, explicit.is_some(), options),
             Err(e) => Err(e),
@@ -4583,8 +4596,18 @@ impl Patchwork {
         if let Some(config) = shared.config {
             profile.config = config;
         }
-        if let Some(env) = shared.env {
-            profile.env = env;
+        match (shared.env, options.env) {
+            (Some(env), _) => profile.env = env,
+            (None, Some(env)) => {
+                let registry = self.registry();
+                let def = &registry.game(&game)?.value;
+                for (axis, value) in env {
+                    profile
+                        .env
+                        .insert(axis.clone(), def.env.check(axis, value)?);
+                }
+            }
+            (None, None) => {}
         }
         if let Some(channel) = shared.channel {
             profile.channel = channel;

@@ -3,6 +3,11 @@
 Each release's section is its GitHub release notes and what the app's update
 dialog shows, so the heading has to match the version being released.
 
+## 0.4.2
+
+- Fixed importing curseforge modpacks
+- Added ability to mark games as WIP
+
 ## 0.4.1
 
 - Improved background notifications quite a bit

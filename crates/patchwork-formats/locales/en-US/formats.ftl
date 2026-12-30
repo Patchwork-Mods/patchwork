@@ -38,6 +38,14 @@ prism-no-minecraft = { $file } doesn't say which Minecraft the instance is for
 prism-two-loaders = the instance has both { $first } and { $second }
 # $name is a mod only on CurseForge, which patchwork can't download from
 prism-no-file = { $name } is from somewhere patchwork can't download from, and the export doesn't have its file; skipped
+## CurseForge modpacks
+
+cfpack-not-a-pack = not a CurseForge Minecraft modpack (no { $file } that says it's one)
+cfpack-no-source = CurseForge modpacks need the CurseForge source, which isn't built in
+cfpack-no-minecraft = { $file } doesn't say which Minecraft it's for
+cfpack-unknown-loader = the pack needs `{ $loader }`, which patchwork doesn't know
+cfpack-no-export = profiles can't be exported as CurseForge modpacks; export a Modrinth modpack (.mrpack) instead, which CurseForge's app imports
+
 prism-no-export = profiles can't be exported as Prism instances; export a Modrinth modpack (.mrpack) instead, which Prism imports
 
 ## r2modman profiles and Thunderstore profile codes
@@ -69,6 +77,7 @@ urls-unknown-link = { $url } isn't a link patchwork recognizes
 ## What each format is, in a list of them to export as or import from
 
 archive-description = a zip with the profile, its lockfile and any local mods
+cfpack-description = a CurseForge modpack (.zip), for Minecraft
 mrpack-description = a Modrinth modpack (.mrpack), for Minecraft
 prism-description = a Prism Launcher or MultiMC instance (.zip), for Minecraft
 r2modman-description = an r2modman profile file (.r2z), for Thunderstore games

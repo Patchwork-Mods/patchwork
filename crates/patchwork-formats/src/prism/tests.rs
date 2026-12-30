@@ -257,6 +257,7 @@ async fn imports_an_instance_in_a_folder() {
         links: Default::default(),
         reporter: &warnings,
         scratch: scratch.path(),
+        env: None,
     };
     let input = sky_pack();
     assert!(Prism.detect(&input));
@@ -337,6 +338,7 @@ async fn curseforge_mods_come_from_curseforge() {
         links: Default::default(),
         reporter: &warnings,
         scratch: scratch.path(),
+        env: None,
     };
     let shared = Prism.import(&ctx, &sky_pack()).await.unwrap();
     let mods: Vec<_> = shared
@@ -393,6 +395,7 @@ async fn an_instance_at_the_top_with_no_loader() {
         links: Default::default(),
         reporter: &patchwork_core::event::Silent,
         scratch: scratch.path(),
+        env: None,
     };
     let input = zip_of(&[
         (

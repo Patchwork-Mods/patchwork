@@ -1695,7 +1695,9 @@ async fn find_pack(
 }
 
 /// Imports a profile for `game` and switches to it, returning its id.
-/// `pack_version` picks the version of a pack that `input` links to.
+/// `pack_version` picks the version of a pack that `input` links to, and
+/// `env` the game's `[env]` axes for imports that don't say (see
+/// [`ImportOptions::env`]).
 #[tauri::command]
 async fn import_profile(
     app: State<'_, App>,
@@ -1704,6 +1706,7 @@ async fn import_profile(
     name: Option<String>,
     replace: bool,
     pack_version: Option<String>,
+    env: Option<BTreeMap<String, String>>,
 ) -> CmdResult<String> {
     let _work = app.work.start()?;
     let bytes = match input {
@@ -1718,8 +1721,11 @@ async fn import_profile(
         name: name.as_deref().filter(|n| !n.is_empty()),
         replace,
         pack_version: pack_version.as_deref(),
+        env: env.as_ref().filter(|e| !e.is_empty()),
     };
     let imported = app.pw.import_profile(&bytes, &options).await.map_err(msg)?;
+    // what it didn't pick (a mod loader's version, say), as a new one's
+    app.pw.start_env(&imported.profile).await.map_err(msg)?;
     app.pw.use_profile(&imported.profile).map_err(msg)?;
     Ok(imported.profile.to_string())
 }

@@ -32,6 +32,10 @@
 //! # Packs) searches look in, by the kind of mod they hold. A search looks
 //! # in one at a time: the kind's, or `mod` if it doesn't say.
 //! classes = { mod = 6, resourcepack = 12, shader = 6552 }
+//! # The class modpacks are in (4471 for Minecraft), whose links import a
+//! # profile (see `Source::pack`) rather than add a mod. Left out, there are
+//! # none.
+//! packs = 4471
 //! # Whether archives are unpacked, rather than deployed as they are (as
 //! # Minecraft's jars and resource packs are). Off if left out.
 //! unpack = false
@@ -59,8 +63,9 @@ use patchwork_core::order::SortField;
 use patchwork_core::search::{Category, ModSummary, SearchPage, SearchQuery, SearchSort, SortBy};
 use patchwork_core::settings::{SettingKind, SettingSpec};
 use patchwork_core::source::{
-    ArtifactFormat, ArtifactLocation, Dependency, Download, Identified, ModSpec, Need, ResolvedMod,
-    SoftDependency, Source, SourceContext, VersionReq, is_archive_name, url_parts,
+    ArtifactFormat, ArtifactLocation, Dependency, Download, Identified, ModSpec, Need, Pack,
+    PackVersion, ResolvedMod, SoftDependency, Source, SourceContext, VersionReq, is_archive_name,
+    url_parts,
 };
 use patchwork_core::versions::{Channel, VersionInfo, Versions};
 use serde::Deserialize;
@@ -85,6 +90,8 @@ const FILES_PAGE: u32 = 50;
 /// thousands of files for a game with no versions to pick doesn't take
 /// forever. The newest come first.
 const MAX_FILE_PAGES: u32 = 20;
+/// How many mods or files are looked up in one request at most.
+const BATCH: usize = 500;
 /// Searches can't go past this many results.
 const SEARCH_LIMIT: u32 = 10_000;
 /// How many versions' changelogs are fetched at most, since each is a
@@ -234,6 +241,9 @@ struct File {
     game_versions: Vec<String>,
     #[serde(default)]
     dependencies: Vec<FileDependency>,
+    /// Whether it's a modpack's server pack, for setting up a server.
+    #[serde(default)]
+    is_server_pack: bool,
 }
 
 fn yes() -> bool {
@@ -280,6 +290,8 @@ struct Config {
     #[serde(default)]
     site: Option<String>,
     classes: BTreeMap<String, u64>,
+    #[serde(default)]
+    packs: Option<u64>,
     #[serde(default)]
     unpack: bool,
     #[serde(default)]
@@ -750,6 +762,42 @@ fn check_version_picked(ctx: &SourceContext<'_>) -> Result<()> {
     }
 }
 
+/// Modpack `mod_`, whose files (newest first) are `files`. Server packs
+/// are left out: they're for setting up a server, not a profile.
+fn to_pack(game: &GameDef, mod_: &Mod, files: Vec<File>) -> Pack {
+    let files: Vec<File> = files.into_iter().filter(|f| !f.is_server_pack).collect();
+    let default = pick(files.clone(), None).map(|f| version_of(&f));
+    let versions = files
+        .into_iter()
+        .map(|f| PackVersion {
+            number: version_of(&f),
+            channel: channel(f.release_type),
+            game_versions: f
+                .game_versions
+                .iter()
+                .filter(|v| v.starts_with(|c: char| c.is_ascii_digit()))
+                .cloned()
+                .collect(),
+            loaders: file_loaders(game, &f.game_versions)
+                .iter()
+                .map(|l| loader_name(l).to_owned())
+                .collect(),
+            published: Some(f.file_date.clone()).filter(|d| !d.is_empty()),
+            artifact: artifact(&f),
+        })
+        .collect();
+    Pack {
+        name: mod_.name.clone(),
+        versions,
+        default,
+    }
+}
+
+/// Whether `mod_` is a modpack, which is imported rather than added.
+fn is_pack(config: &Config, mod_: &Mod) -> bool {
+    config.packs.is_some() && mod_.class_id == config.packs
+}
+
 fn to_summary(mod_: Mod) -> ModSummary {
     let author = mod_.authors.into_iter().next();
     ModSummary {
@@ -958,8 +1006,11 @@ impl Source for CurseForge {
     ) -> Result<ResolvedMod> {
         let config = config(ctx)?;
         let api = api(ctx)?;
-        check_version_picked(ctx)?;
         let mod_ = api.find(ctx, &config, id).await?;
+        if is_pack(&config, &mod_) {
+            return Err(error(tr!("curseforge-is-pack", name = mod_.name.as_str())));
+        }
+        check_version_picked(ctx)?;
         let filter = Filter::new(ctx, &config);
         let files = api.files(ctx.game, mod_.id, &filter).await?;
         let chosen = match (pick(files, version), version) {
@@ -1049,6 +1100,74 @@ impl Source for CurseForge {
         let config = config(ctx)?;
         let api = api(ctx)?;
         Ok(Some(to_summary(api.find(ctx, &config, id).await?)))
+    }
+
+    /// Modpacks, the files of which are zips of CurseForge's own modpack
+    /// format. Every file is listed, since it's the pack that picks the
+    /// game version and the loader. Asks for an API key if there's none,
+    /// since a link to CurseForge can't be told apart from one without.
+    async fn pack(&self, ctx: &SourceContext<'_>, id: &str) -> Result<Option<Pack>> {
+        let config = config(ctx)?;
+        if config.packs.is_none() {
+            return Ok(None);
+        }
+        let api = api(ctx)?;
+        let mod_ = api.find(ctx, &config, id).await?;
+        if !is_pack(&config, &mod_) {
+            return Ok(None);
+        }
+        let files = api.files(ctx.game, mod_.id, &Filter::default()).await?;
+        Ok(Some(to_pack(ctx.game, &mod_, files)))
+    }
+
+    /// In one request, for the ones that are numbers (all of a modpack's).
+    async fn summaries(
+        &self,
+        ctx: &SourceContext<'_>,
+        ids: &[String],
+    ) -> Result<Vec<Option<ModSummary>>> {
+        let Ok(api) = api(ctx) else {
+            return Ok(vec![None; ids.len()]);
+        };
+        let numbers: Vec<u64> = ids.iter().filter_map(|id| id.parse().ok()).collect();
+        let mut found: HashMap<u64, Mod> = HashMap::new();
+        for chunk in numbers.chunks(BATCH) {
+            found.extend(api.mods(chunk).await?.into_iter().map(|m| (m.id, m)));
+        }
+        Ok(ids
+            .iter()
+            .map(|id| {
+                id.parse()
+                    .ok()
+                    .and_then(|n| found.remove(&n))
+                    .map(to_summary)
+            })
+            .collect())
+    }
+
+    /// In one request, for pins to a file's id (a modpack's are).
+    async fn version_numbers(
+        &self,
+        ctx: &SourceContext<'_>,
+        pins: &[(String, String)],
+    ) -> Result<Vec<Option<String>>> {
+        let Ok(api) = api(ctx) else {
+            return Ok(vec![None; pins.len()]);
+        };
+        let numbers: Vec<u64> = pins.iter().filter_map(|(_, v)| v.parse().ok()).collect();
+        let mut found: HashMap<u64, String> = HashMap::new();
+        for chunk in numbers.chunks(BATCH) {
+            let body = serde_json::json!({ "fileIds": chunk });
+            let files: Data<Vec<File>> = api.post("/mods/files", &body).await?;
+            found.extend(files.data.iter().map(|f| (f.id, version_of(f))));
+        }
+        Ok(pins
+            .iter()
+            .map(|(_, v)| {
+                let number = found.get(&v.parse().ok()?)?;
+                (number != v).then(|| number.clone())
+            })
+            .collect())
     }
 
     /// Turns a file's id, which links to one give, into its display name.
@@ -1275,7 +1394,7 @@ impl Api<'_> {
             }
             return Ok(found.data);
         }
-        for class in config.classes.values() {
+        for class in config.classes.values().chain(&config.packs) {
             let params = [
                 ("gameId", config.game.to_string()),
                 ("classId", class.to_string()),

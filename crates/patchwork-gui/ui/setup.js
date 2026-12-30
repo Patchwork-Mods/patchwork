@@ -400,6 +400,12 @@ for (const button of page.querySelectorAll("[data-profile-action]")) {
 // A blocker's Open profile settings (see state.js). What it was for is
 // tried again once the settings are saved, by whoever does it.
 windowFixes.profileSettings = async () => {
+  // Importing in the New profile dialog, there's no profile yet (the one
+  // open is another): the dialog has the same picks (see profilestart.js).
+  if ($("#new-profile-dialog").open) {
+    document.dispatchEvent(new CustomEvent("pw-import-pick-env"));
+    return false;
+  }
   await openSettingsPage({ scope: "profile" });
   return false;
 };

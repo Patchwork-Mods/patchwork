@@ -1202,12 +1202,14 @@
 					</label>
 				</div>
 				<div id="new-profile-import" class="field" hidden>
-					<label for="new-profile-text" data-l10n-id="new-profile-import-label">Paste an r2modman code or a list of mod links</label>
+					<label for="new-profile-text" data-l10n-id="new-profile-import-label">Paste an r2modman code, a modpack link or a list of mod links</label>
 					<textarea id="new-profile-text" name="text" rows="3" autocomplete="off" spellcheck="false"></textarea>
 					<div class="row">
 						<button type="button" id="new-profile-file" data-l10n-id="new-profile-choose-file">Choose a file…</button>
 						<span id="new-profile-file-name" data-l10n-id="new-profile-file-none" class="muted">or a profile exported to a file</span>
 					</div>
+					<!-- A link to a pack (a modpack), which brings its own version; see profilestart.js. -->
+					<p id="new-profile-pack" class="muted" hidden></p>
 				</div>
 				<div id="new-profile-join" class="field" hidden>
 					<label for="new-profile-ticket" data-l10n-id="new-profile-join-label">Paste the ticket someone made with <b>Share…</b></label>
@@ -1221,7 +1223,7 @@
 				</label>
 				<!-- Importing under a name that's taken; filled in by profilestart.js. -->
 				<p id="new-profile-taken" class="field-warning" hidden></p>
-				<!-- An empty one's version and mod loader, say; see newenv.js. -->
+				<!-- An empty one's version and mod loader, say, or links' to import; see newenv.js. -->
 				<div id="new-profile-env"></div>
 				<p id="new-profile-error" class="error" hidden></p>
 				<div class="row end">

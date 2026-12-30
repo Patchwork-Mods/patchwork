@@ -23,7 +23,6 @@ use std::io::{self, Cursor, Read, Seek, Write};
 use std::path::Path;
 
 use async_trait::async_trait;
-use futures_util::{StreamExt, stream};
 use patchwork_core::Result;
 use patchwork_core::event::Event;
 use patchwork_core::game::{EnvDefs, GameDef};
@@ -61,8 +60,6 @@ const LOADERS: &[(&str, &str)] = &[
     ("forge", "forge"),
     ("neoforge", "neoforge"),
 ];
-/// How many mods' names are looked up at once.
-const LOOKUPS: usize = 8;
 /// The folders of files copied into the instance as they are, the ones
 /// later in the list winning.
 const OVERRIDES: &[&str] = &["overrides/", "client-overrides/"];
@@ -340,38 +337,71 @@ impl ProfileFormat for Mrpack {
 
 /// Each mod named as its source has it, if it can say (else as it came
 /// with it), and pinned by version number rather than by the id its link
-/// has.
+/// has. Each source is asked about all of its mods at once, which some can
+/// do in a request or two (CurseForge's, for a modpack of hundreds).
 pub(crate) async fn name_mods(
     ctx: &FormatContext<'_>,
-    specs: Vec<(ModSpec, String)>,
+    mut specs: Vec<(ModSpec, String)>,
 ) -> Vec<(ModSpec, String)> {
-    stream::iter(specs)
-        .map(|(mut spec, fallback)| async move {
-            let name = match ctx.source(&spec.source) {
-                Ok(Some((source, source_ctx))) => {
-                    ctx.reporter.report(Event::Resolving {
-                        name: fallback.clone(),
-                    });
-                    if let Some(version) = &spec.version
-                        && let Ok(Some(number)) =
-                            source.version_number(&source_ctx, &spec.id, version).await
-                    {
-                        spec.version = Some(number);
-                    }
-                    source
-                        .summary(&source_ctx, &spec.id)
-                        .await
-                        .ok()
-                        .flatten()
-                        .map(|s| s.name)
-                }
-                _ => None,
+    let mut by_source: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (i, (spec, _)) in specs.iter().enumerate() {
+        by_source.entry(spec.source.clone()).or_default().push(i);
+    }
+    let lookups = by_source.into_iter().map(|(id, at)| {
+        let specs = &specs;
+        async move {
+            let Ok(Some((source, source_ctx))) = ctx.source(&id) else {
+                return Vec::new();
             };
-            (spec, name.unwrap_or(fallback))
-        })
-        .buffered(LOOKUPS)
-        .collect()
+            ctx.reporter.report(Event::Resolving {
+                name: source.name(),
+            });
+            let pinned: Vec<usize> = at
+                .iter()
+                .copied()
+                .filter(|i| specs[*i].0.version.is_some())
+                .collect();
+            let pins: Vec<(String, String)> = pinned
+                .iter()
+                .map(|i| {
+                    let spec = &specs[*i].0;
+                    (spec.id.clone(), spec.version.clone().expect("pinned"))
+                })
+                .collect();
+            let ids: Vec<String> = at.iter().map(|i| specs[*i].0.id.clone()).collect();
+            let (numbers, summaries) = futures_util::join!(
+                source.version_numbers(&source_ctx, &pins),
+                source.summaries(&source_ctx, &ids)
+            );
+            let numbers = numbers.unwrap_or_default();
+            let summaries = summaries.unwrap_or_default();
+            let mut changes: Vec<(usize, Option<String>, Option<String>)> = Vec::new();
+            for (n, i) in at.iter().enumerate() {
+                let name = summaries.get(n).cloned().flatten().map(|s| s.name);
+                let number = pinned
+                    .iter()
+                    .position(|p| p == i)
+                    .and_then(|p| numbers.get(p).cloned().flatten());
+                changes.push((*i, number, name));
+            }
+            changes
+        }
+    });
+    let changes: Vec<_> = futures_util::future::join_all(lookups)
         .await
+        .into_iter()
+        .flatten()
+        .collect();
+    for (i, number, name) in changes {
+        let (spec, fallback) = &mut specs[i];
+        if let Some(number) = number {
+            spec.version = Some(number);
+        }
+        if let Some(name) = name {
+            *fallback = name;
+        }
+    }
+    specs
 }
 
 /// A profile's mod of `kind` (or whatever kind its source says), on.

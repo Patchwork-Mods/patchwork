@@ -185,6 +185,7 @@ async fn imports_a_modpack() {
         links: Default::default(),
         reporter: &warnings,
         scratch: scratch.path(),
+        env: None,
     };
     let input = pack(
         INDEX_JSON,
@@ -275,6 +276,7 @@ fn only_format_1_minecraft_packs() {
         links: Default::default(),
         reporter: &patchwork_core::event::Silent,
         scratch: scratch.path(),
+        env: None,
     };
     let rt = tokio::runtime::Builder::new_current_thread()
         .build()
@@ -306,6 +308,7 @@ async fn overrides_become_the_starting_files() {
         links: Default::default(),
         reporter: &warnings,
         scratch: scratch.path(),
+        env: None,
     };
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let files: [(&str, &[u8]); 6] = [
@@ -358,6 +361,7 @@ async fn shader_packs_resource_packs_and_mods_in_the_overrides_are_mods_of_their
         links: Default::default(),
         reporter: &warnings,
         scratch: scratch.path(),
+        env: None,
     };
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let files: [(&str, &[u8]); 11] = [
@@ -557,6 +561,7 @@ async fn exports_links_for_downloads_and_the_rest_as_overrides() {
         links: Default::default(),
         reporter: &warnings,
         scratch: scratch.path(),
+        env: None,
     };
 
     let bytes = Mrpack
@@ -625,6 +630,7 @@ async fn a_loader_version_is_needed_to_export() {
         links: Default::default(),
         reporter: &warnings,
         scratch: dir.path(),
+        env: None,
     };
     let mut shared = exported_profile(dir.path());
     shared.env_defaults.clear();

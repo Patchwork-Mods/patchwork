@@ -11,12 +11,14 @@ macro_rules! tr {
 }
 
 mod archive;
+mod cfpack;
 mod mrpack;
 mod prism;
 mod r2modman;
 mod urls;
 
 pub use archive::Archive;
+pub use cfpack::CurseForgePack;
 pub use mrpack::Mrpack;
 pub use prism::Prism;
 pub use r2modman::{R2modman, ThunderstoreCode};

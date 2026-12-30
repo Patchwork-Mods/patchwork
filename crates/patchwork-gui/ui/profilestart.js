@@ -5,7 +5,10 @@
 // as it's made (see newenv.js). Pasting a code, links or a ticket anywhere in it picks the
 // right one. A single link may be to a pack (a Minecraft modpack, say)
 // rather than a mod: Import asks first, and if it is, opens a dialog to pick
-// which of its versions to import (see packpick.js).
+// which of its versions to import (see packpick.js). Links to mods pick
+// the game's version and mod loader, say, as an empty one does, since
+// their mods are looked up for it; a link to a pack doesn't, as the pack
+// says (it's looked at as it's pasted, to know which it is).
 //
 // Where only a name is wanted (the Mods tab of a game with no profiles yet,
 // and adding a mod before there's a profile to add it to), there's a box
@@ -112,13 +115,58 @@ let fileName = "";
 let dialogEnv = null;
 /** The arguments of the import going on, for its fixes to change. */
 let importing = null;
+/**
+ * What the one link pasted to import is: `{ text, found }`, `found` being
+ * the pack (as find_pack gives it), null if it isn't one, or undefined
+ * while it's being looked at or if that failed. Null if there's no one link.
+ */
+let packCheck = null;
+/** Waits a moment after typing before looking at a link. */
+let packTimer = 0;
 
 const from = () => form.elements.from.value;
+
+/** Whether the import picks the game's [env] axes: it's links to mods, not a file or a pack. */
+function importPicksEnv() {
+  const text = form.elements.text.value.trim();
+  return !importFile && !!linksIn(text) && !(packCheck?.text === text && packCheck.found);
+}
+
+/** Shows the parts of the Import choice that depend on what's pasted. */
+function showImportParts() {
+  const way = from();
+  $("#new-profile-env").hidden = !(way === "empty" || (way === "import" && importPicksEnv()));
+  const found = way === "import" && !importFile && packCheck?.found;
+  const note = $("#new-profile-pack");
+  note.hidden = !found;
+  if (found) note.textContent = t("new-profile-pack-found", { pack: found.name });
+}
+
+/** Looks at the text to import, once typing stops, to see whether it's a link to a pack. */
+function checkPack() {
+  clearTimeout(packTimer);
+  const text = form.elements.text.value.trim();
+  const links = linksIn(text);
+  if (links?.length !== 1) packCheck = null;
+  else if (packCheck?.text !== text) {
+    packCheck = { text, found: undefined };
+    const game = dialogGame;
+    packTimer = setTimeout(async () => {
+      // failing (no CurseForge key, say) is asked about on Import
+      const found = await invoke("find_pack", { game, text }).catch(() => undefined);
+      if (packCheck?.text !== text || dialogGame !== game) return;
+      packCheck.found = found;
+      showImportParts();
+    }, 300);
+  }
+  showImportParts();
+}
 
 function showImportFile(path) {
   importFile = path;
   $("#new-profile-file-name").textContent = path ?? t("new-profile-file-none");
   if (!path) fillFileName("");
+  showImportParts();
 }
 
 /** Puts `name` in the name box, unless the user's typed one of their own. */
@@ -182,8 +230,8 @@ function showFrom() {
   // a joined profile keeps the name it was shared with
   $("#new-profile-name").hidden = way === "join";
   $("#new-profile-name-hint").hidden = way !== "import";
-  // an import or a joined profile brings its own
-  $("#new-profile-env").hidden = way !== "empty";
+  // a joined profile brings its own, as an import does unless it's links
+  showImportParts();
   if (way === "import" && nameInput.value === suggested) nameInput.value = "";
   if (way === "empty" && !nameInput.value.trim()) nameInput.value = suggested;
   nameInput.placeholder = way === "import" ? t("new-profile-name-shared") : "";
@@ -203,6 +251,7 @@ function startFrom(text, what) {
     form.elements.from.value = "import";
     form.elements.text.value = text.trim();
     showImportFile(null);
+    checkPack();
   }
   showFrom();
 }
@@ -215,6 +264,7 @@ function startFrom(text, what) {
 export function openNewProfile(game, { from: way = "empty", text = "" } = {}) {
   dialogGame = game;
   form.reset();
+  packCheck = null;
   showImportFile(null);
   suggested = suggestName(game);
   nameInput.value = suggested;
@@ -250,7 +300,21 @@ for (const [field, kinds] of [
   });
 }
 
-form.elements.text.addEventListener("input", () => showImportFile(null));
+form.elements.text.addEventListener("input", () => {
+  showImportFile(null);
+  checkPack();
+});
+
+// A blocker asking for the profile's version, say, while importing links:
+// it's picked here, there being no profile yet (see setup.js).
+document.addEventListener("pw-import-pick-env", () => {
+  if (!importPicksEnv()) return;
+  showImportParts();
+  const error = $("#new-profile-error");
+  error.textContent = t("new-profile-import-pick-env");
+  error.hidden = false;
+  $("#new-profile-env select")?.focus();
+});
 
 $("#new-profile-file").addEventListener("click", async () => {
   try {
@@ -289,6 +353,8 @@ async function startFromDialog(game) {
       // a link to a pack asks which of its versions to import
       const packVersion = importFile ? null : await askPackVersion(game, text);
       if (packVersion === false) return false;
+      // links to mods are looked up for what's picked; a pack says
+      const env = !importFile && packVersion === null && linksIn(text) ? dialogEnv.picks() : null;
       status(t("new-profile-importing"));
       // a name that's taken asks whether to update that profile or use
       // another name, which changes these (see windowFixes above)
@@ -298,6 +364,7 @@ async function startFromDialog(game) {
         name: name || null,
         replace: false,
         packVersion,
+        env,
       };
       try {
         return await invokeResolving("import_profile", importing);
@@ -463,11 +530,15 @@ export function profileStarter(game, options = {}) {
  * resolves with its number, or false if the user cancels. Null if it isn't
  * a link to a pack, for importing as usual.
  */
-export async function askPackVersion(game, text) {
+async function askPackVersion(game, text) {
   if (/[\s,]/.test(text.trim())) return null;
-  status(t("new-profile-looking"));
-  const found = await invokeResolving("find_pack", { game, text });
-  status("");
+  // looked at already as it was pasted
+  let found = packCheck?.text === text.trim() ? packCheck.found : undefined;
+  if (found === undefined) {
+    status(t("new-profile-looking"));
+    found = await invokeResolving("find_pack", { game, text });
+    status("");
+  }
   if (!found?.versions.length) return null;
   return (await pickPackVersion(found)) ?? false;
 }

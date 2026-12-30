@@ -234,6 +234,7 @@ pub(crate) async fn run(
                 name: name.as_deref(),
                 replace,
                 pack_version: pack_version.as_deref(),
+                env: None,
             };
             let imported = pw.import_profile(&bytes, &options).await?;
             pw.use_profile(&imported.profile)?;

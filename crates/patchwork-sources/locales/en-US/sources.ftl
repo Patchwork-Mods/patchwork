@@ -163,6 +163,7 @@ curseforge-no-fit = { $name } has no file for { $what }
 curseforge-pick-version = source `curseforge`: pick the profile's { $axis } first, so the right files can be found
 curseforge-pick-version-title = Pick a { $axis } first
 curseforge-pick-version-detail = CurseForge has files for each { $axis }, so there's no telling which of a mod's files to use until the profile says which { $axis } it's for. Pick one in the profile's settings.
+curseforge-is-pack = { $name } is a modpack, which starts a profile of its own: import it from New profile instead of adding it
 
 ## Thunderstore
 

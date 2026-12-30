@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use async_trait::async_trait;
+use futures_util::{StreamExt, stream};
 use serde::{Deserialize, Serialize};
 
 use crate::changelog::ChangelogEntry;
@@ -453,6 +454,10 @@ pub struct SourceContext<'a> {
     pub links: &'a Links,
 }
 
+/// How many mods [`Source::summaries`] and [`Source::version_numbers`] look
+/// up at once, one by one, for sources that can't do many in one request.
+const LOOKUPS: usize = 8;
+
 /// Somewhere mods come from (local files, thunderstore, github, etc.)
 #[async_trait]
 pub trait Source: Send + Sync {
@@ -616,6 +621,38 @@ pub trait Source: Send + Sync {
         _version: &str,
     ) -> Result<Option<String>> {
         Ok(None)
+    }
+
+    /// [`Source::summary`] for each of `ids`, in order, for when there are
+    /// a lot of them (a modpack's, say): sources that can look many up in
+    /// one request do. One that can't be looked up is `None`.
+    async fn summaries(
+        &self,
+        ctx: &SourceContext<'_>,
+        ids: &[String],
+    ) -> Result<Vec<Option<ModSummary>>> {
+        Ok(stream::iter(ids.to_vec())
+            .map(|id| async move { self.summary(ctx, &id).await.ok().flatten() })
+            .buffered(LOOKUPS)
+            .collect()
+            .await)
+    }
+
+    /// [`Source::version_number`] for each of `pins` (a mod's id and the
+    /// version it's pinned to), in order, as [`Source::summaries`] is for
+    /// summaries. One that can't be told is `None`.
+    async fn version_numbers(
+        &self,
+        ctx: &SourceContext<'_>,
+        pins: &[(String, String)],
+    ) -> Result<Vec<Option<String>>> {
+        Ok(stream::iter(pins.to_vec())
+            .map(|(id, version)| async move {
+                self.version_number(ctx, &id, &version).await.ok().flatten()
+            })
+            .buffered(LOOKUPS)
+            .collect()
+            .await)
     }
 
     /// The mod and version the local file at `path` is, if the source has

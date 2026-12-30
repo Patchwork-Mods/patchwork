@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use crate::config::Edits;
 use crate::deploy::Dest;
+use crate::environment::GameEnv;
 use crate::event::{Event, Reporter};
 use crate::ext::ExtTables;
 use crate::game::GameDef;
@@ -120,6 +121,10 @@ pub struct FormatContext<'a> {
     pub reporter: &'a dyn Reporter,
     /// An empty directory for unpacking bundled artifacts into on import.
     pub scratch: &'a Path,
+    /// On import, what the profile's been asked to run on (the Minecraft
+    /// version and mod loader picked as it's imported, say), for sources to
+    /// look mods up for. `None` if nothing was picked.
+    pub env: Option<GameEnv>,
 }
 
 impl FormatContext<'_> {
@@ -137,7 +142,7 @@ impl FormatContext<'_> {
                 game,
                 config: game.sources.get(id),
                 settings: self.settings.source(id),
-                env: None,
+                env: self.env.as_ref(),
                 links: &self.links,
             };
             (source.as_ref(), ctx)

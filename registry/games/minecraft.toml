@@ -72,6 +72,7 @@ quilt = ["quilt", "fabric"]
 game = 432
 site = "minecraft"
 classes = { mod = 6, resourcepack = 12, shader = 6552 }
+packs = 4471
 
 [sources.curseforge.loaders]
 quilt = ["quilt", "fabric"]
