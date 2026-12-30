@@ -708,6 +708,7 @@ impl Source for Nexus {
             let domain = config(ctx)?.game_domain;
             return Ok(Download::NeedsUser {
                 page: download_page(&domain, &mod_id.to_string(), file),
+                expect: None,
             });
         }
         let links: Vec<NexusDownloadLink> = decode(&url, response).await?;

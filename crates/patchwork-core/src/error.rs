@@ -294,6 +294,9 @@ fn needs_download(pending: &[PendingDownload]) -> String {
     let mut message = tr!("error-needs-download", count = pending.len());
     for p in pending {
         message.push_str(&format!("\n  {}: {}", p.name, p.page));
+        if let Some(expect) = &p.expect {
+            message.push_str(&format!(" ({})", expect.name));
+        }
     }
     message
 }

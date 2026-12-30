@@ -838,7 +838,7 @@ pub(crate) async fn provide(
             names.join(", ")
         );
     };
-    pw.provide(&wanted.file, &file)?;
+    pw.provide(wanted, &file)?;
     let lock = pw.lock(&profile, false).await?;
     println!("locked {} mods for {}", lock.mods.len(), loaded.label());
     Ok(())

@@ -3890,12 +3890,19 @@ impl Patchwork {
                         self.remember_source_file(&file, hash)?;
                         Ok(hash)
                     }
-                    Download::NeedsUser { page } => {
-                        Err(Error::NeedsDownload(vec![PendingDownload {
+                    Download::NeedsUser { page, expect } => {
+                        let pending = PendingDownload {
                             name: name.to_owned(),
                             page,
                             file,
-                        }]))
+                            expect,
+                        };
+                        // downloaded already, and waiting in the downloads
+                        // folder
+                        if let Some(hash) = self.pick_up_download(&pending)? {
+                            return Ok(hash);
+                        }
+                        Err(Error::NeedsDownload(vec![pending]))
                     }
                 }
             }
@@ -3964,16 +3971,68 @@ impl Patchwork {
     // Downloads the user finishes
 
     /// Takes a file the user downloaded themselves for a
-    /// [`PendingDownload`]. The next lock uses it. There's no telling
-    /// whether it's really that file, so it's up to the user.
-    pub fn provide(&self, file: &SourceFile, path: &Path) -> Result<ContentHash> {
+    /// [`PendingDownload`]. The next lock uses it. When its source said what
+    /// the file should be ([`PendingDownload::expect`]), another file is
+    /// refused; otherwise there's no telling, so it's up to the user.
+    pub fn provide(&self, pending: &PendingDownload, path: &Path) -> Result<ContentHash> {
+        let file = &pending.file;
         self.source(&file.source)?;
         self.registry().game(&file.game)?;
+        if let Some(expect) = &pending.expect
+            && !expect.matches(path).at(path)?
+        {
+            return Err(Error::invalid(tr!(
+                "provided-wrong-file",
+                name = pending.name.as_str(),
+                file = expect.name.as_str(),
+                path = path.display().to_string()
+            )));
+        }
         // source files are single files, which are stored the same way
         // whether they're archives or not
         let hash = self.store.ingest_path(path, ArtifactFormat::File)?;
         self.remember_source_file(file, hash)?;
         Ok(hash)
+    }
+
+    /// Looks in the browser's downloads folder ([`Paths::browser_downloads`])
+    /// for the files `pending` wait on, and takes those that are there, as
+    /// [`Patchwork::provide`] does. Only downloads whose source said what
+    /// they should be can be found. Returns the ones taken.
+    pub fn pick_up_downloads(&self, pending: &[PendingDownload]) -> Vec<SourceFile> {
+        pending
+            .iter()
+            .filter(|p| matches!(self.pick_up_download(p), Ok(Some(_))))
+            .map(|p| p.file.clone())
+            .collect()
+    }
+
+    /// Takes `pending`'s file from the browser's downloads folder, if it's
+    /// there. A file of the right size and name is looked at first, then
+    /// any other of the right size, since browsers rename a download whose
+    /// name is taken.
+    fn pick_up_download(&self, pending: &PendingDownload) -> Result<Option<ContentHash>> {
+        let (Some(expect), Some(dir)) = (&pending.expect, &self.paths.browser_downloads) else {
+            return Ok(None);
+        };
+        let Ok(entries) = fs::read_dir(dir) else {
+            return Ok(None);
+        };
+        let mut candidates: Vec<PathBuf> = entries
+            .flatten()
+            .filter(|e| {
+                e.metadata()
+                    .is_ok_and(|m| m.is_file() && m.len() == expect.size)
+            })
+            .map(|e| e.path())
+            .collect();
+        candidates.sort_by_key(|p| p.file_name().is_none_or(|n| *n != *expect.name));
+        for path in candidates {
+            if expect.matches(&path).unwrap_or(false) {
+                return self.provide(pending, &path).map(Some);
+            }
+        }
+        Ok(None)
     }
 
     /// Downloads the file that a link from the user's browser is for, like a
@@ -4266,7 +4325,7 @@ impl Patchwork {
                     .await?
                 {
                     Download::Url(url) => url,
-                    Download::NeedsUser { page } => {
+                    Download::NeedsUser { page, .. } => {
                         return Err(Error::invalid(tr!(
                             "pack-by-hand",
                             name = found.pack.name.as_str(),

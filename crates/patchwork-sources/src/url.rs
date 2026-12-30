@@ -190,6 +190,7 @@ impl Source for UrlSource {
             .ok_or_else(|| error(tr!("url-host-gone", file = file)))?;
         let needs_user = || Download::NeedsUser {
             page: hosted.link.clone(),
+            expect: None,
         };
         if hosted.browser_only() {
             return Ok(needs_user());

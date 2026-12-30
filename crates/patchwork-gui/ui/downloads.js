@@ -20,7 +20,10 @@
 //   they downloaded, and the profile is locked again once all of its are,
 //   finishing the updates that waited on them (see update_mods in
 //   main.rs); then Activity closes if it opened for them and has nothing
-//   else on its way. Each profile's are kept apart, so one profile's lock
+//   else on its way. Those whose site says what the file will be
+//   (CurseForge's) have no such link: the browser's downloads folder is
+//   watched while they wait, and each is done once its file is there (see
+//   download_watch.rs, which says so as if a link had brought it). Each profile's are kept apart, so one profile's lock
 //   doesn't drop another's.
 // - The downloads that have run (see downloads.rs in the core), in Recent:
 //   those for one profile close together are one entry, the failed ones
@@ -220,6 +223,26 @@ function renderWaiting() {
   $("#downloads-waiting").hidden = !waiting.length;
   $("#downloads-open-all").hidden = toOpen().length < 2;
   showCount();
+  watchFolder();
+}
+
+/** The browser's downloads folder, once watch_downloads has said. */
+let downloadsFolder = null;
+/** What the folder's being watched for, so it's only set again on a change. */
+let watchedFor = null;
+
+/** Has the downloads folder watched for what's still waiting, if its file's
+ * known ahead (see download_watch.rs), or stops watching once nothing is. */
+function watchFolder() {
+  const pending = waiting.filter((w) => !w.done && !w.progress && w.pending.expect).map((w) => w.pending);
+  const key = JSON.stringify(pending.map((p) => p.file));
+  if (key === watchedFor) return;
+  watchedFor = key;
+  invoke("watch_downloads", { pending })
+    .then((dir) => {
+      downloadsFolder = dir ?? null;
+    })
+    .catch(() => {});
 }
 
 /** The downloads still to be started from their pages. */
@@ -254,13 +277,14 @@ function waitingRow(item) {
         buttons.length ? h("div", { class: "row activity-actions" }, ...buttons) : null,
       ),
     );
+  const expect = item.pending.expect;
   const buttons = () => [
     h(
       "button",
       {
         type: "button",
         class: "primary",
-        title: t("downloads-open-page-title"),
+        title: t(expect ? "downloads-open-page-file-title" : "downloads-open-page-title"),
         onclick: () => openDownloadPage(item),
       },
       t("downloads-open-page"),
@@ -293,7 +317,8 @@ function waitingRow(item) {
     li.classList.add("failed");
     return li;
   }
-  return row("warning", "↓", h("span", { class: "activity-mods" }, t("downloads-row-hint")), buttons());
+  const hint = expect ? t("downloads-row-hint-file", { file: expect.name }) : t("downloads-row-hint");
+  return row("warning", "↓", h("span", { class: "activity-mods" }, hint), buttons());
 }
 
 /**
@@ -327,9 +352,13 @@ function whose(item) {
 
 async function chooseFile(item) {
   try {
-    const path = await window.__TAURI__.dialog.open({ directory: false, multiple: false });
+    const path = await window.__TAURI__.dialog.open({
+      directory: false,
+      multiple: false,
+      defaultPath: downloadsFolder ?? undefined,
+    });
     if (!path) return;
-    await run("provide_download", { file: item.pending.file, path });
+    await run("provide_download", { pending: item.pending, path });
     markDone(item);
   } catch (err) {
     status(String(err), true);

@@ -606,6 +606,8 @@ download-is-folder = { $url } can't be downloaded as a directory
 cant-export-as = { $game } profiles can't be exported as { $format }
 cant-import-from = { $game } profiles can't be imported from { $format }
 # a modpack that has to be downloaded from its $page in a browser
+# $file is the name of the file it should be, $path the one the user picked
+provided-wrong-file = { $path } isn't the file { $name } is waiting on, { $file }
 pack-by-hand = { $name } has to be downloaded from { $page } by hand, then imported from the file
 pack-cant-download = { $name } { $version } can't be downloaded from { $from }
 pack-web-page = { $url } sent a web page instead of { $name }

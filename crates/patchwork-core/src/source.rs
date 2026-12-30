@@ -125,9 +125,46 @@ pub enum Download {
     Url(String),
     /// The user has to start the download themselves from `page`, e.g.
     /// because the site only lets its paying users download through its API.
+    /// `expect` says what the file will be, when the source knows, so it's
+    /// found in the user's downloads folder and checked when they hand it
+    /// over.
     NeedsUser {
         page: String,
+        expect: Option<ExpectedFile>,
     },
+}
+
+/// What a file the user downloads from a [`Download::NeedsUser`] page should
+/// be, as its source describes it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExpectedFile {
+    /// Its name, as the site sends it.
+    pub name: String,
+    /// Its size in bytes.
+    pub size: u64,
+    /// Its SHA-1, in lowercase hex. Without one, a file is only taken for
+    /// it by its name and size.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha1: Option<String>,
+}
+
+impl ExpectedFile {
+    /// Whether the file at `path` is this one. Its name isn't looked at when
+    /// there's a hash to go by, since browsers rename a download whose name
+    /// is taken (`mod (1).jar`).
+    pub fn matches(&self, path: &Path) -> std::io::Result<bool> {
+        let meta = std::fs::metadata(path)?;
+        if !meta.is_file() || meta.len() != self.size {
+            return Ok(false);
+        }
+        let Some(sha1) = &self.sha1 else {
+            return Ok(path.file_name().is_some_and(|n| *n == *self.name));
+        };
+        use sha1::{Digest, Sha1};
+        let mut hasher = Sha1::new();
+        std::io::copy(&mut std::fs::File::open(path)?, &mut hasher)?;
+        Ok(format!("{:x}", hasher.finalize()).eq_ignore_ascii_case(sha1))
+    }
 }
 
 /// One of a game's [`ArtifactLocation::Source`] files.
@@ -157,6 +194,9 @@ pub struct PendingDownload {
     pub name: String,
     pub page: String,
     pub file: SourceFile,
+    /// What the file should be, when its source says.
+    #[serde(default)]
+    pub expect: Option<ExpectedFile>,
 }
 
 /// The file a link from the user's browser is for, from

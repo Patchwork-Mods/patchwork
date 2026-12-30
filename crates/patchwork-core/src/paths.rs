@@ -25,6 +25,10 @@ pub struct Paths {
     /// `$PATCHWORK_HOME`, which keep everything in one place (and so that
     /// tests never touch the real keychain).
     pub keychain: bool,
+    /// The folder the user's browser saves downloads in, where files they
+    /// download for a [`crate::source::PendingDownload`] are looked for:
+    /// `$PATCHWORK_DOWNLOADS`, or the platform's Downloads folder.
+    pub browser_downloads: Option<PathBuf>,
 }
 
 impl Paths {
@@ -46,8 +50,13 @@ impl Paths {
                     moved_store: None,
                     extra_registries: Vec::new(),
                     keychain: true,
+                    browser_downloads: None,
                 }
             }
+        };
+        paths.browser_downloads = match std::env::var_os("PATCHWORK_DOWNLOADS") {
+            Some(dir) => Some(PathBuf::from(dir)).filter(|d| !d.as_os_str().is_empty()),
+            None => directories::UserDirs::new().and_then(|u| u.download_dir().map(Path::to_owned)),
         };
         if let Some(list) = std::env::var_os("PATCHWORK_REGISTRY_PATH") {
             paths.extra_registries = std::env::split_paths(&list)
@@ -101,6 +110,7 @@ impl Paths {
             moved_store: None,
             extra_registries: Vec::new(),
             keychain: false,
+            browser_downloads: None,
         }
     }
 

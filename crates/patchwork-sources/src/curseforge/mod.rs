@@ -63,9 +63,9 @@ use patchwork_core::order::SortField;
 use patchwork_core::search::{Category, ModSummary, SearchPage, SearchQuery, SearchSort, SortBy};
 use patchwork_core::settings::{SettingKind, SettingSpec};
 use patchwork_core::source::{
-    ArtifactFormat, ArtifactLocation, Dependency, Download, Identified, ModSpec, Need, Pack,
-    PackVersion, ResolvedMod, SoftDependency, Source, SourceContext, VersionReq, is_archive_name,
-    url_parts,
+    ArtifactFormat, ArtifactLocation, Dependency, Download, ExpectedFile, Identified, ModSpec,
+    Need, Pack, PackVersion, ResolvedMod, SoftDependency, Source, SourceContext, VersionReq,
+    is_archive_name, url_parts,
 };
 use patchwork_core::versions::{Channel, VersionInfo, Versions};
 use serde::Deserialize;
@@ -244,6 +244,35 @@ struct File {
     /// Whether it's a modpack's server pack, for setting up a server.
     #[serde(default)]
     is_server_pack: bool,
+    #[serde(default)]
+    file_length: Option<u64>,
+    #[serde(default)]
+    hashes: Vec<FileHash>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct FileHash {
+    value: String,
+    /// 1 SHA-1, 2 MD5.
+    algo: u8,
+}
+
+const SHA1: u8 = 1;
+
+impl File {
+    /// What the user's browser downloads from its page, so patchwork can
+    /// find it in their downloads folder.
+    fn expected(&self) -> Option<ExpectedFile> {
+        Some(ExpectedFile {
+            name: self.file_name.clone(),
+            size: self.file_length?,
+            sha1: self
+                .hashes
+                .iter()
+                .find(|h| h.algo == SHA1)
+                .map(|h| h.value.to_ascii_lowercase()),
+        })
+    }
 }
 
 fn yes() -> bool {
@@ -1055,11 +1084,12 @@ impl Source for CurseForge {
         let found: Data<File> = api
             .get(&format!("/mods/{}/files/{file}", mod_.id), &[])
             .await?;
-        if let Some(url) = found.data.download_url.filter(|u| !u.is_empty()) {
-            return Ok(Download::Url(url));
+        if let Some(url) = found.data.download_url.as_deref().filter(|u| !u.is_empty()) {
+            return Ok(Download::Url(url.to_owned()));
         }
         Ok(Download::NeedsUser {
             page: format!("{}/download/{file}", page(&mod_)),
+            expect: found.data.expected(),
         })
     }
 

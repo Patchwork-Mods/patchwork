@@ -147,7 +147,8 @@ async fn hosted_links_are_left_to_the_host() {
     assert_eq!(
         UrlSource.download(&ctx, page, page).await.unwrap(),
         Download::NeedsUser {
-            page: page.to_owned()
+            page: page.to_owned(),
+            expect: None,
         }
     );
 

@@ -281,6 +281,8 @@ struct OwnFiles {
     url: Option<String>,
     link_url: Option<String>,
     downloads: Arc<AtomicUsize>,
+    /// What the files the user downloads should be.
+    expect: Option<crate::source::ExpectedFile>,
 }
 
 #[async_trait::async_trait]
@@ -325,6 +327,7 @@ impl Source for OwnFiles {
             Some(url) => Download::Url(url.clone()),
             None => Download::NeedsUser {
                 page: format!("https://example.com/{id}"),
+                expect: self.expect.clone(),
             },
         })
     }
@@ -355,6 +358,7 @@ async fn own_files_profile(
         link_url: url.clone(),
         url,
         downloads: downloads.clone(),
+        expect: None,
     };
     own_files_with(tmp, source, ids).await
 }
@@ -366,7 +370,11 @@ async fn own_files_with(
     ids: &[&str],
 ) -> (Patchwork, ProfileRef, Arc<AtomicUsize>) {
     let downloads = source.downloads.clone();
-    let pw = Patchwork::builder(Paths::rooted(tmp))
+    let paths = Paths {
+        browser_downloads: Some(tmp.join("browser")),
+        ..Paths::rooted(tmp)
+    };
+    let pw = Patchwork::builder(paths)
         .source(source)
         .deployer(NoDeployer)
         .open()
@@ -551,6 +559,7 @@ async fn every_download_the_user_has_to_do_is_listed_at_once() {
                 id: "a".to_owned(),
                 file: "7".to_owned(),
             },
+            expect: None,
         }
     );
     assert_eq!(pending[1].name, "b");
@@ -565,16 +574,53 @@ async fn provided_files_are_used_by_the_next_lock() {
     fs::write(&file, b"a bytes").unwrap();
 
     let pending = pending(pw.lock(&profile, false).await.unwrap_err());
-    let hash = pw.provide(&pending[0].file, &file).unwrap();
+    let hash = pw.provide(&pending[0], &file).unwrap();
     let still = self::pending(pw.lock(&profile, false).await.unwrap_err());
     assert_eq!(still.len(), 1);
     assert_eq!(still[0].name, "b");
 
     fs::write(&file, b"b bytes").unwrap();
-    pw.provide(&still[0].file, &file).unwrap();
+    pw.provide(&still[0], &file).unwrap();
     let lock = pw.lock(&profile, false).await.unwrap();
     assert_eq!(lock.mods[0].hash, hash);
     assert_ne!(lock.mods[1].hash, hash);
+}
+
+/// A source that says what its files will be has them found in the
+/// browser's downloads folder, under whatever name, and refuses others.
+#[tokio::test]
+async fn expected_files_are_picked_up_from_the_downloads_folder() {
+    use sha1::{Digest, Sha1};
+    let tmp = tempfile::tempdir().unwrap();
+    let bytes = b"the mod's bytes";
+    let source = OwnFiles {
+        url: None,
+        link_url: None,
+        downloads: Default::default(),
+        expect: Some(crate::source::ExpectedFile {
+            name: "a.jar".to_owned(),
+            size: bytes.len() as u64,
+            sha1: Some(format!("{:x}", Sha1::digest(bytes))),
+        }),
+    };
+    let (pw, profile, _) = own_files_with(tmp.path(), source, &["a"]).await;
+    let browser = tmp.path().join("browser");
+    fs::create_dir_all(&browser).unwrap();
+
+    let pending = pending(pw.lock(&profile, false).await.unwrap_err());
+    assert!(pending[0].expect.is_some());
+    assert!(pw.pick_up_downloads(&pending).is_empty());
+    // the wrong file, of the right size, under the right name
+    let wrong = browser.join("a.jar");
+    fs::write(&wrong, b"the mod's bites").unwrap();
+    let err = pw.provide(&pending[0], &wrong).unwrap_err();
+    assert!(err.to_string().contains("isn't the file"), "{err}");
+    assert!(pw.pick_up_downloads(&pending).is_empty());
+
+    // renamed, as a browser does when the name's taken
+    fs::write(browser.join("a (1).jar"), bytes).unwrap();
+    let lock = pw.lock(&profile, false).await.unwrap();
+    assert_eq!(lock.mods[0].hash, ContentHash::of(bytes));
 }
 
 #[tokio::test]
@@ -585,7 +631,7 @@ async fn updates_waiting_on_downloads_are_remembered() {
     let provide_all = |pending: Vec<PendingDownload>| {
         for (i, p) in pending.iter().enumerate() {
             fs::write(&file, format!("bytes {i}")).unwrap();
-            pw.provide(&p.file, &file).unwrap();
+            pw.provide(p, &file).unwrap();
         }
     };
     provide_all(pending(pw.lock(&profile, false).await.unwrap_err()));
@@ -664,6 +710,7 @@ impl Source for Releases {
     async fn download(&self, _: &SourceContext<'_>, id: &str, _: &str) -> Result<Download> {
         Ok(Download::NeedsUser {
             page: format!("https://example.com/{id}"),
+            expect: None,
         })
     }
 }
@@ -702,7 +749,7 @@ fn provide(pw: &Patchwork, tmp: &Path, pending: &[PendingDownload]) {
     let file = tmp.join("download.zip");
     for p in pending {
         fs::write(&file, format!("{}:{}", p.file.id, p.file.file)).unwrap();
-        pw.provide(&p.file, &file).unwrap();
+        pw.provide(p, &file).unwrap();
     }
 }
 
@@ -727,6 +774,7 @@ async fn updates_that_can_go_ahead_do_while_others_wait() {
             id: "b".to_owned(),
             file: "2".to_owned(),
         },
+        expect: None,
     };
     provide(&pw, tmp.path(), &[b2]);
 
@@ -808,6 +856,7 @@ async fn links_are_for_mods_added_with_a_file_picked() {
         url: None,
         link_url: Some(serve_once("200 OK", b"mod bytes")),
         downloads: Arc::new(AtomicUsize::new(0)),
+        expect: None,
     };
     let (pw, profile, _) = own_files_with(tmp.path(), source, &["a/main"]).await;
 
@@ -4446,6 +4495,7 @@ async fn mods_are_locked_ahead_so_checks_see_them() {
             url: None,
             link_url: None,
             downloads: Default::default(),
+            expect: None,
         })
         .deployer(NoDeployer)
         .extension(Seen)
@@ -4486,7 +4536,7 @@ async fn mods_are_locked_ahead_so_checks_see_them() {
     let wanted = pending(pw.lock(&profile, false).await.unwrap_err());
     let file = tmp.path().join("a.txt");
     fs::write(&file, "a").unwrap();
-    pw.provide(&wanted[0].file, &file).unwrap();
+    pw.provide(&wanted[0], &file).unwrap();
     assert!(pw.lock_ahead(&profile).await.unwrap().is_some());
     assert!(pw.to_lock_ahead(&profile).unwrap().is_empty());
     assert_eq!(messages(&pw), ["a is here"]);
@@ -4498,7 +4548,7 @@ async fn mods_are_locked_ahead_so_checks_see_them() {
     assert!(pw.lock_ahead(&profile).await.unwrap().is_none());
     let wanted = pending(pw.lock(&profile, false).await.unwrap_err());
     fs::write(&file, "b").unwrap();
-    pw.provide(&wanted[0].file, &file).unwrap();
+    pw.provide(&wanted[0], &file).unwrap();
     pw.lock_ahead(&profile).await.unwrap().unwrap();
     assert_eq!(messages(&pw), ["a is here", "b is here"]);
     assert!(pw.lock_ahead(&profile).await.unwrap().is_none());

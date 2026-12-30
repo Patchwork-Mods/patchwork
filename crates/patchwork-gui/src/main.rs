@@ -14,6 +14,7 @@ mod changelog;
 mod cli;
 mod daemon;
 mod details;
+mod download_watch;
 mod i18n;
 mod keep;
 mod links;
@@ -66,7 +67,7 @@ use patchwork_core::search::{
 use patchwork_core::sent::{CodeStyle, SentFile, SentSettings};
 use patchwork_core::set::{FolderSource, OtherFolder};
 use patchwork_core::settings::{Origin, SettingState};
-use patchwork_core::source::{FileChoice, ModSpec, SourceFile};
+use patchwork_core::source::{FileChoice, ModSpec, PendingDownload, SourceFile};
 use patchwork_core::versions::Channel;
 use patchwork_core::{
     ConfigFileInfo, ConfigView, DeployStatus, GameInstall, HistoryEntry, ImportOptions, ListInfo,
@@ -171,6 +172,8 @@ struct App {
     /// What the main window's changes did, to undo them; see undo.rs.
     undo: undo::Undo,
     signing_in: accounts::SigningIn,
+    /// Watches the browser's downloads folder for what's waiting on it.
+    download_watch: download_watch::DownloadWatch,
 }
 
 /// Forwards core progress to the window as `patchwork://event`.
@@ -3944,12 +3947,27 @@ async fn lock_profile(
 
 /// Uses a file the user downloaded themselves for a pending download.
 #[tauri::command]
-fn provide_download(app: State<'_, App>, file: SourceFile, path: String) -> CmdResult<()> {
+fn provide_download(app: State<'_, App>, pending: PendingDownload, path: String) -> CmdResult<()> {
     let _work = app.work.start()?;
     app.pw
-        .provide(&file, std::path::Path::new(&path))
+        .provide(&pending, std::path::Path::new(&path))
         .map_err(msg)?;
     Ok(())
+}
+
+/// Watches the browser's downloads folder for `pending`, in place of what
+/// it watched for before (nothing, to stop), taking each file that turns up
+/// there (see download_watch.rs). Gives the folder, for choosing a file
+/// from.
+#[tauri::command]
+fn watch_downloads(
+    handle: AppHandle,
+    app: State<'_, App>,
+    pending: Vec<PendingDownload>,
+) -> Option<String> {
+    app.download_watch.set(&handle, pending);
+    let dir = app.pw.paths().browser_downloads.as_ref()?;
+    Some(dir.to_string_lossy().into_owned())
 }
 
 /// The downloads that have run, newest first, for Activity's Recent.
@@ -4491,6 +4509,7 @@ fn run_app() {
                 daemon: daemon::Daemon::new(paused),
                 undo: Default::default(),
                 signing_in: Default::default(),
+                download_watch: Default::default(),
             });
             watch_system_dark(app.handle().clone());
             // dev/screenshots/shoot.py: the pictures are of the page alone,
@@ -4737,6 +4756,7 @@ fn run_app() {
             set_launch_option,
             lock_profile,
             provide_download,
+            watch_downloads,
             activity::activity_state,
             activity::save_activity,
             download_history,

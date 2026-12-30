@@ -773,10 +773,18 @@ async fn cli_main() -> ExitCode {
         Err(e) => {
             eprintln!("error: {e:#}");
             match e.downcast_ref() {
-                Some(patchwork_core::Error::NeedsDownload(_)) => eprintln!(
-                    "\nDownload each one from its page, then run `patchwork provide <mod> <file>`,\n\
-                     or `patchwork link <link>` with the link a \"Mod Manager Download\" button gives you."
-                ),
+                Some(patchwork_core::Error::NeedsDownload(pending)) => {
+                    eprintln!(
+                        "\nDownload each one from its page, then run `patchwork provide <mod> <file>`,\n\
+                         or `patchwork link <link>` with the link a \"Mod Manager Download\" button gives you."
+                    );
+                    if pending.iter().any(|p| p.expect.is_some()) {
+                        eprintln!(
+                            "Those with a file name are found in your downloads folder once they're there:\n\
+                             lock or deploy again after downloading them."
+                        );
+                    }
+                }
                 Some(patchwork_core::Error::UnrecognizedImport) => {
                     eprintln!("pass --format (see `patchwork profile formats`)")
                 }

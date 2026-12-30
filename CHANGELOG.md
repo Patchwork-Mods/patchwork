@@ -7,6 +7,8 @@ dialog shows, so the heading has to match the version being released.
 
 - Fixed importing curseforge modpacks
 - Added ability to mark games as WIP
+- CurseForge mods that have to be downloaded in the browser are now picked up
+  from your Downloads folder automatically
 
 ## 0.4.1
 

@@ -1689,6 +1689,9 @@ downloads-choose-file = Choose file…
 downloads-choose-file-title = Or download it however you like and choose the file
 downloads-done = Downloaded
 # Under each mod in Download from the browser.
+# $file is the name the file's site gives it
+downloads-open-page-file-title = Open its page, where the download starts
+downloads-row-hint-file = Download { $file } from its page: it's picked up from your Downloads folder by itself. Or choose the file if it's somewhere else
 downloads-row-hint = Its site only lets you start this download: open its page and click Mod Manager Download, or choose the file if you already have it
 downloads-row-failed = Couldn't download: { $error }
 downloads-downloaded = Downloaded { $mod }
