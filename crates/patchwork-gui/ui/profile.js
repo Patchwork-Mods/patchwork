@@ -562,9 +562,13 @@ export function runProfileAction(selector) {
   $(selector).click();
 }
 
-export function openProfileMenu(e, profile) {
+/** Opens the menu on `profile`, from its card on the game's home page
+ *  if `card` (which adds Customize cards…). */
+export function openProfileMenu(e, profile, { card = false } = {}) {
   e.preventDefault();
   menuProfile = profile;
+  $("#customize-cards").hidden = !card;
+  $("#customize-cards-line").hidden = !card;
   profileMenu.hidden = false;
   // Kept inside the window when opened near its right or bottom edge.
   const x = Math.min(e.clientX, innerWidth - profileMenu.offsetWidth - 4);
@@ -615,6 +619,16 @@ $("#delete-profile").addEventListener("click", async () => {
     renderSidebar();
     renderProfile();
   }
+});
+
+// on a card: what cards show, in Settings → Layout (imported then, as
+// Settings needs this module loaded first)
+$("#customize-cards").addEventListener("click", () => {
+  closeProfileMenu();
+  import("./settings.js")
+    .then(({ openSettings }) => openSettings("layout"))
+    .then(() => document.querySelector('[data-pref="overview.card.size"]')?.closest(".pref-group")?.scrollIntoView({ block: "start" }))
+    .catch((err) => status(errorText(err), true));
 });
 
 $("#rename-profile").addEventListener("click", () => {

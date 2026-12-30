@@ -19,6 +19,9 @@ use serde::{Deserialize, Serialize};
 pub enum PrefValue {
     Bool(bool),
     Text(String),
+    /// A [`PrefKind::Parts`] pref's parts, in order, each hidden one
+    /// written `-part`.
+    List(Vec<String>),
 }
 
 impl PrefValue {
@@ -26,6 +29,12 @@ impl PrefValue {
         match self {
             PrefValue::Bool(b) => toml::Value::Boolean(*b),
             PrefValue::Text(s) => toml::Value::String(s.clone()),
+            PrefValue::List(parts) => toml::Value::Array(
+                parts
+                    .iter()
+                    .map(|p| toml::Value::String(p.clone()))
+                    .collect(),
+            ),
         }
     }
 
@@ -33,6 +42,11 @@ impl PrefValue {
         match value {
             toml::Value::Boolean(b) => Some(PrefValue::Bool(*b)),
             toml::Value::String(s) => Some(PrefValue::Text(s.clone())),
+            toml::Value::Array(items) => items
+                .iter()
+                .map(|item| item.as_str().map(str::to_owned))
+                .collect::<Option<_>>()
+                .map(PrefValue::List),
             _ => None,
         }
     }
@@ -49,6 +63,14 @@ pub enum PrefKind {
     },
     /// Any text, such as a theme's id.
     Text,
+    /// Which of `parts` show, and in what order (a card's, say): a list of
+    /// them, each hidden one as `-part`. One it doesn't list (one added
+    /// since it was picked) goes where it is in the default, shown or
+    /// hidden as it is there, so the frontend reads it with
+    /// `partsOf` in prefsform.js rather than as it is.
+    Parts {
+        parts: &'static [&'static str],
+    },
 }
 
 /// Which part of a loadout a pref is saved in (see the design doc).
@@ -77,6 +99,9 @@ pub enum Section {
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct Shown {
     pub section: Section,
+    /// What it's about, if it starts a group of its own in its section,
+    /// as a message id: a heading over it and the prefs after it.
+    pub heading: Option<&'static str>,
     /// Its label's message, `settings-<name>`; what a change to it is
     /// called (in undo and the status bar) is `autosave-label-<name>`.
     pub label: &'static str,
@@ -84,6 +109,7 @@ pub struct Shown {
     pub note: bool,
     /// What each choice's message starts with: choice `c` says message
     /// `<choices>-<c>`. A choice of `on` and `off` is a checkbox instead.
+    /// A [`PrefKind::Parts`] pref's parts say theirs the same way.
     pub choices: &'static str,
 }
 
@@ -108,6 +134,7 @@ pub struct PrefSpec {
 pub enum DefaultValue {
     Bool(bool),
     Text(&'static str),
+    List(&'static [&'static str]),
 }
 
 impl DefaultValue {
@@ -115,6 +142,9 @@ impl DefaultValue {
         match self {
             DefaultValue::Bool(b) => PrefValue::Bool(b),
             DefaultValue::Text(s) => PrefValue::Text(s.to_owned()),
+            DefaultValue::List(parts) => {
+                PrefValue::List(parts.iter().map(|&p| p.to_owned()).collect())
+            }
         }
     }
 }
@@ -140,6 +170,17 @@ impl PrefSpec {
         }
     }
 
+    /// `parts`, all shown, in that order by default.
+    const fn parts(id: &'static str, parts: &'static [&'static str], group: Group) -> Self {
+        PrefSpec {
+            id,
+            kind: PrefKind::Parts { parts },
+            default: DefaultValue::List(parts),
+            group: Some(group),
+            shown: None,
+        }
+    }
+
     /// Drawn in `section` of Settings, labelled by message `label` (with a
     /// note, `<label>-note`, if `note`), its choices' messages starting
     /// with `label` too.
@@ -158,9 +199,25 @@ impl PrefSpec {
         PrefSpec {
             shown: Some(Shown {
                 section,
+                heading: None,
                 label,
                 note,
                 choices,
+            }),
+            ..self
+        }
+    }
+
+    /// Starts a group of its own in its section, under heading `heading`
+    /// (a message id). Only after [`Self::shown`].
+    const fn heading(self, heading: &'static str) -> Self {
+        let Some(shown) = self.shown else {
+            panic!("a heading for a pref Settings doesn't draw")
+        };
+        PrefSpec {
+            shown: Some(Shown {
+                heading: Some(heading),
+                ..shown
             }),
             ..self
         }
@@ -172,6 +229,17 @@ impl PrefSpec {
             (PrefKind::Bool, PrefValue::Bool(_)) => true,
             (PrefKind::Choice { choices }, PrefValue::Text(s)) => choices.contains(&s.as_str()),
             (PrefKind::Text, PrefValue::Text(_)) => true,
+            (PrefKind::Parts { parts }, PrefValue::List(list)) => {
+                let names: Vec<_> = list
+                    .iter()
+                    .map(|p| p.strip_prefix('-').unwrap_or(p))
+                    .collect();
+                names.iter().all(|n| parts.contains(n))
+                    && names
+                        .iter()
+                        .enumerate()
+                        .all(|(i, n)| !names[..i].contains(n))
+            }
             _ => false,
         }
     }
@@ -251,6 +319,28 @@ pub const PREFS: &[PrefSpec] = &[
         Group::Layout,
     )
     .shown(Section::Layout, "settings-sidebar-start", false),
+    // the profile cards on a game's home page (overview.js), with a card
+    // to try them on (overview.js, through prefsform.js' setPreview)
+    PrefSpec::choice(
+        "overview.card.size",
+        &["normal", "compact", "large"],
+        Group::Layout,
+    )
+    .shown(Section::Layout, "settings-card-size", false)
+    .heading("settings-cards"),
+    PrefSpec::parts(
+        "overview.card.parts",
+        &[
+            "pictures",
+            "runs_with",
+            "contents",
+            "ready",
+            "played",
+            "play",
+        ],
+        Group::Layout,
+    )
+    .shown(Section::Layout, "settings-card-parts", true),
     // Behaviour
     PrefSpec::bool("mods.confirm_remove", true, Some(Group::Behaviour)).shown(
         Section::Behaviour,
@@ -400,6 +490,10 @@ mod tests {
                     .map(|c| PrefValue::Text((*c).to_owned()))
                     .collect(),
                 PrefKind::Text => vec![PrefValue::Text("some-theme".into())],
+                PrefKind::Parts { parts } => vec![
+                    PrefValue::List(vec![format!("-{}", parts[0]), parts[1].to_owned()]),
+                    PrefValue::List(parts.iter().rev().map(|&p| p.to_owned()).collect()),
+                ],
             };
             for value in values {
                 set(dir.path(), spec.id, Some(value.clone())).unwrap();
@@ -447,11 +541,12 @@ mod tests {
             if shown.note {
                 ids.push(format!("{}-note", shown.label));
             }
-            if let PrefKind::Choice { choices } = spec.kind
+            if let PrefKind::Choice { choices } | PrefKind::Parts { parts: choices } = spec.kind
                 && choices != ["on", "off"]
             {
                 ids.extend(choices.iter().map(|c| format!("{}-{c}", shown.choices)));
             }
+            ids.extend(shown.heading.map(str::to_owned));
             for id in ids {
                 assert!(has(&id), "{}: no message {id}", spec.id);
             }
@@ -514,6 +609,29 @@ mod tests {
         assert!(set(dir.path(), "advanced", Some(PrefValue::Text("yes".into()))).is_err());
         assert!(set(dir.path(), "no.such", Some(PrefValue::Bool(true))).is_err());
         assert!(!dir.path().join("gui.toml").exists());
+    }
+
+    #[test]
+    fn parts_take_their_own_once_each() {
+        let dir = scratch();
+        let id = "overview.card.parts";
+        let list =
+            |parts: &[&str]| Some(PrefValue::List(parts.iter().map(|&p| p.into()).collect()));
+        assert!(set(dir.path(), id, list(&["play", "nope"])).is_err());
+        assert!(set(dir.path(), id, list(&["play", "-play"])).is_err());
+        assert!(set(dir.path(), id, Some(PrefValue::Text("play".into()))).is_err());
+        // a few, some hidden, the rest left out
+        set(dir.path(), id, list(&["play", "-pictures"])).unwrap();
+        let file = read(dir.path()).unwrap();
+        let stored = lookup(&file, id).unwrap().as_array().unwrap();
+        assert_eq!(stored.len(), 2);
+        assert_eq!(stored[1].as_str(), Some("-pictures"));
+        // as it was by default: not written
+        set(dir.path(), id, spec(id).map(|s| s.default.value())).unwrap();
+        assert!(
+            !dir.path().join("gui.toml").exists()
+                || lookup(&read(dir.path()).unwrap(), id).is_none()
+        );
     }
 
     #[test]

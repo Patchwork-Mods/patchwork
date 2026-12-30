@@ -29,6 +29,7 @@ dialog shows, so the heading has to match the version being released.
 - Added Advanced toggle in settings and moved some settings around
 - Added datetime information and dropdowns to changelogs
 - Added Layout and Behaviour sections to Settings
+- Profile cards can now be customized
 - The mod search bar and Add mods button now stay at the top while you scroll
 - Cleaned up the mod list: Auto versions read as plain text, and settings
   are just the cog until you open a mod

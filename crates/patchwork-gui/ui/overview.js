@@ -14,6 +14,10 @@
 // the user's own, which dragging a card puts them in), as in the sidebar:
 // main.rs sorts them (sort_profiles) and keeps the pick in gui.toml.
 //
+// What a card shows, and in what order, is the user's pick (prefs
+// overview.card.parts and .size, Settings → Layout, where a card drawn here
+// shows how they look); a part with nothing to show is left out either way.
+//
 // The cards draw at once from the overview's ProfileInfo, and fill in what
 // profile_cards in main.rs reads (pictures, deploy state, problems) when it
 // comes; what it last said for each profile is kept, so they don't flicker
@@ -30,6 +34,7 @@ import { openNewProfile } from "./profilestart.js";
 import { lang, t } from "./i18n.js";
 import { moveTo } from "./reorder.js";
 import { undoable } from "./undo.js";
+import { onPref, pref, prefParts } from "./prefs.js";
 
 const page = $("#profile-overview");
 
@@ -112,17 +117,79 @@ function readiness(d) {
   return ["", t("overview-not-deployed", warnings), t("overview-not-deployed-title")];
 }
 
-function card(p) {
+/** Each part of a card for profile `p`, with `d` from profile_cards. */
+const PARTS = {
+  pictures: (p, d) => iconStrip(d),
+  runs_with: (p) => p.summary && h("p", { class: "profile-card-summary" }, p.summary),
+  contents: (p) => {
+    const counts = tabCounts(p.kinds);
+    return h(
+      "p",
+      { class: "profile-card-counts muted" },
+      counts.length
+        ? counts.map(({ n, single, plural }) => t("overview-kind-count", { count: n, single, plural })).join(" · ")
+        : t("overview-no-mods"),
+    );
+  },
+  ready: (p, d) => {
+    const [ready, readyText, readyTitle] = readiness(d);
+    return h("p", { class: "profile-card-status", "data-ready": ready, title: readyTitle }, readyText);
+  },
+  played: (p) =>
+    h(
+      "span",
+      { class: "profile-card-played muted", title: p.played ? new Date(p.played * 1000).toLocaleString(lang) : "" },
+      playedText(p.played),
+    ),
+  play: (p) =>
+    h(
+      "button",
+      {
+        type: "button",
+        class: "profile-card-play primary",
+        title: t("overview-play-title", { profile: p.name }),
+        disabled: !!state.job,
+        onclick: () => go(() => playProfile(p)).catch(() => {}),
+      },
+      t("profile-play"),
+    ),
+};
+
+/** The parts that go on one row at the foot of a card, when next to each other. */
+const FOOT = new Set(["played", "play"]);
+
+/** The parts of a card for `p` that show, in order: last played and Play
+ *  share a row, .profile-card-foot, when they're next to each other. */
+function parts(p, d) {
+  const out = [];
+  let foot = null;
+  for (const { part, shown } of prefParts("overview.card.parts")) {
+    if (!shown) continue;
+    const el = PARTS[part](p, d);
+    if (!el) continue;
+    if (!FOOT.has(part)) {
+      foot = null;
+      out.push(el);
+    } else if (foot) {
+      foot.append(el);
+      foot = null;
+    } else {
+      foot = h("div", { class: "profile-card-foot" }, el);
+      out.push(foot);
+    }
+  }
+  return out;
+}
+
+/** The card for profile `p`, with `d`, what profile_cards said for it. */
+function card(p, d = details.get(p.id)) {
   const open = () => go(() => switchProfile(p.id));
-  const counts = tabCounts(p.kinds);
-  const d = details.get(p.id);
-  const [ready, readyText, readyTitle] = readiness(d);
   return h(
     "li",
     {
       class: "profile-card",
       "data-profile": p.id,
-      oncontextmenu: (e) => openProfileMenu(e, p),
+      oncontextmenu: (e) => openProfileMenu(e, p, { card: true }),
       onclick: (e) => {
         if (!e.target.closest("button")) open();
       },
@@ -139,32 +206,7 @@ function card(p) {
           t("overview-updates", { count: p.updates }),
         ),
     ),
-    p.summary && h("p", { class: "profile-card-summary" }, p.summary),
-    iconStrip(d),
-    h(
-      "p",
-      { class: "profile-card-counts muted" },
-      counts.length
-        ? counts.map(({ n, single, plural }) => t("overview-kind-count", { count: n, single, plural })).join(" · ")
-        : t("overview-no-mods"),
-    ),
-    h("p", { class: "profile-card-status", "data-ready": ready, title: readyTitle }, readyText),
-    h(
-      "div",
-      { class: "profile-card-foot" },
-      h("span", { class: "muted", title: p.played ? new Date(p.played * 1000).toLocaleString(lang) : "" }, playedText(p.played)),
-      h(
-        "button",
-        {
-          type: "button",
-          class: "primary",
-          title: t("overview-play-title", { profile: p.name }),
-          disabled: !!state.job,
-          onclick: () => go(() => playProfile(p)).catch(() => {}),
-        },
-        t("profile-play"),
-      ),
-    ),
+    ...parts(p, d),
   );
 }
 
@@ -185,6 +227,7 @@ const newProfileCard = (game) =>
 /** Draws the cards, unless one's being dragged: they're drawn once it's let go. */
 const drawCards = (game) => {
   if (drag?.moving) return;
+  $("#overview-cards").dataset.size = pref("overview.card.size");
   $("#overview-cards").replaceChildren(...profilesOf(game.id).map(card), newProfileCard(game));
 };
 
@@ -394,3 +437,40 @@ export function renderOverview() {
     })
     .catch((e) => console.warn("couldn't read the profiles' cards:", e));
 }
+
+// picked in Settings (here or in another window)
+for (const id of ["overview.card.parts", "overview.card.size"]) onPref(id, () => renderOverview());
+
+/** A picture standing in for a mod's, for the preview. */
+const samplePicture = (hue) =>
+  `data:image/svg+xml,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28"><rect width="28" height="28" fill="hsl(${hue} 45% 55%)"/><circle cx="14" cy="14" r="6" fill="hsl(${hue} 60% 85%)"/></svg>`,
+  )}`;
+
+/** A made-up profile's card as Settings → Layout's picks have it, to try them on. */
+function previewCard() {
+  const p = {
+    id: "",
+    game: "",
+    name: t("settings-card-preview-name"),
+    summary: t("settings-card-preview-runs"),
+    kinds: { "": 24 },
+    updates: 2,
+    played: Math.floor(Date.now() / 1000) - 3 * 24 * 3600,
+  };
+  const d = {
+    icons: [210, 140, 30, 280, 0].map(samplePicture),
+    enabled: 24,
+    deployStatus: "deployed",
+    hasChanges: false,
+    warnings: 0,
+    errors: 0,
+  };
+  return h("ul", { class: "profile-grid", "data-size": pref("overview.card.size") }, card(p, d));
+}
+
+// once Settings' fields are drawn, not as one of this module's imports,
+// which would draw them in the middle of loading the modules they need
+import("./prefsform.js")
+  .then(({ setPreview }) => setPreview("overview.card.parts", previewCard, ["overview.card.parts", "overview.card.size"]))
+  .catch((e) => console.error("card preview", e));

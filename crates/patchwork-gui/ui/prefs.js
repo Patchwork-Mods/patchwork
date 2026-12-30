@@ -38,13 +38,52 @@ export function pref(id) {
 /** The spec of pref `id`, as prefs.rs has it. */
 export const prefSpec = (id) => specs.get(id);
 
+/** A parts pref's part as written in its value: `-part` if hidden. */
+const partName = (p) => p.replace(/^-/, "");
+
+/**
+ * What parts pref `value` (pref `id`'s now if not given) says, in full:
+ * every part, in order, as `{ part, shown }`. A part it doesn't list (one
+ * added since it was picked) goes where it is in the default, after the
+ * one before it there, shown or hidden as it is there.
+ */
+export function prefParts(id, value = pref(id)) {
+  const spec = specs.get(id);
+  if (!spec) return [];
+  const known = new Set(spec.parts);
+  const out = [];
+  for (const p of Array.isArray(value) ? value : []) {
+    const name = partName(p);
+    if (known.has(name) && !out.some((q) => partName(q) === name)) out.push(p);
+  }
+  spec.default.forEach((d, i) => {
+    const name = partName(d);
+    if (out.some((q) => partName(q) === name)) return;
+    let at = 0;
+    for (let j = i - 1; j >= 0; j--) {
+      const k = out.findIndex((q) => partName(q) === partName(spec.default[j]));
+      if (k >= 0) {
+        at = k + 1;
+        break;
+      }
+    }
+    out.splice(at, 0, d);
+  });
+  return out.map((p) => ({ part: partName(p), shown: !p.startsWith("-") }));
+}
+
+/** The value of a parts pref for `parts` (as prefParts gives them). */
+export const partsValue = (parts) => parts.map(({ part, shown }) => (shown ? part : `-${part}`));
+
 /** Every pref's spec, in prefs.rs' order. */
 export const prefSpecs = () => [...specs.values()];
 
+/** Whether two prefs' values are the same (a parts pref's are lists). */
+export const samePref = (a, b) => a === b || (Array.isArray(a) && Array.isArray(b) && a.join("\n") === b.join("\n"));
+
 /** Takes `value` in as pref `id`'s, and tells whoever asked to know. */
 function changed(id, value) {
-  if (values.has(id) && values.get(id) === value) return;
-  if (!values.has(id) && specs.get(id)?.default === value) return;
+  if (samePref(values.has(id) ? values.get(id) : specs.get(id)?.default, value)) return;
   values.set(id, value);
   for (const fn of handlers.get(id) ?? []) fn(value);
 }

@@ -92,6 +92,15 @@ const MAX_GHOSTS = 8;
 // drawn wherever the pointer has it, so the gap it leaves shows where it'll
 // land. Hovering it over another mod moves it there in the page.
 
+/** What scrolls `el`: its nearest ancestor that scrolls, or the page. */
+function scrollerOf(el) {
+  for (let at = el.parentElement; at; at = at.parentElement) {
+    const { overflowY } = getComputedStyle(at);
+    if ((overflowY === "auto" || overflowY === "scroll") && at.scrollHeight > at.clientHeight) return at;
+  }
+  return document.scrollingElement;
+}
+
 function startDrag(e, save, into, bundle) {
   if (e.button !== 0 || drag || saving) return;
   e.preventDefault();
@@ -106,8 +115,8 @@ function startDrag(e, save, into, bundle) {
     save,
     into,
     // what scrolls when it's dragged near an edge: the Mods tab's list
-    // (#mods-scroll), or the tab
-    scroller: item.closest("#mods-scroll, .tab"),
+    // (#mods-scroll), or the tab; elsewhere, whatever scrolls it
+    scroller: item.closest("#mods-scroll, .tab") ?? scrollerOf(list),
     before: names(list),
     // rows only move up and down; cards follow the pointer anywhere
     vertical: getComputedStyle(list).display !== "grid",

@@ -1,7 +1,7 @@
 # UI settings, customizable cards and loadouts
 
-Status (2026-12-30): steps 1 and 2 of the order of work built, neither
-seen running. Changes from the first sketch: prefs live at their own paths
+Status (2026-12-30): steps 1 to 3 of the order of work built; 1 and 2
+committed, none seen running. Changes from the first sketch: prefs live at their own paths
 in `gui.toml` rather than under `[prefs]`; scroll direction is left out
 (see Open questions).
 
@@ -157,7 +157,20 @@ pictures, large text).
    `sidebar.start` (as left / open / collapsed), `mods.confirm_remove`
    (shared folders always ask), `games.search_enter`. Swiping moved to
    Behaviour. Not yet: game picker card size, unsupported games.
-3. `Parts` kind + profile card customization with a live preview.
+3. Built: `PrefKind::Parts`, whose value is the parts in order, a hidden
+   one as `-part`; a part the value doesn't list (one added later) goes
+   where it is in the default, after the one before it there (`prefParts`
+   in prefs.js), so new parts reach people who customized. A pref can
+   start a headed group in its section (`Shown::heading`). prefsform.js
+   draws a parts pref as a list with reorder.js' drag handles (arrow keys
+   move too) and checkboxes, a "Back to the default" link, and a preview
+   from whoever draws the parts (`setPreview`). Prefs `overview.card.size`
+   (normal / compact / large, `data-size` on `.profile-grid`, theme API)
+   and `overview.card.parts` (pictures, runs_with, contents, ready, played,
+   play; last played and Play share the foot row when next to each other;
+   the name and the updates badge always show). The card's right-click
+   menu has Customize cards…, opening Settings → Layout. The preview is a
+   made-up profile, not one of the user's.
 4. Mod row customization.
 5. Loadouts: save, apply, modified state, undo, built-in ones.
 6. Export/import and send codes; registry loadouts.

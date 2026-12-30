@@ -1924,14 +1924,79 @@ body[data-view="overview"] #sidebar {
   font-size: 16px;
 }
 
+/* Last played and Play, when they're next to each other (overview.js) */
 .profile-card-foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-top: auto;
   padding-top: 4px;
   font-size: 12px;
+}
+
+/* Play on its own still sits at the right */
+.profile-card-foot > .profile-card-play:only-child {
+  margin-left: auto;
+}
+
+/* whatever the user put last sits at the card's foot, cards in a row
+   being as tall as the tallest */
+.profile-card > :not(.profile-card-head):last-child {
+  margin-top: auto;
+}
+
+/* Card size, Settings → Layout: data-size on the grid (#overview-cards,
+   and the preview in Settings) is "normal", "compact" or "large". */
+.profile-grid[data-size="compact"] {
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: calc(var(--pw-gap) * 0.75);
+}
+
+.profile-grid[data-size="compact"] .profile-card {
+  gap: 4px;
+  padding: 8px 10px;
+}
+
+.profile-grid[data-size="compact"] .profile-card-name {
+  font-size: 14px;
+}
+
+.profile-grid[data-size="compact"] .profile-card-icons {
+  min-height: 20px;
+}
+
+.profile-grid[data-size="compact"] .profile-card-icons img {
+  width: 20px;
+  height: 20px;
+  border-radius: 3px;
+}
+
+.profile-grid[data-size="large"] {
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+}
+
+.profile-grid[data-size="large"] .profile-card {
+  gap: 8px;
+  padding: 16px;
+}
+
+.profile-grid[data-size="large"] .profile-card-name {
+  font-size: 19px;
+}
+
+.profile-grid[data-size="large"] .profile-card-icons {
+  gap: 6px;
+  min-height: 40px;
+}
+
+.profile-grid[data-size="large"] .profile-card-icons img {
+  width: 40px;
+  height: 40px;
+  border-radius: 6px;
+}
+
+.profile-grid[data-size="large"] :is(.profile-card-counts, .profile-card-status, .profile-card-foot) {
+  font-size: 13px;
 }
 
 /* Add mods: the head (back, the box, sources and sort) stays put and only
@@ -3957,6 +4022,62 @@ span.mod-version {
   border-color: var(--pw-border);
   border-radius: 50%;
   transition: color 0.1s, background-color 0.1s, border-color 0.1s;
+}
+
+/* A parts pref in Settings (prefsform.js): a row per part, with a handle
+   to drag it by and a checkbox for whether it shows. */
+.parts-editor {
+  list-style: none;
+  margin: 0;
+  padding: 2px;
+  border: 1px solid var(--pw-border);
+  border-radius: var(--pw-radius);
+  max-width: 360px;
+}
+
+.parts-editor > li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px 0 2px;
+  border-radius: calc(var(--pw-radius) - 2px);
+}
+
+.parts-editor > li > label {
+  flex: 1;
+  min-height: 28px;
+}
+
+.parts-editor > li:has(input:not(:checked)) > label {
+  color: var(--pw-muted);
+}
+
+.parts-editor > li.dragging {
+  position: relative;
+  z-index: 1;
+  background: var(--pw-surface);
+  box-shadow: var(--pw-shadow-lg);
+  will-change: transform;
+}
+
+/* what a pref looks like, under it (setPreview in prefsform.js) */
+.pref-preview {
+  max-width: 360px;
+}
+
+.pref-preview .profile-grid {
+  grid-template-columns: 1fr;
+}
+
+/* a pref with a heading and those after it, in a section of Settings */
+.pref-group {
+  padding-top: 8px;
+  border-top: 1px solid var(--pw-border);
+}
+
+.pref-group > h3 {
+  margin: 0;
+  font-size: 14px;
 }
 
 /* The one being dragged is lifted above the rest and follows the pointer. */
