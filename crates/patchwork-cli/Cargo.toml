@@ -42,6 +42,7 @@ toml.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+serde_json.workspace = true
 patchwork-core = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
 zip.workspace = true

@@ -445,6 +445,8 @@ async function settleInGame(at, share, name) {
 
 /** For a synced setting the game changed here, what to do about it. */
 function inGameItems(at, name) {
+  // Only config files have settings a game can change; mods' choices don't.
+  if (!open.path) return [];
   const own = open.view.settings.find((s) => s.group === at.group && s.field === at.setting);
   if (own?.inGame == null) return [];
   return [
