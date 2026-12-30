@@ -5,6 +5,7 @@
 // default.css.
 
 import { t } from "./i18n.js";
+import { pref } from "./prefs.js";
 
 const KEY = "sidebarCollapsed";
 const button = document.querySelector("#sidebar-collapse");
@@ -20,11 +21,14 @@ function set(collapsed) {
   button.setAttribute("aria-label", label);
 }
 
+// How it starts is the "sidebar.start" pref: as it was left (kept here,
+// as where the user left things isn't a pref), open or collapsed.
 let saved = false;
 try {
   saved = localStorage.getItem(KEY) === "true";
 } catch {}
-set(saved);
+const start = pref("sidebar.start");
+set(start === "last" ? saved : start === "collapsed");
 
 button.addEventListener("click", () => {
   const collapsed = document.body.dataset.sidebar !== "collapsed";

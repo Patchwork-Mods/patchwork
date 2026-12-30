@@ -63,6 +63,30 @@ pub enum Group {
     Behaviour,
 }
 
+/// Which section of Settings → Patchwork draws a pref.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Section {
+    Appearance,
+    Layout,
+    Behaviour,
+}
+
+/// How Settings shows a pref (see prefsform.js): message ids, as in
+/// `locales/*/gui.ftl`.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct Shown {
+    pub section: Section,
+    /// Its label's message, `settings-<name>`; what a change to it is
+    /// called (in undo and the status bar) is `autosave-label-<name>`.
+    pub label: &'static str,
+    /// Whether there's a note under it, message `<label>-note`.
+    pub note: bool,
+    /// What each choice's message starts with: choice `c` says message
+    /// `<choices>-<c>`. A choice of `on` and `off` is a checkbox instead.
+    pub choices: &'static str,
+}
+
 /// One preference.
 #[derive(Debug, Clone, Serialize)]
 pub struct PrefSpec {
@@ -73,6 +97,9 @@ pub struct PrefSpec {
     pub default: DefaultValue,
     /// The loadout group it's saved in; `None` for one no loadout has.
     pub group: Option<Group>,
+    /// Where Settings draws it, if it does; `None` for one with controls
+    /// of its own (the theme picker, Advanced's checkbox).
+    pub shown: Option<Shown>,
 }
 
 /// A spec's default, which has to be `const`.
@@ -99,6 +126,7 @@ impl PrefSpec {
             kind: PrefKind::Choice { choices },
             default: DefaultValue::Text(choices[0]),
             group: Some(group),
+            shown: None,
         }
     }
 
@@ -108,6 +136,33 @@ impl PrefSpec {
             kind: PrefKind::Bool,
             default: DefaultValue::Bool(default),
             group,
+            shown: None,
+        }
+    }
+
+    /// Drawn in `section` of Settings, labelled by message `label` (with a
+    /// note, `<label>-note`, if `note`), its choices' messages starting
+    /// with `label` too.
+    const fn shown(self, section: Section, label: &'static str, note: bool) -> Self {
+        self.shown_with(section, label, note, label)
+    }
+
+    /// As [`Self::shown`], with the choices' messages starting `choices`.
+    const fn shown_with(
+        self,
+        section: Section,
+        label: &'static str,
+        note: bool,
+        choices: &'static str,
+    ) -> Self {
+        PrefSpec {
+            shown: Some(Shown {
+                section,
+                label,
+                note,
+                choices,
+            }),
+            ..self
         }
     }
 
@@ -122,9 +177,10 @@ impl PrefSpec {
     }
 }
 
-/// Every pref, a choice's default first among its choices. The `theme.*`
-/// ones are [`crate::themes::ThemePrefs`]' fields, which theme.js still
-/// saves on its own (through `set_theme_prefs`).
+/// Every pref, a choice's default first among its choices, in the order
+/// Settings draws them. The `theme.*` ones are
+/// [`crate::themes::ThemePrefs`]' fields, which theme.js saves through
+/// here too, but for the theme's options and the games' themes (not prefs).
 pub const PREFS: &[PrefSpec] = &[
     // Look
     PrefSpec {
@@ -132,23 +188,85 @@ pub const PREFS: &[PrefSpec] = &[
         kind: PrefKind::Text,
         default: DefaultValue::Text("default"),
         group: Some(Group::Look),
+        shown: None,
     },
-    PrefSpec::choice("theme.mode", &["system", "light", "dark"], Group::Look),
-    PrefSpec::choice("theme.game_themes", &["on", "accent", "off"], Group::Look),
-    PrefSpec::choice("theme.density", &["normal", "compact"], Group::Look),
-    PrefSpec::choice("theme.sidebar_picture", &["on", "off"], Group::Look),
-    PrefSpec::bool("theme.reduce_motion", false, Some(Group::Look)),
+    PrefSpec::choice("theme.mode", &["system", "light", "dark"], Group::Look).shown(
+        Section::Appearance,
+        "settings-mode",
+        false,
+    ),
+    PrefSpec::choice("theme.density", &["normal", "compact"], Group::Look).shown(
+        Section::Appearance,
+        "settings-density",
+        true,
+    ),
+    PrefSpec::choice(
+        "look.zoom",
+        &["100", "90", "110", "125", "150"],
+        Group::Look,
+    )
+    .shown(Section::Appearance, "settings-zoom", true),
+    PrefSpec::choice("theme.sidebar_picture", &["on", "off"], Group::Look).shown(
+        Section::Appearance,
+        "settings-sidebar-picture",
+        true,
+    ),
+    PrefSpec::bool("theme.reduce_motion", false, Some(Group::Look)).shown(
+        Section::Appearance,
+        "settings-reduce-motion",
+        true,
+    ),
+    PrefSpec::choice("theme.game_themes", &["on", "accent", "off"], Group::Look).shown(
+        Section::Appearance,
+        "settings-game-themes",
+        false,
+    ),
     // Layout
-    PrefSpec::choice("mods.view", &["list", "cards"], Group::Layout),
-    PrefSpec::choice("mods.order", &["arranged", "load"], Group::Layout),
+    PrefSpec::choice("mods.view", &["list", "cards"], Group::Layout).shown_with(
+        Section::Layout,
+        "settings-mods-view",
+        true,
+        "mods-view",
+    ),
+    PrefSpec::choice("mods.order", &["arranged", "load"], Group::Layout).shown_with(
+        Section::Layout,
+        "settings-mods-order",
+        true,
+        "mods-order",
+    ),
+    PrefSpec::bool("browse.show_hidden", false, Some(Group::Layout)).shown(
+        Section::Layout,
+        "settings-show-hidden",
+        true,
+    ),
     PrefSpec::choice(
         "games.sort",
         &["name", "mods", "profiles", "updates"],
         Group::Layout,
-    ),
-    PrefSpec::bool("browse.show_hidden", false, Some(Group::Layout)),
+    )
+    .shown_with(Section::Layout, "settings-games-sort", false, "games-sort"),
+    PrefSpec::choice(
+        "sidebar.start",
+        &["last", "open", "collapsed"],
+        Group::Layout,
+    )
+    .shown(Section::Layout, "settings-sidebar-start", false),
     // Behaviour
-    PrefSpec::choice("theme.swipe", &["natural", "reversed"], Group::Behaviour),
+    PrefSpec::bool("mods.confirm_remove", true, Some(Group::Behaviour)).shown(
+        Section::Behaviour,
+        "settings-confirm-remove",
+        true,
+    ),
+    PrefSpec::bool("games.search_enter", true, Some(Group::Behaviour)).shown(
+        Section::Behaviour,
+        "settings-search-enter",
+        true,
+    ),
+    PrefSpec::choice("theme.swipe", &["natural", "reversed"], Group::Behaviour).shown(
+        Section::Behaviour,
+        "settings-swipe",
+        true,
+    ),
     // which settings show is about the person, not the setup
     PrefSpec::bool("advanced", false, None),
 ];
@@ -311,6 +429,32 @@ mod tests {
         for (id, value) in load(dir.path()).unwrap().values {
             let default = spec(&id).unwrap().default.value();
             assert_eq!(PrefValue::from_toml(&value).unwrap(), default, "{id}");
+        }
+    }
+
+    /// Settings has words for every pref it draws.
+    #[test]
+    fn shown_prefs_have_messages() {
+        let ftl = include_str!("../locales/en-US/gui.ftl");
+        let has = |id: &str| ftl.lines().any(|line| line.starts_with(&format!("{id} =")));
+        for spec in PREFS {
+            let Some(shown) = spec.shown else { continue };
+            let name = shown
+                .label
+                .strip_prefix("settings-")
+                .expect("settings-<name>");
+            let mut ids = vec![shown.label.to_owned(), format!("autosave-label-{name}")];
+            if shown.note {
+                ids.push(format!("{}-note", shown.label));
+            }
+            if let PrefKind::Choice { choices } = spec.kind
+                && choices != ["on", "off"]
+            {
+                ids.extend(choices.iter().map(|c| format!("{}-{c}", shown.choices)));
+            }
+            for id in ids {
+                assert!(has(&id), "{}: no message {id}", spec.id);
+            }
         }
     }
 

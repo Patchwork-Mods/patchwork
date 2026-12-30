@@ -13,7 +13,7 @@
 
 const tauri = window.__TAURI__;
 
-/** Each pref's spec, by id: `{ id, kind, choices?, default, group }`. */
+/** Each pref's spec, by id: `{ id, kind, choices?, default, group, shown? }`. */
 const specs = new Map();
 /** The values picked, by id; a pref not here is at its default. */
 const values = new Map();
@@ -37,6 +37,9 @@ export function pref(id) {
 
 /** The spec of pref `id`, as prefs.rs has it. */
 export const prefSpec = (id) => specs.get(id);
+
+/** Every pref's spec, in prefs.rs' order. */
+export const prefSpecs = () => [...specs.values()];
 
 /** Takes `value` in as pref `id`'s, and tells whoever asked to know. */
 function changed(id, value) {

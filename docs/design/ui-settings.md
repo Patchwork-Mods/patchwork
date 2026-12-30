@@ -1,9 +1,9 @@
 # UI settings, customizable cards and loadouts
 
-Status (2026-12-30): step 1 of the order of work built (`prefs.rs`,
-`prefs.js`), not seen running. Two changes from the first sketch: prefs
-live at their own paths in `gui.toml` rather than under `[prefs]`, and
-drawing Appearance from the schema moved to step 2.
+Status (2026-12-30): steps 1 and 2 of the order of work built, neither
+seen running. Changes from the first sketch: prefs live at their own paths
+in `gui.toml` rather than under `[prefs]`; scroll direction is left out
+(see Open questions).
 
 ## The problem
 
@@ -145,10 +145,18 @@ pictures, large text).
    `advanced` declared in the schema; Advanced, mods view and order, game
    sort and show hidden mods read and saved through it, the last four
    moved over from `localStorage` once. No visible change: that's the test.
-2. Settings draws Appearance from the schema (keeping the
-   `#appearance-*` ids, which are theme API, and checkboxes for bools);
-   Layout and Behaviour sections with the first batch of new prefs, minus
-   cards and rows. Prefs need labels and help (message ids) for this.
+2. Built: a pref's `shown` says which section draws it and its message
+   ids (`settings-<name>`, `-note`, each choice's, `autosave-label-<name>`;
+   a test checks they exist). `prefsform.js` draws Appearance, Layout and
+   Behaviour from it, keeping the `#appearance-*` ids for `theme.*` prefs
+   (other fields are `#pref-<id>`); choices of on/off and bools are
+   checkboxes. theme.js no longer saves mode, density and the rest: it
+   applies them on `onPref`, and keeps its copy of `[theme]` in step,
+   since the theme, its options and games' themes still go through
+   `set_theme_prefs`. New prefs: `look.zoom` (Size, the webview's zoom),
+   `sidebar.start` (as left / open / collapsed), `mods.confirm_remove`
+   (shared folders always ask), `games.search_enter`. Swiping moved to
+   Behaviour. Not yet: game picker card size, unsupported games.
 3. `Parts` kind + profile card customization with a live preview.
 4. Mod row customization.
 5. Loadouts: save, apply, modified state, undo, built-in ones.
@@ -165,6 +173,11 @@ pictures, large text).
   active loadout.
 
 ## Open questions
+
+- Scroll direction (follow the system / natural / traditional): WebKit
+  does all the scrolling, and taking wheel events over to flip them is
+  ruled out (it broke touchpad scrolling before). Only worth it if WebKit
+  or the compositor offers a way.
 
 - Should applying a loadout switch automatically by monitor or window
   size? Fun, but it's a trigger system: not now.

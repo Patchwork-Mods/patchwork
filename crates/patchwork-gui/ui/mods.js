@@ -1788,10 +1788,13 @@ function noteKept(mods) {
   return kept.length;
 }
 
-/** Asks before taking a mod out of the profile; resolves to whether to go ahead. */
+/** Asks before taking a mod out of the profile, unless the
+ *  "mods.confirm_remove" pref is off and it's only this profile's;
+ *  resolves to whether to go ahead. */
 function confirmRemove(m) {
   const dialog = $("#remove-dialog");
   const folder = folderOf(m);
+  if (!pref("mods.confirm_remove") && !(folder?.linked && !folder.personal)) return Promise.resolve(true);
   const kept = noteKept([m]) > 0;
   dialog.querySelector("h2").textContent = t("remove-title");
   $("#remove-summary").textContent =
@@ -1815,10 +1818,12 @@ function confirmRemove(m) {
   );
 }
 
-/** Asks before taking several mods out of the profile; resolves to whether to go ahead. */
+/** Asks before taking several mods out of the profile, as confirmRemove;
+ *  resolves to whether to go ahead. */
 function confirmRemoveAll(mods) {
   const dialog = $("#remove-dialog");
   const shared = mods.filter((m) => folderOf(m)?.linked && !folderOf(m).personal);
+  if (!pref("mods.confirm_remove") && !shared.length) return Promise.resolve(true);
   noteKept(mods);
   dialog.querySelector("h2").textContent = t("remove-title-many", { count: mods.length });
   $("#remove-summary").textContent = t("remove-summary-many", {

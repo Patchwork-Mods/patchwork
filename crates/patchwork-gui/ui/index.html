@@ -874,50 +874,24 @@
 								</div>
 								<!-- The options of the themes in use, if they have any; see theme.js. -->
 								<div id="theme-options" class="stack" hidden></div>
-								<div class="field">
-									<label for="appearance-mode" data-l10n-id="settings-mode">Mode</label>
-									<select id="appearance-mode">
-										<option value="system" data-l10n-id="settings-mode-system">System</option>
-										<option value="light" data-l10n-id="settings-mode-light">Light</option>
-										<option value="dark" data-l10n-id="settings-mode-dark">Dark</option>
-									</select>
-									<small id="appearance-mode-note" class="muted" hidden></small>
-								</div>
-								<div class="field">
-									<label for="appearance-density" data-l10n-id="settings-density">Density</label>
-									<select id="appearance-density">
-										<option value="normal" data-l10n-id="settings-density-normal">Normal</option>
-										<option value="compact" data-l10n-id="settings-density-compact">Compact</option>
-									</select>
-									<small class="muted" data-l10n-id="settings-density-note">Compact fits more mods on screen, with whichever theme you use.</small>
-								</div>
-								<div class="field">
-									<label class="row checkbox-after"><span data-l10n-id="settings-sidebar-picture">Game picture in the sidebar</span>
-										<input type="checkbox" id="appearance-sidebar-picture"></label>
-									<small class="muted" data-l10n-id="settings-sidebar-picture-note">Shown in place of the game's name. The collapsed sidebar always shows it.</small>
-								</div>
-								<div class="field">
-									<label class="row checkbox-after"><span data-l10n-id="settings-reduce-motion">Reduce motion</span>
-										<input type="checkbox" id="appearance-reduce-motion"></label>
-									<small class="muted" data-l10n-id="settings-reduce-motion-note">Also on when your system asks for it.</small>
-								</div>
-								<div class="field">
-									<label for="appearance-swipe" data-l10n-id="settings-swipe">Swiping back and forward</label>
-									<select id="appearance-swipe">
-										<option value="natural" data-l10n-id="settings-swipe-natural">Like scrolling</option>
-										<option value="reversed" data-l10n-id="settings-swipe-reversed">Reversed</option>
-									</select>
-									<small class="muted" data-l10n-id="settings-swipe-note">Swipe sideways with two fingers, or drag with the middle mouse button, to go back or forward. Like scrolling, back is to the left.</small>
-								</div>
-								<div class="field">
-									<label for="appearance-game-themes" data-l10n-id="settings-game-themes">Game themes</label>
-									<select id="appearance-game-themes">
-										<option value="on" data-l10n-id="settings-game-themes-on">Full: the game's own theme replaces yours</option>
-										<option value="accent" data-l10n-id="settings-game-themes-accent">Accent only: yours, in the game's color</option>
-										<option value="off" data-l10n-id="settings-game-themes-off">Off: always yours</option>
-									</select>
-								</div>
+								<!-- Mode, density and the rest: the prefs prefs.rs puts in
+								     Appearance, drawn by prefsform.js. Each field's id is
+								     appearance-<name> (appearance-mode, appearance-density, …),
+								     with its note as appearance-<name>-note. -->
+								<div id="appearance-prefs" class="stack"></div>
 								<p id="appearance-problems" class="error" hidden></p>
+							</fieldset>
+							<!-- What shows where, and how lists start out; and what
+							     things do. Drawn by prefsform.js from prefs.rs: each
+							     field's id is pref-<its id, with - for . and _>, but
+							     for theme.* prefs' (appearance-swipe, as before). -->
+							<fieldset id="layout" class="stack" data-panel="layout">
+								<legend data-l10n-id="settings-layout">Layout</legend>
+								<div id="layout-prefs" class="stack"></div>
+							</fieldset>
+							<fieldset id="behaviour" class="stack" data-panel="behaviour">
+								<legend data-l10n-id="settings-behaviour">Behaviour</legend>
+								<div id="behaviour-prefs" class="stack"></div>
 							</fieldset>
 							<!-- Shows the controls and settings few people need; see
 							     advanced.js. Its section is always listed, so it can be

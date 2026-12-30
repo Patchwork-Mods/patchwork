@@ -25,6 +25,7 @@ import { $, h } from "./dom.js";
 import { colorPicker, fullHex } from "./colorpick.js";
 import { autosave } from "./autosave.js";
 import { t } from "./i18n.js";
+import { onPref, pref } from "./prefs.js";
 
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
 const systemReduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -435,12 +436,6 @@ function optionsGroup(theme, changed, set, reset) {
 
 const appearance = $("#appearance");
 const picker = $("#theme-picker");
-const modeSelect = $("#appearance-mode");
-const gameThemesSelect = $("#appearance-game-themes");
-const reduceMotion = $("#appearance-reduce-motion");
-const densitySelect = $("#appearance-density");
-const sidebarPicture = $("#appearance-sidebar-picture");
-const swipeSelect = $("#appearance-swipe");
 const themeOptions = $("#theme-options");
 /** gui.toml's [theme] table as last read, sent back with changes. */
 let prefs = null;
@@ -458,12 +453,6 @@ export async function renderAppearance() {
   prefs = list.prefs;
   themes = list.themes.filter((t) => !t.game);
   builtinCss = current?.builtin ?? "";
-  modeSelect.value = prefs.mode;
-  gameThemesSelect.value = prefs.game_themes;
-  reduceMotion.checked = !!prefs.reduce_motion;
-  densitySelect.value = prefs.density ?? "normal";
-  sidebarPicture.checked = (prefs.sidebar_picture ?? "on") === "on";
-  swipeSelect.value = prefs.swipe ?? "natural";
   renderPicker();
   renderModeNote();
   renderThemeOptions();
@@ -708,6 +697,7 @@ function redrawSample(id) {
 /** Says so when the themes in use only have one mode. */
 function renderModeNote() {
   const note = $("#appearance-mode-note");
+  if (!note) return; // not drawn yet (see prefsform.js)
   const only = current?.modes.length === 1 ? current.modes[0] : null;
   const name = current?.game?.name ?? current?.global?.name;
   note.hidden = !only;
@@ -767,34 +757,35 @@ async function restorePrefs(change, where) {
   await where.show();
 }
 
-modeSelect.addEventListener("change", () =>
-  savePrefs({ mode: modeSelect.value }, t("autosave-label-mode"))
-    .then(renderPicker)
-    .catch(() => {}),
-);
-gameThemesSelect.addEventListener("change", () =>
-  savePrefs({ game_themes: gameThemesSelect.value }, t("autosave-label-game-themes"))
-    .then(() => {
-      renderPicker();
-      renderThemeOptions();
-    })
-    .catch(() => {}),
-);
-densitySelect.addEventListener("change", () =>
-  savePrefs({ density: densitySelect.value }, t("autosave-label-density")).catch(() => {}),
-);
-sidebarPicture.addEventListener("change", () =>
-  savePrefs(
-    { sidebar_picture: sidebarPicture.checked ? "on" : "off" },
-    t("autosave-label-sidebar-picture"),
-  ).catch(() => {}),
-);
-swipeSelect.addEventListener("change", () =>
-  savePrefs({ swipe: swipeSelect.value }, t("autosave-label-swipe")).catch(() => {}),
-);
-reduceMotion.addEventListener("change", () =>
-  savePrefs({ reduce_motion: reduceMotion.checked }, t("autosave-label-reduce-motion")).catch(() => {}),
-);
+// Mode, density and the rest of [theme] but the theme, its options and
+// the games' own are prefs (see prefs.rs), which Settings draws and saves
+// (prefsform.js): whenever one changes, here or anywhere, they're applied.
+for (const key of ["theme", "mode", "game_themes", "density", "sidebar_picture", "reduce_motion", "swipe"]) {
+  onPref(`theme.${key}`, (value) => {
+    // kept in step, as set_theme_prefs is sent the whole of [theme]
+    if (prefs) prefs = { ...prefs, [key]: value };
+    cache.clear();
+    applyTheme(document.body.dataset.game || null)
+      .then(() => {
+        renderModeNote();
+        if (!appearance.closest("dialog").open || !prefs) return;
+        renderPicker();
+        renderThemeOptions();
+      })
+      .catch(() => {});
+  });
+}
+
+// Size: the webview's zoom, which Ctrl+Plus and Ctrl+Minus also change
+// until the next start (zoomHotkeysEnabled in tauri.conf.json).
+function applyZoom(value) {
+  window.__TAURI__.webview
+    .getCurrentWebview()
+    .setZoom(Number(value) / 100 || 1)
+    .catch(() => {});
+}
+if (pref("look.zoom") !== "100") applyZoom(pref("look.zoom"));
+onPref("look.zoom", applyZoom);
 
 // A game's settings: the theme for just that game, a value of gui.toml's
 // [theme.games] ("" for Automatic), and its options. Each is saved as it's

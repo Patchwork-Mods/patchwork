@@ -851,8 +851,11 @@ function detectedSummary({ added, moved, missing, ambiguous, failed }) {
 
 for (const b of document.querySelectorAll(".detect-games")) b.addEventListener("click", () => detectGames());
 
+/** The games being laid out for what's typed in the search. */
+let searched = Promise.resolve();
+
 gameSearch.addEventListener("input", () => {
-  if (state.overview) renderGames();
+  if (state.overview) searched = renderGames();
 });
 
 gameSearch.addEventListener("keydown", (e) => {
@@ -860,6 +863,17 @@ gameSearch.addEventListener("keydown", (e) => {
     e.stopPropagation();
     gameSearch.value = "";
     gameSearch.dispatchEvent(new Event("input"));
+  }
+  // Enter opens the first game the search shows (the "games.search_enter"
+  // pref), once what was typed has been searched for
+  if (e.key === "Enter" && gameSearch.value.trim() && pref("games.search_enter")) {
+    e.preventDefault();
+    const typed = gameSearch.value;
+    searched.then(() => {
+      if (gameSearch.value !== typed) return;
+      const first = [...document.querySelectorAll("#games-screen .game-card")].find((card) => card.offsetParent);
+      first?.click();
+    });
   }
 });
 

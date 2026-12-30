@@ -1,7 +1,8 @@
 // Settings: Patchwork's own part of the Settings page (see settingspage.js),
 // in sections, for games' accounts (accounts.js),
 // sources' settings (a Nexus API key, say), which program opens nxm:// links (links.js), linking computers (sync.js), background sync (daemon.js), patchwork's own folders (locations.js) and
-// who the user plays as (setup.js), and the app's look (theme.js), each
+// who the user plays as (setup.js), the app's look (theme.js) and the
+// GUI's other prefs (prefsform.js), each
 // saved as it's changed and undone with the buttons by the title
 // (autosave.js);
 // and the fields any setting gets, which game settings use for deployers
@@ -20,6 +21,7 @@ import { autosave } from "./autosave.js";
 import { defineScope, openSettingsPage } from "./settingspage.js";
 import { lang, t } from "./i18n.js";
 import { advanced, setAdvanced } from "./advanced.js";
+import "./prefsform.js";
 
 /** What to say under a field about where its value came from. */
 function originNote(setting) {
@@ -394,13 +396,16 @@ defineScope("app", {
     ["daemon", "settings-tab-daemon"],
     ["folders", "settings-tab-folders"],
     ["appearance", "settings-tab-appearance"],
+    ["layout", "settings-tab-layout"],
+    ["behaviour", "settings-tab-behaviour"],
     ["advanced", "settings-tab-advanced"],
   ],
   load,
 });
 
 /** Opens Settings on Patchwork's own, on `tab` if given ("accounts",
- * "computers", "daemon", "folders", "appearance" or "advanced"), otherwise where it
+ * "computers", "daemon", "folders", "appearance", "layout", "behaviour"
+ * or "advanced"), otherwise where it
  * was last left. */
 export function openSettings(tab) {
   return openSettingsPage({ scope: "app", tab });
