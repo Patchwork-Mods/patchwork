@@ -84,7 +84,10 @@ The data folder can be moved somewhere else (Settings → Folders, or
   `Last-Modified` beside it (`<key>.json`), so trying again asks for just
   the rest (`Range` with `If-Range`). The key is the source file when
   there is one, since sources' links change, or else the URL. Partial
-  downloads untouched for a week are removed
+  downloads untouched for a week are removed. `urls/` says which store
+  entry each mod's download link went into (named by the link, which isn't
+  kept), so a lock cut short before saving its lockfile doesn't download
+  those again
 
 Store entries nothing uses are removed by `patchwork data clean` (or
 Settings → Folders → Clean up). Kept are those in any profile's lockfile,

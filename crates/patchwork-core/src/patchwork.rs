@@ -383,6 +383,14 @@ struct KnownSourceFile {
     hash: ContentHash,
 }
 
+/// Which store entry a mod's download link is, saved under
+/// [`Paths::downloaded_urls`]. The link itself isn't kept, as links can
+/// carry keys: the file is named by it.
+#[derive(Debug, Serialize, Deserialize)]
+struct KnownUrl {
+    hash: ContentHash,
+}
+
 /// The updates [`Patchwork::update_mods`] is waiting on downloads for,
 /// in the profile's state as `waiting-updates.json`.
 #[derive(Debug, Serialize, Deserialize)]
@@ -3858,7 +3866,19 @@ impl Patchwork {
                 Some(path) => self.store.ingest_path(&path, format),
                 None => Err(local::not_here(name)),
             },
-            ArtifactLocation::Url { url } => self.fetch_url(url, &what, format).await,
+            ArtifactLocation::Url { url } => {
+                // a URL is taken to always serve the same file (see
+                // `lock_mod`), so one downloaded already, by a lock that
+                // didn't get as far as saving its lockfile, say, isn't
+                // downloaded again
+                if let Some(hash) = self.known_url(game, source, url, format) {
+                    return Ok(hash);
+                }
+                let hash = self.fetch_url(url, &what, format).await?;
+                // only a cache: the file's in the store either way
+                let _ = self.remember_url(game, source, url, hash);
+                Ok(hash)
+            }
             ArtifactLocation::Source { file, .. } => {
                 // known by the mod alone, as links from the browser give it
                 let file = SourceFile {
@@ -4117,6 +4137,27 @@ impl Patchwork {
             hash,
         };
         fsutil::write_json(&self.source_file_entry(file), &known)
+    }
+
+    /// The store entry `url` was downloaded into for a mod of `game` from
+    /// `source`, if it's still there.
+    fn known_url(
+        &self,
+        game: &str,
+        source: &str,
+        url: &str,
+        format: ArtifactFormat,
+    ) -> Option<ContentHash> {
+        let entry = cache_file(&self.paths.downloaded_urls(), game, source, url);
+        let known: KnownUrl = fsutil::read_json(&entry).ok().flatten()?;
+        self.store
+            .contains(&known.hash, format)
+            .then_some(known.hash)
+    }
+
+    fn remember_url(&self, game: &str, source: &str, url: &str, hash: ContentHash) -> Result<()> {
+        let entry = cache_file(&self.paths.downloaded_urls(), game, source, url);
+        fsutil::write_json(&entry, &KnownUrl { hash })
     }
 
     fn source_file_entry(&self, file: &SourceFile) -> PathBuf {

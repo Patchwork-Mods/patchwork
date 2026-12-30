@@ -239,6 +239,37 @@ async fn updating_skips_downloads_that_havent_changed() {
     assert_eq!(first.mods[0].hash, second.mods[0].hash);
 }
 
+/// A lock cut short, say while downloading another mod, never saves its
+/// lockfile; the next one finds what it did download without the lockfile.
+#[tokio::test]
+async fn downloads_outlive_a_lock_that_was_cut_short() {
+    let tmp = tempfile::tempdir().unwrap();
+    // the server answers once, so a second download would fail
+    let pw = Patchwork::builder(Paths::rooted(tmp.path()))
+        .source(FixedUrl(serve_once("200 OK", b"mod bytes")))
+        .deployer(NoDeployer)
+        .open()
+        .unwrap();
+    pw.add_game(new_game("my-game", "none")).unwrap();
+    let profile = pw.create_profile("my-game", "default").unwrap();
+    let spec = ModSpec {
+        source: "fixed".to_owned(),
+        id: "a".to_owned(),
+        version: None,
+    };
+    pw.add_mod(&profile, spec, None, true).await.unwrap();
+
+    let first = pw.lock(&profile, true).await.unwrap();
+    fs::remove_file(pw.lock_file(&profile)).unwrap();
+    let second = pw.lock(&profile, true).await.unwrap();
+    assert_eq!(first.mods[0].hash, second.mods[0].hash);
+
+    // nor is a stale entry trusted once the store has lost the file
+    fs::remove_file(pw.lock_file(&profile)).unwrap();
+    fs::remove_dir_all(tmp.path().join("data/store")).unwrap();
+    assert!(pw.lock(&profile, true).await.is_err());
+}
+
 /// Locking records each download, for the profile it was for, and a
 /// failure with why.
 #[tokio::test]

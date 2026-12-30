@@ -153,6 +153,13 @@ impl Paths {
         self.cache.join("summaries")
     }
 
+    /// Which store entry each mod's download link went into, so a lock that
+    /// was cut short doesn't download what it got through again. Only a
+    /// cache: a link that's gone from it is downloaded again.
+    pub fn downloaded_urls(&self) -> PathBuf {
+        self.downloads().join("urls")
+    }
+
     /// Which store entry each [`crate::source::SourceFile`] that's been
     /// downloaded is. Files the user downloaded themselves can't be fetched
     /// again without them, so this isn't a cache.
