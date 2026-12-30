@@ -190,6 +190,7 @@ impl Env {
             cache: &out,
             reporter: &Silent,
             lists: std::slice::from_ref(order),
+            cancel: &patchwork_core::cancel::Cancel::never(),
         };
         let built = BethesdaDeployer.build(&ctx, &build, mods).unwrap();
         (built, fs::read_to_string(out.join(OUT)).unwrap())

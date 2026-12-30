@@ -347,6 +347,10 @@ pub struct BuildContext<'a> {
     pub reporter: &'a dyn Reporter,
     /// The ordered lists that are on for the game (see [`crate::list`]).
     pub lists: &'a [List],
+    /// Set when the user calls the deploy off. A build that takes a while
+    /// should check it between steps and stop: whatever it gives back
+    /// once it's set is taken as [`Error::Cancelled`].
+    pub cancel: &'a Cancel,
 }
 
 impl BuildContext<'_> {

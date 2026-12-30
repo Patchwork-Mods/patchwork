@@ -102,6 +102,7 @@ use std::str::FromStr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::UNIX_EPOCH;
 
+use patchwork_core::cancel::Cancel;
 use patchwork_core::deploy::{
     BuildContext, DeployContext, Deployer, DesiredState, Dest, GameFiles, InstalledMod, ModFile,
     Placement, Src,
@@ -357,6 +358,7 @@ impl ArchiveJob {
     }
 
     fn run(self, ctx: &BuildContext<'_>, archives: &Archives) -> Result<(), String> {
+        stop_if_cancelled(ctx.cancel)?;
         ctx.reporter.report(Event::Building {
             step: format!("{} archive", self.partition),
         });
@@ -368,12 +370,18 @@ impl ArchiveJob {
         {
             return Ok(());
         }
-        archives.write(self.id, self.patch, self.resources, &self.out)?;
+        archives.write(self.id, self.patch, self.resources, &self.out, ctx.cancel)?;
         if let Some(key) = &key {
             reuse::put(ctx.cache, &self.name, key, &self.out);
         }
         Ok(())
     }
+}
+
+/// Stops a build the user called off. What it's stopped with doesn't
+/// matter: once it's cancelled, core takes any failure as [`Error::Cancelled`].
+fn stop_if_cancelled(cancel: &Cancel) -> Result<(), String> {
+    cancel.check().map_err(|e| e.to_string())
 }
 
 /// `jobs` in order, grouped so each group's staged resources come to no
@@ -465,6 +473,7 @@ impl<'a> Build<'a> {
     fn run(mut self, mods: &[InstalledMod]) -> Result<DesiredState, String> {
         self.env = env::Env::of(mods, Some(self.ctx.game.root()));
         for m in mods {
+            stop_if_cancelled(self.ctx.cancel)?;
             self.ctx.reporter.report(Event::Building {
                 step: m.name.clone(),
             });
@@ -1424,8 +1433,8 @@ impl<'a> Build<'a> {
             Some(built) => built?,
             None => {
                 let conversion = Conversion::entity(&file.src)?;
-                self.cached(&conversion.key(), &conversion.step(file), || {
-                    conversion.make()
+                self.cached(&conversion.key(), &conversion.step(file), |cancel| {
+                    conversion.make(cancel)
                 })?
             }
         };
@@ -1496,7 +1505,7 @@ impl<'a> Build<'a> {
         if jobs.is_empty() {
             return;
         }
-        let (cache_dir, reporter) = (self.ctx.cache, self.ctx.reporter);
+        let (cache_dir, reporter, cancel) = (self.ctx.cache, self.ctx.reporter, self.ctx.cancel);
         let made = parallel::run_bounded(
             jobs,
             |(file, ahead)| {
@@ -1528,10 +1537,13 @@ impl<'a> Build<'a> {
                 if let Some(kept) = cache::get(cache_dir, &key) {
                     return Some((file.src.clone(), Ok(kept)));
                 }
+                if let Err(e) = stop_if_cancelled(cancel) {
+                    return Some((file.src.clone(), Err(e)));
+                }
                 reporter.report(Event::Building {
                     step: conversion.step(file),
                 });
-                let kept = conversion.make();
+                let kept = conversion.make(cancel);
                 if let Ok(kept) = &kept {
                     cache::put(cache_dir, &key, kept);
                 }
@@ -1570,15 +1582,16 @@ impl<'a> Build<'a> {
         &self,
         key: &cache::Key,
         step: &str,
-        make: impl FnOnce() -> Result<cache::Kept, String>,
+        make: impl FnOnce(&Cancel) -> Result<cache::Kept, String>,
     ) -> Result<cache::Kept, String> {
         if let Some(kept) = cache::get(self.ctx.cache, key) {
             return Ok(kept);
         }
+        stop_if_cancelled(self.ctx.cancel)?;
         self.ctx.reporter.report(Event::Building {
             step: step.to_owned(),
         });
-        let kept = make()?;
+        let kept = make(self.ctx.cancel)?;
         cache::put(self.ctx.cache, key, &kept);
         Ok(kept)
     }
@@ -1705,7 +1718,7 @@ impl<'a> Build<'a> {
         done: &AtomicUsize,
         total: usize,
     ) {
-        let (cache_dir, reporter) = (self.ctx.cache, self.ctx.reporter);
+        let (cache_dir, reporter, cancel) = (self.ctx.cache, self.ctx.reporter, self.ctx.cancel);
         let (archives, game) = (&self.archives, self.game.as_ref());
         let load = |input: &Input| match input {
             Input::Staged(resource) => archives.load_open(resource),
@@ -1734,6 +1747,7 @@ impl<'a> Build<'a> {
                     inputs,
                     ..
                 } = p;
+                stop_if_cancelled(cancel)?;
                 let i = done.fetch_add(1, Ordering::Relaxed) + 1;
                 reporter.report(Event::Building {
                     step: format!("entity {factory:016X} ({i}/{total})"),
@@ -1747,7 +1761,7 @@ impl<'a> Build<'a> {
                         .map(|patch| (patch.file.to_string(), patch.source))
                         .collect(),
                 }
-                .run()?;
+                .run(cancel)?;
                 cache::put(cache_dir, &key, &kept);
                 Ok::<_, String>(kept)
             },
@@ -2101,8 +2115,8 @@ impl<'a> Build<'a> {
                         ReadError::Main(e) => e,
                         ReadError::Meta(e) => format!("{}: {e}", meta.rel),
                     })?;
-                self.cached(&conversion.key(), &conversion.step(file), || {
-                    conversion.make()
+                self.cached(&conversion.key(), &conversion.step(file), |cancel| {
+                    conversion.make(cancel)
                 })?
             }
         };
@@ -2195,8 +2209,8 @@ impl<'a> Build<'a> {
                     "the texture has no .texture.dds, .texture.png or .texture.tga next to it",
                 )?;
                 let conversion = Conversion::texture3(&file.src, &image.src, kind)?;
-                self.cached(&conversion.key(), &conversion.step(file), || {
-                    conversion.make()
+                self.cached(&conversion.key(), &conversion.step(file), |cancel| {
+                    conversion.make(cancel)
                 })?
             }
         };
@@ -2569,9 +2583,9 @@ impl Conversion {
     }
 
     /// Converts it: an entity in a helper process (see [`worker`]).
-    fn make(self) -> Result<cache::Kept, String> {
+    fn make(self, cancel: &Cancel) -> Result<cache::Kept, String> {
         let built = match self {
-            Self::Entity(data) => return worker::Job::Entity(data).run(),
+            Self::Entity(data) => return worker::Job::Entity(data).run(cancel),
             Self::Texture {
                 tga,
                 meta,

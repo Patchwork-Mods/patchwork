@@ -31,6 +31,8 @@ export function closeMenus({ restore = false } = {}) {
 /** Closes the menus after `level` (0 is the outermost). */
 function closeAfter(level) {
   for (const menu of open.splice(level + 1)) menu.remove();
+  // its opener shows as open while [aria-expanded="true"], so reset it too
+  for (const b of open[level]?.querySelectorAll("[aria-expanded]") ?? []) b.setAttribute("aria-expanded", "false");
 }
 
 /** Leaves out what's false, and lines at either end or next to another. */

@@ -10,6 +10,7 @@ dialog shows, so the heading has to match the version being released.
   small change
 - Added Hitman SMF 3 support, and Hitman now works with the executable install
 - Minecraft now parses the mod's files for unlisted dependencies
+- Cancelling a deploy now stops faster
 
 ### UI
 
@@ -39,6 +40,7 @@ dialog shows, so the heading has to match the version being released.
 - Ctrl+Z and Ctrl+Shift+Z work in the mod options window before you save
 - Mod options windows keep folded sections and the description you were
   looking at when you change something
+- Right-click submenus no longer stay highlighted after you move off them
 
 ## 0.4.0
 

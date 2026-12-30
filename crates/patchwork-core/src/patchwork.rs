@@ -4829,7 +4829,7 @@ impl Patchwork {
         if deployer.builds(&ctx) {
             cancel.check()?;
             let (built, built_warnings) = self.build(
-                deployer, &ctx, &target, inputs.all, &prev, &mods, &resolved, &lists,
+                deployer, &ctx, &target, inputs.all, &prev, &mods, &resolved, &lists, cancel,
             )?;
             placements.extend(built);
             warnings.extend(built_warnings);
@@ -5159,6 +5159,7 @@ impl Patchwork {
         mods: &[InstalledMod],
         roots: &ResolvedRoots,
         lists: &[List],
+        cancel: &Cancel,
     ) -> Result<(Vec<Resolved>, Vec<String>)> {
         let dir = self.paths.generated().join(target.key());
         let out = dir.join(inputs.to_string());
@@ -5185,8 +5186,15 @@ impl Patchwork {
             cache: &cache,
             reporter: self.reporter.as_ref(),
             lists,
+            cancel,
         };
         let built = match deployer.build(ctx, &build, mods) {
+            // However it stopped, it stopped because it was called off, and
+            // what it made may not be whole.
+            _ if cancel.is_cancelled() => {
+                let _ = fs::remove_dir_all(&out);
+                return Err(Error::Cancelled);
+            }
             Ok(built) => built,
             Err(e) => {
                 let _ = fs::remove_dir_all(&out);

@@ -15,6 +15,10 @@ use std::ffi::OsStr;
 use std::io::{Read, Write};
 use std::process::{Command, ExitCode, ExitStatus, Stdio};
 use std::sync::OnceLock;
+use std::sync::mpsc::RecvTimeoutError;
+use std::time::Duration;
+
+use crate::cancel::Cancel;
 
 /// A kind of job helpers can do: `run` turns the bytes [`run`] was given
 /// into the bytes it gives back.
@@ -81,15 +85,20 @@ const FAILED: u8 = 1;
 
 /// Has a new helper do a job for the worker `name` on `input`, waiting for
 /// what it gives back. `None` if this program doesn't serve that worker
-/// (see [`serve`]), for the caller to do the job itself.
-pub fn run(name: &str, input: &[u8]) -> Option<Result<Vec<u8>, String>> {
+/// (see [`serve`]), for the caller to do the job itself. If `cancel` is
+/// cancelled meanwhile, the helper is killed and the job fails.
+pub fn run(name: &str, input: &[u8], cancel: &Cancel) -> Option<Result<Vec<u8>, String>> {
     SERVED
         .get()
         .is_some_and(|names| names.contains(&name))
-        .then(|| run_helper(name, input))
+        .then(|| run_helper(name, input, cancel))
 }
 
-fn run_helper(name: &str, input: &[u8]) -> Result<Vec<u8>, String> {
+/// How often a running helper's job is checked for being called off.
+const CANCEL_CHECK: Duration = Duration::from_millis(100);
+
+fn run_helper(name: &str, input: &[u8], cancel: &Cancel) -> Result<Vec<u8>, String> {
+    cancel.check().map_err(|e| e.to_string())?;
     let mut child = Command::new(program()?)
         .env(ENV, name)
         .stdin(Stdio::piped())
@@ -98,9 +107,11 @@ fn run_helper(name: &str, input: &[u8]) -> Result<Vec<u8>, String> {
         .spawn()
         .map_err(|e| format!("couldn't start a helper process: {e}"))?;
     let (mut stdin, mut stdout) = (child.stdin.take(), child.stdout.take());
-    // Written from another thread, so neither side waits on the other
-    // whatever order the helper reads and writes in.
-    let (read, mut output) = std::thread::scope(|scope| {
+    let child = std::sync::Mutex::new(child);
+    let (done, finished) = std::sync::mpsc::channel::<()>();
+    let (read, mut output, killed) = std::thread::scope(|scope| {
+        // Written from another thread, so neither side waits on the other
+        // whatever order the helper reads and writes in.
         scope.spawn(move || {
             if let Some(stdin) = &mut stdin {
                 // If the helper stops reading, it has failed, and its exit
@@ -108,13 +119,31 @@ fn run_helper(name: &str, input: &[u8]) -> Result<Vec<u8>, String> {
                 let _ = stdin.write_all(input);
             }
         });
+        // Kills the helper if the job's called off; its pipes close as it
+        // dies, which ends the reading below.
+        let helper = &child;
+        let watcher = scope.spawn(move || {
+            while let Err(RecvTimeoutError::Timeout) = finished.recv_timeout(CANCEL_CHECK) {
+                if cancel.is_cancelled() {
+                    let _ = helper.lock().unwrap().kill();
+                    return true;
+                }
+            }
+            false
+        });
         let mut output = Vec::new();
         let read = stdout.as_mut().map(|s| s.read_to_end(&mut output));
-        (read, output)
+        drop(done);
+        (read, output, watcher.join().unwrap_or(false))
     });
     let status = child
+        .into_inner()
+        .unwrap()
         .wait()
         .map_err(|e| format!("couldn't wait for a helper process: {e}"))?;
+    if killed {
+        return Err(crate::Error::Cancelled.to_string());
+    }
     if !status.success() {
         return Err(failure(status));
     }
@@ -167,6 +196,6 @@ mod tests {
 
     #[test]
     fn unserved_worker_is_left_to_the_caller() {
-        assert!(run("no-such-worker", b"job").is_none());
+        assert!(run("no-such-worker", b"job", &super::Cancel::never()).is_none());
     }
 }

@@ -6,6 +6,7 @@
 //! own, and the table goes when the helper does. Textures don't use
 //! glacier-bin1, so they're converted in the main process.
 
+use patchwork_core::cancel::Cancel;
 use patchwork_core::worker::{self, Worker};
 
 use super::cache::{self, Kept, Reader, put_bytes};
@@ -36,9 +37,10 @@ const PATCH: u8 = 1;
 
 impl Job {
     /// Does the job in a helper process, or in this one where there are no
-    /// helpers (as in tests).
-    pub fn run(self) -> Result<Kept, String> {
-        match worker::run(WORKER.name, &self.encode()) {
+    /// helpers (as in tests). Calling it off with `cancel` kills the
+    /// helper.
+    pub fn run(self, cancel: &Cancel) -> Result<Kept, String> {
+        match worker::run(WORKER.name, &self.encode(), cancel) {
             Some(Ok(bytes)) => cache::decode(&bytes).ok_or_else(|| {
                 "a helper process gave back a conversion that couldn't be read".to_owned()
             }),

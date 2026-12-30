@@ -202,6 +202,11 @@ impl Env {
     }
 
     fn build(&self, mods: &[InstalledMod]) -> Result<DesiredState> {
+        self.build_until(mods, &Cancel::never())
+    }
+
+    /// Builds, stopping once `cancel` is cancelled.
+    fn build_until(&self, mods: &[InstalledMod], cancel: &Cancel) -> Result<DesiredState> {
         let def = hitman_def();
         let registry = Registry::default();
         let ctx = DeployContext {
@@ -220,6 +225,7 @@ impl Env {
             cache: &cache,
             reporter: &self.steps,
             lists: &[],
+            cancel,
         };
         self.steps.0.lock().unwrap().clear();
         SmfDeployer.build(&ctx, &build, mods)
@@ -320,6 +326,22 @@ const META_JSON: &str = r#"{
     "hash_size_in_video_memory": 4294967295,
     "hash_reference_data": [{ "hash": "00A0000000000001", "flag": "1F" }]
 }"#;
+
+#[test]
+fn a_cancelled_build_stops_before_building_anything() {
+    let env = Env::new();
+    let first = env.installed(
+        "first",
+        &[
+            ("Mod/manifest.json", MANIFEST.as_bytes()),
+            ("Mod/content/chunk0/00B0000000000001.TEMP", b"temp"),
+        ],
+    );
+    let cancel = Cancel::default();
+    cancel.cancel();
+    assert!(env.build_until(&[first], &cancel).is_err());
+    assert!(env.steps().is_empty(), "{:?}", env.steps());
+}
 
 #[test]
 fn framework_mods_are_built_into_a_patch_archive() {

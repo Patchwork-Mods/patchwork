@@ -1,6 +1,7 @@
 //! Staged resources: where each one's data comes from, reading it back so
 //! a later mod can change it, and packing them into an archive.
 
+use patchwork_core::cancel::Cancel;
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
@@ -225,11 +226,13 @@ impl Archives {
         patch: PatchId,
         resources: BTreeMap<u64, Resource>,
         out: &Path,
+        cancel: &Cancel,
     ) -> Result<(), String> {
         let open = &self.open;
         let packed = resources
             .into_par_iter()
             .map(|(hash, resource)| {
+                super::stop_if_cancelled(cancel)?;
                 let rrid = RuntimeResourceID::from(hash);
                 match resource {
                     Resource::File {
@@ -248,6 +251,7 @@ impl Archives {
                 }
             })
             .collect::<Result<Vec<_>, String>>()?;
+        super::stop_if_cancelled(cancel)?;
         let mut builder = PackageBuilder::new_with_patch_id(partition, patch);
         builder.with_resources(packed);
         builder
