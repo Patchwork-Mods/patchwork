@@ -675,11 +675,14 @@ mods-remove = Remove
 # The "…" button on an open mod row and in a card's corner. It opens the
 # same menu as right-clicking the mod.
 mods-more = More
-mods-more-title = More for { $mod }: everything else you can do with it, as right-clicking it shows
+# For screen readers; the tooltip is just mods-more.
+mods-more-label = More for { $mod }
 mods-remove-title = Remove { $mod }
 mods-edit = Edit
 mods-edit-title = Edit: change its name, picture, description, tags or notes
 mods-changelog = Changelog
+mods-game-versions = Game versions
+mods-game-versions-title = Game versions: say which versions of the game it works with
 mods-tags-label = Tags: { $tags }
 mods-works-with = Works with { $versions }
 mods-works-with-set = Set in the profile
@@ -762,6 +765,8 @@ mods-menu-latest = Latest
 mods-menu-latest-is = Latest ({ $version })
 mods-menu-edit = Edit…
 mods-menu-show-files = Show files
+mods-show-files = Show files
+mods-show-files-title = Show files: open the folder its files are in, in the game
 mods-menu-settings = Settings
 # One of a mod's settings pages, like its config, which opens a dialog.
 mods-menu-opens = { $label }…
@@ -1063,6 +1068,8 @@ folder-turned =
         }
     }
 # A mod's button for putting it in a folder.
+folder-button = Move to folder
+folder-button-title = Move to folder: group it with other mods in this profile, or take it out of its folder
 folder-share-everyone = Share with everyone
 folder-keep-personal =
     { $devices ->

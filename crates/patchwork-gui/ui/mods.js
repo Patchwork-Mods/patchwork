@@ -20,7 +20,10 @@ import {
   copyString,
   downloadIcon,
   externalIcon,
+  folderOpenIcon,
+  gamepadIcon,
   h,
+  historyIcon,
   initials,
   link,
   linkIcon,
@@ -39,6 +42,7 @@ import {
   arrange,
   drawLater,
   intoFolder,
+  folderButton,
   folderItems,
   folderItemsForAll,
   folderOf,
@@ -775,6 +779,11 @@ function rowDetails(m, item, onRemove, menu) {
           t("mods-menu-view-on", { source: sourceName(m.source) }),
         ),
       editButton(m),
+      showFilesButton(m),
+      folderButton(m, iconAction),
+      changelogButton(m),
+      gameVersionsButton(m),
+      // everything else, as right-clicking it shows
       menu,
       iconAction(trashIcon(), t("mods-remove"), {
         class: "danger",
@@ -1380,6 +1389,27 @@ function showFiles(m) {
   invoke("show_mod_files", { profile: state.profile.id, name: m.name }).catch((e) => status(errorText(e), true));
 }
 
+/** Shows what changed in each of its versions, for a mod that has them. */
+function changelogButton(m) {
+  return m.versioned && iconAction(historyIcon(), t("mods-changelog"), { onclick: () => showChangelog(m) });
+}
+
+/** Shows a mod's files in the file manager. */
+function showFilesButton(m) {
+  return iconAction(folderOpenIcon(), t("mods-show-files"), {
+    title: t("mods-show-files-title"),
+    onclick: () => showFiles(m),
+  });
+}
+
+/** Says which versions of the game it works with. */
+function gameVersionsButton(m) {
+  return iconAction(gamepadIcon(), t("mods-game-versions"), {
+    title: t("mods-game-versions-title"),
+    onclick: () => showGameVersions(m),
+  });
+}
+
 /**
  * The "…" button on an open row (`el`) and a card's corner: the mod's menu,
  * the same as right-clicking it, for what doesn't have a button of its own.
@@ -1387,7 +1417,7 @@ function showFiles(m) {
 function menuButton(m, el, actions) {
   return iconAction(moreIcon(), t("mods-more"), {
     class: "mod-menu-button",
-    title: t("mods-more-title", { mod: m.name }),
+    "aria-label": t("mods-more-label", { mod: m.name }),
     "aria-haspopup": "menu",
     onclick: (e) => {
       // it sits on a list row, which expands when clicked
@@ -2517,7 +2547,7 @@ function dependencyActions(d, row) {
   const url = d.summary?.url;
   const more = iconAction(moreIcon(), t("mods-more"), {
     class: "mod-menu-button",
-    title: t("mods-more-title", { mod: d.name }),
+    "aria-label": t("mods-more-label", { mod: d.name }),
     "aria-haspopup": "menu",
     onclick: (e) => {
       e.stopPropagation();
