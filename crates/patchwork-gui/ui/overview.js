@@ -228,7 +228,7 @@ const newProfileCard = (game) =>
 const drawCards = (game) => {
   if (drag?.moving) return;
   $("#overview-cards").dataset.size = pref("overview.card.size");
-  $("#overview-cards").replaceChildren(...profilesOf(game.id).map(card), newProfileCard(game));
+  $("#overview-cards").replaceChildren(...profilesOf(game.id).map((p) => card(p)), newProfileCard(game));
 };
 
 /** What `game`'s profiles are ordered by: "name", "played" or "manual". */
