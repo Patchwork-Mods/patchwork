@@ -2712,6 +2712,12 @@ update-summary-one = Here's what's changed. Nothing changes in the game until yo
 update-summary-many = Here's what's changed in each. Untick any to leave as they are; nothing changes in the game until you deploy.
 update-check-failed-mod = Couldn't check { $mod }
 update-mod-label = Update { $mod }
+# In the Update dialog, the folded group with the dependencies' updates.
+update-deps = { $count ->
+    [one] 1 dependency
+   *[other] { $count } dependencies
+}
+update-deps-label = Update the dependencies
 update-changelog-failed = Couldn't get the changelog: { $error }
 update-no-changelog = No changelog for these versions.
 update-mod-page = See the mod's page

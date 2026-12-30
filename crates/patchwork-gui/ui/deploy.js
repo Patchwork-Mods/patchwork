@@ -375,9 +375,12 @@ function confirmUpdates(updates, failures) {
   const confirm = $("#update-dialog [value=update]");
   const ignore = $("#update-dialog [value=ignore]");
   const count = updates.length;
+  // [update, its checkbox], in the order they're shown
   const boxes = [];
+  let syncGroup = () => {};
   const sync = () => {
-    const ticked = boxes.filter((b) => b.checked).length;
+    syncGroup();
+    const ticked = boxes.filter(([, b]) => b.checked).length;
     confirm.disabled = ignore.disabled = !ticked;
     confirm.textContent = ticked === count ? t("update-update") : t("update-some", { count: ticked });
     ignore.textContent = ticked === count ? t("update-ignore") : t("update-ignore-some", { count: ticked });
@@ -388,47 +391,84 @@ function confirmUpdates(updates, failures) {
   $("#update-warnings").replaceChildren(
     ...failures.map((f) => h("li", {}, t("update-check-failed-mod", { mod: f }))),
   );
-  $("#update-list").replaceChildren(
-    ...updates.map((u) => {
-      const box = h("input", {
-        type: "checkbox",
-        checked: !u.skipped,
-        "aria-label": t("update-mod-label", { mod: u.name }),
-        onchange: sync,
-      });
-      boxes.push(box);
-      const notes = u.changes.length
-        ? renderEntries(u.changes)
-        : [
-            h(
-              "p",
-              { class: "muted" },
-              u.changelogError
-                ? t("update-changelog-failed", { error: u.changelogError })
-                : t("update-no-changelog"),
-              u.url && [" ", link(u.url, t("update-mod-page"))],
-            ),
-          ];
-      return h(
+  // dependencies' updates are folded into one group at the end, under a
+  // box that ticks or unticks them all, unless there's nothing else
+  const mods = updates.filter((u) => !u.dependency);
+  const deps = mods.length ? updates.filter((u) => u.dependency) : [];
+  const item = (u, open) => {
+    const box = h("input", {
+      type: "checkbox",
+      checked: !u.skipped,
+      "aria-label": t("update-mod-label", { mod: u.name }),
+      onchange: sync,
+    });
+    boxes.push([u, box]);
+    const notes = u.changes.length
+      ? renderEntries(u.changes)
+      : [
+          h(
+            "p",
+            { class: "muted" },
+            u.changelogError ? t("update-changelog-failed", { error: u.changelogError }) : t("update-no-changelog"),
+            u.url && [" ", link(u.url, t("update-mod-page"))],
+          ),
+        ];
+    return h(
+      "li",
+      {},
+      box,
+      h(
+        "details",
+        { open },
+        h(
+          "summary",
+          {},
+          h("span", { class: "mod-name" }, u.name),
+          h("span", { class: "muted" }, ` ${u.from ?? t("update-new")} → ${u.to}`),
+          u.skipped && h("span", { class: "muted" }, ` ${t("update-was-ignored")}`),
+        ),
+        h("div", { class: "changelog" }, notes),
+      ),
+    );
+  };
+  // a long list starts folded up, so it can be read through
+  const shown = mods.length ? mods : updates;
+  const items = shown.map((u) => item(u, shown.length <= 3));
+  if (deps.length) {
+    const depBoxes = [];
+    const group = h("input", {
+      type: "checkbox",
+      "aria-label": t("update-deps-label"),
+      onchange: () => {
+        for (const b of depBoxes) b.checked = group.checked;
+        sync();
+      },
+    });
+    const depItems = deps.map((u) => {
+      const li = item(u, false);
+      depBoxes.push(boxes.at(-1)[1]);
+      return li;
+    });
+    syncGroup = () => {
+      const ticked = depBoxes.filter((b) => b.checked).length;
+      group.checked = ticked === depBoxes.length;
+      group.indeterminate = ticked > 0 && ticked < depBoxes.length;
+    };
+    items.push(
+      h(
         "li",
-        {},
-        box,
+        { class: "update-deps" },
+        group,
         h(
           "details",
-          // a long list starts folded up, so it can be read through
-          { open: count <= 3 },
-          h(
-            "summary",
-            {},
-            h("span", { class: "mod-name" }, u.name),
-            h("span", { class: "muted" }, ` ${u.from ?? t("update-new")} → ${u.to}`),
-            u.skipped && h("span", { class: "muted" }, ` ${t("update-was-ignored")}`),
-          ),
-          h("div", { class: "changelog" }, notes),
+          {},
+          h("summary", {}, h("span", { class: "mod-name" }, t("update-deps", { count: deps.length }))),
+          h("ul", { class: "update-list" }, depItems),
         ),
-      );
-    }),
-  );
+      ),
+    );
+  }
+  $("#update-list").replaceChildren(...items);
   sync();
   dialog.returnValue = "";
   dialog.showModal();
@@ -439,7 +479,7 @@ function confirmUpdates(updates, failures) {
         resolve({
           action: dialog.returnValue,
           picked: ["update", "ignore"].includes(dialog.returnValue)
-            ? updates.filter((_, i) => boxes[i].checked)
+            ? boxes.filter(([, b]) => b.checked).map(([u]) => u)
             : [],
         }),
       { once: true },

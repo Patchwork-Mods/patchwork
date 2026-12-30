@@ -63,6 +63,9 @@ pub struct PendingUpdate {
     changelog_error: Option<String>,
     /// The user has ignored this version, so it starts unticked.
     skipped: bool,
+    /// It's a dependency rather than one of the profile's own mods, so
+    /// the dialog folds it away with the others.
+    dependency: bool,
 }
 
 #[derive(Serialize)]
@@ -103,6 +106,10 @@ pub async fn preview_updates(
     let updates: Vec<PendingUpdate> = stream::iter(found.updates)
         .map(|u| {
             let (game, lookup) = (&game, &lookup);
+            let dependency = !loaded
+                .mods
+                .iter()
+                .any(|m| mod_key(&m.source, &m.id) == u.key);
             async move {
                 let changes = pw
                     .changes(lookup, &u.source, &u.id, u.from.as_deref(), Some(&u.to))
@@ -120,6 +127,7 @@ pub async fn preview_updates(
                     changes,
                     changelog_error,
                     skipped: u.skipped,
+                    dependency,
                 }
             }
         })

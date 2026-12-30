@@ -5274,6 +5274,13 @@ dialog::backdrop {
   margin-top: 6px;
 }
 
+/* The dependencies' updates, folded into one group under the mods'. */
+.update-deps .update-list {
+  max-height: none;
+  overflow: visible;
+  margin-top: 6px;
+}
+
 /* The Switch dialog (see envswitch.js): what changes, then the mods with
    nothing that fits, each with what to do with it, and those that move. */
 .switch-axes {
