@@ -16,11 +16,12 @@
 // id, work)`'s `work` runs, and the fixes for what was in a command's way
 // (see `joined`), which would otherwise wait for themselves.
 //
-// Each profile has its own history, so undo only takes back changes to
-// the one that's open; histories last until Patchwork closes. A change
-// can't be undone once what it changed has been changed some other way
-// (by a sync, say, or a settings dialog, which keep their own undo; see
-// autosave.js), so the undo says so and it's dropped.
+// Each profile has its own history (see changes.js), so undo only takes
+// back changes to the one that's open: its mods', and settings changed in
+// Settings while it's open, which records them in the same history
+// (autosave.js), so they're undone in the order they were made. A change
+// can't be undone once what it changed has been changed some other way (by
+// a sync, say), so the undo says so and it's dropped.
 //
 // A change to what checkpoints don't keep (gui.toml, like the order of a
 // game's profiles) says how to take itself back instead: `undoable(label,
@@ -33,6 +34,7 @@ import { errorText, state, status, undoHooks } from "./state.js";
 import { openProfile } from "./profile.js";
 import { refreshList } from "./list.js";
 import { andList, t } from "./i18n.js";
+import { forget, here, isQuiet, latest, put, record as recordIn, take } from "./changes.js";
 
 /**
  * The commands that are changes to undo, each with a function of the
@@ -98,35 +100,7 @@ const UNDOABLE = {
           : null,
 };
 
-/** How many changes each profile's history keeps. */
-const KEPT = 100;
-
 const call = (command, args) => window.__TAURI__.core.invoke(command, args);
-
-/**
- * Each profile's (or game's: see `here`) history, as `{ done, undone }` of
- * `{ n, label }`, or `{ label, undo, redo }` for one that says how to take
- * itself back, the latest of each last.
- */
-const histories = new Map();
-
-function history(id) {
-  let h = histories.get(id);
-  if (!h) {
-    h = { done: [], undone: [] };
-    histories.set(id, h);
-  }
-  return h;
-}
-
-/** The history Ctrl+Z goes by: the open profile's, or with none, the game's. */
-const here = () => state.profile?.id ?? (state.game ? `game:${state.game}` : null);
-
-/** Lets undo.rs drop what it kept for `changes`. */
-function forget(changes) {
-  const kept = changes.filter((c) => c.n != null).map((c) => c.n);
-  if (kept.length) call("forget_changes", { changes: kept }).catch(() => {});
-}
 
 /**
  * Records a change already made that checkpoints don't keep, called
@@ -134,8 +108,7 @@ function forget(changes) {
  * take it back and make it again (and draw it).
  */
 export function undoable(label, { undo, redo }) {
-  const id = here();
-  if (id) record(id, { label, undo, redo });
+  record(here(), { label, undo, redo });
 }
 
 /** The change running now, which the next waits for. */
@@ -178,7 +151,8 @@ function queued(label, id, work, open) {
 /** Runs `work`, command `command` with `args`, as a change if it's one of UNDOABLE. */
 function tracked(command, args, work) {
   const label = UNDOABLE[command]?.(args);
-  if (!label) return work(inside);
+  // saving a setting, or undoing one, is recorded as that already
+  if (!label || isQuiet()) return work(inside);
   const id = args?.id ?? state.profile?.id;
   return queued(label, id, work, false);
 }
@@ -200,25 +174,21 @@ async function joined(work) {
 }
 
 function record(id, c) {
-  const h = history(id);
-  h.done.push(c);
-  if (h.done.length > KEPT) forget(h.done.splice(0, h.done.length - KEPT));
-  forget(h.undone.splice(0));
+  recordIn(id, c);
   fresh = true;
 }
 
-/** Undoes (or with `redo`, redoes) the open profile's latest change. */
+/** Undoes (or with `redo`, redoes) the latest change where the user is. */
 export function step(redo) {
   const id = here();
-  if (!id) return;
   const next = running.then(async () => {
-    const h = history(id);
-    const [from, to] = redo ? [h.undone, h.done] : [h.done, h.undone];
-    const c = from.pop();
+    const c = take(id, redo);
     if (!c) {
       status(t(redo ? "redo-nothing" : "undo-nothing"));
       return;
     }
+    // one made in Settings goes back the way Settings takes it back
+    if (c.part) return c.part.replay(id, c, redo);
     try {
       if (c.n == null) await (redo ? c.redo() : c.undo());
       else await call("undo_change", { n: c.n, redo });
@@ -228,7 +198,7 @@ export function step(redo) {
       status(t(redo ? "redo-failed" : "undo-failed", { change: c.label, error: errorText(e) }), true);
       return;
     }
-    to.push(c);
+    put(id, redo, c);
     if (c.n != null && state.profile?.id === id) {
       await openProfile(id, { keepSearch: true }).catch(() => {});
       refreshList();
@@ -245,10 +215,14 @@ export function step(redo) {
  */
 function offerUndo(isError) {
   const button = $("#undo");
-  const c = !isError && fresh && here() && history(here()).done.at(-1);
+  const c = !isError && fresh && latest(here(), false);
   fresh = false;
   button.hidden = !c;
-  if (c) button.title = t("undo-title", { change: c.label });
+  if (c) {
+    button.title = c.part
+      ? t("autosave-undo-title", { label: c.label })
+      : t("undo-title", { change: c.label });
+  }
 }
 
 undoHooks.tracked = tracked;

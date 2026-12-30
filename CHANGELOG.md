@@ -33,6 +33,10 @@ dialog shows, so the heading has to match the version being released.
   are just the cog until you open a mod
 - Advanced is now only about settings
 - Moved the check for updates button to Settings → Advanced
+- Ctrl+Z now undoes mod settings changes
+- Ctrl+Z and Ctrl+Shift+Z work in the mod options window before you save
+- Mod options windows keep folded sections and the description you were
+  looking at when you change something
 
 ## 0.4.0
 

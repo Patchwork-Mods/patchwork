@@ -31,7 +31,9 @@ import { size } from "./locations.js";
 
 const page = $("#settings-profile");
 const form = $("#profile-settings-form");
-const saving = autosave(page);
+// a profile's settings are undone with its mods' changes, wherever they're
+// changed from
+const saving = autosave(page, { history: (id) => id });
 
 /** A runner setting under a name of its own, apart from the env axes. */
 const runnerSetting = (setting) => ({ ...setting, key: `runner-${setting.key}` });

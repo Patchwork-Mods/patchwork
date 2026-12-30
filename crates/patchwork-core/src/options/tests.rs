@@ -104,6 +104,31 @@ fn answers_go_to_groups_in_order() {
 
     let unknown = Answer::values("g", [("nope".to_owned(), Value::Int(1))].into());
     assert!(checked(&form, &[unknown]).is_err());
+
+    // one answer for groups sharing an id may set any of their fields
+    let mut other = group(5);
+    if let GroupKind::Fields { fields } = &mut other.kind {
+        fields[0].id = "other".to_owned();
+    }
+    let form = Form {
+        pages: vec![Page {
+            title: String::new(),
+            groups: vec![group(5), other],
+        }],
+        ..Form::default()
+    };
+    let both = |v| {
+        Answer::values(
+            "g",
+            [
+                ("f".to_owned(), Value::Int(1)),
+                ("other".to_owned(), Value::Int(v)),
+            ]
+            .into(),
+        )
+    };
+    assert!(checked(&form, &[both(3)]).is_ok());
+    assert!(checked(&form, &[both(9)]).is_err());
 }
 
 #[test]

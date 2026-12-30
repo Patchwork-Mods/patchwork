@@ -1387,6 +1387,7 @@ async function setGeneral(id, settings) {
   await invokeResolving("set_game_settings", { game: id, settings });
   gameChanged = true;
   if (settingsGame === id && settingsDialog.open) await saving.refill(() => fillGeneral(id));
+  await caughtUp();
 }
 
 /** Saves game `id`'s Appearance edits as `changes`, for undo and redo. */
@@ -1395,6 +1396,15 @@ async function setAppearance(id, changes) {
   gameChanged = true;
   // its color is in the theme
   if (state.game === id) await applyTheme(id);
+  await caughtUp();
+}
+
+/** Has the window catch up with a change undone from the main window
+ *  (undo.js), as closing Settings does for one made there. */
+async function caughtUp() {
+  if (settingsDialog.open || !gameChanged) return;
+  gameChanged = false;
+  await refresh();
 }
 
 // Each field saves as it's changed: General's together, as one GameInstall,

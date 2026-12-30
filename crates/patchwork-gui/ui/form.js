@@ -3,7 +3,8 @@
 // made for. Also a config file's settings, from the Mod config tab (config.js),
 // which are one page of fields. Each change is worked out again by main.rs (the extension in
 // core), since picks can show or hide later pages and change what can be
-// picked. Nothing's saved until the last page's Save. Nothing here knows
+// picked. Nothing's saved until the last page's Save; until then, Ctrl+Z
+// and Ctrl+Shift+Z take changes back and make them again. Nothing here knows
 // what the choices are for; it draws the form core hands it: groups of items
 // to pick, or of fields to set. A config file's settings can come from the
 // shared folders (sets) the profile includes. On a synced profile, each
@@ -93,6 +94,14 @@ export async function showOptions(m, options) {
     // which folded groups are open, by foldKey(); the first is until it's
     // closed
     unfolded: new Map(),
+    // the changes as they were before each one made since it was opened,
+    // as ownChanges() gives them, to take back with Ctrl+Z (and those
+    // taken back, for Ctrl+Shift+Z)
+    past: [],
+    future: [],
+    // what the picture and description beside the groups are of (see
+    // preview()), to show again once the form's drawn again
+    previewing: null,
   };
   $("#options-title").textContent = t("options-mod-title", { mod: m.name, title: options.title });
   $("#options-page").textContent = "";
@@ -139,6 +148,14 @@ export async function showConfig(file, { show = "all" } = {}) {
     // which folded groups are open, by foldKey(); the first is until it's
     // closed
     unfolded: new Map(),
+    // the changes as they were before each one made since it was opened,
+    // as ownChanges() gives them, to take back with Ctrl+Z (and those
+    // taken back, for Ctrl+Shift+Z)
+    past: [],
+    future: [],
+    // what the picture and description beside the groups are of (see
+    // preview()), to show again once the form's drawn again
+    previewing: null,
   };
   $("#options-title").textContent = t("config-title", { file: name });
   $("#options-page").textContent = file.path;
@@ -301,6 +318,9 @@ function render() {
   // Each change draws the form again, so the field that had focus gets it
   // back, as tabbing out of one changes it.
   const focused = document.activeElement?.dataset?.field;
+  // Giving focus back previews what has it, which needn't be what was
+  // shown (what the pointer's on, say).
+  const previewing = open.previewing;
   $("#options-groups").replaceChildren(
     ...(page
       ? groupsView(page.groups)
@@ -313,12 +333,18 @@ function render() {
     );
     again?.focus();
   }
-  const items = page?.groups.flatMap((g) => g.items ?? []) ?? [];
   const fields = page?.groups.flatMap((g) => g.fields ?? []) ?? [];
   $("#options-filter").hidden = fields.length <= FILTER_PAST;
   filter();
-  const first = page?.groups.find((g) => g.fields?.length) ?? null;
-  preview(items.find((i) => i.picked) ?? items[0] ?? fields[0] ?? null, first);
+  const still = previewing && previewed(page, previewing);
+  if (still) preview(...still);
+  else {
+    const first = page?.groups.find((g) => g.fields?.length) ?? null;
+    const picks = page?.groups.flatMap((g) => (g.items ?? []).map((i) => [i, g])) ?? [];
+    const item = picks.find(([i]) => i.picked) ?? picks[0];
+    if (item) preview(item[0], null, item[1]);
+    else preview(fields[0] ?? null, first);
+  }
 
   $("#options-warnings").replaceChildren(
     ...form.warnings.map((w) => h("li", { class: "warning" }, w)),
@@ -671,8 +697,8 @@ function groupView(group, index) {
       "label",
       {
         class: item.state === "notUsable" ? "options-item disabled" : "options-item",
-        onmouseenter: () => preview(item),
-        onfocusin: () => preview(item),
+        onmouseenter: () => preview(item, null, group),
+        onfocusin: () => preview(item, null, group),
       },
       h("input", {
         type: single ? "radio" : "checkbox",
@@ -723,6 +749,8 @@ function pick(group, input) {
 /** Replaces `group`'s answer with what `change` makes of it (an empty one,
  * if it hasn't got one), and works them out again. */
 function answer(group, change) {
+  open.past.push(ownChanges(open.answers, open.saved));
+  open.future = [];
   open.dirty = true;
   const at = open.answers.findIndex((a) => a.group === group.id);
   const answers = [...open.answers];
@@ -732,6 +760,40 @@ function answer(group, change) {
   open.answers = answers;
   load(answers);
 }
+
+/** Takes back (or with `redo`, makes again) the latest change made in the
+ * form since it was opened. Nothing's saved until Save, as with any
+ * change. They're kept as the person's changes over what's saved, so
+ * one that came from another computer meanwhile stays. */
+function stepForm(redo) {
+  if (!open?.view || !open.saved) return;
+  const [from, to] = redo ? [open.future, open.past] : [open.past, open.future];
+  const changes = from.pop();
+  if (!changes) return;
+  to.push(ownChanges(open.answers, open.saved));
+  open.answers = withChanges(open.saved, changes);
+  open.dirty = changes.length > 0;
+  load(open.answers);
+}
+
+// Ctrl+Z and Ctrl+Shift+Z (or Ctrl+Y) in the form, except in a box with
+// typing in it, where they undo the typing. The main window's and
+// Settings' own undo are for what's saved, so they don't see these.
+$("#options-dialog").addEventListener("keydown", (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.defaultPrevented) return;
+  const key = e.key.toLowerCase();
+  const redo = (key === "z" && e.shiftKey) || (key === "y" && !e.shiftKey);
+  if (!redo && !(key === "z" && !e.shiftKey)) return;
+  const el = e.target;
+  const typing =
+    (el.matches?.("textarea") ||
+      (el.matches?.("input") && !/^(checkbox|radio|range|color|button|submit|file|hidden)$/.test(el.type))) &&
+    el.value !== el.defaultValue;
+  if (typing) return;
+  e.preventDefault();
+  e.stopPropagation();
+  stepForm(redo);
+});
 
 /** Where a setting's value comes from, when it's a shared folder's. */
 const sharedNote = (shared) =>
@@ -816,7 +878,11 @@ function groupsView(groups) {
       sections.push({ path, body: section.lastChild });
     }
     if (group.kind !== "fields") return add(groupView(group, index));
-    const el = fieldsView(group, index, fold, index === 0 && !within.length);
+    // A section's by its path, like those that are only a title, since
+    // where it is among the groups changes as others are shown or hidden.
+    const key =
+      group.section != null ? JSON.stringify(["section", ...ids, group.section]) : foldKey(group, index);
+    const el = fieldsView(group, key, fold, index === 0 && !within.length);
     add(el);
     if (el.tagName === "DETAILS" && group.section != null) {
       sections.push({ path: [...ids, group.section], body: el.lastChild });
@@ -844,7 +910,7 @@ function foldView(key, title, children, openFirst, more = null) {
       "data-open-first": openFirst,
       // Opening them to show what the filter finds isn't the person's.
       ontoggle: (e) => {
-        if (!filtering()) open?.unfolded.set(key, e.target.open);
+        if (open && !narrowed()) open.unfolded.set(key, e.target.open);
       },
     },
     h("summary", {}, title, more),
@@ -874,9 +940,9 @@ const changed = (field) =>
   field.default != null && JSON.stringify(field.value) !== JSON.stringify(field.default);
 
 /** A group's fields, each with something to set it with that suits it. When
- * `fold`, it folds away (open at first if `openFirst`), and groupsView()
- * says how many of them are changed. */
-function fieldsView(group, index, fold, openFirst) {
+ * `fold`, it folds away (open at first if `openFirst`, and remembered by
+ * `foldAt`), and groupsView() says how many of them are changed. */
+function fieldsView(group, foldAt, fold, openFirst) {
   const fields = group.fields.map((field) => {
     // A preset isn't a setting: picking one sets what it sets.
     const set = (value) =>
@@ -946,18 +1012,25 @@ function fieldsView(group, index, fold, openFirst) {
       ...fields,
     );
   }
-  return foldView(foldKey(group, index), group.title, fields, openFirst, more);
+  return foldView(foldAt, group.title, fields, openFirst, more);
 }
 
 /** The words being filtered by, if any. */
 const filtering = () => $("#options-filter").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
 
+/** The words being filtered by, as filter() uses them. */
+const filterWords = () => ($("#options-filter").hidden ? [] : filtering());
+
+/** Whether the form's narrowed to some of its settings, by the filter or
+ * by Changed/Synced, so its groups are opened for that, not by hand. */
+const narrowed = () => filterWords().length > 0 || (open?.path ? open.show : "all") !== "all";
+
 /** Shows only the settings with every word typed in the filter, and the
  * groups with any of them, opening folded ones while it does. */
 function filter() {
-  const words = $("#options-filter").hidden ? [] : filtering();
+  const words = filterWords();
   const show = open.path ? open.show : "all";
-  const narrowed = words.length > 0 || show !== "all";
+  const narrow = narrowed();
   let any = false;
   for (const group of $("#options-groups").querySelectorAll(".options-fields")) {
     let shown = 0;
@@ -972,10 +1045,10 @@ function filter() {
     any ||= shown > 0;
     if (group.dataset.fold) {
       const unfolded = open.unfolded.get(group.dataset.fold);
-      group.open = narrowed ? true : (unfolded ?? "openFirst" in group.dataset);
+      group.open = narrow ? true : (unfolded ?? "openFirst" in group.dataset);
     }
   }
-  $("#options-no-match").hidden = any || !narrowed;
+  $("#options-no-match").hidden = any || !narrow;
 }
 
 $("#options-filter").addEventListener("input", () => {
@@ -1104,7 +1177,8 @@ function sliderControl(field, set, key) {
 /** Shows an item's or field's picture and description beside the groups,
  * with a field's defaults: the mod's, and on a synced profile the
  * profile's, where it changes it (`group` is the field's). */
-function preview(item, group = null) {
+function preview(item, group = null, from = group) {
+  if (open) open.previewing = item ? previewKey(from, item) : null;
   const picture = $("#options-picture");
   const src = item?.image && open?.pictures.get(item.image);
   picture.hidden = !src;
@@ -1125,6 +1199,20 @@ function preview(item, group = null) {
   else if (mod != null) text += `\n\n${t(first ? "options-first-default" : "options-default", { value: mod })}`;
   else if (profile != null) text += `\n\n${t("options-profile-default", { value: profile })}`;
   $("#options-description").textContent = text;
+}
+
+/** What finds `item` (an item or field) of group `group` again once the
+ * form's drawn again. */
+const previewKey = (group, item) => JSON.stringify([group?.id ?? null, item.id]);
+
+/** The arguments to preview() again what `key` (from previewKey()) is of on
+ * `page`, if it's still there. */
+function previewed(page, key) {
+  for (const g of page?.groups ?? []) {
+    for (const i of g.items ?? []) if (previewKey(g, i) === key) return [i, null, g];
+    for (const f of g.fields ?? []) if (previewKey(g, f) === key) return [f, g];
+  }
+  return null;
 }
 
 /** `value` as `field` shows it: a choice by its title. */

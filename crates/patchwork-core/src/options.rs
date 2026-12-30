@@ -767,7 +767,17 @@ pub(crate) fn checked(form: &Form, answers: &[Answer]) -> Result<Vec<Answer>> {
                 return Ok(answer);
             };
             for (id, value) in &mut answer.values {
-                let field = group.fields().iter().find(|f| f.id == *id).ok_or_else(|| {
+                // A field missing from its own group may be in another
+                // with the same id: some extensions answer several groups'
+                // fields in one answer (SMF 3 mods' option groups).
+                let field = group.fields().iter().find(|f| f.id == *id).or_else(|| {
+                    groups
+                        .iter()
+                        .filter(|g| g.id == answer.group)
+                        .flat_map(|g| g.fields())
+                        .find(|f| f.id == *id)
+                });
+                let field = field.ok_or_else(|| {
                     Error::invalid(tr!(
                         "options-no-setting",
                         group = group.title.as_str(),
