@@ -7,7 +7,7 @@
 [graph]
 # No `all-features = true` here: check.yml passes --all-features for pull
 # requests, and checks a release as it ships, with each frontend's `release`
-# features, which leave out the extensions that use unlicensed crates.
+# features, which leave out the extension that uses an unlicensed crate.
 
 [advisories]
 # Unmaintained crates are reported but don't fail the check: most come in
@@ -55,7 +55,77 @@ exceptions = [
     { crate = "quickentity-rs", allow = ["LGPL-3.0-only"] },
     # Its proc-macro, from the same repository; build time only.
     { crate = "auto_context", allow = ["LGPL-3.0-only"] },
+    # glacier-bin1 and glacier-commons (atampy25), which the SMF deployer and
+    # both QuickEntity versions use: LGPL-3.0 since 2026-12-26, the same terms
+    # as quickentity-rs (identical license texts, which licenses.sh ships).
+    { crate = "glacier-bin1", allow = ["LGPL-3.0-only"] },
+    { crate = "glacier-bin1-codegen", allow = ["LGPL-3.0-only"] },
+    { crate = "glacier-bin1-core", allow = ["LGPL-3.0-only"] },
+    { crate = "glacier-bin1-derive", allow = ["LGPL-3.0-only"] },
+    { crate = "glacier-bin1-fl", allow = ["LGPL-3.0-only"] },
+    { crate = "glacier-bin1-h1", allow = ["LGPL-3.0-only"] },
+    { crate = "glacier-bin1-h2", allow = ["LGPL-3.0-only"] },
+    { crate = "glacier-bin1-h3", allow = ["LGPL-3.0-only"] },
+    { crate = "glacier-commons", allow = ["LGPL-3.0-only"] },
+    # glacier-commons under its old name, at a June 2026 commit from before the
+    # license was added; QuickEntity 3.1 needs its resourcelib, which later
+    # versions dropped. We take the project's LGPL-3.0 to cover it too.
+    { crate = "hitman-commons", allow = ["LGPL-3.0-only"] },
 ]
+
+# The glacier crates name no license in their manifests, and glacier-bin1's
+# license files sit at the top of its repository, outside each crate's folder,
+# so cargo-deny can't find them (and reads COPYING, the GPL text LGPL builds
+# on, as a second license). Their repositories' COPYING.LESSER is the license.
+[[licenses.clarify]]
+crate = "glacier-bin1"
+expression = "LGPL-3.0-only"
+license-files = []
+
+[[licenses.clarify]]
+crate = "glacier-bin1-codegen"
+expression = "LGPL-3.0-only"
+license-files = []
+
+[[licenses.clarify]]
+crate = "glacier-bin1-core"
+expression = "LGPL-3.0-only"
+license-files = []
+
+[[licenses.clarify]]
+crate = "glacier-bin1-derive"
+expression = "LGPL-3.0-only"
+license-files = []
+
+[[licenses.clarify]]
+crate = "glacier-bin1-fl"
+expression = "LGPL-3.0-only"
+license-files = []
+
+[[licenses.clarify]]
+crate = "glacier-bin1-h1"
+expression = "LGPL-3.0-only"
+license-files = []
+
+[[licenses.clarify]]
+crate = "glacier-bin1-h2"
+expression = "LGPL-3.0-only"
+license-files = []
+
+[[licenses.clarify]]
+crate = "glacier-bin1-h3"
+expression = "LGPL-3.0-only"
+license-files = []
+
+[[licenses.clarify]]
+crate = "glacier-commons"
+expression = "LGPL-3.0-only"
+license-files = []
+
+[[licenses.clarify]]
+crate = "hitman-commons"
+expression = "LGPL-3.0-only"
+license-files = []
 
 [licenses.private]
 # Check our own publish = false crates too: quickentity-rs is one.
@@ -68,14 +138,15 @@ multiple-versions = "allow"
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-git = [
-    # These three have no license yet, so `cargo deny check licenses` fails on
-    # them. The Hitman (smf) and DRG extensions use them, so check.yml leaves
-    # those extensions out of pull request checks (UNLICENSED there), and
-    # release builds leave them out (the `release` feature of patchwork-cli and
-    # patchwork-gui). Once upstream adds a license, take the extension out of
-    # UNLICENSED and put the game back in `release`.
+    # LGPL-3.0 (see the exceptions above), used by the Hitman (smf) extension.
     "https://github.com/atampy25/glacier-bin1",
     "https://github.com/atampy25/glacier-commons",
+    # No license yet, so `cargo deny check licenses` fails on it. The DRG
+    # extension uses it, so check.yml leaves that extension out of pull
+    # request checks (UNLICENSED there), and release builds leave it out (the
+    # `release` feature of patchwork-cli and patchwork-gui). Once upstream adds
+    # a license, take the extension out of UNLICENSED and put the game back in
+    # `release`.
     "https://github.com/trumank/uasset_utils",
     # Licensed (MIT/Apache), used by the DRG pak builder.
     "https://github.com/trumank/repak",

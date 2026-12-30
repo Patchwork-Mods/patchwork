@@ -8,7 +8,7 @@ dialog shows, so the heading has to match the version being released.
 - Improved background notifications quite a bit
 - Hitman deploys (in builds from source) are much faster, especially after a
   small change
-- Added Hitman SMF 3 support
+- Added Hitman SMF 3 support, and Hitman now works with the executable install
 - Minecraft now parses the mod's files for unlisted dependencies
 
 ### UI

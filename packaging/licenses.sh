@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Writes target/licenses/, the license notices that ship with release builds:
 # THIRD-PARTY-LICENSES.txt (every Rust dependency's license, from cargo-about
-# with about.toml and about.hbs here) and the vendored quickentity-rs's
-# LGPL-3.0 and the GPL-3.0 it builds on. dist puts the folder in the CLI
+# with about.toml and about.hbs here) and the LGPL-3.0 and the GPL-3.0 it
+# builds on, for the vendored quickentity-rs and the glacier crates (whose
+# texts are the same). dist puts the folder in the CLI
 # archives (include in dist-workspace.toml) and Tauri in the app bundles
 # (resources in tauri.release.conf.json); our own LICENSE goes beside it.
 #

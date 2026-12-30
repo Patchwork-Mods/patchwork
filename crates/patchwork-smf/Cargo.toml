@@ -34,8 +34,8 @@ quickentity-rs = { path = "../../vendor/quickentity-rs" }
 quickentity-32 = { package = "quickentity-rs", path = "../../vendor/quickentity-rs-3.2", features = ["h3"] }
 # The glacier-commons QuickEntity 3.2 is built with, for the metadata its
 # entities convert with.
-glacier-commons = { git = "https://github.com/atampy25/glacier-commons", rev = "49d9001548e3909d8a3a376f31597f009a4ffe69" }
-glacier-bin1 = { git = "https://github.com/atampy25/glacier-bin1", rev = "fa87c215c52a42df128153eac6058a0fe76b3ea1", features = ["h3", "TEMP", "TBLU"] }
+glacier-commons = { git = "https://github.com/atampy25/glacier-commons", rev = "5f055be23fff05edd6f6f6eb0092ed3715111884" }
+glacier-bin1 = { git = "https://github.com/atampy25/glacier-bin1", rev = "a50bcd25f316a9143a295208a3b4db7919856017", features = ["h3", "TEMP", "TBLU"] }
 hitman-commons = { git = "https://github.com/atampy25/glacier-commons", rev = "455c9fc2f17a87ce3d164b6de65ecc527de7fe21", features = ["resourcelib", "serde"] }
 serde_path_to_error = "0.1.20"
 # SMF 3 manifests: mod references are `Id@range`, conditions are Rune

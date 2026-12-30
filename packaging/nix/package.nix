@@ -165,7 +165,7 @@ rustPlatform.buildRustPackage {
     description = "A mod manager for 300+ games and every major mod site";
     homepage = "https://github.com/patchwork-mods/patchwork";
     changelog = "https://github.com/patchwork-mods/patchwork/blob/main/CHANGELOG.md";
-    # The vendored quickentity-rs (Hitman) is LGPL-3.0-only.
+    # Hitman's vendored quickentity-rs and glacier crates are LGPL-3.0-only.
     license = with lib.licenses; [
       mit
       lgpl3Only

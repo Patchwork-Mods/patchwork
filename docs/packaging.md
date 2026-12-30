@@ -66,15 +66,18 @@ removed, the next run of the app or CLI points it at itself.
 ## Licenses
 
 patchwork is MIT, but builds with the Hitman extension (the `smf` feature,
-on by default) statically link the vendored quickentity-rs, which is
-LGPL-3.0-only. So a default build's license is `MIT AND LGPL-3.0-only`.
+on by default and in `release`) statically link the vendored quickentity-rs
+and atampy25's glacier-bin1 and glacier-commons, which are LGPL-3.0. So a
+release build's license is `MIT AND LGPL-3.0-only`. Static linking is fine
+under the LGPL because patchwork's whole source is public, which lets users
+rebuild with their own copy of those crates; if you patch them, publish the
+changes.
 
-For now, don't ship a default build: the Hitman (`smf`) and Deep Rock
-Galactic (`drg`) extensions use git crates whose authors haven't given them
-a license yet (see `deny.toml`). Build the CLI and app with
+For now, don't ship a default build: the Deep Rock Galactic (`drg`)
+extension uses a git crate whose author hasn't given it a license yet (see
+`deny.toml`). Build the CLI and app with
 `--no-default-features --features release`, as our own releases do; that
-leaves those two games out (and quickentity-rs with them, so the license is
-plain `MIT`).
+leaves DRG out.
 
 Ship these with the binaries:
 

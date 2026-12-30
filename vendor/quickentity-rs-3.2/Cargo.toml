@@ -22,12 +22,12 @@ auto_context = { path = "../quickentity-rs/auto_context" }
 ordermap = { version = "1.2.0", features = ["serde", "rayon"] }
 specta = { version = "=2.0.0-rc.24", features = ["serde_json"] }
 # The revisions SMF 3.0.5's lockfile builds this commit with.
-glacier-commons = { git = "https://github.com/atampy25/glacier-commons", rev = "49d9001548e3909d8a3a376f31597f009a4ffe69", features = [
+glacier-commons = { git = "https://github.com/atampy25/glacier-commons", rev = "5f055be23fff05edd6f6f6eb0092ed3715111884", features = [
     "serde",
     "specta",
     "macros",
 ] }
-glacier-bin1 = { git = "https://github.com/atampy25/glacier-bin1", rev = "fa87c215c52a42df128153eac6058a0fe76b3ea1", features = [
+glacier-bin1 = { git = "https://github.com/atampy25/glacier-bin1", rev = "a50bcd25f316a9143a295208a3b4db7919856017", features = [
     "TBLU",
     "TEMP",
 ] }

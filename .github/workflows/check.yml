@@ -141,15 +141,14 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-deny
-      # The Hitman (smf) and DRG extensions use three git crates with no
-      # license yet, which we can't ship. Pull requests check everything but
-      # those two extensions (cargo-deny's --exclude only drops workspace
-      # crates, so naming the git crates themselves does nothing); a release
-      # checks each frontend as it ships, with its `release` features, which
-      # leave those extensions out. See deny.toml.
+      # The DRG extension uses a git crate with no license yet, which we
+      # can't ship. Pull requests check everything but that extension
+      # (cargo-deny's --exclude only drops workspace crates, so naming the
+      # git crate itself does nothing); a release checks each frontend as it
+      # ships, with its `release` features, which leave it out. See deny.toml.
       - name: cargo deny check
         env:
-          UNLICENSED: patchwork-smf patchwork-drg
+          UNLICENSED: patchwork-drg
         run: |
           if [ "${{ inputs.releasing }}" = "true" ]; then
             for frontend in cli gui; do

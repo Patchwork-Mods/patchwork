@@ -15,10 +15,10 @@ path = "src/main.rs"
 [features]
 # The games' extensions, all on by default. Release builds use `release`
 # instead (dist-workspace.toml, release.yml, packaging/licenses.sh): it leaves
-# out Hitman (smf) and Deep Rock Galactic (drg), which depend on git crates
-# with no license yet (see deny.toml). Their games drop out of the game list.
+# out Deep Rock Galactic (drg), which depends on a git crate with no license
+# yet (see deny.toml). Its game drops out of the game list.
 default = ["bethesda", "bg3", "celeste", "drg", "ftl", "helldivers", "minecraft", "smf"]
-release = ["bethesda", "bg3", "celeste", "ftl", "helldivers", "minecraft"]
+release = ["bethesda", "bg3", "celeste", "ftl", "helldivers", "minecraft", "smf"]
 bethesda = ["patchwork-builtin/bethesda"]
 bg3 = ["patchwork-builtin/bg3"]
 celeste = ["patchwork-builtin/celeste"]
