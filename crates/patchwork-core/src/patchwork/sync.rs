@@ -498,9 +498,6 @@ impl Patchwork {
                     .report(Event::Warning(not_here(&m.name).to_string()));
                 continue;
             }
-            self.reporter.report(Event::Fetching {
-                name: m.name.clone(),
-            });
             let fetched = self
                 .fetch(
                     &loaded.game,

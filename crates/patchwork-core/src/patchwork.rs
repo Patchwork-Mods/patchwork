@@ -2732,9 +2732,6 @@ impl Patchwork {
                         profile = loaded.label()
                     ))
                 })?;
-            self.reporter.report(Event::Fetching {
-                name: m.name.clone(),
-            });
             m.hash = self
                 .fetch(
                     &loaded.game,
@@ -3678,9 +3675,6 @@ impl Patchwork {
             }
             old.set_added(loaded.with.get(&key));
             if !self.store.contains(&old.hash, old.format) {
-                self.reporter.report(Event::Fetching {
-                    name: old.name.clone(),
-                });
                 let fetched = self
                     .fetch(
                         &loaded.game,
@@ -3754,7 +3748,6 @@ impl Patchwork {
                 Ok(old.hash)
             }
             _ => {
-                self.reporter.report(Event::Fetching { name: name.clone() });
                 self.fetch(
                     &loaded.game,
                     &spec.source,
@@ -3918,6 +3911,12 @@ impl Patchwork {
                 url = url.to_string()
             )));
         }
+        // said only here, where something really is downloaded: a file the
+        // store has already, or one the user has to download from the
+        // browser, isn't
+        self.reporter.report(Event::Fetching {
+            name: what.name.to_owned(),
+        });
         // downloads run side by side while locking, so each gets a file of
         // its own: the file's partial download, or a temporary one
         let target = downloads::Target::new(&self.paths.downloads(), url, what)?;

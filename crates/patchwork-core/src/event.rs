@@ -7,6 +7,9 @@ pub enum Event {
     Resolving {
         name: String,
     },
+    /// A download for `name` is starting. Sent only when something is
+    /// really downloaded: not for a file the store has, nor for one the
+    /// user has to download from the browser.
     Fetching {
         name: String,
     },

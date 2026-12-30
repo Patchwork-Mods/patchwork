@@ -523,6 +523,11 @@ listen("patchwork://event", ({ payload: e }) => {
       return status(t("event-resolving", { name: e.name }));
     case "fetching":
       return status(t("event-downloading", { name: e.name }));
+    case "downloaded":
+      // Downloads also run in the background (syncing), with nothing to
+      // say when they're done, so the message goes once it's out of date.
+      if ($("#status").textContent === t("event-downloading", { name: e.name })) status("");
+      return;
     case "building":
       return status(t("event-building", { step: e.step }));
     case "applying":
