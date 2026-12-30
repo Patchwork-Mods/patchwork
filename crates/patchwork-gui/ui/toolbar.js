@@ -154,7 +154,8 @@ document.addEventListener("keydown", (e) => {
 // Nothing happens while the game path form is also asking for input, as then
 // there are two. Space is left alone (it presses buttons) until the box holds
 // something, and keys another handler already took (e.g. digits on a priority
-// chip) are left with it.
+// chip) are left with it. On the game picker Backspace counts too: it goes to
+// the search box and takes the last character off (Ctrl+Backspace, the last word).
 function typingTarget() {
   if (!$("#games-screen").hidden) return $("#game-search");
   if ($("#main").hidden) return null;
@@ -167,7 +168,8 @@ function typingTarget() {
 
 document.addEventListener("keydown", (e) => {
   if (e.defaultPrevented || e.isComposing) return;
-  if (e.key.length !== 1 || e.ctrlKey || e.metaKey || e.altKey) return;
+  const back = e.key === "Backspace" && !$("#games-screen").hidden;
+  if (back ? e.metaKey || e.altKey : e.key.length !== 1 || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.target.closest?.('input, textarea, select, [contenteditable], [role="menu"]')) return;
   if (document.querySelector("dialog[open]") || !$("#profile-menu").hidden) return;
   const box = typingTarget();
@@ -176,7 +178,15 @@ document.addEventListener("keydown", (e) => {
   e.preventDefault();
   box.focus();
   const end = box.value.length;
-  box.setRangeText(e.key, end, end, "end");
+  if (back) {
+    box.setSelectionRange(end, end);
+    if (!end) return;
+    // Ctrl+Backspace takes the last word, and the spaces after it
+    const start = e.ctrlKey ? box.value.replace(/\S*\s*$/, "").length : end - 1;
+    box.setRangeText("", start, end, "end");
+  } else {
+    box.setRangeText(e.key, end, end, "end");
+  }
   box.dispatchEvent(new Event("input", { bubbles: true }));
 });
 
