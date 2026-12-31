@@ -6687,9 +6687,13 @@ dependencies = [
 name = "patchwork-wasm"
 version = "0.4.1"
 dependencies = [
+ "async-trait",
+ "patchwork-celeste",
  "patchwork-core",
  "patchwork-helldivers",
+ "reqwest",
  "tempfile",
+ "tokio",
  "toml 1.1.6+spec-1.1.0",
  "wasmtime",
  "wasmtime-wasi",

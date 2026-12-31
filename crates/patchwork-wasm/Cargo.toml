@@ -10,11 +10,16 @@ description = "Loads Patchwork extensions compiled to WebAssembly"
 
 [dependencies]
 patchwork-core.workspace = true
+async-trait.workspace = true
+reqwest.workspace = true
+tokio = { workspace = true, features = ["sync"] }
 toml.workspace = true
 wasmtime.workspace = true
 wasmtime-wasi.workspace = true
 
 [dev-dependencies]
 patchwork-core = { workspace = true, features = ["testing"] }
+patchwork-celeste.workspace = true
 patchwork-helldivers.workspace = true
 tempfile.workspace = true
+tokio = { workspace = true, features = ["rt", "macros"] }

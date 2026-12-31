@@ -1,8 +1,9 @@
 //! The HELLDIVERS 2 extension, ported to WebAssembly (`wasm/helldivers`),
 //! run through the same scenarios as the built-in one
 //! (`patchwork-helldivers`), which has to give the same deploys, warnings
-//! and issues. The component is built first, which needs the
-//! `wasm32-wasip2` target (the dev shell has it).
+//! and issues. The components are built first, which needs the
+//! `wasm32-wasip2` target (the dev shell has it). The Celeste port's tests
+//! are in `celeste_tests`.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -17,10 +18,11 @@ const A: &str = "9ba626afa44a3aa3";
 const B: &str = "2e24ba9dd702da5c";
 const PARTS: [&str; 3] = ["", ".gpu_resources", ".stream"];
 
-/// `wasm/helldivers`, built once for all the tests.
-fn component() -> &'static Path {
+/// The components in `wasm/`, built once for all the tests, by package
+/// name.
+pub(super) fn component(name: &str) -> PathBuf {
     static BUILT: OnceLock<PathBuf> = OnceLock::new();
-    BUILT.get_or_init(|| {
+    let dir = BUILT.get_or_init(|| {
         let wasm = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../wasm");
         let target = wasm.join("target");
         let status = Command::new(env!("CARGO"))
@@ -31,7 +33,7 @@ fn component() -> &'static Path {
                 "--target",
                 "wasm32-wasip2",
             ])
-            .args(["-p", "helldivers", "--manifest-path"])
+            .args(["-p", "helldivers", "-p", "celeste", "--manifest-path"])
             .arg(wasm.join("Cargo.toml"))
             .arg("--target-dir")
             .arg(&target)
@@ -41,10 +43,11 @@ fn component() -> &'static Path {
             .expect("cargo runs");
         assert!(
             status.success(),
-            "building wasm/helldivers failed; it needs the wasm32-wasip2 target"
+            "building wasm/ failed; it needs the wasm32-wasip2 target"
         );
-        target.join("wasm32-wasip2/release/helldivers.wasm")
-    })
+        target.join("wasm32-wasip2/release")
+    });
+    dir.join(format!("{name}.wasm"))
 }
 
 /// The loaded component, shared by the tests (loading compiles it).
@@ -68,7 +71,11 @@ impl Extension for Shared {
 fn wasm() -> Shared {
     static LOADED: OnceLock<Shared> = OnceLock::new();
     LOADED
-        .get_or_init(|| Shared(Arc::new(WasmExtension::load(component()).unwrap())))
+        .get_or_init(|| {
+            Shared(Arc::new(
+                WasmExtension::load(&component("helldivers")).unwrap(),
+            ))
+        })
         .clone()
 }
 

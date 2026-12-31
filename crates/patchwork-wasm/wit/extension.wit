@@ -1,6 +1,7 @@
 /// What a patchwork extension compiled to WebAssembly exports, and what
 /// patchwork gives it. These mirror patchwork-core's hook traits
-/// (`Deployer`, `Check`, `ModTransform`), with core's types flattened to
+/// (`Deployer`, `Check`, `ModTransform`, `GameSetup`), with core's types
+/// flattened to
 /// plain records: paths are `/`-separated strings relative to their root,
 /// content hashes are hex, and TOML tables are TOML text.
 ///
@@ -97,6 +98,57 @@ interface types {
         number(s64),
         text(string),
     }
+
+    enum os {
+        windows,
+        linux,
+        macos,
+    }
+
+    /// What a game setup gets: `context`'s, and what patchwork runs on.
+    /// The game's folder is read with `host.read-game-file`.
+    record setup-context {
+        game: string,
+        config: string,
+        /// The game's folder, to name in messages.
+        folder: string,
+        os: os,
+        /// Whether the game is the Windows build, run with Wine or Proton
+        /// on another system.
+        wine: bool,
+    }
+
+    variant installed {
+        missing,
+        /// It's there, at this version if that could be told.
+        present(option<string>),
+    }
+
+    /// A program `install` runs, in the game's folder.
+    record run {
+        program: string,
+        args: list<string>,
+        /// A file in the game's folder it logs to.
+        log: option<string>,
+    }
+
+    /// How to install a game setup, as core's `Install`.
+    record install {
+        version: string,
+        /// A zip to download.
+        url: string,
+        size: option<u64>,
+        /// Only the zip's files under this folder are unpacked.
+        prefix: string,
+        /// Files or folders in the game's folder to take out first.
+        remove: list<string>,
+        run: option<run>,
+    }
+
+    record env-value {
+        value: string,
+        note: option<string>,
+    }
 }
 
 /// What patchwork gives an extension. Each call is only valid during the
@@ -131,6 +183,20 @@ interface host {
     /// Whether the user has called the deploy off; a build should check
     /// between steps and stop.
     cancelled: func() -> bool;
+
+    /// The contents of `path` in the game's folder, or none if it isn't a
+    /// file there. Only in a game setup's calls. Patchwork keeps what
+    /// `status` found until a file it read (or looked for) changes.
+    read-game-file: func(path: string) -> result<option<list<u8>>, string>;
+
+    /// Whether `path` is a file or folder in the game's folder. Only in a
+    /// game setup's calls.
+    game-path-exists: func(path: string) -> result<bool, string>;
+
+    /// What's at `url` (http or https), on one of the hosts the extension
+    /// says it fetches from (`meta.hooks`). It blocks until it's done, and
+    /// works only in a game setup's `plan` and `versions`.
+    fetch: func(url: string) -> result<list<u8>, string>;
 }
 
 /// Who the extension is and what it registers.
@@ -141,6 +207,21 @@ interface meta {
         /// Hook names, which core prefixes with the extension's id.
         checks: list<string>,
         transforms: list<string>,
+        game-setups: list<setup-info>,
+        /// Hosts `host.fetch` may fetch from (`example.com` takes in its
+        /// subdomains too).
+        hosts: list<string>,
+    }
+
+    record setup-info {
+        /// The hook's name, which core prefixes with the extension's id.
+        name: string,
+        /// What it installs, like "Everest".
+        title: string,
+        /// Its website, where the user can get it themselves.
+        page: option<string>,
+        /// The game's `[env]` axis that picks the version a profile uses.
+        version-axis: option<string>,
     }
 
     /// Unique and stable: it names the extension's tables in game
@@ -180,10 +261,26 @@ interface mod-transform {
     transform: func(name: string, ctx: context, m: installed-mod) -> result<transformed, string>;
 }
 
+/// Something a game needs installed into its folder, as core's
+/// `GameSetup`.
+interface game-setup {
+    use types.{setup-context, installed, install, env-value};
+
+    /// Whether it's installed now. Only looks, with `host.read-game-file`.
+    status: func(name: string, ctx: setup-context) -> result<installed, string>;
+    /// How to install `version`, or the newest if none. May fetch.
+    plan: func(name: string, ctx: setup-context, version: option<string>) -> result<install, string>;
+    /// The versions it can install, newest first. May fetch.
+    versions: func(name: string, ctx: setup-context) -> result<list<env-value>, string>;
+    /// Whether `installed` (from `status`) is the version a profile picked.
+    is-version: func(name: string, installed: string, picked: string) -> bool;
+}
+
 world extension {
     import host;
     export meta;
     export deployer;
     export check;
     export mod-transform;
+    export game-setup;
 }

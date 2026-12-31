@@ -1193,6 +1193,33 @@ Plan:
    `ActionContext::fetch` (the host keeps caching, rate limits, API keys
    and download progress), make `Source` async across the boundary (WASI
    0.3), and port `patchwork-celeste`.
+
+   Started (2026-12-31): `fetch` and Celeste are done, `Source` isn't.
+   - `host.fetch` blocks inside the component. Rather than WASI 0.3,
+     an async hook runs its instance on a thread of its own, and each
+     `fetch` sends the URL back to the async call, which fetches it with
+     the extension's `Fetch` (core's action trait; the shared HTTP client,
+     keeping nothing, unless `WasmExtension::with_fetcher` gives another)
+     and sends the bytes back. That works on either kind of Tokio runtime
+     and keeps fetching on the caller's. `Source` can use the same.
+   - Extensions say which hosts they fetch from (`Registrar::fetches_from`,
+     `hosts` in `meta.hooks`), subdomains included; any other URL, or one
+     that isn't http(s), is refused. Only game setups' `plan` and
+     `versions` can fetch for now; deploying, checks and transforms can't.
+   - The `game-setup` export mirrors core's `GameSetup`. The game's folder
+     is read with `host.read-game-file` and `host.game-path-exists`, never
+     opened; the host keeps `status`'s answer until something it read (or
+     looked for) changes size, modification time or kind, so extensions
+     don't cache it themselves. `setup-context.folder` is the folder's
+     path for messages only.
+   - `wasm/celeste` is `patchwork-celeste` with those changes, and the
+     Windows MiniInstaller always the 64-bit one (the built-in one picks by
+     patchwork's own pointer width, which is 32 inside a component).
+     `patchwork-wasm`'s tests check its status against the built-in one's
+     and its plan and versions with a fake `Fetch`; `patchwork env everest
+     --list` fetched the live list through it. `--install` wasn't tried.
+   - Not done: `Source`; fetch progress, API keys and the stale-copy
+     warning `Fetch` can give (dropped for now).
 3. **FTL**, as a real `build` workload, to measure speed against native.
 4. **Distribution**: registry entries for extensions (URL and hash),
    installing them under `<data>/extensions/`, compiled-code caching, and

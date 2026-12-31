@@ -4,7 +4,8 @@
 //! ones.
 //!
 //! A [`WasmExtension`] wraps each of the component's hooks in core's trait
-//! for it ([`Deployer`], [`Check`], [`ModTransform`]), so core can't tell
+//! for it ([`Deployer`], [`Check`], [`ModTransform`],
+//! [`GameSetup`](patchwork_core::game_setup::GameSetup)), so core can't tell
 //! them from built-in ones. Every call gets a fresh instance, which keeps
 //! hooks as stateless as core's traits expect them to be and lets calls run
 //! side by side. The component only sees what the call is about:
@@ -14,14 +15,19 @@
 //!   it was given;
 //! - a build's `out` and `cache` folders, as `/out` and `/cache`, which are
 //!   the only filesystem it has;
-//! - no network, environment variables or clock beyond what WASI gives
-//!   every component.
+//! - in a game setup's calls, the game's folder's files, through
+//!   `read-game-file`;
+//! - the network only through `fetch`, only from the hosts it says it
+//!   fetches from, and only in a game setup's `plan` and `versions`;
+//! - no environment variables or clock beyond what WASI gives every
+//!   component.
 //!
 //! See "WebAssembly extensions" in `docs/design/extensions.md`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use patchwork_core::action::Fetch;
 use patchwork_core::cancel::Cancel;
 use patchwork_core::check::{Check, CheckContext, Problem};
 use patchwork_core::deploy::{
@@ -49,6 +55,10 @@ mod bindings {
 use bindings::patchwork::extension::{host, types as wit};
 use bindings::{Extension as Bindings, ExtensionPre};
 
+mod setup;
+
+use setup::{Fetcher, HttpFetch, Stamp, WasmGameSetup};
+
 /// The most memory one call's instance can have. Extensions that need
 /// more belong in patchwork itself, for now.
 const MEMORY_LIMIT: usize = 1 << 30;
@@ -59,10 +69,13 @@ pub struct WasmExtension {
     state_version: u32,
     hooks: bindings::exports::patchwork::extension::meta::Registered,
     inner: Arc<Inner>,
+    fetcher: Arc<dyn Fetch>,
 }
 
 struct Inner {
     id: &'static str,
+    /// The hosts it says it fetches from.
+    hosts: &'static [String],
     path: PathBuf,
     engine: Engine,
     pre: ExtensionPre<Call>,
@@ -90,6 +103,7 @@ impl WasmExtension {
         let pre = ExtensionPre::new(pre).map_err(|e| fail(e.to_string()))?;
         let mut inner = Inner {
             id: "",
+            hosts: &[],
             path: path.to_owned(),
             engine,
             pre,
@@ -117,12 +131,21 @@ impl WasmExtension {
             .collect();
         inner.id = id;
         inner.messages = Box::leak(messages.into_boxed_slice());
+        inner.hosts = Box::leak(hooks.hosts.clone().into_boxed_slice());
         Ok(Self {
             id,
             state_version,
             hooks,
             inner: Arc::new(inner),
+            fetcher: Arc::new(HttpFetch),
         })
+    }
+
+    /// Has its game setups fetch with `fetcher` instead of straight from
+    /// the internet (with nothing kept), as core's actions do.
+    pub fn with_fetcher(mut self, fetcher: Arc<dyn Fetch>) -> Self {
+        self.fetcher = fetcher;
+        self
     }
 
     /// Every `.wasm` file directly in `dir`, by name, or `dir` itself if
@@ -186,6 +209,10 @@ impl Extension for WasmExtension {
                 },
             );
         }
+        for info in &self.hooks.game_setups {
+            let setup = WasmGameSetup::new(self.inner.clone(), info.clone(), self.fetcher.clone());
+            ext.game_setup(setup.name, setup);
+        }
     }
 }
 
@@ -197,6 +224,10 @@ struct Env<'a> {
     mods: &'a [InstalledMod],
     peek: Option<&'a ModPeek<'a>>,
     cancel: Option<&'a Cancel>,
+    /// The game's folder, for a game setup's calls.
+    game_dir: Option<&'a Path>,
+    /// For a game setup's `plan` and `versions`.
+    fetch: Option<&'a Fetcher>,
 }
 
 /// One call's store data.
@@ -207,6 +238,9 @@ struct Call {
     /// The call's [`Env`], with its lifetime erased: see [`Inner::call`].
     env: Env<'static>,
     messages: Catalog,
+    /// The game's files `read-game-file` was asked for, and what they were
+    /// like, so a game setup's status can be kept until they change.
+    reads: Vec<(PathBuf, Stamp)>,
 }
 
 impl WasiView for Call {
@@ -271,6 +305,7 @@ impl Inner {
                 limits: StoreLimitsBuilder::new().memory_size(MEMORY_LIMIT).build(),
                 env,
                 messages: self.messages,
+                reads: Vec::new(),
             },
         );
         store.limiter(|call| &mut call.limits);
@@ -346,6 +381,42 @@ impl host::Host for Call {
 
     fn cancelled(&mut self) -> bool {
         self.env.cancel.is_some_and(Cancel::is_cancelled)
+    }
+
+    fn read_game_file(&mut self, path: String) -> std::result::Result<Option<Vec<u8>>, String> {
+        let (full, was) = self.game_path(&path)?;
+        if !matches!(was, Some((false, _, _))) {
+            return Ok(None);
+        }
+        std::fs::read(&full)
+            .map(Some)
+            .map_err(|e| format!("{path}: {e}"))
+    }
+
+    fn game_path_exists(&mut self, path: String) -> std::result::Result<bool, String> {
+        Ok(self.game_path(&path)?.1.is_some())
+    }
+
+    fn fetch(&mut self, url: String) -> std::result::Result<Vec<u8>, String> {
+        self.env
+            .fetch
+            .ok_or("it can only fetch in a game setup's plan and versions")?
+            .fetch(url)
+    }
+}
+
+impl Call {
+    /// `path` in the game's folder, and what's there, noted for
+    /// [`Call::reads`].
+    fn game_path(&mut self, path: &str) -> std::result::Result<(PathBuf, Stamp), String> {
+        let dir = self
+            .env
+            .game_dir
+            .ok_or("the game's folder can only be looked at by a game setup")?;
+        let full = rel(path)?.under(dir);
+        let was = setup::stamp(&full);
+        self.reads.push((full.clone(), was));
+        Ok((full, was))
     }
 }
 
@@ -478,8 +549,8 @@ impl Deployer for WasmDeployer {
         let env = Env {
             game: Some(&build.game),
             mods,
-            peek: None,
             cancel: Some(build.cancel),
+            ..Env::default()
         };
         let built = self
             .inner
@@ -621,5 +692,7 @@ impl ModTransform for WasmTransform {
     }
 }
 
+#[cfg(test)]
+mod celeste_tests;
 #[cfg(test)]
 mod tests;

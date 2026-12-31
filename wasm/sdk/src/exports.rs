@@ -3,11 +3,13 @@
 
 use std::path::Path;
 
-use crate::bindings::exports::patchwork::extension::{check, deployer, meta, mod_transform};
+use crate::bindings::exports::patchwork::extension::{
+    check, deployer, game_setup, meta, mod_transform,
+};
 use crate::bindings::patchwork::extension::types as wit;
 use crate::{
-    BuildContext, CheckContext, DeployContext, DesiredState, GameFiles, InstalledMod, ModContext,
-    ModFile, ModPeek, Problem, RelPath, Severity, Src, loaded,
+    BuildContext, CheckContext, DeployContext, DesiredState, GameFiles, GameSetupContext,
+    Installed, InstalledMod, ModContext, ModFile, ModPeek, Problem, RelPath, Severity, Src, loaded,
 };
 
 #[doc(hidden)]
@@ -96,6 +98,17 @@ impl meta::Guest for Exports {
             deployers: r.deployers.iter().map(|d| d.kind().to_owned()).collect(),
             checks: r.checks.iter().map(|(n, _)| (*n).to_owned()).collect(),
             transforms: r.transforms.iter().map(|(n, _)| (*n).to_owned()).collect(),
+            game_setups: r
+                .game_setups
+                .iter()
+                .map(|(n, s)| meta::SetupInfo {
+                    name: (*n).to_owned(),
+                    title: s.name(),
+                    page: s.page(),
+                    version_axis: s.version_axis().map(str::to_owned),
+                })
+                .collect(),
+            hosts: r.hosts.clone(),
         }
     }
 
@@ -230,5 +243,79 @@ impl mod_transform::Guest for Exports {
             files: done.files.into_iter().map(|(a, b)| (a.0, b.0)).collect(),
             warnings: done.warnings,
         })
+    }
+}
+
+fn game_setup(name: &str) -> Result<&'static dyn crate::GameSetup, String> {
+    loaded()
+        .registered
+        .game_setups
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, s)| &**s)
+        .ok_or_else(|| format!("no game setup `{name}`"))
+}
+
+fn setup_context(ctx: wit::SetupContext) -> Result<GameSetupContext, String> {
+    Ok(GameSetupContext {
+        game: ctx.game,
+        config: table(&ctx.config)?,
+        folder: ctx.folder,
+        os: ctx.os,
+        wine: ctx.wine,
+    })
+}
+
+impl game_setup::Guest for Exports {
+    fn status(name: String, ctx: wit::SetupContext) -> Result<wit::Installed, String> {
+        let found = game_setup(&name)?
+            .status(&setup_context(ctx)?)
+            .map_err(|e| e.0)?;
+        Ok(match found {
+            Installed::Missing => wit::Installed::Missing,
+            Installed::Present { version } => wit::Installed::Present(version),
+        })
+    }
+
+    fn plan(
+        name: String,
+        ctx: wit::SetupContext,
+        version: Option<String>,
+    ) -> Result<wit::Install, String> {
+        let install = game_setup(&name)?
+            .plan(&setup_context(ctx)?, version.as_deref())
+            .map_err(|e| e.0)?;
+        Ok(wit::Install {
+            version: install.version,
+            url: install.url,
+            size: install.size,
+            prefix: install.prefix,
+            remove: install.remove.into_iter().map(|p| p.0).collect(),
+            run: install.run.map(|r| wit::Run {
+                program: r.program.0,
+                args: r.args,
+                log: r.log.map(|l| l.0),
+            }),
+        })
+    }
+
+    fn versions(name: String, ctx: wit::SetupContext) -> Result<Vec<wit::EnvValue>, String> {
+        let values = game_setup(&name)?
+            .versions(&setup_context(ctx)?)
+            .map_err(|e| e.0)?;
+        Ok(values
+            .into_iter()
+            .map(|v| wit::EnvValue {
+                value: v.value,
+                note: v.note,
+            })
+            .collect())
+    }
+
+    fn is_version(name: String, installed: String, picked: String) -> bool {
+        match game_setup(&name) {
+            Ok(setup) => setup.is_version(&installed, &picked),
+            Err(_) => installed == picked,
+        }
     }
 }

@@ -3,8 +3,8 @@
 //! An extension built with this is a WebAssembly component
 //! (`wasm32-wasip2`) that patchwork loads at runtime, in place of one built
 //! into it. The hooks mirror patchwork-core's (`Deployer`, `Check`,
-//! `ModTransform`), with the same names and nearly the same signatures, so
-//! an extension moves between the two with few changes:
+//! `ModTransform`, `GameSetup`), with the same names and nearly the same
+//! signatures, so an extension moves between the two with few changes:
 //!
 //! - Mods' files are read with [`InstalledMod::read`] rather than from the
 //!   store: an extension can only see the files of the mods it's asked
@@ -14,6 +14,10 @@
 //!   with [`GameFiles`], as in core.
 //! - Messages are Fluent text it gives in [`Extension::messages`], worded by
 //!   patchwork with [`tr!`].
+//! - A [`GameSetup`] reads the game's folder with
+//!   [`GameSetupContext::read`], and its `plan` and `versions` aren't
+//!   async: [`fetch`] blocks, and only fetches from the hosts
+//!   [`Registrar::fetches_from`] names.
 //!
 //! ```ignore
 //! struct MyGame;
@@ -434,6 +438,141 @@ pub trait ModTransform: Send + Sync {
     fn transform(&self, ctx: &ModContext, m: &InstalledMod) -> Result<Transformed>;
 }
 
+pub use bindings::patchwork::extension::types::Os;
+
+/// What a [`GameSetup`] gets.
+pub struct GameSetupContext {
+    pub game: String,
+    /// The hook's `[ext.<extension>.<name>]` table.
+    pub config: toml::Table,
+    /// The game's folder, to name in messages. Read what's in it with
+    /// [`GameSetupContext::read`].
+    pub folder: String,
+    /// What patchwork, and what it runs, runs on.
+    pub os: Os,
+    /// Whether the game is the Windows build, run with Wine or Proton on
+    /// another system, so a program for `os` may not suit it.
+    pub wine: bool,
+}
+
+impl GameSetupContext {
+    /// The contents of `path` in the game's folder, or `None` if it isn't
+    /// a file there. Patchwork keeps what [`GameSetup::status`] found
+    /// until one of the files it read, or looked for, changes.
+    pub fn read(&self, path: &str) -> Result<Option<Vec<u8>>> {
+        host::read_game_file(path).map_err(Error)
+    }
+
+    /// Whether `path` is a file or folder in the game's folder.
+    pub fn exists(&self, path: &str) -> Result<bool> {
+        host::game_path_exists(path).map_err(Error)
+    }
+}
+
+/// What [`GameSetup::status`] found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Installed {
+    Missing,
+    /// It's there, at `version` if that could be told.
+    Present {
+        version: Option<String>,
+    },
+}
+
+/// How to install a [`GameSetup`]: `remove`, then the download is unpacked
+/// over the game's folder, then `run`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Install {
+    /// What's being installed, for progress and to say what was.
+    pub version: String,
+    /// A zip to download.
+    pub url: String,
+    /// How big it is, if it's known, to check the download.
+    pub size: Option<u64>,
+    /// Only the zip's files under this folder (`main/`, say) are unpacked,
+    /// without it. Empty for all of them.
+    pub prefix: String,
+    /// Files or folders in the game's folder to take out first.
+    pub remove: Vec<RelPath>,
+    /// A program to run once it's unpacked.
+    pub run: Option<Run>,
+}
+
+/// A program [`Install::run`] runs, in the game's folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Run {
+    pub program: RelPath,
+    pub args: Vec<String>,
+    /// A file in the game's folder it logs to, which a failure points to.
+    pub log: Option<RelPath>,
+}
+
+/// A version a profile can pick, as core's `EnvValue`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EnvValue {
+    pub value: String,
+    /// A word on it, like `latest` or `beta`.
+    pub note: Option<String>,
+}
+
+impl EnvValue {
+    pub fn new(value: impl Into<String>) -> Self {
+        Self {
+            value: value.into(),
+            note: None,
+        }
+    }
+
+    pub fn note(mut self, note: impl Into<String>) -> Self {
+        self.note = Some(note.into());
+        self
+    }
+}
+
+/// Something a game needs installed into its folder, as core's
+/// `GameSetup`. Register one with [`Registrar::game_setup`].
+pub trait GameSetup: Send + Sync {
+    /// What it installs, like "Everest": a name, so not translated.
+    fn name(&self) -> String;
+
+    /// Whether it's installed now. Only looks, and is called before every
+    /// deploy, though patchwork keeps the answer until the files it read
+    /// change.
+    fn status(&self, ctx: &GameSetupContext) -> Result<Installed>;
+
+    /// How to install `version`, or its newest if `None`. It may
+    /// [`fetch`], but changes nothing itself.
+    fn plan(&self, ctx: &GameSetupContext, version: Option<&str>) -> Result<Install>;
+
+    /// The game's `[env]` axis that picks which version a profile uses.
+    fn version_axis(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// The versions it can install, newest first. It may [`fetch`].
+    fn versions(&self, _ctx: &GameSetupContext) -> Result<Vec<EnvValue>> {
+        Ok(Vec::new())
+    }
+
+    /// Whether `installed` (from [`GameSetup::status`]) is the version a
+    /// profile picked as `picked`, which may be spelled another way.
+    fn is_version(&self, installed: &str, picked: &str) -> bool {
+        installed == picked
+    }
+
+    /// Its website, where the user can get it themselves.
+    fn page(&self) -> Option<String> {
+        None
+    }
+}
+
+/// What's at `url`, fetched by patchwork, which only fetches from the hosts
+/// the extension names with [`Registrar::fetches_from`], and only in a
+/// [`GameSetup`]'s `plan` and `versions`. It blocks until it's done.
+pub fn fetch(url: &str) -> Result<Vec<u8>> {
+    host::fetch(url).map_err(Error)
+}
+
 /// A bundle of hooks, as core's `Extension`. Export one with [`export!`].
 pub trait Extension: Send + Sync {
     /// Unique and stable: it names the extension's tables in game
@@ -459,6 +598,8 @@ pub struct Registrar {
     deployers: Vec<Box<dyn Deployer>>,
     checks: Vec<(&'static str, Box<dyn Check>)>,
     transforms: Vec<(&'static str, Box<dyn ModTransform>)>,
+    game_setups: Vec<(&'static str, Box<dyn GameSetup>)>,
+    hosts: Vec<String>,
 }
 
 impl Registrar {
@@ -480,6 +621,19 @@ impl Registrar {
         transform: impl ModTransform + 'static,
     ) -> &mut Self {
         self.transforms.push((name, Box::new(transform)));
+        self
+    }
+
+    /// Adds a game setup, as `<extension>.<name>`.
+    pub fn game_setup(&mut self, name: &'static str, setup: impl GameSetup + 'static) -> &mut Self {
+        self.game_setups.push((name, Box::new(setup)));
+        self
+    }
+
+    /// Lets [`fetch`] fetch from `host` (`example.com` takes in its
+    /// subdomains too).
+    pub fn fetches_from(&mut self, host: &str) -> &mut Self {
+        self.hosts.push(host.to_owned());
         self
     }
 }

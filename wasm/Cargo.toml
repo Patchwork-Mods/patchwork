@@ -3,7 +3,7 @@
 # host: `just wasm` builds it, and patchwork-wasm's tests do too.
 [workspace]
 resolver = "3"
-members = ["sdk", "helldivers"]
+members = ["sdk", "celeste", "helldivers"]
 
 [workspace.package]
 version = "0.1.0"
