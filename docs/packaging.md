@@ -77,7 +77,8 @@ For now, don't ship a default build: the Deep Rock Galactic (`drg`)
 extension uses a git crate whose author hasn't given it a license yet (see
 `deny.toml`). Build the CLI and app with
 `--no-default-features --features release`, as our own releases do; that
-leaves DRG out.
+leaves DRG out and turns on WebAssembly extensions (`wasm`, which brings in
+Wasmtime and adds about 17 MB to each binary).
 
 Ship these with the binaries:
 

@@ -4,7 +4,8 @@
 //! and issues. The components are built first, which needs the
 //! `wasm32-wasip2` target (the dev shell has it). The Celeste port's tests
 //! are in `celeste_tests`, the FTL port's in `ftl_tests`, and the ModLinks
-//! port's in `modlinks_tests`.
+//! port's in `modlinks_tests`. `limits_tests` stop a component that
+//! never finishes (`wasm/runaway`).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -43,6 +44,8 @@ pub(super) fn component(name: &str) -> PathBuf {
                 "ftl",
                 "-p",
                 "modlinks",
+                "-p",
+                "runaway",
             ])
             .arg("--manifest-path")
             .arg(wasm.join("Cargo.toml"))

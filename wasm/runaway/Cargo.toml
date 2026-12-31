@@ -1,0 +1,14 @@
+[package]
+name = "runaway"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "An extension that never finishes, for patchwork-wasm's tests of its time limits"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+patchwork-ext.workspace = true

@@ -19,7 +19,8 @@ helldivers = ["dep:patchwork-helldivers"]
 minecraft = ["dep:patchwork-minecraft"]
 smf = ["dep:patchwork-smf"]
 # Extensions compiled to WebAssembly, from $PATCHWORK_EXTENSIONS_PATH (see
-# `register`). Off by default while the interface is being tried out.
+# `register`). Off by default while the interface is being tried out; the
+# frontends' `release` feature turns it on.
 wasm = ["dep:patchwork-wasm"]
 
 [dependencies]

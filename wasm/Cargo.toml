@@ -1,9 +1,10 @@
 # Extensions compiled to WebAssembly (wasm32-wasip2), and the SDK they're
 # written with. A workspace of its own, since nothing here builds for the
-# host: `just wasm` builds it, and patchwork-wasm's tests do too.
+# host: `just wasm` builds it, and patchwork-wasm's tests do too. `runaway`
+# is only for those tests (an extension that never finishes).
 [workspace]
 resolver = "3"
-members = ["sdk", "celeste", "ftl", "helldivers", "modlinks"]
+members = ["sdk", "celeste", "ftl", "helldivers", "modlinks", "runaway"]
 
 [workspace.package]
 version = "0.1.0"

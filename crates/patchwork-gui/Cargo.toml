@@ -21,7 +21,7 @@ path = "src/main.rs"
 # The games' extensions; `release` is what release builds use. Keep in step
 # with patchwork-cli, which says why.
 default = ["bethesda", "bg3", "celeste", "drg", "ftl", "helldivers", "minecraft", "smf"]
-release = ["bethesda", "bg3", "celeste", "ftl", "helldivers", "minecraft", "smf"]
+release = ["bethesda", "bg3", "celeste", "ftl", "helldivers", "minecraft", "smf", "wasm"]
 bethesda = ["patchwork-builtin/bethesda"]
 bg3 = ["patchwork-builtin/bg3"]
 celeste = ["patchwork-builtin/celeste"]
@@ -30,7 +30,8 @@ ftl = ["patchwork-builtin/ftl"]
 helldivers = ["patchwork-builtin/helldivers"]
 minecraft = ["patchwork-builtin/minecraft"]
 smf = ["patchwork-builtin/smf"]
-# WebAssembly extensions; not on by default, nor in releases, yet.
+# WebAssembly extensions (patchwork-wasm): in releases, but
+# not on by default while the interface is being tried out.
 wasm = ["patchwork-builtin/wasm"]
 
 [dependencies]

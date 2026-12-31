@@ -1177,7 +1177,7 @@ Plan:
      changed imports, `m.read(file)` instead of reading from the store, and
      no `ModOptions`.
    - `patchwork-builtin`'s `wasm` feature (and the frontends', off by
-     default and not in releases) loads every `.wasm` in
+     default; releases have it since step 4) loads every `.wasm` in
      `$PATCHWORK_EXTENSIONS_PATH`; one with a built-in extension's id
      replaces it.
    - `patchwork-wasm`'s tests build `wasm/helldivers` and run the
@@ -1186,8 +1186,8 @@ Plan:
      with the CLI on a fake game folder too.
    - Not done: `ModOptions` (its `Form` is the biggest type to flatten),
      `OrderedList`, caching compiled components (startup compiles each one
-     again: about 0.1-0.25 s in a debug build), fuel or epoch limits on
-     runaway extensions, and the extension's own settings
+     again: about 0.1-0.25 s in a debug build; step 4 added it), limits
+     on runaway extensions (step 4 added them), and the extension's own settings
      (`SettingSpec`s).
 2. **Host `fetch`, then a source.** Give components a `fetch` like
    `ActionContext::fetch` (the host keeps caching, rate limits, API keys
@@ -1282,7 +1282,11 @@ Plan:
    defaults (network hosts, say), using the `uses` declarations above.
    Only then can game crates move to repositories of their own.
 
-   Started (2026-12-31), behind the `wasm` feature still:
+   Started (2026-12-31), behind the `wasm` feature, which release builds
+   turn on (the frontends' `release` feature) since 2026-12-31. It made the
+   Linux release binaries about 17 MB (14%) bigger stripped, 3.8 MB
+   compressed; nearly all of it is Cranelift, with Wasmtime's features
+   already cut to what we use. Release `cargo deny` passes with it.
    - Registry entries are `extensions/<id>.toml` (`id`, `name`,
      `description`, `version`, an https `url`, the file's BLAKE3 `hash`,
      the `hosts` it fetches from, the `games` it's for); see
@@ -1319,6 +1323,19 @@ Plan:
      new version wants), with `--yes` instead of asking. Tried on a
      scratch home: installs from a file and a local link, the host
      question, a host taken away, a changed file.
+   - Calls that run too long are stopped (`patchwork-wasm`'s `limits`):
+     every extension shares one engine with epoch interruption, and a
+     thread advances its epoch every 100 ms while any call runs (none
+     running, it sleeps). A call other than a build is stopped once the
+     component has been busy for 30 seconds; a host call that spans many
+     ticks costs one, so time spent fetching or reading files mostly
+     doesn't count. Builds have no limit, since a big one is slow for
+     real; the deploy's cancel stops one wherever it is, without the
+     component checking `cancelled`, and the build then fails as
+     cancelled. `wasm/runaway`, an extension whose check and build never
+     finish, tests both. The checks made the FTL port's build about 8%
+     slower (Hyperspace and Multiverse: 0.56 s against 0.51 s; the
+     built-in one takes 0.35 s).
    - Not done: the GUI, a frontend's running session picking up an
      install without reopening, and publishing components (a CI job
      building `wasm/` and attaching them to releases, say, and registry

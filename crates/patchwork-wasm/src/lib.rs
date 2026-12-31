@@ -26,6 +26,10 @@
 //! - no environment variables or clock beyond what WASI gives every
 //!   component.
 //!
+//! A call that keeps the component busy for over 30 seconds is stopped,
+//! except a build, which is stopped when the deploy is cancelled instead
+//! (see [`limits`]).
+//!
 //! See "WebAssembly extensions" in `docs/design/extensions.md`.
 
 use std::collections::HashMap;
@@ -51,7 +55,7 @@ use patchwork_core::options::{ModContext, ModPeek, ModTransform, Transformed};
 use patchwork_core::relpath::RelPath;
 use patchwork_core::{Error, Result};
 use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
-use wasmtime::{Engine, Store, StoreLimits, StoreLimitsBuilder};
+use wasmtime::{Engine, Store, StoreLimits, StoreLimitsBuilder, UpdateDeadline};
 use wasmtime_wasi::{FsPerms, WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
 mod bindings {
@@ -65,6 +69,7 @@ use bindings::patchwork::extension::{host, types as wit};
 use bindings::{Extension as Bindings, ExtensionPre};
 
 mod fetch;
+mod limits;
 mod setup;
 mod source;
 
@@ -97,6 +102,9 @@ struct Inner {
     messages: Catalog,
     /// What `fetch-cached` fetched.
     kept: Kept,
+    /// How many epoch ticks a call other than a build can keep it busy
+    /// for: [`limits::BUSY_TICKS`], less in tests.
+    busy_ticks: u64,
 }
 
 impl WasmExtension {
@@ -125,7 +133,7 @@ impl WasmExtension {
             id: path.display().to_string(),
             message,
         };
-        let engine = Engine::default();
+        let engine = limits::engine().clone();
         let component = compile(&engine, bytes, compiled).map_err(|e| fail(e.to_string()))?;
         let mut linker = Linker::new(&engine);
         wasmtime_wasi::p2::add_to_linker_sync(&mut linker).map_err(|e| fail(e.to_string()))?;
@@ -143,6 +151,7 @@ impl WasmExtension {
             pre,
             messages: &[],
             kept: Kept::default(),
+            busy_ticks: limits::BUSY_TICKS,
         };
         let (id, state_version, hooks, messages) = inner
             .call(Env::default(), None, |store, ext| {
@@ -371,7 +380,8 @@ impl WasiView for Call {
     }
 }
 
-/// Folders a build can write to: `(out, cache)`.
+/// Folders a build can write to: `(out, cache)`. Only builds have them,
+/// so they're also what exempts a call from [`limits::BUSY_LIMIT`].
 type BuildDirs<'a> = Option<(&'a Path, &'a Path)>;
 
 impl Inner {
@@ -429,6 +439,23 @@ impl Inner {
             },
         );
         store.limiter(|call| &mut call.limits);
+        let limit = dirs.is_none().then_some(self.busy_ticks);
+        let mut busy = 0;
+        store.epoch_deadline_callback(move |store| {
+            if store.data().env.cancel.is_some_and(Cancel::is_cancelled) {
+                wasmtime::bail!("cancelled");
+            }
+            busy += 1;
+            if limit.is_some_and(|limit| busy > limit) {
+                wasmtime::bail!(
+                    "it was stopped after keeping busy for {:?}",
+                    limits::TICK * busy.saturating_sub(1) as u32
+                );
+            }
+            Ok(UpdateDeadline::Continue(1))
+        });
+        store.set_epoch_deadline(1);
+        let _running = limits::Running::start();
         let result = self
             .pre
             .instantiate(&mut store)
@@ -808,10 +835,10 @@ impl Deployer for WasmDeployer {
                 )
             })
             .and_then(|r| r)
-            .and_then(desired)
-            .map_err(|e| self.error(e))?;
+            .and_then(desired);
+        // stopped for being cancelled, or finished anyway
         build.cancel.check()?;
-        Ok(built)
+        built.map_err(|e| self.error(e))
     }
 
     fn fingerprint(
@@ -941,6 +968,8 @@ impl ModTransform for WasmTransform {
 mod celeste_tests;
 #[cfg(test)]
 mod ftl_tests;
+#[cfg(test)]
+mod limits_tests;
 #[cfg(test)]
 mod modlinks_tests;
 #[cfg(test)]
