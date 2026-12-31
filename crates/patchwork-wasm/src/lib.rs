@@ -5,27 +5,35 @@
 //!
 //! A [`WasmExtension`] wraps each of the component's hooks in core's trait
 //! for it ([`Deployer`], [`Check`], [`ModTransform`],
-//! [`GameSetup`](patchwork_core::game_setup::GameSetup)), so core can't tell
+//! [`GameSetup`](patchwork_core::game_setup::GameSetup),
+//! [`Source`](patchwork_core::source::Source)), so core can't tell
 //! them from built-in ones. Every call gets a fresh instance, which keeps
 //! hooks as stateless as core's traits expect them to be and lets calls run
 //! side by side. The component only sees what the call is about:
 //!
-//! - the game's files through [`GameFiles`], and mods' through the
-//!   `read-mod-file` and `peek-*` host functions, which only know the mods
-//!   it was given;
+//! - the game's files through [`GameFiles`] (`game-files`, and
+//!   `read-game-file-at` for their contents, a piece at a time), and mods'
+//!   through the `read-mod-file*` and `peek-*` host functions, which only
+//!   know the mods it was given;
 //! - a build's `out` and `cache` folders, as `/out` and `/cache`, which are
 //!   the only filesystem it has;
 //! - in a game setup's calls, the game's folder's files, through
 //!   `read-game-file`;
 //! - the network only through `fetch`, only from the hosts it says it
-//!   fetches from, and only in a game setup's `plan` and `versions`;
+//!   fetches from, and only in a game setup's `plan` and `versions` and a
+//!   source's calls (`fetch-cached` keeps answers for a while, since
+//!   nothing in an instance outlives its call);
 //! - no environment variables or clock beyond what WASI gives every
 //!   component.
 //!
 //! See "WebAssembly extensions" in `docs/design/extensions.md`.
 
+use std::collections::HashMap;
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::UNIX_EPOCH;
 
 use patchwork_core::action::Fetch;
 use patchwork_core::cancel::Cancel;
@@ -34,6 +42,7 @@ use patchwork_core::deploy::{
     BuildContext, DeployContext, Deployer, DesiredState, Dest, GameFiles, InstalledMod, Placement,
     RootId, Src,
 };
+use patchwork_core::event::{Event, Reporter};
 use patchwork_core::ext::{Extension, Registrar};
 use patchwork_core::hash::ContentHash;
 use patchwork_core::i18n::{self, Catalog, FluentArgs};
@@ -55,9 +64,13 @@ mod bindings {
 use bindings::patchwork::extension::{host, types as wit};
 use bindings::{Extension as Bindings, ExtensionPre};
 
+mod fetch;
 mod setup;
+mod source;
 
-use setup::{Fetcher, HttpFetch, Stamp, WasmGameSetup};
+use fetch::{Fetcher, HttpFetch, Kept};
+use setup::{Stamp, WasmGameSetup};
+use source::WasmSource;
 
 /// The most memory one call's instance can have. Extensions that need
 /// more belong in patchwork itself, for now.
@@ -82,6 +95,8 @@ struct Inner {
     /// The extension's messages, made `'static` when it's loaded, since
     /// core's catalogs are.
     messages: Catalog,
+    /// What `fetch-cached` fetched.
+    kept: Kept,
 }
 
 impl WasmExtension {
@@ -108,6 +123,7 @@ impl WasmExtension {
             engine,
             pre,
             messages: &[],
+            kept: Kept::default(),
         };
         let (id, state_version, hooks, messages) = inner
             .call(Env::default(), None, |store, ext| {
@@ -141,7 +157,7 @@ impl WasmExtension {
         })
     }
 
-    /// Has its game setups fetch with `fetcher` instead of straight from
+    /// Has its game setups and sources fetch with `fetcher` instead of straight from
     /// the internet (with nothing kept), as core's actions do.
     pub fn with_fetcher(mut self, fetcher: Arc<dyn Fetch>) -> Self {
         self.fetcher = fetcher;
@@ -213,6 +229,13 @@ impl Extension for WasmExtension {
             let setup = WasmGameSetup::new(self.inner.clone(), info.clone(), self.fetcher.clone());
             ext.game_setup(setup.name, setup);
         }
+        for info in &self.hooks.sources {
+            ext.source(WasmSource::new(
+                self.inner.clone(),
+                info.clone(),
+                self.fetcher.clone(),
+            ));
+        }
     }
 }
 
@@ -226,8 +249,12 @@ struct Env<'a> {
     cancel: Option<&'a Cancel>,
     /// The game's folder, for a game setup's calls.
     game_dir: Option<&'a Path>,
-    /// For a game setup's `plan` and `versions`.
+    /// For a game setup's `plan` and `versions`, and a source's calls.
     fetch: Option<&'a Fetcher>,
+    /// A build's progress goes here.
+    reporter: Option<&'a dyn Reporter>,
+    /// A build's `out` folder, for `set-executable`.
+    out: Option<&'a Path>,
 }
 
 /// One call's store data.
@@ -241,6 +268,9 @@ struct Call {
     /// The game's files `read-game-file` was asked for, and what they were
     /// like, so a game setup's status can be kept until they change.
     reads: Vec<(PathBuf, Stamp)>,
+    /// Files read a piece at a time (`read-*-file-at`), kept open for the
+    /// next piece.
+    open: HashMap<PathBuf, File>,
 }
 
 impl WasiView for Call {
@@ -306,6 +336,7 @@ impl Inner {
                 env,
                 messages: self.messages,
                 reads: Vec::new(),
+                open: HashMap::new(),
             },
         );
         store.limiter(|call| &mut call.limits);
@@ -344,16 +375,89 @@ impl host::Host for Call {
         Ok(files.into_iter().map(|p| p.as_str().to_owned()).collect())
     }
 
+    fn game_file_info(
+        &mut self,
+        path: String,
+    ) -> std::result::Result<Option<wit::FileInfo>, String> {
+        let Some(full) = self.original(&path)? else {
+            return Ok(None);
+        };
+        let meta = std::fs::metadata(&full).map_err(|e| format!("{path}: {e}"))?;
+        let modified = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map_or(0, |d| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX));
+        Ok(Some(wit::FileInfo {
+            size: meta.len(),
+            modified,
+        }))
+    }
+
+    fn read_game_file_at(
+        &mut self,
+        path: String,
+        offset: u64,
+        len: u32,
+    ) -> std::result::Result<Vec<u8>, String> {
+        let full = self
+            .original(&path)?
+            .ok_or_else(|| format!("the game has no {path}"))?;
+        self.read_at(&full, offset, len)
+            .map_err(|e| format!("{path}: {e}"))
+    }
+
     fn read_mod_file(&mut self, hash: String, rel: String) -> std::result::Result<Vec<u8>, String> {
-        let file = self
+        let src = self.mod_file(&hash, &rel)?;
+        std::fs::read(src).map_err(|e| format!("{rel}: {e}"))
+    }
+
+    fn mod_file_size(&mut self, hash: String, rel: String) -> std::result::Result<u64, String> {
+        let src = self.mod_file(&hash, &rel)?;
+        std::fs::metadata(src)
+            .map(|m| m.len())
+            .map_err(|e| format!("{rel}: {e}"))
+    }
+
+    fn read_mod_file_at(
+        &mut self,
+        hash: String,
+        rel: String,
+        offset: u64,
+        len: u32,
+    ) -> std::result::Result<Vec<u8>, String> {
+        let src = self.mod_file(&hash, &rel)?.to_owned();
+        self.read_at(&src, offset, len)
+            .map_err(|e| format!("{rel}: {e}"))
+    }
+
+    fn building(&mut self, step: String) {
+        if let Some(reporter) = self.env.reporter {
+            reporter.report(Event::Building { step });
+        }
+    }
+
+    fn set_executable(&mut self, path: String) -> std::result::Result<(), String> {
+        let out = self
             .env
-            .mods
-            .iter()
-            .filter(|m| m.hash.to_string() == hash)
-            .flat_map(|m| &m.files)
-            .find(|f| f.rel.as_str() == rel)
-            .ok_or_else(|| format!("{rel} isn't a file of any mod it was given"))?;
-        std::fs::read(&file.src).map_err(|e| format!("{rel}: {e}"))
+            .out
+            .ok_or("only a build's own files can be made executable")?;
+        let full = rel(&path)?.under(out);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&full)
+                .map_err(|e| format!("{path}: {e}"))?
+                .permissions()
+                .mode();
+            std::fs::set_permissions(&full, std::fs::Permissions::from_mode(mode | 0o111))
+                .map_err(|e| format!("{path}: {e}"))?;
+        }
+        #[cfg(not(unix))]
+        if !full.is_file() {
+            return Err(format!("{path} isn't a file the build wrote"));
+        }
+        Ok(())
     }
 
     fn peek_read(&mut self, path: String) -> Option<Vec<u8>> {
@@ -379,6 +483,10 @@ impl host::Host for Call {
         i18n::and_list_more(&items, named as usize)
     }
 
+    fn or_list(&mut self, items: Vec<String>) -> String {
+        i18n::or_list(&items)
+    }
+
     fn cancelled(&mut self) -> bool {
         self.env.cancel.is_some_and(Cancel::is_cancelled)
     }
@@ -398,14 +506,60 @@ impl host::Host for Call {
     }
 
     fn fetch(&mut self, url: String) -> std::result::Result<Vec<u8>, String> {
-        self.env
-            .fetch
-            .ok_or("it can only fetch in a game setup's plan and versions")?
-            .fetch(url)
+        self.fetcher()?.fetch(url, None)
+    }
+
+    fn fetch_cached(&mut self, url: String, max_age: u32) -> std::result::Result<Vec<u8>, String> {
+        let max_age = std::time::Duration::from_secs(max_age.into());
+        self.fetcher()?.fetch(url, Some(max_age))
     }
 }
 
 impl Call {
+    /// Where the game's own copy of `path` is (see `game-file-info`).
+    fn original(&self, path: &str) -> std::result::Result<Option<PathBuf>, String> {
+        let game = self
+            .env
+            .game
+            .ok_or("the game's files can only be read while deploying or building")?;
+        Ok(game.original(&rel(path)?))
+    }
+
+    /// Where `rel`, a file of one of the call's mods, is.
+    fn mod_file(&self, hash: &str, rel: &str) -> std::result::Result<&Path, String> {
+        self.env
+            .mods
+            .iter()
+            .filter(|m| m.hash.to_string() == hash)
+            .flat_map(|m| &m.files)
+            .find(|f| f.rel.as_str() == rel)
+            .map(|f| f.src.as_path())
+            .ok_or_else(|| format!("{rel} isn't a file of any mod it was given"))
+    }
+
+    /// Up to `len` bytes of the file at `path` from `offset`, keeping it
+    /// open for the next piece.
+    fn read_at(&mut self, path: &Path, offset: u64, len: u32) -> std::io::Result<Vec<u8>> {
+        /// Pieces bigger than this are cut short, so a component can't
+        /// have the host allocate whatever it likes.
+        const MAX_PIECE: u32 = 16 << 20;
+        let file = match self.open.entry(path.to_owned()) {
+            std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+            std::collections::hash_map::Entry::Vacant(e) => e.insert(File::open(path)?),
+        };
+        file.seek(SeekFrom::Start(offset))?;
+        let mut buf = Vec::with_capacity(len.min(MAX_PIECE) as usize);
+        file.take(u64::from(len.min(MAX_PIECE)))
+            .read_to_end(&mut buf)?;
+        Ok(buf)
+    }
+
+    fn fetcher(&self) -> std::result::Result<&Fetcher, String> {
+        self.env
+            .fetch
+            .ok_or_else(|| "it can only fetch in a game setup's plan and versions, and in a source's calls that say they may".to_owned())
+    }
+
     /// `path` in the game's folder, and what's there, noted for
     /// [`Call::reads`].
     fn game_path(&mut self, path: &str) -> std::result::Result<(PathBuf, Stamp), String> {
@@ -550,6 +704,8 @@ impl Deployer for WasmDeployer {
             game: Some(&build.game),
             mods,
             cancel: Some(build.cancel),
+            reporter: Some(build.reporter),
+            out: Some(build.out),
             ..Env::default()
         };
         let built = self
@@ -694,5 +850,9 @@ impl ModTransform for WasmTransform {
 
 #[cfg(test)]
 mod celeste_tests;
+#[cfg(test)]
+mod ftl_tests;
+#[cfg(test)]
+mod modlinks_tests;
 #[cfg(test)]
 mod tests;

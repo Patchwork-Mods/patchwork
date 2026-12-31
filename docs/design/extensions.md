@@ -1141,8 +1141,8 @@ Each step leaves `main` working and shippable.
        (step 4).
 9. Remove the version-2 compatibility code once enough releases have
    passed.
-10. **WebAssembly extensions**; see the section of that name below. Step 1
-    of its plan is built (2026-12-31); 2-4 are next.
+10. **WebAssembly extensions**; see the section of that name below. Steps
+    1 to 3 of its plan are built (2026-12-31); 4 (distribution) is next.
 
 ## WebAssembly extensions
 
@@ -1194,7 +1194,8 @@ Plan:
    and download progress), make `Source` async across the boundary (WASI
    0.3), and port `patchwork-celeste`.
 
-   Started (2026-12-31): `fetch` and Celeste are done, `Source` isn't.
+   Built (2026-12-31): `fetch`, Celeste, and `Source` with the ModLinks
+   source ported.
    - `host.fetch` blocks inside the component. Rather than WASI 0.3,
      an async hook runs its instance on a thread of its own, and each
      `fetch` sends the URL back to the async call, which fetches it with
@@ -1218,9 +1219,63 @@ Plan:
      `patchwork-wasm`'s tests check its status against the built-in one's
      and its plan and versions with a fake `Fetch`; `patchwork env everest
      --list` fetched the live list through it. `--install` wasn't tried.
-   - Not done: `Source`; fetch progress, API keys and the stale-copy
-     warning `Fetch` can give (dropped for now).
+   - The `source` export mirrors core's `Source`, with calls that block
+     (fetching as game setups do) and return `source-error`, which keeps
+     core's `NoFit` apart from other failures. What doesn't change (name,
+     `lists_versions`, `wide_images`, `list_sorts`) comes with
+     `meta.hooks`; `search-sorts`, `mod-url` and `parse-url` are calls
+     that can't fetch. `SourceContext` is flattened to the game's id and
+     name, its `[sources.<id>]` table and the user's settings as TOML, the
+     profile's `GameEnv` (version and axes) and what patchwork runs on.
+     Artifacts are URLs (http or https) or source files; never paths.
+   - Nothing in an instance outlives its call, so `host.fetch-cached`
+     (`patchwork_ext::fetch_cached`) gives what an earlier fetch of the
+     URL got, if it's young enough (an hour at most), kept per extension
+     on the host; that's how a source keeps a catalog it reads on every
+     call. `host.or-list` joined `and-list`.
+   - `wasm/modlinks` is `patchwork-sources`' ModLinks source with those
+     changes (and `ctx.os` instead of patchwork's own OS, which is WASI
+     inside a component). `patchwork-wasm`'s tests run it on the built-in
+     source's test catalogs (now `modlinks/testdata/`) with a fake
+     `Fetch`; with the CLI on a fake Hollow Knight folder, it searched the
+     live catalog and locked Randomizer 4 with its 8 dependencies to a
+     lockfile identical to the built-in source's.
+   - Not done: `Source`'s `compare_versions` (called too often to be a
+     component call each; the default comparison is used), `mod_id`,
+     `accept_link`, `fits`, `pack`, `version_number(s)`, `identify`,
+     `changelog`, `settings`/`check_settings`/`ready` and
+     `SoftDependency::note`; fetch progress, API keys and the stale-copy
+     warning `Fetch` can give.
 3. **FTL**, as a real `build` workload, to measure speed against native.
+
+   Built (2026-12-31):
+   - Builds can read big files a piece at a time: `host.read-game-file-at`
+     and `game-file-info` (size and modification time) for the game's own
+     copy of a file (as `GameFiles::original`, so backups count), and
+     `read-mod-file-at` and `mod-file-size` for mods'. The SDK wraps them
+     in `HostFile`, which is `Read + Seek` (`GameFiles::open`,
+     `InstalledMod::open`), so a zip in a mod opens without copying it
+     into the component. The host keeps each file open for the call.
+   - `host.building` reports a build's steps, as core's `Event::Building`,
+     and `host.set-executable` makes a file in `/out` executable, which
+     WASI can't (FTL's `data/FTL` script for Hyperspace).
+   - `wasm/ftl` is `patchwork-ftl` with those changes. Its `xml`, `patch`
+     and `bps` modules and its messages are the built-in crate's own files
+     (`#[path]`, `include_str!`), and `pkg` is a copy that reads mods'
+     files through `HostFile`. `.ftl`s in mods are unpacked into `/cache`
+     as before.
+   - `patchwork-wasm`'s `ftl_tests` run the built-in crate's deploy
+     scenarios through both (archives, Hyperspace on Linux and Windows,
+     the 1.6.9 rollback, errors), which have to agree, fingerprint and
+     the script's executable bit included.
+   - Speed (`ftl_tests::compare_speed`, ignored; a release build, on
+     the user's laptop): Multiverse with Hyperspace and three more mods
+     (850 MB of mods, the 280 MB `ftl.dat` in, a 1 GB one out) deployed in
+     2.30 s built-in and 2.39 s as WebAssembly, fastest of four builds
+     each; 2.74 s and 3.00 s on a busier run. The two archives were
+     identical. Compiling the component took about 0.17 s. So a heavy
+     build is within about 10% of native, most of the time being
+     reading and writing files either way.
 4. **Distribution**: registry entries for extensions (URL and hash),
    installing them under `<data>/extensions/`, compiled-code caching, and
    asking the user before turning on one that wants more than the

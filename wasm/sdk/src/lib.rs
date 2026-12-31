@@ -3,12 +3,13 @@
 //! An extension built with this is a WebAssembly component
 //! (`wasm32-wasip2`) that patchwork loads at runtime, in place of one built
 //! into it. The hooks mirror patchwork-core's (`Deployer`, `Check`,
-//! `ModTransform`, `GameSetup`), with the same names and nearly the same
+//! `ModTransform`, `GameSetup`, `Source`), with the same names and nearly the same
 //! signatures, so an extension moves between the two with few changes:
 //!
-//! - Mods' files are read with [`InstalledMod::read`] rather than from the
-//!   store: an extension can only see the files of the mods it's asked
-//!   about.
+//! - Mods' files are read with [`InstalledMod::read`] (or a piece at a
+//!   time, with [`InstalledMod::open`]) rather than from the store: an
+//!   extension can only see the files of the mods it's asked about. The
+//!   game's own files are read the same way, with [`GameFiles::open`].
 //! - [`BuildContext::out`] and [`BuildContext::cache`] are the only folders
 //!   it can write to (`/out` and `/cache`), and the game's files are listed
 //!   with [`GameFiles`], as in core.
@@ -18,6 +19,10 @@
 //!   [`GameSetupContext::read`], and its `plan` and `versions` aren't
 //!   async: [`fetch`] blocks, and only fetches from the hosts
 //!   [`Registrar::fetches_from`] names.
+//! - A [`Source`]'s calls aren't async either, and return a
+//!   [`SourceError`]. Nothing lasts from one call to the next, so
+//!   something fetched often (a whole catalog, say) is kept by patchwork,
+//!   with [`fetch_cached`].
 //!
 //! ```ignore
 //! struct MyGame;
@@ -54,6 +59,14 @@ pub mod bindings {
 
 #[doc(hidden)]
 pub mod exports;
+mod source;
+
+pub use source::{
+    ArtifactFormat, ArtifactLocation, Category, Channel, Dependency, Download, ExpectedFile,
+    FileChoice, GameEnv, ModSpec, ModSummary, Need, ResolvedMod, SearchPage, SearchQuery,
+    SearchSort, SoftDependency, SortBy, SortField, Source, SourceContext, SourceError,
+    SourceResult, VersionInfo, VersionReq, Versions, is_archive_name,
+};
 
 use bindings::patchwork::extension::host;
 
@@ -176,6 +189,82 @@ impl InstalledMod {
     pub fn read(&self, file: &ModFile) -> Result<Vec<u8>> {
         host::read_mod_file(&self.hash, file.rel.as_str()).map_err(Error)
     }
+
+    /// `file`, one of this mod's files, to read a piece at a time, for
+    /// files too big to [`InstalledMod::read`] whole (or to open as zips).
+    pub fn open(&self, file: &ModFile) -> Result<HostFile> {
+        HostFile::of_mod(&self.hash, &file.rel)
+    }
+}
+
+/// A file patchwork reads for the extension a piece at a time: one of a
+/// mod's ([`InstalledMod::open`]) or one of the game's
+/// ([`GameFiles::open`]). Wrap it in a `BufReader` to read it in small
+/// bits.
+#[derive(Debug)]
+pub struct HostFile {
+    which: Which,
+    size: u64,
+    pos: u64,
+}
+
+#[derive(Debug)]
+enum Which {
+    Game(String),
+    Mod(String, String),
+}
+
+impl HostFile {
+    /// File `rel` of the mod with content hash `hash`, which has to be one
+    /// of the mods the call is about; see [`InstalledMod::open`].
+    pub fn of_mod(hash: &str, rel: &RelPath) -> Result<Self> {
+        let size = host::mod_file_size(hash, rel.as_str()).map_err(Error)?;
+        Ok(Self {
+            which: Which::Mod(hash.to_owned(), rel.0.clone()),
+            size,
+            pos: 0,
+        })
+    }
+
+    /// Its size, in bytes.
+    pub fn size(&self) -> u64 {
+        self.size
+    }
+}
+
+impl std::io::Read for HostFile {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if buf.is_empty() || self.pos >= self.size {
+            return Ok(0);
+        }
+        let len = u32::try_from(buf.len()).unwrap_or(u32::MAX);
+        let piece = match &self.which {
+            Which::Game(path) => host::read_game_file_at(path, self.pos, len),
+            Which::Mod(hash, rel) => host::read_mod_file_at(hash, rel, self.pos, len),
+        }
+        .map_err(std::io::Error::other)?;
+        let n = piece.len().min(buf.len());
+        buf[..n].copy_from_slice(&piece[..n]);
+        self.pos += n as u64;
+        Ok(n)
+    }
+}
+
+impl std::io::Seek for HostFile {
+    fn seek(&mut self, to: std::io::SeekFrom) -> std::io::Result<u64> {
+        let pos = match to {
+            std::io::SeekFrom::Start(n) => Some(n),
+            std::io::SeekFrom::End(n) => self.size.checked_add_signed(n),
+            std::io::SeekFrom::Current(n) => self.pos.checked_add_signed(n),
+        };
+        self.pos = pos.ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "seeking before the start of a file",
+            )
+        })?;
+        Ok(self.pos)
+    }
 }
 
 /// A file in one of the target's roots.
@@ -226,7 +315,37 @@ pub struct DesiredState {
 /// The game's own files, as they are without anything patchwork deployed.
 pub struct GameFiles(());
 
+/// A file's size and when it was last changed, as
+/// [`GameFiles::info`] gives them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FileInfo {
+    pub size: u64,
+    /// Nanoseconds since 1970, or 0 if that can't be told.
+    pub modified: u64,
+}
+
 impl GameFiles {
+    /// The size and modification time of the game's own copy of `rel` in
+    /// its folder (a file a deploy replaced is found in its backup), or
+    /// `None` if the game has none, as core's `GameFiles::original`.
+    pub fn info(&self, rel: &RelPath) -> Result<Option<FileInfo>> {
+        Ok(host::game_file_info(rel.as_str())
+            .map_err(Error)?
+            .map(|i| FileInfo {
+                size: i.size,
+                modified: i.modified,
+            }))
+    }
+
+    /// The game's own copy of `rel`, to read, or `None` if it has none.
+    pub fn open(&self, rel: &RelPath) -> Result<Option<HostFile>> {
+        Ok(self.info(rel)?.map(|info| HostFile {
+            which: Which::Game(rel.0.clone()),
+            size: info.size,
+            pos: 0,
+        }))
+    }
+
     /// The game's own files directly inside `dir` (the game's folder itself
     /// if `None`), sorted.
     pub fn list(&self, dir: Option<&RelPath>) -> Result<Vec<RelPath>> {
@@ -266,6 +385,17 @@ impl BuildContext {
     /// while should check between steps, and stop if so.
     pub fn cancelled(&self) -> bool {
         host::cancelled()
+    }
+
+    /// Says what the build is doing now, to show while it runs.
+    pub fn building(&self, step: impl Into<String>) {
+        host::building(&step.into());
+    }
+
+    /// Makes `rel`, a file the build wrote in [`BuildContext::out`],
+    /// executable (WASI can't).
+    pub fn set_executable(&self, rel: &RelPath) -> Result<()> {
+        host::set_executable(rel.as_str()).map_err(Error)
     }
 }
 
@@ -568,9 +698,18 @@ pub trait GameSetup: Send + Sync {
 
 /// What's at `url`, fetched by patchwork, which only fetches from the hosts
 /// the extension names with [`Registrar::fetches_from`], and only in a
-/// [`GameSetup`]'s `plan` and `versions`. It blocks until it's done.
+/// [`GameSetup`]'s `plan` and `versions` and a [`Source`]'s calls (not
+/// `search_sorts`, `mod_url` or `parse_url`). It blocks until it's done.
 pub fn fetch(url: &str) -> Result<Vec<u8>> {
     host::fetch(url).map_err(Error)
+}
+
+/// [`fetch`], or what it gave for `url` less than `max_age` ago (an hour
+/// at most), which patchwork keeps, since nothing in an extension lasts
+/// past the call it's in.
+pub fn fetch_cached(url: &str, max_age: std::time::Duration) -> Result<Vec<u8>> {
+    let secs = u32::try_from(max_age.as_secs()).unwrap_or(u32::MAX);
+    host::fetch_cached(url, secs).map_err(Error)
 }
 
 /// A bundle of hooks, as core's `Extension`. Export one with [`export!`].
@@ -599,6 +738,7 @@ pub struct Registrar {
     checks: Vec<(&'static str, Box<dyn Check>)>,
     transforms: Vec<(&'static str, Box<dyn ModTransform>)>,
     game_setups: Vec<(&'static str, Box<dyn GameSetup>)>,
+    sources: Vec<Box<dyn Source>>,
     hosts: Vec<String>,
 }
 
@@ -627,6 +767,12 @@ impl Registrar {
     /// Adds a game setup, as `<extension>.<name>`.
     pub fn game_setup(&mut self, name: &'static str, setup: impl GameSetup + 'static) -> &mut Self {
         self.game_setups.push((name, Box::new(setup)));
+        self
+    }
+
+    /// Adds a source, by its own id ([`Source::id`]).
+    pub fn source(&mut self, source: impl Source + 'static) -> &mut Self {
+        self.sources.push(Box::new(source));
         self
     }
 
@@ -691,6 +837,12 @@ pub fn tr(id: &str, args: &[(&str, Arg)]) -> String {
 pub fn and_list_more<S: AsRef<str>>(items: &[S], named: usize) -> String {
     let items: Vec<String> = items.iter().map(|s| s.as_ref().to_owned()).collect();
     host::and_list(&items, u32::try_from(named).unwrap_or(u32::MAX))
+}
+
+/// `items` as alternatives in the user's language ("a, b or c").
+pub fn or_list<S: AsRef<str>>(items: &[S]) -> String {
+    let items: Vec<String> = items.iter().map(|s| s.as_ref().to_owned()).collect();
+    host::or_list(&items)
 }
 
 /// Formats one of the extension's messages, as core's `tr!`:

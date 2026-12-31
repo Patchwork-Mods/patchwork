@@ -15,7 +15,8 @@ use patchwork_core::relpath::RelPath;
 use patchwork_core::{Error, Result};
 
 use super::WasmExtension;
-use super::setup::{WasmGameSetup, allowed};
+use super::fetch::allowed;
+use super::setup::WasmGameSetup;
 use super::tests::component;
 
 const VERSIONS: &str = "https://maddie480.ovh/celeste/everest-versions?supportsNativeBuilds=true";

@@ -1,12 +1,4 @@
-//! Game setups, and fetching, which only their `plan` and `versions` can
-//! do.
-//!
-//! Core's `GameSetup::plan` and `versions` are async, but a component's
-//! calls block. So the component runs on a thread of its own, and its
-//! `fetch` sends the URL back to the async call, which fetches it with the
-//! extension's [`Fetch`] and sends the answer back. That keeps fetching on
-//! the caller's runtime (and the shared HTTP client), whichever kind of
-//! runtime that is, without the component model's async (WASI 0.3).
+//! Game setups. Their `plan` and `versions` can fetch (see `fetch`).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -23,68 +15,6 @@ use wasmtime::Store;
 use crate::bindings::Extension as Bindings;
 use crate::bindings::exports::patchwork::extension::meta::SetupInfo;
 use crate::{Call, Env, Inner, rel, wit};
-
-/// A URL the component wants, and where to send what's there.
-pub(crate) type FetchRequest = (
-    String,
-    std::sync::mpsc::Sender<std::result::Result<Vec<u8>, String>>,
-);
-
-/// How a component's `fetch` reaches the async call it's in.
-pub(crate) struct Fetcher(pub tokio::sync::mpsc::UnboundedSender<FetchRequest>);
-
-impl Fetcher {
-    /// What's at `url`, once the call has fetched it.
-    pub fn fetch(&self, url: String) -> std::result::Result<Vec<u8>, String> {
-        let (tx, rx) = std::sync::mpsc::channel();
-        self.0
-            .send((url, tx))
-            .map_err(|_| "the call it was fetching for was given up on".to_owned())?;
-        rx.recv()
-            .map_err(|_| "the call it was fetching for was given up on".to_owned())?
-    }
-}
-
-/// Fetches with the shared HTTP client, keeping nothing.
-pub(crate) struct HttpFetch;
-
-#[async_trait]
-impl Fetch for HttpFetch {
-    async fn fetch(&self, url: &str) -> Result<(Vec<u8>, Option<String>)> {
-        let reqwest_error = |result| Error::Reqwest {
-            url: url.to_owned(),
-            result,
-        };
-        let bytes = patchwork_core::http_get(url)
-            .await
-            .and_then(|r| r.error_for_status())
-            .map_err(reqwest_error)?
-            .bytes()
-            .await
-            .map_err(reqwest_error)?;
-        Ok((bytes.to_vec(), None))
-    }
-}
-
-/// Whether `url` is http or https on one of `hosts`, or a subdomain of
-/// one.
-pub(crate) fn allowed(hosts: &[String], url: &str) -> std::result::Result<(), String> {
-    let parsed = reqwest::Url::parse(url).map_err(|e| format!("{url} isn't a URL: {e}"))?;
-    if !matches!(parsed.scheme(), "http" | "https") {
-        return Err(format!("{url} isn't an http or https URL"));
-    }
-    let host = parsed.host_str().unwrap_or("").to_ascii_lowercase();
-    let ok = hosts.iter().any(|h| {
-        let h = h.to_ascii_lowercase();
-        host == h || host.strip_suffix(&h).is_some_and(|sub| sub.ends_with('.'))
-    });
-    match ok {
-        true => Ok(()),
-        false => Err(format!(
-            "it can't fetch from {host}, since it doesn't say it fetches from there"
-        )),
-    }
-}
 
 /// What's known of a path in the game's folder, to tell when it changes:
 /// whether it's a folder, its size and its modification time, or none if
@@ -140,49 +70,20 @@ impl WasmGameSetup {
         self.inner.error(message)
     }
 
-    /// Runs `f` on a fresh instance, on a thread of its own, answering its
-    /// fetches meanwhile.
+    /// Runs `f` on a fresh instance that can fetch and read the game's
+    /// folder, `dir`.
     async fn fetching<R: Send + 'static>(
         &self,
         dir: &Path,
         f: impl FnOnce(&mut Store<Call>, &Bindings) -> wasmtime::Result<R> + Send + 'static,
     ) -> std::result::Result<R, String> {
-        let (tx, mut requests) = tokio::sync::mpsc::unbounded_channel::<FetchRequest>();
-        let (done_tx, mut done) = tokio::sync::oneshot::channel();
-        let inner = self.inner.clone();
-        let dir = dir.to_owned();
-        std::thread::spawn(move || {
-            let fetcher = Fetcher(tx);
-            let env = Env {
-                game_dir: Some(&dir),
-                fetch: Some(&fetcher),
-                ..Env::default()
-            };
-            let _ = done_tx.send(inner.call_here(env, None, f));
-        });
-        loop {
-            tokio::select! {
-                Some((url, reply)) = requests.recv() => {
-                    let got = match allowed(self.inner.hosts, &url) {
-                        Ok(()) => self
-                            .fetcher
-                            .fetch(&url)
-                            .await
-                            .map(|(bytes, _)| bytes)
-                            .map_err(|e| e.to_string()),
-                        Err(e) => Err(e),
-                    };
-                    let _ = reply.send(got);
-                }
-                result = &mut done => {
-                    return result.unwrap_or_else(|_| Err("calling it panicked".to_owned()));
-                }
-            }
-        }
+        self.inner
+            .fetching(&*self.fetcher, Some(dir.to_owned()), f)
+            .await
     }
 }
 
-fn os(os: Os) -> wit::Os {
+pub(crate) fn os(os: Os) -> wit::Os {
     match os {
         Os::Windows => wit::Os::Windows,
         Os::Linux => wit::Os::Linux,

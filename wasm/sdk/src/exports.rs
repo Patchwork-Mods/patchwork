@@ -4,12 +4,14 @@
 use std::path::Path;
 
 use crate::bindings::exports::patchwork::extension::{
-    check, deployer, game_setup, meta, mod_transform,
+    check, deployer, game_setup, meta, mod_transform, source,
 };
 use crate::bindings::patchwork::extension::types as wit;
 use crate::{
-    BuildContext, CheckContext, DeployContext, DesiredState, GameFiles, GameSetupContext,
-    Installed, InstalledMod, ModContext, ModFile, ModPeek, Problem, RelPath, Severity, Src, loaded,
+    ArtifactFormat, ArtifactLocation, BuildContext, Category, Channel, CheckContext, Dependency,
+    DeployContext, DesiredState, Download, GameEnv, GameFiles, GameSetupContext, Installed,
+    InstalledMod, ModContext, ModFile, ModPeek, ModSummary, Need, Problem, RelPath, ResolvedMod,
+    SearchQuery, Severity, SortBy, SourceContext, SourceError, Src, loaded,
 };
 
 #[doc(hidden)]
@@ -106,6 +108,21 @@ impl meta::Guest for Exports {
                     title: s.name(),
                     page: s.page(),
                     version_axis: s.version_axis().map(str::to_owned),
+                })
+                .collect(),
+            sources: r
+                .sources
+                .iter()
+                .map(|s| meta::SourceInfo {
+                    id: s.id().to_owned(),
+                    name: s.name(),
+                    lists_versions: s.lists_versions(),
+                    wide_images: s.wide_images(),
+                    list_sorts: s
+                        .list_sorts()
+                        .iter()
+                        .map(|f| f.as_str().to_owned())
+                        .collect(),
                 })
                 .collect(),
             hosts: r.hosts.clone(),
@@ -317,5 +334,290 @@ impl game_setup::Guest for Exports {
             Ok(setup) => setup.is_version(&installed, &picked),
             Err(_) => installed == picked,
         }
+    }
+}
+
+fn source_of(id: &str) -> Result<&'static dyn crate::Source, wit::SourceError> {
+    loaded()
+        .registered
+        .sources
+        .iter()
+        .find(|s| s.id() == id)
+        .map(|s| &**s)
+        .ok_or_else(|| wit::SourceError::Failed(format!("no source `{id}`")))
+}
+
+fn source_error(e: SourceError) -> wit::SourceError {
+    match e {
+        SourceError::Failed(m) => wit::SourceError::Failed(m),
+        SourceError::NoFit(m) => wit::SourceError::NoFit(m),
+    }
+}
+
+fn source_context(ctx: wit::SourceContext) -> Result<SourceContext, wit::SourceError> {
+    let table = |t: Option<String>| {
+        t.as_deref()
+            .map(table)
+            .transpose()
+            .map_err(wit::SourceError::Failed)
+    };
+    Ok(SourceContext {
+        game: ctx.game,
+        game_name: ctx.game_name,
+        config: table(ctx.config)?,
+        settings: table(ctx.settings)?,
+        env: ctx.env.map(|e| GameEnv {
+            version: e.version,
+            axes: e.axes.into_iter().collect(),
+        }),
+        os: ctx.os,
+    })
+}
+
+/// Source `id`'s hook and the call's context, for a call.
+fn source_call(
+    id: &str,
+    ctx: wit::SourceContext,
+) -> Result<(&'static dyn crate::Source, SourceContext), wit::SourceError> {
+    Ok((source_of(id)?, source_context(ctx)?))
+}
+
+fn dependency(d: Dependency) -> wit::Dependency {
+    wit::Dependency {
+        source: d.source,
+        id: d.id,
+        req: d.req.to_string(),
+    }
+}
+
+fn resolved(m: ResolvedMod) -> wit::ResolvedMod {
+    wit::ResolvedMod {
+        id: m.id,
+        name: m.name,
+        version: m.version,
+        artifact: match m.artifact {
+            ArtifactLocation::Url { url } => wit::ArtifactLocation::Url(url),
+            ArtifactLocation::Source { file, name } => {
+                wit::ArtifactLocation::Source(wit::SourceFile { file, name })
+            }
+        },
+        format: match m.format {
+            ArtifactFormat::Archive => wit::ArtifactFormat::Archive,
+            ArtifactFormat::Dir => wit::ArtifactFormat::Dir,
+            ArtifactFormat::File => wit::ArtifactFormat::File,
+        },
+        dependencies: m.dependencies.into_iter().map(dependency).collect(),
+        soft_dependencies: m
+            .soft_dependencies
+            .into_iter()
+            .map(|d| wit::SoftDependency {
+                key: d.key,
+                name: d.name,
+                need: match d.need {
+                    Need::Optional => wit::Need::Optional,
+                    Need::Unknown => wit::Need::Unknown,
+                },
+                notes: d.notes,
+                url: d.url,
+            })
+            .collect(),
+        incompatible: m.incompatible.into_iter().map(dependency).collect(),
+        game_versions: m.game_versions,
+        env: m.env.into_iter().collect(),
+        kind: m.kind,
+        size: m.size,
+    }
+}
+
+fn category(c: Category) -> wit::Category {
+    wit::Category {
+        id: c.id,
+        name: c.name,
+    }
+}
+
+fn summary(s: ModSummary) -> wit::ModSummary {
+    wit::ModSummary {
+        source: s.source,
+        id: s.id,
+        name: s.name,
+        file: s.file,
+        url: s.url,
+        author: s.author,
+        author_url: s.author_url,
+        summary: s.summary,
+        icon_url: s.icon_url,
+        downloads: s.downloads,
+        rating: s.rating,
+        updated: s.updated,
+        latest_version: s.latest_version,
+        categories: s.categories.into_iter().map(category).collect(),
+    }
+}
+
+impl source::Guest for Exports {
+    fn resolve(
+        source: String,
+        ctx: wit::SourceContext,
+        id: String,
+        version: Option<String>,
+    ) -> Result<wit::ResolvedMod, wit::SourceError> {
+        let (s, ctx) = source_call(&source, ctx)?;
+        s.resolve(&ctx, &id, version.as_deref())
+            .map(resolved)
+            .map_err(source_error)
+    }
+
+    fn download(
+        source: String,
+        ctx: wit::SourceContext,
+        id: String,
+        file: String,
+    ) -> Result<wit::HowToDownload, wit::SourceError> {
+        let (s, ctx) = source_call(&source, ctx)?;
+        let got = s.download(&ctx, &id, &file).map_err(source_error)?;
+        Ok(match got {
+            Download::Url(url) => wit::HowToDownload::Url(url),
+            Download::NeedsUser { page, expect } => wit::HowToDownload::NeedsUser(wit::NeedsUser {
+                page,
+                expect: expect.map(|e| wit::ExpectedFile {
+                    name: e.name,
+                    size: e.size,
+                    sha1: e.sha1,
+                }),
+            }),
+        })
+    }
+
+    fn choices(
+        source: String,
+        ctx: wit::SourceContext,
+        id: String,
+    ) -> Result<Vec<wit::FileChoice>, wit::SourceError> {
+        let (s, ctx) = source_call(&source, ctx)?;
+        let got = s.choices(&ctx, &id).map_err(source_error)?;
+        Ok(got
+            .into_iter()
+            .map(|c| wit::FileChoice {
+                id: c.id,
+                name: c.name,
+                size: c.size,
+                description: c.description,
+                folder: c.folder,
+                not_mod: c.not_mod,
+            })
+            .collect())
+    }
+
+    fn versions(
+        source: String,
+        ctx: wit::SourceContext,
+        id: String,
+    ) -> Result<wit::VersionList, wit::SourceError> {
+        let (s, ctx) = source_call(&source, ctx)?;
+        let got = s.versions(&ctx, &id).map_err(source_error)?;
+        Ok(wit::VersionList {
+            all: got
+                .all
+                .into_iter()
+                .map(|v| wit::VersionInfo {
+                    number: v.number,
+                    channel: match v.channel {
+                        Channel::Release => wit::Channel::Release,
+                        Channel::Beta => wit::Channel::Beta,
+                        Channel::Alpha => wit::Channel::Alpha,
+                    },
+                    game_versions: v.game_versions,
+                })
+                .collect(),
+            default: got.default,
+        })
+    }
+
+    fn summary(
+        source: String,
+        ctx: wit::SourceContext,
+        id: String,
+    ) -> Result<Option<wit::ModSummary>, wit::SourceError> {
+        let (s, ctx) = source_call(&source, ctx)?;
+        Ok(s.summary(&ctx, &id).map_err(source_error)?.map(summary))
+    }
+
+    fn search_sorts(source: String) -> Vec<wit::SearchSort> {
+        let Ok(s) = source_of(&source) else {
+            return Vec::new();
+        };
+        s.search_sorts()
+            .into_iter()
+            .map(|sort| wit::SearchSort {
+                id: sort.id,
+                label: sort.label,
+                by: sort.by.map(|by| match by {
+                    SortBy::Relevance => wit::SortBy::Relevance,
+                    SortBy::Downloads => wit::SortBy::Downloads,
+                    SortBy::Updated => wit::SortBy::Updated,
+                    SortBy::Newest => wit::SortBy::Newest,
+                    SortBy::Rating => wit::SortBy::Rating,
+                    SortBy::Name => wit::SortBy::Name,
+                }),
+                counts: sort.counts,
+            })
+            .collect()
+    }
+
+    fn search_categories(
+        source: String,
+        ctx: wit::SourceContext,
+    ) -> Result<Vec<wit::Category>, wit::SourceError> {
+        let (s, ctx) = source_call(&source, ctx)?;
+        let got = s.search_categories(&ctx).map_err(source_error)?;
+        Ok(got.into_iter().map(category).collect())
+    }
+
+    fn search(
+        source: String,
+        ctx: wit::SourceContext,
+        query: wit::SearchQuery,
+    ) -> Result<wit::SearchPage, wit::SourceError> {
+        let (s, ctx) = source_call(&source, ctx)?;
+        let query = SearchQuery {
+            text: query.text,
+            sort: query.sort,
+            categories: query.categories,
+            excluded_categories: query.excluded_categories,
+            kinds: query.kinds,
+            page: query.page,
+        };
+        let page = s.search(&ctx, &query).map_err(source_error)?;
+        Ok(wit::SearchPage {
+            items: page.items.into_iter().map(summary).collect(),
+            total: page.total,
+            has_more: page.has_more,
+            sort: page.sort,
+        })
+    }
+
+    fn mod_url(
+        source: String,
+        ctx: wit::SourceContext,
+        id: String,
+        version: Option<String>,
+    ) -> Option<String> {
+        let (s, ctx) = source_call(&source, ctx).ok()?;
+        s.mod_url(&ctx, &id, version.as_deref())
+    }
+
+    fn parse_url(
+        source: String,
+        ctx: wit::SourceContext,
+        url: String,
+    ) -> Result<Option<wit::ModSpec>, wit::SourceError> {
+        let (s, ctx) = source_call(&source, ctx)?;
+        let got = s.parse_url(&ctx, &url).map_err(source_error)?;
+        Ok(got.map(|spec| wit::ModSpec {
+            source: spec.source,
+            id: spec.id,
+            version: spec.version,
+        }))
     }
 }

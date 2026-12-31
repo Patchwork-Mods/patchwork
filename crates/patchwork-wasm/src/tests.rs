@@ -3,7 +3,8 @@
 //! (`patchwork-helldivers`), which has to give the same deploys, warnings
 //! and issues. The components are built first, which needs the
 //! `wasm32-wasip2` target (the dev shell has it). The Celeste port's tests
-//! are in `celeste_tests`.
+//! are in `celeste_tests`, the FTL port's in `ftl_tests`, and the ModLinks
+//! port's in `modlinks_tests`.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -33,7 +34,17 @@ pub(super) fn component(name: &str) -> PathBuf {
                 "--target",
                 "wasm32-wasip2",
             ])
-            .args(["-p", "helldivers", "-p", "celeste", "--manifest-path"])
+            .args([
+                "-p",
+                "helldivers",
+                "-p",
+                "celeste",
+                "-p",
+                "ftl",
+                "-p",
+                "modlinks",
+            ])
+            .arg("--manifest-path")
             .arg(wasm.join("Cargo.toml"))
             .arg("--target-dir")
             .arg(&target)

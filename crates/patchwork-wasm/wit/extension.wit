@@ -1,8 +1,7 @@
 /// What a patchwork extension compiled to WebAssembly exports, and what
 /// patchwork gives it. These mirror patchwork-core's hook traits
-/// (`Deployer`, `Check`, `ModTransform`, `GameSetup`), with core's types
-/// flattened to
-/// plain records: paths are `/`-separated strings relative to their root,
+/// (`Deployer`, `Check`, `ModTransform`, `GameSetup`, `Source`), with
+/// core's types flattened to plain records: paths are `/`-separated strings relative to their root,
 /// content hashes are hex, and TOML tables are TOML text.
 ///
 /// Extensions don't get the filesystem, apart from a build's own folders
@@ -149,20 +148,244 @@ interface types {
         value: string,
         note: option<string>,
     }
+
+    /// What a source's calls get, as core's `SourceContext`.
+    record source-context {
+        game: string,
+        /// The game's name, to use in messages.
+        game-name: string,
+        /// The game's `[sources.<id>]` table, as TOML, if it has one.
+        config: option<string>,
+        /// What the user set of the source's settings, as TOML.
+        settings: option<string>,
+        /// What the profile's mods are being resolved for, if anything's
+        /// known.
+        env: option<game-env>,
+        os: os,
+    }
+
+    /// As core's `GameEnv`.
+    record game-env {
+        /// The game's version.
+        version: option<string>,
+        /// What the profile picked for the game's other `[env]` axes.
+        axes: list<tuple<string, string>>,
+    }
+
+    /// What can go wrong in a source's call.
+    variant source-error {
+        failed(string),
+        /// The mod has nothing for the game version, loader or system it's
+        /// being resolved for (core's `Error::NoFit`).
+        no-fit(string),
+    }
+
+    /// One of a source's files that only it knows how to download (core's
+    /// `ArtifactLocation::Source`): its own id for it, and its name.
+    record source-file {
+        file: string,
+        name: string,
+    }
+
+    variant artifact-location {
+        url(string),
+        source(source-file),
+    }
+
+    enum artifact-format {
+        archive,
+        dir,
+        file,
+    }
+
+    /// `*`, `>=x` or `=x`, as core's `VersionReq` is written.
+    record dependency {
+        source: string,
+        id: string,
+        req: string,
+    }
+
+    enum need {
+        optional,
+        unknown,
+    }
+
+    record soft-dependency {
+        key: option<string>,
+        name: option<string>,
+        need: need,
+        notes: option<string>,
+        url: option<string>,
+    }
+
+    record resolved-mod {
+        id: string,
+        name: string,
+        version: option<string>,
+        artifact: artifact-location,
+        format: artifact-format,
+        dependencies: list<dependency>,
+        soft-dependencies: list<soft-dependency>,
+        incompatible: list<dependency>,
+        /// As core's `GameVersions` is written: ranges like `>=1.20`, any
+        /// of which will do.
+        game-versions: option<list<string>>,
+        /// For each of the game's other `[env]` axes, the values it works
+        /// with.
+        env: list<tuple<string, list<string>>>,
+        kind: option<string>,
+        size: option<u64>,
+    }
+
+    record expected-file {
+        name: string,
+        size: u64,
+        sha1: option<string>,
+    }
+
+    record needs-user {
+        page: string,
+        expect: option<expected-file>,
+    }
+
+    /// How to get a `source-file` right now.
+    variant how-to-download {
+        url(string),
+        needs-user(needs-user),
+    }
+
+    record file-choice {
+        id: string,
+        name: string,
+        size: option<u64>,
+        description: option<string>,
+        folder: bool,
+        not-mod: bool,
+    }
+
+    enum channel {
+        release,
+        beta,
+        alpha,
+    }
+
+    record version-info {
+        number: string,
+        channel: channel,
+        game-versions: option<list<string>>,
+    }
+
+    record version-list {
+        /// Oldest first.
+        all: list<version-info>,
+        default: option<string>,
+    }
+
+    record category {
+        id: string,
+        name: string,
+    }
+
+    record mod-summary {
+        source: string,
+        id: string,
+        name: string,
+        file: option<string>,
+        url: option<string>,
+        author: option<string>,
+        author-url: option<string>,
+        summary: option<string>,
+        icon-url: option<string>,
+        downloads: option<u64>,
+        rating: option<u64>,
+        /// RFC 3339.
+        updated: option<string>,
+        latest-version: option<string>,
+        categories: list<category>,
+    }
+
+    enum sort-by {
+        relevance,
+        downloads,
+        updated,
+        newest,
+        rating,
+        name,
+    }
+
+    record search-sort {
+        id: string,
+        label: string,
+        by: option<sort-by>,
+        counts: option<string>,
+    }
+
+    record search-query {
+        text: option<string>,
+        sort: option<string>,
+        categories: list<string>,
+        excluded-categories: list<string>,
+        kinds: list<string>,
+        page: u32,
+    }
+
+    record search-page {
+        items: list<mod-summary>,
+        total: option<u64>,
+        has-more: bool,
+        sort: string,
+    }
+
+    record mod-spec {
+        source: string,
+        id: string,
+        version: option<string>,
+    }
+
+    /// A file's size, and when it was last changed (nanoseconds since
+    /// 1970, 0 if that can't be told).
+    record file-info {
+        size: u64,
+        modified: u64,
+    }
 }
 
 /// What patchwork gives an extension. Each call is only valid during the
 /// hook call it's made from.
 interface host {
-    use types.{arg};
+    use types.{arg, file-info};
 
     /// The game's own files directly inside `dir` of `root` (the root
     /// itself if none), sorted, as core's `GameFiles::list_at`. Only while
     /// deploying, building or checking.
     game-files: func(root: string, dir: option<string>) -> result<list<string>, string>;
 
+    /// The game's own copy of `path` in its folder (a file a deploy
+    /// replaced is found in its backup), as core's `GameFiles::original`,
+    /// or none if the game has none. Only while deploying or building.
+    game-file-info: func(path: string) -> result<option<file-info>, string>;
+
+    /// Up to `len` bytes of the game's own copy of `path` (see
+    /// `game-file-info`), from `offset`: fewer only at its end, and none
+    /// past it. For reading big files a piece at a time.
+    read-game-file-at: func(path: string, offset: u64, len: u32) -> result<list<u8>, string>;
+
     /// The contents of a file of one of the mods the call is about.
     read-mod-file: func(hash: string, rel: string) -> result<list<u8>, string>;
+
+    /// The size of a file of one of the mods the call is about.
+    mod-file-size: func(hash: string, rel: string) -> result<u64, string>;
+
+    /// Up to `len` bytes of a file of one of the mods the call is about,
+    /// from `offset`, as `read-game-file-at`.
+    read-mod-file-at: func(hash: string, rel: string, offset: u64, len: u32) -> result<list<u8>, string>;
+
+    /// Says what a build is doing now, to show while it runs.
+    building: func(step: string);
+
+    /// Makes `path`, a file the build wrote under `/out`, executable, on
+    /// systems where files can be (WASI can't).
+    set-executable: func(path: string) -> result<_, string>;
 
     /// The contents of `path`, at the top of the mod `applies` is asked
     /// about or in a folder at its top, in any case, as core's
@@ -180,6 +403,9 @@ interface host {
     /// the first `named` and counting the rest if there are more.
     and-list: func(items: list<string>, named: u32) -> string;
 
+    /// `items` as alternatives in the user's language ("a, b or c").
+    or-list: func(items: list<string>) -> string;
+
     /// Whether the user has called the deploy off; a build should check
     /// between steps and stop.
     cancelled: func() -> bool;
@@ -195,8 +421,14 @@ interface host {
 
     /// What's at `url` (http or https), on one of the hosts the extension
     /// says it fetches from (`meta.hooks`). It blocks until it's done, and
-    /// works only in a game setup's `plan` and `versions`.
+    /// works only in a game setup's `plan` and `versions`, and in a
+    /// source's calls that may fetch.
     fetch: func(url: string) -> result<list<u8>, string>;
+
+    /// `fetch`, or what it gave for `url` less than `max-age` seconds ago.
+    /// Each call gets a fresh instance, so this is how an extension keeps
+    /// something it fetches often, like a whole catalog of mods.
+    fetch-cached: func(url: string, max-age: u32) -> result<list<u8>, string>;
 }
 
 /// Who the extension is and what it registers.
@@ -208,9 +440,24 @@ interface meta {
         checks: list<string>,
         transforms: list<string>,
         game-setups: list<setup-info>,
+        sources: list<source-info>,
         /// Hosts `host.fetch` may fetch from (`example.com` takes in its
         /// subdomains too).
         hosts: list<string>,
+    }
+
+    /// What doesn't change about a source, as core's `Source` methods
+    /// that aren't calls here say it.
+    record source-info {
+        /// The prefix users write, as in `modlinks:Randomizer 4`.
+        id: string,
+        /// What to call it.
+        name: string,
+        lists-versions: bool,
+        wide-images: bool,
+        /// Which of `tags`, `dependencies`, `dependents` and `updated` a
+        /// profile's mods can be sorted by.
+        list-sorts: list<string>,
     }
 
     record setup-info {
@@ -276,6 +523,29 @@ interface game-setup {
     is-version: func(name: string, installed: string, picked: string) -> bool;
 }
 
+/// Somewhere mods come from, as core's `Source`. Every call but
+/// `search-sorts`, `mod-url` and `parse-url` may fetch. Each takes the
+/// source's id first, for extensions with more than one.
+interface source {
+    use types.{
+        source-context, source-error, resolved-mod, how-to-download, file-choice, version-list,
+        mod-summary, search-sort, category, search-query, search-page, mod-spec,
+    };
+
+    resolve: func(source: string, ctx: source-context, id: string, version: option<string>) -> result<resolved-mod, source-error>;
+    /// How to download `file`, a `source-file` that `resolve` gave for `id`.
+    download: func(source: string, ctx: source-context, id: string, file: string) -> result<how-to-download, source-error>;
+    choices: func(source: string, ctx: source-context, id: string) -> result<list<file-choice>, source-error>;
+    versions: func(source: string, ctx: source-context, id: string) -> result<version-list, source-error>;
+    summary: func(source: string, ctx: source-context, id: string) -> result<option<mod-summary>, source-error>;
+    /// In the user's language, so it's asked each time.
+    search-sorts: func(source: string) -> list<search-sort>;
+    search-categories: func(source: string, ctx: source-context) -> result<list<category>, source-error>;
+    search: func(source: string, ctx: source-context, query: search-query) -> result<search-page, source-error>;
+    mod-url: func(source: string, ctx: source-context, id: string, version: option<string>) -> option<string>;
+    parse-url: func(source: string, ctx: source-context, url: string) -> result<option<mod-spec>, source-error>;
+}
+
 world extension {
     import host;
     export meta;
@@ -283,4 +553,5 @@ world extension {
     export check;
     export mod-transform;
     export game-setup;
+    export source;
 }

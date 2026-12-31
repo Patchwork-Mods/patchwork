@@ -6688,8 +6688,10 @@ name = "patchwork-wasm"
 version = "0.4.1"
 dependencies = [
  "async-trait",
+ "crc32fast",
  "patchwork-celeste",
  "patchwork-core",
+ "patchwork-ftl",
  "patchwork-helldivers",
  "reqwest",
  "tempfile",
@@ -6697,6 +6699,7 @@ dependencies = [
  "toml 1.1.6+spec-1.1.0",
  "wasmtime",
  "wasmtime-wasi",
+ "zip",
 ]
 
 [[package]]

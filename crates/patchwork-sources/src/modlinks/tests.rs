@@ -3,82 +3,12 @@ use super::*;
 use patchwork_core::environment::GameEnv;
 use patchwork_core::game::GameDef;
 
-/// Cut down from the real catalog, with its quirks: CDATA with whitespace
+/// Cut down from the real catalog (also used by `patchwork-wasm`'s tests of
+/// the WebAssembly port), with its quirks: CDATA with whitespace
 /// around it, a mod with a file per system, and one that's a lone `.dll`.
-const MODS: &str = r#"<?xml version="1.0"?>
-<ModLinks xmlns="https://github.com/HollowKnight-Modding/HollowKnight.ModLinks/HollowKnight.ModManager">
-    <Manifest>
-        <Name>ItemReveal</Name>
-        <Description>Reveals items.</Description>
-        <Version>0.1.0.0</Version>
-        <Link SHA256="8b2a"><![CDATA[https://github.com/x/ItemReveal/releases/download/v0.1.0.0/ItemReveal.zip]]></Link>
-        <Dependencies>
-            <Dependency>Randomizer 4</Dependency>
-            <Dependency>MenuChanger</Dependency>
-        </Dependencies>
-        <Repository>
-            <![CDATA[https://github.com/x/ItemReveal]]>
-        </Repository>
-        <Tags>
-            <Tag>Gameplay</Tag>
-        </Tags>
-        <Authors>
-            <Author>someone</Author>
-            <Author>someone else</Author>
-        </Authors>
-    </Manifest>
-    <Manifest>
-        <Name>Pale Court</Name>
-        <DisplayName>Pale Court</DisplayName>
-        <Description>Challenge Hallownest's mightiest champions!</Description>
-        <Version>1.1.1.7</Version>
-        <Links>
-            <Linux SHA256="3232"><![CDATA[https://github.com/PaleCourt/PaleCourt/releases/download/1.1.1.7/PaleCourt-Lin.zip]]></Linux>
-            <Mac SHA256="57B8"><![CDATA[https://github.com/PaleCourt/PaleCourt/releases/download/1.1.1.7/PaleCourt-Mac.zip]]></Mac>
-            <Windows SHA256="1646">
-                <![CDATA[https://github.com/PaleCourt/PaleCourt/releases/download/1.1.1.7/PaleCourt-Win.zip]]>
-            </Windows>
-        </Links>
-        <Dependencies />
-        <Repository><![CDATA[https://github.com/PaleCourt/PaleCourt]]></Repository>
-        <Tags>
-            <Tag>Boss</Tag>
-            <Tag>Expansion</Tag>
-        </Tags>
-    </Manifest>
-    <Manifest>
-        <Name>MenuChanger</Name>
-        <DisplayName>Menu Changer</DisplayName>
-        <Description>A library for menus.</Description>
-        <Version>1.0.0.10</Version>
-        <Link SHA256="aaaa"><![CDATA[https://github.com/x/MenuChanger/releases/download/v1/MenuChanger.dll]]></Link>
-        <Dependencies></Dependencies>
-        <Repository><![CDATA[https://github.com/x/MenuChanger]]></Repository>
-        <Tags>
-            <Tag>Library</Tag>
-        </Tags>
-    </Manifest>
-</ModLinks>
-"#;
+const MODS: &str = include_str!("testdata/ModLinks.xml");
 
-const API: &str = r#"<?xml version="1.0"?>
-<ApiLinks xmlns="https://github.com/HollowKnight-Modding/HollowKnight.ModLinks/HollowKnight.ModManager">
-    <Manifest>
-        <Version>77</Version>
-        <Links>
-            <Linux SHA256="5d23">
-                <![CDATA[https://github.com/hk-modding/api/releases/download/1.5.78.11833-77/moddingapi.v77.linux.zip]]>
-            </Linux>
-            <Windows SHA256="bc9f">
-                <![CDATA[https://github.com/hk-modding/api/releases/download/1.5.78.11833-77/moddingapi.v77.windows.zip]]>
-            </Windows>
-        </Links>
-        <Files>
-            <File>Assembly-CSharp.dll</File>
-        </Files>
-    </Manifest>
-</ApiLinks>
-"#;
+const API: &str = include_str!("testdata/ApiLinks.xml");
 
 fn mods() -> Vec<Manifest> {
     parse(MODS).unwrap()

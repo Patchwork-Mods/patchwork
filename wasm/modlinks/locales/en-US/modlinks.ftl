@@ -1,0 +1,9 @@
+modlinks-no-platform-file = { $name } has no file for { $platform }, only for { $platforms }
+modlinks-bad-xml = the catalog isn't valid XML: { $error }
+modlinks-not-for-game = { $game } has no ModLinks catalog (`[sources.modlinks] mods`)
+modlinks-no-api = { $game } has no modding API catalog
+modlinks-api-empty = the modding API's catalog is empty
+modlinks-no-mod = there's no mod `{ $id }` in the ModLinks catalog
+modlinks-newest-only = the ModLinks catalog only has the newest version of { $name }, { $newest }, not { $version }
+modlinks-sort-relevance = Relevance
+modlinks-sort-name = Name

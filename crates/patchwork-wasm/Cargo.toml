@@ -19,7 +19,10 @@ wasmtime-wasi.workspace = true
 
 [dev-dependencies]
 patchwork-core = { workspace = true, features = ["testing"] }
+crc32fast.workspace = true
 patchwork-celeste.workspace = true
+patchwork-ftl.workspace = true
 patchwork-helldivers.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt", "macros"] }
+zip.workspace = true

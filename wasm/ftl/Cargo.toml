@@ -1,0 +1,15 @@
+[package]
+name = "ftl"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "FTL: Faster Than Light support for patchwork (patches mods into ftl.dat), as a WebAssembly extension"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+patchwork-ext.workspace = true
+crc32fast.workspace = true
+zip.workspace = true
