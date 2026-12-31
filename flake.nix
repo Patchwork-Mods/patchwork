@@ -45,6 +45,8 @@
               cargo
               rustfmt
               rust-src
+              # For WASM extensions (wasm/, built by patchwork-wasm's tests).
+              targets.wasm32-wasip2.stable.rust-std
             ]
           );
         # The oldest Rust patchwork builds with (rust-version in Cargo.toml),

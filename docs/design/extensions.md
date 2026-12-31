@@ -1141,6 +1141,64 @@ Each step leaves `main` working and shippable.
        (step 4).
 9. Remove the version-2 compatibility code once enough releases have
    passed.
+10. **WebAssembly extensions**; see the section of that name below. Step 1
+    of its plan is built (2026-12-31); 2-4 are next.
+
+## WebAssembly extensions
+
+Extensions compiled to WebAssembly components, loaded at runtime, so games
+can get support (or fixes) without a new build of patchwork, and from
+people who don't build it. The feasibility check (2026-12-31) found that
+most hooks already fit, because of goal 3 above; the exceptions are hooks
+that do their own I/O (`Source`, `AccountKind` and `Provisioner` call the
+shared HTTP client directly) and extensions that need threads or more than
+4 GiB (SMF, which stays native).
+
+Plan:
+
+1. **Proof of concept: HELLDIVERS 2.** Built (2026-12-31):
+   - `crates/patchwork-wasm/wit/extension.wit` is the interface
+     (`patchwork:extension@0.1.0`): exports `meta`, `deployer`, `check` and
+     `mod-transform`; imports `host` (the game's files, mods' files, the
+     `applies` peek, `tr`, `and-list`, `cancelled`). Core's types are
+     flattened to records: paths are strings, hashes hex, TOML tables TOML
+     text, a fingerprint the bytes core hashes.
+   - `patchwork-wasm` (the host) loads a component with Wasmtime 48 (the
+     newest that builds with rust-version 1.95) and registers a hook of
+     core's for each of the component's. Each call gets a fresh instance
+     (on a thread of its own, since WASI's blocking calls start a Tokio
+     runtime) with a 1 GiB memory limit, and sees only the call's
+     arguments: mods' files through `read-mod-file` for the mods it was
+     given, game files through `GameFiles`, and for `build` its `out` and
+     `cache` folders preopened as `/out` and `/cache`. No network.
+   - `wasm/` is a workspace of its own (target `wasm32-wasip2`, which the
+     dev shell has): `wasm/sdk` (`patchwork-ext`) mirrors core's traits
+     closely enough that `wasm/helldivers` is `patchwork-helldivers` with
+     changed imports, `m.read(file)` instead of reading from the store, and
+     no `ModOptions`.
+   - `patchwork-builtin`'s `wasm` feature (and the frontends', off by
+     default and not in releases) loads every `.wasm` in
+     `$PATCHWORK_EXTENSIONS_PATH`; one with a built-in extension's id
+     replaces it.
+   - `patchwork-wasm`'s tests build `wasm/helldivers` and run the
+     Helldivers scenarios through both it and the built-in extension,
+     which have to agree (deploys, built files, warnings, issues). Checked
+     with the CLI on a fake game folder too.
+   - Not done: `ModOptions` (its `Form` is the biggest type to flatten),
+     `OrderedList`, caching compiled components (startup compiles each one
+     again: about 0.1-0.25 s in a debug build), fuel or epoch limits on
+     runaway extensions, and the extension's own settings
+     (`SettingSpec`s).
+2. **Host `fetch`, then a source.** Give components a `fetch` like
+   `ActionContext::fetch` (the host keeps caching, rate limits, API keys
+   and download progress), make `Source` async across the boundary (WASI
+   0.3), and port `patchwork-celeste`.
+3. **FTL**, as a real `build` workload, to measure speed against native.
+4. **Distribution**: registry entries for extensions (URL and hash),
+   installing them under `<data>/extensions/`, compiled-code caching, and
+   asking the user before turning on one that wants more than the
+   defaults (network hosts, say), using the `uses` declarations above.
+   Only then can game crates move to repositories of their own.
 
 ## Using another extension's work
 

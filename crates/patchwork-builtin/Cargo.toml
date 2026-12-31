@@ -18,6 +18,9 @@ ftl = ["dep:patchwork-ftl"]
 helldivers = ["dep:patchwork-helldivers"]
 minecraft = ["dep:patchwork-minecraft"]
 smf = ["dep:patchwork-smf"]
+# Extensions compiled to WebAssembly, from $PATCHWORK_EXTENSIONS_PATH (see
+# `register`). Off by default while the interface is being tried out.
+wasm = ["dep:patchwork-wasm"]
 
 [dependencies]
 patchwork-core.workspace = true
@@ -32,6 +35,7 @@ patchwork-ftl = { workspace = true, optional = true }
 patchwork-helldivers = { workspace = true, optional = true }
 patchwork-minecraft = { workspace = true, optional = true }
 patchwork-smf = { workspace = true, optional = true }
+patchwork-wasm = { workspace = true, optional = true }
 toml_edit.workspace = true
 
 [dev-dependencies]

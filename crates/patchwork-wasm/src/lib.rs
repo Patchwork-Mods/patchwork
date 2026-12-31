@@ -1,0 +1,625 @@
+//! Extensions compiled to WebAssembly: components written with the
+//! `patchwork-ext` SDK (`wasm/` in the repository) against
+//! `wit/extension.wit`, loaded at runtime and registered like the built-in
+//! ones.
+//!
+//! A [`WasmExtension`] wraps each of the component's hooks in core's trait
+//! for it ([`Deployer`], [`Check`], [`ModTransform`]), so core can't tell
+//! them from built-in ones. Every call gets a fresh instance, which keeps
+//! hooks as stateless as core's traits expect them to be and lets calls run
+//! side by side. The component only sees what the call is about:
+//!
+//! - the game's files through [`GameFiles`], and mods' through the
+//!   `read-mod-file` and `peek-*` host functions, which only know the mods
+//!   it was given;
+//! - a build's `out` and `cache` folders, as `/out` and `/cache`, which are
+//!   the only filesystem it has;
+//! - no network, environment variables or clock beyond what WASI gives
+//!   every component.
+//!
+//! See "WebAssembly extensions" in `docs/design/extensions.md`.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use patchwork_core::cancel::Cancel;
+use patchwork_core::check::{Check, CheckContext, Problem};
+use patchwork_core::deploy::{
+    BuildContext, DeployContext, Deployer, DesiredState, Dest, GameFiles, InstalledMod, Placement,
+    RootId, Src,
+};
+use patchwork_core::ext::{Extension, Registrar};
+use patchwork_core::hash::ContentHash;
+use patchwork_core::i18n::{self, Catalog, FluentArgs};
+use patchwork_core::issue::Severity;
+use patchwork_core::options::{ModContext, ModPeek, ModTransform, Transformed};
+use patchwork_core::relpath::RelPath;
+use patchwork_core::{Error, Result};
+use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
+use wasmtime::{Engine, Store, StoreLimits, StoreLimitsBuilder};
+use wasmtime_wasi::{FsPerms, WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
+
+mod bindings {
+    wasmtime::component::bindgen!({
+        path: "wit",
+        world: "extension",
+    });
+}
+
+use bindings::patchwork::extension::{host, types as wit};
+use bindings::{Extension as Bindings, ExtensionPre};
+
+/// The most memory one call's instance can have. Extensions that need
+/// more belong in patchwork itself, for now.
+const MEMORY_LIMIT: usize = 1 << 30;
+
+/// An extension loaded from a WebAssembly component.
+pub struct WasmExtension {
+    id: &'static str,
+    state_version: u32,
+    hooks: bindings::exports::patchwork::extension::meta::Registered,
+    inner: Arc<Inner>,
+}
+
+struct Inner {
+    id: &'static str,
+    path: PathBuf,
+    engine: Engine,
+    pre: ExtensionPre<Call>,
+    /// The extension's messages, made `'static` when it's loaded, since
+    /// core's catalogs are.
+    messages: Catalog,
+}
+
+impl WasmExtension {
+    /// Compiles the component at `path` and asks it what it is.
+    pub fn load(path: &Path) -> Result<Self> {
+        let fail = |message: String| Error::Extension {
+            id: path.display().to_string(),
+            message,
+        };
+        let engine = Engine::default();
+        let component = Component::from_file(&engine, path).map_err(|e| fail(e.to_string()))?;
+        let mut linker = Linker::new(&engine);
+        wasmtime_wasi::p2::add_to_linker_sync(&mut linker).map_err(|e| fail(e.to_string()))?;
+        host::add_to_linker::<_, HasSelf<Call>>(&mut linker, |call| call)
+            .map_err(|e| fail(e.to_string()))?;
+        let pre = linker
+            .instantiate_pre(&component)
+            .map_err(|e| fail(format!("it isn't a patchwork extension: {e}")))?;
+        let pre = ExtensionPre::new(pre).map_err(|e| fail(e.to_string()))?;
+        let mut inner = Inner {
+            id: "",
+            path: path.to_owned(),
+            engine,
+            pre,
+            messages: &[],
+        };
+        let (id, state_version, hooks, messages) = inner
+            .call(Env::default(), None, |store, ext| {
+                let meta = ext.patchwork_extension_meta();
+                Ok((
+                    meta.call_id(&mut *store)?,
+                    meta.call_state_version(&mut *store)?,
+                    meta.call_hooks(&mut *store)?,
+                    meta.call_messages(&mut *store)?,
+                ))
+            })
+            .map_err(|e| fail(e.to_string()))?;
+        let id: &'static str = Box::leak(id.into_boxed_str());
+        let messages: Vec<(&'static str, &'static str)> = messages
+            .into_iter()
+            .map(|(lang, ftl)| {
+                let lang: &'static str = Box::leak(lang.into_boxed_str());
+                let ftl: &'static str = Box::leak(ftl.into_boxed_str());
+                (lang, ftl)
+            })
+            .collect();
+        inner.id = id;
+        inner.messages = Box::leak(messages.into_boxed_slice());
+        Ok(Self {
+            id,
+            state_version,
+            hooks,
+            inner: Arc::new(inner),
+        })
+    }
+
+    /// Every `.wasm` file directly in `dir`, by name, or `dir` itself if
+    /// it's a file. Ones that fail to load are given back as errors, so one
+    /// broken extension doesn't stop the rest.
+    pub fn load_all(dir: &Path) -> Vec<Result<Self>> {
+        if dir.is_file() {
+            return vec![Self::load(dir)];
+        }
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return Vec::new();
+        };
+        let mut paths: Vec<PathBuf> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|e| e == "wasm"))
+            .collect();
+        paths.sort();
+        paths.iter().map(|p| Self::load(p)).collect()
+    }
+
+    /// Where it was loaded from.
+    pub fn path(&self) -> &Path {
+        &self.inner.path
+    }
+}
+
+impl Extension for WasmExtension {
+    fn id(&self) -> &'static str {
+        self.id
+    }
+
+    fn state_version(&self) -> u32 {
+        self.state_version
+    }
+
+    fn register(&self, ext: &mut Registrar<'_>) {
+        for kind in &self.hooks.deployers {
+            ext.deployer(WasmDeployer {
+                inner: self.inner.clone(),
+                kind: kind.clone(),
+            });
+        }
+        for name in &self.hooks.checks {
+            let name: &'static str = Box::leak(name.clone().into_boxed_str());
+            ext.check(
+                name,
+                WasmCheck {
+                    inner: self.inner.clone(),
+                    name,
+                },
+            );
+        }
+        for name in &self.hooks.transforms {
+            let name: &'static str = Box::leak(name.clone().into_boxed_str());
+            ext.mod_transform(
+                name,
+                WasmTransform {
+                    inner: self.inner.clone(),
+                    name,
+                },
+            );
+        }
+    }
+}
+
+/// What host functions can see during one call: borrowed from the hook's
+/// arguments, for as long as the call lasts.
+#[derive(Default, Clone, Copy)]
+struct Env<'a> {
+    game: Option<&'a GameFiles<'a>>,
+    mods: &'a [InstalledMod],
+    peek: Option<&'a ModPeek<'a>>,
+    cancel: Option<&'a Cancel>,
+}
+
+/// One call's store data.
+struct Call {
+    wasi: WasiCtx,
+    table: ResourceTable,
+    limits: StoreLimits,
+    /// The call's [`Env`], with its lifetime erased: see [`Inner::call`].
+    env: Env<'static>,
+    messages: Catalog,
+}
+
+impl WasiView for Call {
+    fn ctx(&mut self) -> WasiCtxView<'_> {
+        WasiCtxView {
+            ctx: &mut self.wasi,
+            table: &mut self.table,
+        }
+    }
+}
+
+/// Folders a build can write to: `(out, cache)`.
+type BuildDirs<'a> = Option<(&'a Path, &'a Path)>;
+
+impl Inner {
+    /// Runs `f` on a fresh instance that can see `env` and, for a build,
+    /// its folders.
+    ///
+    /// It runs on a thread of its own: WASI's blocking calls (writing a
+    /// file, say) start a Tokio runtime of their own, which panics on a
+    /// thread that's already running one, as deploys are.
+    fn call<R: Send>(
+        &self,
+        env: Env<'_>,
+        dirs: BuildDirs<'_>,
+        f: impl FnOnce(&mut Store<Call>, &Bindings) -> wasmtime::Result<R> + Send,
+    ) -> std::result::Result<R, String> {
+        std::thread::scope(|scope| {
+            scope
+                .spawn(|| self.call_here(env, dirs, f))
+                .join()
+                .unwrap_or_else(|_| Err("calling it panicked".to_owned()))
+        })
+    }
+
+    fn call_here<R>(
+        &self,
+        env: Env<'_>,
+        dirs: BuildDirs<'_>,
+        f: impl FnOnce(&mut Store<Call>, &Bindings) -> wasmtime::Result<R>,
+    ) -> std::result::Result<R, String> {
+        let mut wasi = WasiCtxBuilder::new();
+        wasi.inherit_stderr();
+        if let Some((out, cache)) = dirs {
+            for (dir, at) in [(out, "/out"), (cache, "/cache")] {
+                std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+                wasi.preopened_dir(dir, at, FsPerms::ReadWrite)
+                    .map_err(|e| format!("{}: {e}", dir.display()))?;
+            }
+        }
+        // SAFETY: `env` only borrows for `'_`, but the store wants
+        // `'static` data. The store is made here and dropped before this
+        // returns, and nothing it holds outlives it: host functions only
+        // read `env` while `f` runs, and components can't keep references
+        // to host data. So `env` is never used after its borrows end.
+        let env: Env<'static> = unsafe { std::mem::transmute::<Env<'_>, Env<'static>>(env) };
+        let mut store = Store::new(
+            &self.engine,
+            Call {
+                wasi: wasi.build(),
+                table: ResourceTable::new(),
+                limits: StoreLimitsBuilder::new().memory_size(MEMORY_LIMIT).build(),
+                env,
+                messages: self.messages,
+            },
+        );
+        store.limiter(|call| &mut call.limits);
+        let result = self
+            .pre
+            .instantiate(&mut store)
+            .and_then(|ext| f(&mut store, &ext))
+            .map_err(|e| format!("{e:#}"));
+        drop(store);
+        result
+    }
+
+    fn error(&self, message: String) -> Error {
+        Error::Extension {
+            id: self.id.to_owned(),
+            message,
+        }
+    }
+}
+
+impl host::Host for Call {
+    fn game_files(
+        &mut self,
+        root: String,
+        dir: Option<String>,
+    ) -> std::result::Result<Vec<String>, String> {
+        let game = self
+            .env
+            .game
+            .ok_or("the game's files can only be listed while deploying or checking")?;
+        let root = RootId::new(&root)?;
+        let dir = dir.as_deref().map(RelPath::new).transpose()?;
+        let files = game
+            .list_at(&root, dir.as_ref())
+            .map_err(|e| e.to_string())?;
+        Ok(files.into_iter().map(|p| p.as_str().to_owned()).collect())
+    }
+
+    fn read_mod_file(&mut self, hash: String, rel: String) -> std::result::Result<Vec<u8>, String> {
+        let file = self
+            .env
+            .mods
+            .iter()
+            .filter(|m| m.hash.to_string() == hash)
+            .flat_map(|m| &m.files)
+            .find(|f| f.rel.as_str() == rel)
+            .ok_or_else(|| format!("{rel} isn't a file of any mod it was given"))?;
+        std::fs::read(&file.src).map_err(|e| format!("{rel}: {e}"))
+    }
+
+    fn peek_read(&mut self, path: String) -> Option<Vec<u8>> {
+        self.env.peek?.read_near_top(&path)
+    }
+
+    fn peek_has(&mut self, path: String) -> bool {
+        self.env.peek.is_some_and(|p| p.has_near_top(&path))
+    }
+
+    fn tr(&mut self, id: String, args: Vec<(String, wit::Arg)>) -> String {
+        let mut fluent = FluentArgs::new();
+        for (name, arg) in args {
+            match arg {
+                wit::Arg::Number(n) => fluent.set(name, n),
+                wit::Arg::Text(text) => fluent.set(name, text),
+            }
+        }
+        i18n::tr_in(self.messages, &id, Some(&fluent))
+    }
+
+    fn and_list(&mut self, items: Vec<String>, named: u32) -> String {
+        i18n::and_list_more(&items, named as usize)
+    }
+
+    fn cancelled(&mut self) -> bool {
+        self.env.cancel.is_some_and(Cancel::is_cancelled)
+    }
+}
+
+impl wit::Host for Call {}
+
+fn context(game: &str, config: &toml::Table) -> wit::Context {
+    wit::Context {
+        game: game.to_owned(),
+        config: config.to_string(),
+    }
+}
+
+/// `m` for the component, with extension `ext`'s state for it, or `state`
+/// if given.
+fn installed(ext: &str, m: &InstalledMod, state: Option<&toml::Table>) -> wit::InstalledMod {
+    let state = state.or_else(|| m.ext.get(ext)).filter(|s| !s.is_empty());
+    wit::InstalledMod {
+        name: m.name.clone(),
+        source: m.source.clone(),
+        id: m.id.clone(),
+        version: m.version.clone(),
+        hash: m.hash.to_string(),
+        files: m
+            .files
+            .iter()
+            .map(|f| wit::ModFile {
+                rel: f.rel.as_str().to_owned(),
+            })
+            .collect(),
+        kind: m.kind.clone(),
+        state: state.map(toml::Table::to_string),
+    }
+}
+
+fn rel(path: &str) -> std::result::Result<RelPath, String> {
+    RelPath::new(path)
+}
+
+/// The component's plan, checked: paths that aren't relative, unknown
+/// roots and hashes that aren't hashes are errors. (Core checks that
+/// sources are files of mods being deployed, or ones the build made.)
+fn desired(d: wit::DesiredState) -> std::result::Result<DesiredState, String> {
+    let placements = d
+        .placements
+        .into_iter()
+        .map(|p| {
+            let src = match p.src {
+                wit::Src::FromMod(m) => Src::Mod {
+                    hash: m.hash.parse::<ContentHash>().map_err(|e| e.to_string())?,
+                    rel: rel(&m.rel)?,
+                },
+                wit::Src::Built(path) => Src::Built(rel(&path)?),
+            };
+            Ok(Placement {
+                dst: Dest::new(RootId::new(&p.dst.root)?, rel(&p.dst.path)?),
+                src,
+                mod_name: p.mod_name,
+            })
+        })
+        .collect::<std::result::Result<_, String>>()?;
+    Ok(DesiredState {
+        placements,
+        warnings: d.warnings,
+    })
+}
+
+struct WasmDeployer {
+    inner: Arc<Inner>,
+    kind: String,
+}
+
+impl WasmDeployer {
+    fn error(&self, message: String) -> Error {
+        Error::Deployer {
+            kind: self.kind.clone(),
+            message,
+        }
+    }
+
+    fn mods(&self, mods: &[InstalledMod]) -> Vec<wit::InstalledMod> {
+        mods.iter()
+            .map(|m| installed(self.inner.id, m, None))
+            .collect()
+    }
+}
+
+impl Deployer for WasmDeployer {
+    fn kind(&self) -> &str {
+        &self.kind
+    }
+
+    fn plan(&self, ctx: &DeployContext<'_>, mods: &[InstalledMod]) -> Result<DesiredState> {
+        let env = Env {
+            mods,
+            ..Env::default()
+        };
+        self.inner
+            .call(env, None, |store, ext| {
+                ext.patchwork_extension_deployer().call_plan(
+                    store,
+                    &self.kind,
+                    &context(&ctx.game.id, ctx.config),
+                    &self.mods(mods),
+                )
+            })
+            .and_then(|r| r)
+            .and_then(desired)
+            .map_err(|e| self.error(e))
+    }
+
+    fn builds(&self, ctx: &DeployContext<'_>) -> bool {
+        self.inner
+            .call(Env::default(), None, |store, ext| {
+                ext.patchwork_extension_deployer().call_builds(
+                    store,
+                    &self.kind,
+                    &context(&ctx.game.id, ctx.config),
+                )
+            })
+            // So `build` runs, and says what's wrong.
+            .unwrap_or(true)
+    }
+
+    fn build(
+        &self,
+        ctx: &DeployContext<'_>,
+        build: &BuildContext<'_>,
+        mods: &[InstalledMod],
+    ) -> Result<DesiredState> {
+        let env = Env {
+            game: Some(&build.game),
+            mods,
+            peek: None,
+            cancel: Some(build.cancel),
+        };
+        let built = self
+            .inner
+            .call(env, Some((build.out, build.cache)), |store, ext| {
+                ext.patchwork_extension_deployer().call_build(
+                    store,
+                    &self.kind,
+                    &context(&ctx.game.id, ctx.config),
+                    &self.mods(mods),
+                )
+            })
+            .and_then(|r| r)
+            .and_then(desired)
+            .map_err(|e| self.error(e))?;
+        build.cancel.check()?;
+        Ok(built)
+    }
+
+    fn fingerprint(
+        &self,
+        ctx: &DeployContext<'_>,
+        game: &GameFiles<'_>,
+    ) -> Result<Option<ContentHash>> {
+        let env = Env {
+            game: Some(game),
+            ..Env::default()
+        };
+        let bytes = self
+            .inner
+            .call(env, None, |store, ext| {
+                ext.patchwork_extension_deployer().call_fingerprint(
+                    store,
+                    &self.kind,
+                    &context(&ctx.game.id, ctx.config),
+                )
+            })
+            .and_then(|r| r)
+            .map_err(|e| self.error(e))?;
+        Ok(bytes.map(|b| ContentHash::of(&b)))
+    }
+}
+
+struct WasmCheck {
+    inner: Arc<Inner>,
+    name: &'static str,
+}
+
+impl Check for WasmCheck {
+    fn check(&self, ctx: &CheckContext<'_>, mods: &[InstalledMod]) -> Vec<Problem> {
+        let env = Env {
+            game: Some(ctx.files()),
+            mods,
+            ..Env::default()
+        };
+        let ms: Vec<_> = mods
+            .iter()
+            .map(|m| installed(self.inner.id, m, None))
+            .collect();
+        let found = self.inner.call(env, None, |store, ext| {
+            ext.patchwork_extension_check().call_check(
+                store,
+                self.name,
+                &context(&ctx.game().id, ctx.config()),
+                &ms,
+            )
+        });
+        match found {
+            Ok(problems) => problems.into_iter().map(problem).collect(),
+            // A check that can't run shouldn't stop deploying.
+            Err(e) => vec![Problem::warning(self.inner.error(e).to_string())],
+        }
+    }
+}
+
+fn problem(p: wit::Problem) -> Problem {
+    let mut problem = Problem::warning(p.message);
+    problem.severity = match p.severity {
+        wit::Severity::Notice => Severity::Notice,
+        wit::Severity::Warning => Severity::Warning,
+        wit::Severity::Error => Severity::Error,
+    };
+    for name in p.mods {
+        problem = problem.about_mod(name);
+    }
+    problem.list = p.list;
+    problem
+}
+
+struct WasmTransform {
+    inner: Arc<Inner>,
+    name: &'static str,
+}
+
+impl ModTransform for WasmTransform {
+    fn applies(&self, ctx: &ModContext<'_>, m: &ModPeek<'_>) -> bool {
+        let env = Env {
+            peek: Some(m),
+            ..Env::default()
+        };
+        let peek = wit::ModPeek {
+            name: m.name().to_owned(),
+            kind: m.kind().map(str::to_owned),
+        };
+        let wctx = context(&ctx.game().id, ctx.config());
+        self.inner
+            .call(env, None, |store, ext| {
+                ext.patchwork_extension_mod_transform()
+                    .call_applies(store, self.name, &wctx, &peek)
+            })
+            .unwrap_or(false)
+    }
+
+    fn transform(&self, ctx: &ModContext<'_>, m: &InstalledMod) -> Result<Transformed> {
+        let state: toml::Table = ctx.state()?;
+        let env = Env {
+            mods: std::slice::from_ref(m),
+            ..Env::default()
+        };
+        let wctx = context(&ctx.game().id, ctx.config());
+        let wm = installed(self.inner.id, m, Some(&state));
+        let done = self
+            .inner
+            .call(env, None, |store, ext| {
+                ext.patchwork_extension_mod_transform()
+                    .call_transform(store, self.name, &wctx, &wm)
+            })
+            .and_then(|r| r)
+            .map_err(|e| self.inner.error(e))?;
+        let files = done
+            .files
+            .into_iter()
+            .map(|(to, from)| Ok((rel(&to)?, rel(&from)?)))
+            .collect::<std::result::Result<_, String>>()
+            .map_err(|e| self.inner.error(e))?;
+        Ok(Transformed {
+            files,
+            warnings: done.warnings,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;

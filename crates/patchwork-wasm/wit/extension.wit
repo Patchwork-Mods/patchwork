@@ -1,0 +1,189 @@
+/// What a patchwork extension compiled to WebAssembly exports, and what
+/// patchwork gives it. These mirror patchwork-core's hook traits
+/// (`Deployer`, `Check`, `ModTransform`), with core's types flattened to
+/// plain records: paths are `/`-separated strings relative to their root,
+/// content hashes are hex, and TOML tables are TOML text.
+///
+/// Extensions don't get the filesystem, apart from a build's own folders
+/// (see `deployer.build`). The game's and mods' files are read through
+/// `host`, which only knows the ones the call is about.
+package patchwork:extension@0.1.0;
+
+interface types {
+    /// A file of a mod, by its path inside the mod.
+    record mod-file {
+        rel: string,
+    }
+
+    /// A mod that's ready to deploy, as core's `InstalledMod`.
+    record installed-mod {
+        name: string,
+        source: string,
+        id: string,
+        version: option<string>,
+        /// The mod's content hash, which `src.from-mod` names it by.
+        hash: string,
+        files: list<mod-file>,
+        kind: option<string>,
+        /// What this extension keeps for the mod (its options), as TOML.
+        state: option<string>,
+    }
+
+    /// A file in one of the target's roots (`game` is the game's folder).
+    record dest {
+        root: string,
+        path: string,
+    }
+
+    record mod-src {
+        /// The mod's `hash`.
+        hash: string,
+        rel: string,
+    }
+
+    /// Where a placed file comes from: a file of a mod being deployed, or
+    /// one the build wrote (relative to its `out` folder).
+    variant src {
+        from-mod(mod-src),
+        built(string),
+    }
+
+    record placement {
+        dst: dest,
+        src: src,
+        mod-name: string,
+    }
+
+    record desired-state {
+        placements: list<placement>,
+        warnings: list<string>,
+    }
+
+    /// What every hook gets: which game, and the hook's config (its
+    /// `[ext.<id>.<name>]` table, or the deployer's `[deployer]`, with the
+    /// user's settings on top), as TOML.
+    record context {
+        game: string,
+        config: string,
+    }
+
+    enum severity {
+        notice,
+        warning,
+        error,
+    }
+
+    record problem {
+        severity: severity,
+        mods: list<string>,
+        %list: option<string>,
+        message: string,
+    }
+
+    /// A mod's name and kind, for `applies`; its files are looked at with
+    /// `host.peek-read`.
+    record mod-peek {
+        name: string,
+        kind: option<string>,
+    }
+
+    record transformed {
+        /// `(destination, file in the mod)`.
+        files: list<tuple<string, string>>,
+        warnings: list<string>,
+    }
+
+    variant arg {
+        number(s64),
+        text(string),
+    }
+}
+
+/// What patchwork gives an extension. Each call is only valid during the
+/// hook call it's made from.
+interface host {
+    use types.{arg};
+
+    /// The game's own files directly inside `dir` of `root` (the root
+    /// itself if none), sorted, as core's `GameFiles::list_at`. Only while
+    /// deploying, building or checking.
+    game-files: func(root: string, dir: option<string>) -> result<list<string>, string>;
+
+    /// The contents of a file of one of the mods the call is about.
+    read-mod-file: func(hash: string, rel: string) -> result<list<u8>, string>;
+
+    /// The contents of `path`, at the top of the mod `applies` is asked
+    /// about or in a folder at its top, in any case, as core's
+    /// `ModPeek::read_near_top`.
+    peek-read: func(path: string) -> option<list<u8>>;
+
+    /// Whether `peek-read` would find `path`, without reading it.
+    peek-has: func(path: string) -> bool;
+
+    /// Message `id` of the extension's own messages (see
+    /// `meta.messages`), in the user's language.
+    tr: func(id: string, args: list<tuple<string, arg>>) -> string;
+
+    /// `items` as a list in the user's language ("a, b and c"), naming
+    /// the first `named` and counting the rest if there are more.
+    and-list: func(items: list<string>, named: u32) -> string;
+
+    /// Whether the user has called the deploy off; a build should check
+    /// between steps and stop.
+    cancelled: func() -> bool;
+}
+
+/// Who the extension is and what it registers.
+interface meta {
+    record registered {
+        /// Deployer kinds, as games' `[deployer] kind` names them.
+        deployers: list<string>,
+        /// Hook names, which core prefixes with the extension's id.
+        checks: list<string>,
+        transforms: list<string>,
+    }
+
+    /// Unique and stable: it names the extension's tables in game
+    /// definitions and profiles.
+    id: func() -> string;
+    state-version: func() -> u32;
+    hooks: func() -> registered;
+    /// Its messages, as Fluent (`.ftl`) text by language (`en-US` first).
+    messages: func() -> list<tuple<string, string>>;
+}
+
+interface deployer {
+    use types.{context, installed-mod, desired-state};
+
+    plan: func(kind: string, ctx: context, mods: list<installed-mod>) -> result<desired-state, string>;
+    builds: func(kind: string, ctx: context) -> bool;
+    /// Makes files, written under `/out`, with `/cache` for anything worth
+    /// keeping between builds; those are the only folders it can see.
+    build: func(kind: string, ctx: context, mods: list<installed-mod>) -> result<desired-state, string>;
+    /// Something that changes when the game files `build` reads do; core
+    /// hashes it. None if `build` reads none.
+    fingerprint: func(kind: string, ctx: context) -> result<option<list<u8>>, string>;
+}
+
+interface check {
+    use types.{context, installed-mod, problem};
+
+    check: func(name: string, ctx: context, mods: list<installed-mod>) -> list<problem>;
+}
+
+interface mod-transform {
+    use types.{context, installed-mod, mod-peek, transformed};
+
+    /// Called for every mod in every deploy, so it should only look for a
+    /// file or two. `transform` gets the mod's saved state in `m.state`.
+    applies: func(name: string, ctx: context, m: mod-peek) -> bool;
+    transform: func(name: string, ctx: context, m: installed-mod) -> result<transformed, string>;
+}
+
+world extension {
+    import host;
+    export meta;
+    export deployer;
+    export check;
+    export mod-transform;
+}

@@ -1,8 +1,9 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
-# Third-party crates kept in the repo; see each one's README.
-exclude = ["vendor"]
+# Third-party crates kept in the repo (see each one's README), and the
+# WebAssembly extensions, a workspace of their own.
+exclude = ["vendor", "wasm"]
 
 [workspace.package]
 version = "0.4.1"
@@ -29,6 +30,7 @@ patchwork-helldivers = { path = "crates/patchwork-helldivers" }
 patchwork-minecraft = { path = "crates/patchwork-minecraft" }
 patchwork-smf = { path = "crates/patchwork-smf" }
 patchwork-sync = { path = "crates/patchwork-sync" }
+patchwork-wasm = { path = "crates/patchwork-wasm" }
 
 # The frontends' allocator: glibc's held on to gigabytes freed during Hitman
 # deploys (many threads converting entities), mimalloc gives them back.
@@ -74,6 +76,10 @@ sha2 = "0.10.9"
 sys-locale = "0.3.2"
 sevenz-rust2 = { version = "0.27.0", default-features = false, features = ["bzip2", "deflate", "ppmd"] }
 tauri = "2.12.4"
+# WASM extensions (patchwork-wasm). 48 is the last that builds with our
+# rust-version (1.95); 49 wants 1.96.
+wasmtime = { version = "48.0.0", default-features = false, features = ["runtime", "cranelift", "component-model", "std", "parallel-compilation"] }
+wasmtime-wasi = { version = "48.0.0", default-features = false, features = ["p2"] }
 tauri-build = "2.7.3"
 tauri-plugin-deep-link = "2.6.2"
 tauri-plugin-dialog = { version = "2.7.3", default-features = false, features = ["xdg-portal"] }

@@ -8,7 +8,8 @@
 //! `celeste` ([`Celeste`]), `drg` ([`Drg`]), `ftl` ([`Ftl`]), `helldivers` ([`Helldivers`]),
 //! `minecraft` ([`Minecraft`]) and `smf` ([`Smf`]). The ids
 //! can't change once released, since game definitions and profiles name
-//! them.
+//! them. The `wasm` feature adds extensions compiled to WebAssembly (see
+//! [`register`]).
 
 use patchwork_core::i18n::{Catalog, DEFAULT};
 
@@ -65,38 +66,104 @@ pub fn workers() -> Vec<patchwork_core::worker::Worker> {
 }
 
 /// Adds every extension this build has to `builder`.
+///
+/// With the `wasm` feature, extensions compiled to WebAssembly come first:
+/// every `.wasm` file in the folders `$PATCHWORK_EXTENSIONS_PATH` lists
+/// (separated like `$PATH`; a file can be listed too). One with the id of
+/// a built-in extension replaces it. One that can't be loaded is left out,
+/// with a message on stderr.
 pub fn register(builder: Builder) -> Builder {
-    let builder = builder
-        .extension(Generic)
-        .extension(ThunderstoreExtension)
-        .extension(NexusExtension)
-        .extension(ModrinthExtension)
-        .extension(CurseForgeExtension)
-        .extension(GitHubExtension)
-        .extension(ModIoExtension)
-        .extension(GameBananaExtension)
-        .extension(ModLinksExtension)
-        .extension(BeatModsExtension)
-        .extension(BeatSaverExtension)
-        .extension(FicsitExtension)
-        .extension(BepInEx);
+    #[cfg(feature = "wasm")]
+    let (builder, replaced) = wasm(builder);
+    #[cfg(not(feature = "wasm"))]
+    let replaced: Vec<&'static str> = Vec::new();
+    let add = |builder: Builder, ext: Box<dyn AnyExtension>| match replaced.contains(&ext.ext_id())
+    {
+        true => builder,
+        false => ext.add(builder),
+    };
+    let mut builtin: Vec<Box<dyn AnyExtension>> = vec![
+        Box::new(Generic),
+        Box::new(ThunderstoreExtension),
+        Box::new(NexusExtension),
+        Box::new(ModrinthExtension),
+        Box::new(CurseForgeExtension),
+        Box::new(GitHubExtension),
+        Box::new(ModIoExtension),
+        Box::new(GameBananaExtension),
+        Box::new(ModLinksExtension),
+        Box::new(BeatModsExtension),
+        Box::new(BeatSaverExtension),
+        Box::new(FicsitExtension),
+        Box::new(BepInEx),
+    ];
     #[cfg(feature = "bethesda")]
-    let builder = builder.extension(Bethesda).extension(Fomod).extension(Loot);
+    builtin.extend([
+        Box::new(Bethesda) as Box<dyn AnyExtension>,
+        Box::new(Fomod),
+        Box::new(Loot),
+    ]);
     #[cfg(feature = "bg3")]
-    let builder = builder.extension(Bg3);
+    builtin.push(Box::new(Bg3));
     #[cfg(feature = "celeste")]
-    let builder = builder.extension(Celeste);
+    builtin.push(Box::new(Celeste));
     #[cfg(feature = "drg")]
-    let builder = builder.extension(Drg);
+    builtin.push(Box::new(Drg));
     #[cfg(feature = "ftl")]
-    let builder = builder.extension(Ftl);
+    builtin.push(Box::new(Ftl));
     #[cfg(feature = "helldivers")]
-    let builder = builder.extension(Helldivers);
+    builtin.push(Box::new(Helldivers));
     #[cfg(feature = "minecraft")]
-    let builder = builder.extension(Minecraft);
+    builtin.push(Box::new(Minecraft));
     #[cfg(feature = "smf")]
-    let builder = builder.extension(Smf);
-    builder
+    builtin.push(Box::new(Smf));
+    builtin.into_iter().fold(builder, add)
+}
+
+/// An [`Extension`] that can be added to a [`Builder`] from a box, since
+/// [`Builder::extension`] takes one by value.
+trait AnyExtension {
+    fn ext_id(&self) -> &'static str;
+    fn add(self: Box<Self>, builder: Builder) -> Builder;
+}
+
+impl<E: Extension + 'static> AnyExtension for E {
+    fn ext_id(&self) -> &'static str {
+        Extension::id(self)
+    }
+
+    fn add(self: Box<Self>, builder: Builder) -> Builder {
+        builder.extension(*self)
+    }
+}
+
+/// Adds the WebAssembly extensions `$PATCHWORK_EXTENSIONS_PATH` lists (see
+/// [`register`]), and says which ids they took.
+#[cfg(feature = "wasm")]
+fn wasm(mut builder: Builder) -> (Builder, Vec<&'static str>) {
+    let mut ids = Vec::new();
+    let Some(list) = std::env::var_os("PATCHWORK_EXTENSIONS_PATH") else {
+        return (builder, ids);
+    };
+    for dir in std::env::split_paths(&list).filter(|p| !p.as_os_str().is_empty()) {
+        for loaded in patchwork_wasm::WasmExtension::load_all(&dir) {
+            match loaded {
+                Ok(ext) if ids.contains(&ext.id()) => {
+                    eprintln!(
+                        "ignoring {}: extension `{}` is already loaded",
+                        ext.path().display(),
+                        ext.id()
+                    );
+                }
+                Ok(ext) => {
+                    ids.push(ext.id());
+                    builder = builder.extension(ext);
+                }
+                Err(e) => eprintln!("ignoring a WebAssembly extension: {e}"),
+            }
+        }
+    }
+    (builder, ids)
 }
 
 /// What isn't about any game in particular: local files and URLs, the

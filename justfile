@@ -13,7 +13,7 @@ default:
     @just --list --unsorted
 
 [doc("What CI checks on every pull request (check.yml), but the other platforms")]
-check: fmt clippy test ui deny
+check: fmt clippy test ui deny wasm
 
 [doc("Formatting")]
 fmt:
@@ -26,6 +26,12 @@ clippy:
 [doc("The tests")]
 test:
     cargo test --workspace --locked
+
+# A workspace of its own, for wasm32-wasip2 (patchwork-wasm's tests build it).
+[doc("The WebAssembly extensions and their SDK (wasm/): formatting and lints")]
+wasm:
+    cargo fmt --manifest-path wasm/Cargo.toml --all --check
+    cargo clippy --manifest-path wasm/Cargo.toml --target wasm32-wasip2 --all-targets --locked -- -D warnings
 
 # There's no build step to catch a syntax error in the UI before it runs.
 [doc("That the GUI's JavaScript modules parse")]
