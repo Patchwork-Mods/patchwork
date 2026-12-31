@@ -215,7 +215,7 @@ impl Version {
 /// Orders semantic versions like `4.3.6`, `1.0.0-beta.2` and
 /// `4.3.6+1.29.1`: by their numbers, then a pre-release before the release
 /// itself. Build metadata (after `+`) doesn't count, as semver says.
-fn compare_semver(a: &str, b: &str) -> Option<Ordering> {
+pub(crate) fn compare_semver(a: &str, b: &str) -> Option<Ordering> {
     let split = |v: &str| {
         let v = v.trim().trim_start_matches('v');
         let v = v.split_once('+').map_or(v, |(v, _)| v);
@@ -264,7 +264,7 @@ fn compare_pre_release(a: &str, b: &str) -> Ordering {
 /// What a dependency's npm-style range (`^4.3.6`, `~1.2.0`, `>=1.0.0`,
 /// `1.2.3`, `*`) asks for. Carets and tildes are taken as minimums (see
 /// the module's docs); anything that isn't a plain version is any.
-fn version_req(range: &str) -> VersionReq {
+pub(crate) fn version_req(range: &str) -> VersionReq {
     let range = range.trim();
     // Only plain versions, not `1.x` or `1.0.0 - 2.0.0`.
     let version = |v: &str| {

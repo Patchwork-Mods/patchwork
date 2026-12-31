@@ -33,8 +33,8 @@ use patchwork_formats::{
     Archive, CurseForgePack, Mrpack, Prism, R2modman, ThunderstoreCode, UrlList,
 };
 use patchwork_sources::{
-    BeatMods, BeatModsAssets, BeatSaver, CurseForge, GameBanana, GitHub, LocalSource, ModIo,
-    ModLinks, Modrinth, Nexus, Thunderstore, UrlSource,
+    BeatMods, BeatModsAssets, BeatSaver, CurseForge, Ficsit, GameBanana, GitHub, LocalSource,
+    ModIo, ModLinks, Modrinth, Nexus, Thunderstore, UrlSource,
 };
 pub use plain::{IniConfig, JsonConfig, TomlConfig};
 
@@ -78,6 +78,7 @@ pub fn register(builder: Builder) -> Builder {
         .extension(ModLinksExtension)
         .extension(BeatModsExtension)
         .extension(BeatSaverExtension)
+        .extension(FicsitExtension)
         .extension(BepInEx);
     #[cfg(feature = "bethesda")]
     let builder = builder.extension(Bethesda).extension(Fomod).extension(Loot);
@@ -240,6 +241,19 @@ impl Extension for BeatModsExtension {
     fn register(&self, ext: &mut Registrar<'_>) {
         ext.source(BeatMods);
         ext.source(BeatModsAssets);
+    }
+}
+
+/// ficsit.app, where Satisfactory's mods are.
+pub struct FicsitExtension;
+
+impl Extension for FicsitExtension {
+    fn id(&self) -> &'static str {
+        "ficsit"
+    }
+
+    fn register(&self, ext: &mut Registrar<'_>) {
+        ext.source(Ficsit);
     }
 }
 

@@ -1,0 +1,44 @@
+schema = 1
+id = "satisfactory"
+name = "Satisfactory"
+description = "Takes mods from ficsit.app, the repository Satisfactory Mod Manager installs from, with the mod loader (SML), which every mod brings along. Mods go in their own folders under FactoryGame/Mods and only work on the game builds they say they're for. Steam and Epic, including the Experimental branch; on Linux, through Proton."
+wip = "Not tried in-game."
+
+# Each version has a file for each target (Windows, WindowsServer,
+# LinuxServer). The game itself only comes for Windows, so Proton runs that
+# on Linux too; `target` picks a dedicated server's files instead.
+[sources.ficsit]
+target = "Windows"
+
+[deployer]
+kind = "rules"
+
+# Each mod is a zip (.smod) of its plugin folder, which has to be named
+# after the mod's reference (its .uplugin's name), as SML loads it by that.
+[[deployer.rules]]
+to = "FactoryGame/Mods/{id}/{path}"
+
+[detect]
+steam = [526870]
+# Epic's ids for the game and its Experimental branch
+epic = ["CrabEA", "CrabTest"]
+folder = "Satisfactory"
+exe = ["FactoryGameSteam.exe", "FactoryGameEGS.exe", "FactoryGame.exe"]
+
+# Mods say which builds they're for by changelist, like `>=520140`, which
+# the engine's version file has. Steam's and Epic's builds name it after
+# themselves; the last is for older installs.
+[[detect.version]]
+kind = "json"
+file = "Engine/Binaries/Win64/FactoryGameSteam-Win64-Shipping.version"
+key = "Changelist"
+
+[[detect.version]]
+kind = "json"
+file = "Engine/Binaries/Win64/FactoryGameEGS-Win64-Shipping.version"
+key = "Changelist"
+
+[[detect.version]]
+kind = "json"
+file = "Engine/Binaries/Win64/FactoryGame-Win64-Shipping.version"
+key = "Changelist"

@@ -16,6 +16,7 @@ macro_rules! tr {
 mod beatmods;
 mod beatsaver;
 mod curseforge;
+mod ficsit;
 mod gamebanana;
 mod github;
 mod local;
@@ -30,6 +31,7 @@ mod url;
 pub use beatmods::{BeatMods, BeatModsAssets};
 pub use beatsaver::BeatSaver;
 pub use curseforge::CurseForge;
+pub use ficsit::Ficsit;
 pub use gamebanana::GameBanana;
 pub use github::GitHub;
 pub use local::LocalSource;

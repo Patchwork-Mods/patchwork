@@ -12,6 +12,7 @@ dialog shows, so the heading has to match the version being released.
   from your Downloads folder automatically
 
 - Improved Mod version detection for curseforge mods specifically
+- Added WIP Satisfactory support, with mods from ficsit.app
 
 ## 0.4.1
 

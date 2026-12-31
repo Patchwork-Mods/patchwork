@@ -84,6 +84,19 @@ gamebanana-not-a-mod = { $kind ->
    *[other] It's on GameBanana, but not as a mod, so patchwork can't install it; get it from its page.
 }
 
+## ficsit.app (Satisfactory)
+
+ficsit-unexpected = ficsit.app sent something unexpected: { $error }
+ficsit-failed = ficsit.app couldn't answer: { $error }
+ficsit-no-mod = there's no mod `{ $id }` on ficsit.app
+ficsit-no-version = { $name } has no version { $version } on ficsit.app
+ficsit-no-versions = { $name } has no versions on ficsit.app
+# $target is one of ficsit.app's targets: Windows, WindowsServer or LinuxServer
+ficsit-no-target = { $name } { $version } has no file for { $target }
+ficsit-no-target-any = { $name } has no file for { $target } in any version
+# $build is the game's build number, like 520140; $builds is what the newest version is for, like ">=528000"
+ficsit-no-fit = { $name } has no version for { $game } build { $build } (its newest, { $newest }, is for builds { $builds })
+
 ## ModLinks (Hollow Knight)
 
 modlinks-no-platform-file = { $name } has no file for { $platform }, only for { $platforms }
