@@ -20,14 +20,36 @@ To test things without touching your real mods and games, point
 
 ## Checks
 
-CI runs these, and PRs need to pass them:
+The checks live in the [justfile](justfile); run `just` to list them. The
+dev shell has [just](https://just.systems) and everything its recipes run.
 
 ```sh
-cargo fmt --all --check
-cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo test --workspace --locked
-for f in crates/patchwork-gui/ui/*.js; do node --check "$f"; done
+just check            # what CI runs on every PR, which PRs need to pass
+just release-check    # all of that, plus everything a release can fail on
 ```
+
+`just check` is formatting, clippy, the tests, the UI's JavaScript and
+`cargo deny`. Each is its own recipe too (`just clippy`, `just test`, ...).
+
+`just release-check` adds what only a release exercises, so a release
+doesn't fail after waiting its turn in GitHub's queue:
+
+- `msrv`: builds with the oldest Rust we support (`rust-version` in
+  `Cargo.toml`). With Nix it uses the flake's `msrv-toolchain`, otherwise
+  `rustup`'s.
+- `deny-release`: `cargo deny` on each frontend with its `release` features,
+  as they ship.
+- `release-build`: clippy on the frontends with those features, which leave
+  out some games.
+- `licenses`: writes the license notices releases ship, with cargo-about. A
+  dependency whose license it can't work out needs a clarification in
+  `packaging/about.toml`, as well as one in `deny.toml` for `cargo deny`.
+- `release-plan`: dist's plan, which checks that the tag matches the version
+  and that `CHANGELOG.md` has a section for it.
+
+It checks the workspace version by default; pass another tag as
+`just release-check 0.5.0`. It runs on your own platform only, so the macOS
+and Windows builds can still fail in CI.
 
 ## How it fits together
 
@@ -83,7 +105,7 @@ section up to date.
 ## Releasing
 
 1. Bump `version` in `Cargo.toml`, add a `## <version>` section to
-   `CHANGELOG.md`, and push them to main. That section becomes the GitHub
+   `CHANGELOG.md`, run `just release-check`, and push them to main. That section becomes the GitHub
    release's notes and what the app's update dialog shows; a dry run's plan
    output has it as `announcement_changelog` if dist found it.
 2. In GitHub's Actions tab, run the **Release** workflow on main with the
@@ -93,6 +115,12 @@ section up to date.
 and then the `latest.json` the app's updater reads. The GitHub Release (and
 its tag) is only created once everything has built. If any job fails there's
 no release, so fix the problem and re-run the failed jobs.
+
+To fix a failed release without shipping what's been pushed to main since,
+branch from the release's commit, commit the fix there, and run the
+**Release** workflow on that branch (Actions' "Use workflow from") with the
+same tag. The release is tagged at the branch's last commit; merge the
+branch into main afterwards.
 
 Running it with the default tag, `dry-run`, builds everything without
 releasing anything. Fill in `only` (say `aarch64-apple-darwin`) to build

@@ -47,6 +47,34 @@
               rust-src
             ]
           );
+        # The oldest Rust patchwork builds with (rust-version in Cargo.toml),
+        # for `just msrv`. Bump the channel and its hash with rust-version: put
+        # any hash, and the build error says the right one.
+        rustMsrv =
+          (inputs.fenix.packages.${prev.stdenv.hostPlatform.system}.toolchainOf {
+            channel = "1.95.0";
+            sha256 = "sha256-gh/xTkxKHL4eiRXzWv8KP7vfjSk61Iq48x47BEDFgfk=";
+          }).minimalToolchain;
+        # dist at the version release.yml installs (cargo-dist-version in
+        # dist-workspace.toml), for `just release-plan`: dist won't plan a
+        # workspace set up for another version. Bump the three with it.
+        cargo-dist = prev.cargo-dist.overrideAttrs (
+          final: old: {
+            version = "0.33.0";
+            src = prev.fetchFromGitHub {
+              owner = "axodotdev";
+              repo = "cargo-dist";
+              tag = "v0.33.0";
+              hash = "sha256-Q46HGVJ9pPVptiW6TdAgVBc0CHUIYefZ3eV361r4+1Q=";
+            };
+            cargoDeps = prev.rustPlatform.fetchCargoVendor {
+              inherit (final) src;
+              hash = "sha256-F3UER8KXlxeLtWJoIojPGFU6A+zG8fXbouyhIF19jwg=";
+            };
+            # Its tests want the network, and take a while.
+            doCheck = false;
+          }
+        );
       };
 
       packages = forEachSupportedSystem (
@@ -55,6 +83,8 @@
           # The app and CLI; see packaging/nix/package.nix.
           patchwork = pkgs.callPackage ./packaging/nix/package.nix { };
           default = patchwork;
+          # `just msrv` runs `cargo check` with this.
+          msrv-toolchain = pkgs.rustMsrv;
         }
       );
 
@@ -75,6 +105,11 @@
                 cargo-dist
                 # `cargo tauri`, for bundling the app and its updater signing key.
                 cargo-tauri
+                # `just` and what its recipes run (see the justfile).
+                just
+                cargo-about
+                nodejs
+                jq
                 self.formatter.${system}
               ]
               # For the Tauri GUI (patchwork-gui).
