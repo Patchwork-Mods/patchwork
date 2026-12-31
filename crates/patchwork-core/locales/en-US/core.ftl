@@ -1201,3 +1201,11 @@ sent-newer-detail = These settings were sent from a newer version of Patchwork t
 sent-not-received = no settings sent were received as { $id }
 sent-take-followed = you follow { $profile }, so only whoever shares it can sync settings for everyone
 sent-other-game = these settings are for { $game }, not { $profile }'s game
+
+## Installed extensions
+
+extension-not-listed = no extension `{ $id }` is listed in the registry
+extension-not-installed = no extension `{ $id }` is installed
+extension-bad-id = `{ $id }` can't be an extension's id: use only lowercase letters, digits, `-` and `_`
+extension-web-page = { $url } is a web page, not an extension's file
+extension-hash-mismatch = what { $url } gave isn't the file the registry lists (expected { $expected }, got { $got })

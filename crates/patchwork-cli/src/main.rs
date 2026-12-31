@@ -14,6 +14,7 @@ mod daemon;
 mod data;
 mod deploy;
 mod deps;
+mod extension;
 mod folder;
 mod game;
 mod help;
@@ -110,6 +111,22 @@ enum Command {
     Account {
         #[command(subcommand)]
         command: Option<AccountCommand>,
+    },
+    /// Install extensions that add to what patchwork can do, such as
+    /// support for more games, without a new build of patchwork.
+    ///
+    /// With no command, lists the installed ones and those the registry
+    /// offers. They're WebAssembly components, which can only fetch from
+    /// the sites you allow when you install them.
+    #[command(after_help = help::examples(&[
+        ("See what's installed and what can be", "patchwork extension"),
+        ("Install one the registry lists", "patchwork extension install celeste"),
+        ("Install one from a file", "patchwork extension install ~/Downloads/my-game.wasm"),
+        ("Update them", "patchwork extension update"),
+    ]))]
+    Extension {
+        #[command(subcommand)]
+        command: Option<extension::ExtensionCommand>,
     },
     /// Add a mod to the profile.
     ///
@@ -878,6 +895,7 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Game(command) => game::run(&pw, command).await?,
         Command::Config(command) => config::run(&pw, command).await?,
         Command::Account { command } => account::run(&pw, command).await?,
+        Command::Extension { command } => extension::run(&pw, command).await?,
         Command::Sync { command } => sync::run(&pw, command, &cli.profile).await?,
         Command::Profile(command) => profile::run(&pw, command, &cli.profile).await?,
         Command::Add(args) => mods::add(&pw, &cli.profile, args).await?,

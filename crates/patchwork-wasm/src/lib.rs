@@ -102,12 +102,31 @@ struct Inner {
 impl WasmExtension {
     /// Compiles the component at `path` and asks it what it is.
     pub fn load(path: &Path) -> Result<Self> {
+        Self::load_with(path, None)
+    }
+
+    /// [`WasmExtension::load`], keeping what it compiles in `compiled` for
+    /// next time (see [`WasmExtension::from_bytes`]).
+    pub fn load_with(path: &Path, compiled: Option<&Path>) -> Result<Self> {
+        let bytes = std::fs::read(path).map_err(|source| Error::Io {
+            path: path.to_owned(),
+            source,
+        })?;
+        Self::from_bytes(&bytes, path, compiled)
+    }
+
+    /// Compiles the component `bytes` and asks it what it is. `path` is
+    /// where it's from, for messages. With `compiled`, what's compiled is
+    /// kept in that folder (named by the component's hash and what
+    /// compiled it), and used instead of compiling it again; entries
+    /// unused for a month are removed.
+    pub fn from_bytes(bytes: &[u8], path: &Path, compiled: Option<&Path>) -> Result<Self> {
         let fail = |message: String| Error::Extension {
             id: path.display().to_string(),
             message,
         };
         let engine = Engine::default();
-        let component = Component::from_file(&engine, path).map_err(|e| fail(e.to_string()))?;
+        let component = compile(&engine, bytes, compiled).map_err(|e| fail(e.to_string()))?;
         let mut linker = Linker::new(&engine);
         wasmtime_wasi::p2::add_to_linker_sync(&mut linker).map_err(|e| fail(e.to_string()))?;
         host::add_to_linker::<_, HasSelf<Call>>(&mut linker, |call| call)
@@ -186,6 +205,76 @@ impl WasmExtension {
     /// Where it was loaded from.
     pub fn path(&self) -> &Path {
         &self.inner.path
+    }
+
+    /// The hosts it says it fetches from, the only ones it can.
+    pub fn hosts(&self) -> &[String] {
+        self.inner.hosts
+    }
+}
+
+/// How long a compiled component is kept without being used.
+const KEEP_COMPILED: std::time::Duration = std::time::Duration::from_secs(30 * 24 * 60 * 60);
+
+/// Compiles `bytes` for `engine`, or gets what an earlier call kept in
+/// `compiled`.
+fn compile(engine: &Engine, bytes: &[u8], compiled: Option<&Path>) -> wasmtime::Result<Component> {
+    let Some(dir) = compiled else {
+        return Component::new(engine, bytes);
+    };
+    let kept = dir.join(format!("{}.cwasm", compiled_name(engine, bytes)));
+    // read rather than mapped, so a file changed under a running patchwork
+    // can't take it down
+    if let Ok(kept_bytes) = std::fs::read(&kept) {
+        // SAFETY: `deserialize` trusts the bytes to be what wasmtime
+        // wrote. They're in patchwork's own cache, written below, and
+        // checked by wasmtime to be for this engine's version and
+        // settings; anyone who can change them there can change patchwork
+        // itself.
+        if let Ok(component) = unsafe { Component::deserialize(engine, &kept_bytes) } {
+            // marks it used, for pruning
+            let _ = File::options()
+                .write(true)
+                .open(&kept)
+                .and_then(|f| f.set_modified(std::time::SystemTime::now()));
+            return Ok(component);
+        }
+    }
+    let component = Component::new(engine, bytes)?;
+    if let Ok(serialized) = component.serialize() {
+        let _ = std::fs::create_dir_all(dir);
+        let _ = patchwork_core::fsutil::atomic_write(&kept, &serialized);
+        prune_compiled(dir);
+    }
+    Ok(component)
+}
+
+/// The name a compiled `bytes` is kept by: the component's hash and what
+/// compiled it, since a new build of patchwork can't use an old one's.
+fn compiled_name(engine: &Engine, bytes: &[u8]) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    engine.precompile_compatibility_hash().hash(&mut hasher);
+    format!("{}-{:016x}", ContentHash::of(bytes), hasher.finish())
+}
+
+/// Removes compiled components in `dir` that haven't been used for
+/// [`KEEP_COMPILED`].
+fn prune_compiled(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let old = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age > KEEP_COMPILED);
+        if old && path.extension().is_some_and(|e| e == "cwasm") {
+            let _ = std::fs::remove_file(path);
+        }
     }
 }
 

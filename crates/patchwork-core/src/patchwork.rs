@@ -654,9 +654,23 @@ pub struct Builder {
     paths: Paths,
     registered: Registered,
     reporter: Arc<dyn Reporter>,
+    /// Reported once it opens, when there's a reporter to report them to.
+    warnings: Vec<String>,
 }
 
 impl Builder {
+    /// Where it opens patchwork, for extensions that are loaded from there.
+    pub fn paths(&self) -> &Paths {
+        &self.paths
+    }
+
+    /// A problem to report when it opens, such as an installed extension
+    /// that couldn't be loaded.
+    pub fn warn(mut self, warning: impl Into<String>) -> Self {
+        self.warnings.push(warning.into());
+        self
+    }
+
     /// Adds everything `extension` registers. Two things of the same kind
     /// with the same id, from any two extensions, stop [`Builder::open`].
     pub fn extension(mut self, extension: impl Extension + 'static) -> Self {
@@ -707,7 +721,7 @@ impl Builder {
         relocate::remove_leftover(&self.paths, self.reporter.as_ref());
         let registry = load_registry(&self.paths, &registered.deployers)?;
         let settings = Settings::load(&self.paths, &source_specs(&registered.sources))?;
-        for problem in &settings.problems {
+        for problem in self.warnings.iter().chain(&settings.problems) {
             self.reporter.report(Event::Warning(problem.clone()));
         }
         let patchwork = Patchwork {
@@ -836,6 +850,7 @@ impl Patchwork {
             paths,
             registered: Registered::default(),
             reporter: Arc::new(Silent),
+            warnings: Vec::new(),
         }
     }
 

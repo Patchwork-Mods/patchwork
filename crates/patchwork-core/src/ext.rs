@@ -694,6 +694,8 @@ fn ext_error(ext: &dyn Extension, message: String) -> Error {
     }
 }
 
+pub mod install;
+
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 

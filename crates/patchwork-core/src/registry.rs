@@ -370,14 +370,16 @@ impl Registry {
     }
 
     /// The hash of every entry that isn't a game, keyed by kind and id,
-    /// except runners, hosts and hidden mods: how a game is started, where
-    /// its mods are downloaded from or what searches show has no effect on
-    /// what's deployed to it, like the `launch` in [`COSMETIC_GAME_FIELDS`].
+    /// except runners, hosts, hidden mods and extensions to install: how a
+    /// game is started, where its mods are downloaded from, what searches
+    /// show or what can be installed has no effect on what's deployed to
+    /// it, like the `launch` in [`COSMETIC_GAME_FIELDS`].
     pub fn data_hashes(&self) -> impl Iterator<Item = (&str, &str, ContentHash)> {
-        const COSMETIC: [&str; 3] = [
+        const COSMETIC: [&str; 4] = [
             crate::launch::runner::KIND,
             links::KIND,
             crate::search::HIDDEN_KIND,
+            crate::ext::install::KIND,
         ];
         self.data
             .iter()

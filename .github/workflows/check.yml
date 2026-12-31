@@ -56,6 +56,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo clippy -p patchwork-builtin --features wasm --all-targets --locked -- -D warnings
       - run: rustup target add wasm32-wasip2
       - run: cargo fmt --manifest-path wasm/Cargo.toml --all --check
       - run: cargo clippy --manifest-path wasm/Cargo.toml --target wasm32-wasip2 --all-targets --locked -- -D warnings
@@ -80,6 +81,8 @@ jobs:
           key: test
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo test --workspace --locked
+      # installing WebAssembly extensions, which only the `wasm` feature has
+      - run: cargo test -p patchwork-builtin --features wasm --lib --locked extensions
 
   ui:
     name: UI syntax

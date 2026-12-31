@@ -34,3 +34,17 @@ ini-top-of-file = Top of the file
 # A mod (like GTA V's Script Hook V) that only loads in the game versions
 # up to the one it was built for, when the game has updated past it
 built-for-older-game = { $name } is built for version { $built } of the game, and the game is at { $game } now: it won't load until { $name } is updated for it.
+
+## Installed extensions (extensions.rs)
+
+extensions-unsupported = this build of patchwork can't run extensions compiled to WebAssembly
+extensions-installed-unsupported = { $count ->
+    [one] 1 installed extension is left out: this build of patchwork can't run extensions compiled to WebAssembly
+   *[other] { $count } installed extensions are left out: this build of patchwork can't run extensions compiled to WebAssembly
+}
+# The registry lists an extension with one id, but its file is another
+extension-not-what-listed = the file for extension `{ $listed }` is extension `{ $id }`
+extension-unlisted-hosts = extension `{ $id }` fetches from { $hosts }, which the registry doesn't say it does, so it isn't installed
+extension-changed = its file has changed since it was installed; install it again
+extension-wants-hosts = extension `{ $id }` is left out: it wants to fetch from { $hosts }, which you haven't allowed (`patchwork extension allow { $id }`)
+extension-left-out = extension `{ $id }` is left out: { $error }

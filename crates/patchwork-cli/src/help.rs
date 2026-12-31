@@ -91,7 +91,10 @@ pub(crate) const GROUPS: &[(&str, &[&str])] = &[
         &["config", "account", "provide", "link"],
     ),
     ("Sharing and background sync", &["sync", "daemon"]),
-    ("Patchwork itself", &["data", "self-update", "help"]),
+    (
+        "Patchwork itself",
+        &["extension", "data", "self-update", "help"],
+    ),
 ];
 
 /// The commands `patchwork -h` lists: [`GROUPS`]' first, then the ones

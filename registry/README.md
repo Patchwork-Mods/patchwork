@@ -13,6 +13,8 @@ compiled into patchwork: `build.rs` in `patchwork-core` picks up every
   in (see below).
 - `hidden/<source>.toml`: mods that source's searches hide unless asked,
   like other mod managers (see below).
+- `extensions/<id>.toml`: extensions compiled to WebAssembly that users can
+  install (see below).
 - `themes/<id>.css`, or `themes/<id>/theme.css` for a theme with pictures or
   fonts beside it: games' own themes for the app, each with
   `game = "<id>"` in its `@theme` comment (see
@@ -265,6 +267,31 @@ alike = [["*-BepInExPack", "*-BepInExPack_*"]]
 
 What a game does itself, rather than what one mod does for another, is the
 game definition's `provided` instead.
+
+## Extensions
+
+Extensions compiled to WebAssembly (see "WebAssembly extensions" in
+`docs/design/extensions.md`) are listed for `patchwork extension install
+<id>`:
+
+```toml
+# extensions/celeste.toml
+id = "celeste"
+name = "Celeste"
+description = "Everest and Celeste's mods"
+version = "0.1.0"
+url = "https://example.com/celeste.wasm"   # https only
+hash = "03b9ba11ec56..."                    # BLAKE3 of the file, all 64 digits
+hosts = ["maddie480.ovh", "everestapi.github.io"]
+games = ["celeste"]
+```
+
+A download that isn't `hash` isn't installed, and neither is a component
+whose id isn't `id` or that fetches from a host `hosts` leaves out. Users
+are asked before one that fetches from anywhere is installed, and again
+when an update fetches from a host they haven't allowed. `version` is only
+shown; a new `hash` is what makes an update. One with a built-in
+extension's id takes its place once installed.
 
 ## Other data
 

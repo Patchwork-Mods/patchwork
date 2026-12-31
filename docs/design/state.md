@@ -37,6 +37,18 @@ The data folder can be moved somewhere else (Settings → Folders, or
   `registry/` (`games/`, `rulesets/`, `themes/` and so on).
   `$PATCHWORK_REGISTRY_PATH` adds more directories (`:`-separated) on top
 
+## Extensions
+
+- `<data>/extensions/`: extensions installed from the registry, a link or
+  a file (`<id>.wasm`), and `installed.toml`, which says for each where it
+  came from (`registry`, the link, or the file's path), its registry
+  version, the file's BLAKE3 `hash` (a file that isn't it isn't loaded),
+  whether it's `enabled`, and the `hosts` the user allowed it to fetch
+  from (one that wants more isn't loaded until they're allowed)
+- `<cache>/extensions/`: installed extensions compiled for this computer,
+  `<hash>-<compiler>.cwasm`, so they aren't compiled each time patchwork
+  opens; removed after a month unused
+
 ## Profiles
 
 - `<data>/state.toml`: the current profile (`current_profile`), the one

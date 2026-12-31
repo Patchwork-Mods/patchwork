@@ -22,10 +22,12 @@ fmt:
 [doc("Lints, warnings included")]
 clippy:
     cargo clippy --workspace --all-targets --locked -- -D warnings
+    cargo clippy -p patchwork-builtin --features wasm --all-targets --locked -- -D warnings
 
 [doc("The tests")]
 test:
     cargo test --workspace --locked
+    cargo test -p patchwork-builtin --features wasm --lib --locked extensions
 
 # A workspace of its own, for wasm32-wasip2 (patchwork-wasm's tests build it).
 [doc("The WebAssembly extensions and their SDK (wasm/): formatting and lints")]

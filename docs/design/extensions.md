@@ -1282,6 +1282,48 @@ Plan:
    defaults (network hosts, say), using the `uses` declarations above.
    Only then can game crates move to repositories of their own.
 
+   Started (2026-12-31), behind the `wasm` feature still:
+   - Registry entries are `extensions/<id>.toml` (`id`, `name`,
+     `description`, `version`, an https `url`, the file's BLAKE3 `hash`,
+     the `hosts` it fetches from, the `games` it's for); see
+     `registry/README.md`. They don't count towards what a deploy depends
+     on. The registry lists none yet: nothing builds and publishes the
+     components in `wasm/` anywhere.
+   - Core keeps installed ones (`patchwork_core::ext::install`):
+     `<data>/extensions/<id>.wasm` and `installed.toml`, with where each
+     came from (the registry, a link, a file), its hash, whether it's on,
+     and the hosts the user allowed. Core can't look inside a component,
+     so installing is `patchwork_builtin::extensions`: `prepare` downloads
+     (or reads) it, checks the registry's hash, compiles it and asks it
+     its id and hosts, which have to be the listing's id and within its
+     hosts; the frontend asks the user about any host not allowed yet;
+     `finish` keeps it. Nothing is loaded until patchwork next opens.
+   - `register` loads the installed ones that are on after
+     `$PATCHWORK_EXTENSIONS_PATH`'s (which win, for working on one).
+     One whose file isn't its recorded hash, that isn't the id it was
+     installed as, or that fetches from a host the user didn't allow is
+     left out, with a warning when patchwork opens
+     (`Builder::warn`). An installed one with a built-in extension's id
+     replaces it, as before.
+   - Compiled code is kept in `<cache>/extensions/`, named by the
+     component's hash and the engine's `precompile_compatibility_hash`,
+     read into memory (not mapped, so a file changed underneath can't
+     crash patchwork) and deserialized; unused for a month, removed.
+     Opening with two installed extensions took 0.05 s instead of about
+     0.2 s each.
+   - The only permission is hosts for now: `uses` and `reads_state`
+     aren't in the WIT interface, so components can't use other
+     extensions' work yet.
+   - CLI: `patchwork extension` (list), `install <id|link|file>`,
+     `update [<id>]`, `remove`, `enable`, `disable`, `allow` (hosts a
+     new version wants), with `--yes` instead of asking. Tried on a
+     scratch home: installs from a file and a local link, the host
+     question, a host taken away, a changed file.
+   - Not done: the GUI, a frontend's running session picking up an
+     install without reopening, and publishing components (a CI job
+     building `wasm/` and attaching them to releases, say, and registry
+     entries for them).
+
 ## Using another extension's work
 
 Extensions can build on each other. For example, a LOOT extension sorts

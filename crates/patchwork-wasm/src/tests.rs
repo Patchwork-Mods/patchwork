@@ -324,3 +324,24 @@ fn a_file_that_is_not_a_component_is_an_error() {
     assert_eq!(loaded.len(), 1);
     assert!(loaded[0].is_err());
 }
+
+#[test]
+fn keeps_what_it_compiles() {
+    let dir = tempfile::tempdir().unwrap();
+    let compiled = dir.path().join("compiled");
+    let path = component("helldivers");
+    let first = WasmExtension::load_with(&path, Some(&compiled)).unwrap();
+    let kept: Vec<_> = std::fs::read_dir(&compiled).unwrap().flatten().collect();
+    assert_eq!(kept.len(), 1);
+    assert!(kept[0].file_name().to_string_lossy().ends_with(".cwasm"));
+
+    // loaded again from what was kept, it's the same extension
+    let second = WasmExtension::load_with(&path, Some(&compiled)).unwrap();
+    assert_eq!(first.id(), second.id());
+    assert_eq!(first.hooks.deployers, second.hooks.deployers);
+
+    // a broken one is compiled again, and replaced
+    std::fs::write(kept[0].path(), b"junk").unwrap();
+    WasmExtension::load_with(&path, Some(&compiled)).unwrap();
+    assert_ne!(std::fs::read(kept[0].path()).unwrap(), b"junk");
+}

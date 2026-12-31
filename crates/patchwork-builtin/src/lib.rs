@@ -23,6 +23,7 @@ macro_rules! tr {
 
 mod bepinex;
 mod built_for;
+pub mod extensions;
 mod plain;
 
 pub use bepinex::BepInExConfig;
@@ -69,19 +70,35 @@ pub fn workers() -> Vec<patchwork_core::worker::Worker> {
 ///
 /// With the `wasm` feature, extensions compiled to WebAssembly come first:
 /// every `.wasm` file in the folders `$PATCHWORK_EXTENSIONS_PATH` lists
-/// (separated like `$PATH`; a file can be listed too). One with the id of
-/// a built-in extension replaces it. One that can't be loaded is left out,
-/// with a message on stderr.
+/// (separated like `$PATH`; a file can be listed too), then the installed
+/// ones that are turned on (see [`extensions`]). One with the id of a
+/// built-in extension replaces it, and one from
+/// `$PATCHWORK_EXTENSIONS_PATH` an installed one. One from
+/// `$PATCHWORK_EXTENSIONS_PATH` that can't be loaded is left out with a
+/// message on stderr; an installed one, with a warning when patchwork
+/// opens.
 pub fn register(builder: Builder) -> Builder {
     #[cfg(feature = "wasm")]
-    let (builder, replaced) = wasm(builder);
+    let (builder, mut replaced) = wasm(builder);
     #[cfg(not(feature = "wasm"))]
-    let replaced: Vec<&'static str> = Vec::new();
-    let add = |builder: Builder, ext: Box<dyn AnyExtension>| match replaced.contains(&ext.ext_id())
-    {
-        true => builder,
-        false => ext.add(builder),
-    };
+    let mut replaced: Vec<&'static str> = Vec::new();
+    let (builder, installed) = extensions::load_installed(builder, &replaced);
+    replaced.extend(installed);
+    builtins().into_iter().fold(builder, |builder, ext| {
+        match replaced.contains(&ext.ext_id()) {
+            true => builder,
+            false => ext.add(builder),
+        }
+    })
+}
+
+/// The ids of the extensions built in.
+pub(crate) fn builtin_ids() -> Vec<&'static str> {
+    builtins().iter().map(|e| e.ext_id()).collect()
+}
+
+fn builtins() -> Vec<Box<dyn AnyExtension>> {
+    #[allow(unused_mut)]
     let mut builtin: Vec<Box<dyn AnyExtension>> = vec![
         Box::new(Generic),
         Box::new(ThunderstoreExtension),
@@ -117,7 +134,7 @@ pub fn register(builder: Builder) -> Builder {
     builtin.push(Box::new(Minecraft));
     #[cfg(feature = "smf")]
     builtin.push(Box::new(Smf));
-    builtin.into_iter().fold(builder, add)
+    builtin
 }
 
 /// An [`Extension`] that can be added to a [`Builder`] from a box, since

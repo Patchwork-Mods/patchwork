@@ -7,6 +7,9 @@ dialog shows, so the heading has to match the version being released.
 
 - Patchwork now has a website! It can be found at [patchwork.com](patchwork.com).
 
+- Patchwork now supports WASM extensions, meaning you can add deployers without
+  needing to rebuild the program from source
+
 - Improved the progress bar and added progress display to activity tab
 - Fixed importing curseforge modpacks
 - Added ability to mark games as WIP

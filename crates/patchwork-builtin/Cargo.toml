@@ -39,4 +39,5 @@ patchwork-wasm = { workspace = true, optional = true }
 toml_edit.workspace = true
 
 [dev-dependencies]
+tempfile.workspace = true
 toml.workspace = true

@@ -160,6 +160,18 @@ impl Paths {
         self.downloads().join("urls")
     }
 
+    /// Extensions installed from outside the build, and the record of them
+    /// (see [`crate::ext::install`]).
+    pub fn extensions(&self) -> PathBuf {
+        self.data.join("extensions")
+    }
+
+    /// Installed extensions compiled for this computer, so they aren't
+    /// compiled again each time patchwork opens.
+    pub fn compiled_extensions(&self) -> PathBuf {
+        self.cache.join("extensions")
+    }
+
     /// Which store entry each [`crate::source::SourceFile`] that's been
     /// downloaded is. Files the user downloaded themselves can't be fetched
     /// again without them, so this isn't a cache.
