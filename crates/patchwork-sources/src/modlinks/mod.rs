@@ -290,6 +290,7 @@ fn to_resolved(manifest: &Manifest, platform: &str, has_api: bool) -> Result<Res
         );
     }
     Ok(ResolvedMod {
+        size: None,
         id: manifest.name.clone(),
         name: manifest.shown_name().to_owned(),
         version: Some(manifest.version.clone()),

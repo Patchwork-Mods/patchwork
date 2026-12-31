@@ -507,6 +507,7 @@ impl Patchwork {
                     &m.artifact,
                     m.format,
                     Some(loaded.id),
+                    &*self.reporter,
                 )
                 .await;
             match fetched {

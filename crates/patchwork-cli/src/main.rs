@@ -4,7 +4,7 @@ use std::process::ExitCode;
 use anyhow::Result;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use patchwork_core::Patchwork;
-use patchwork_core::event::{Event, Reporter};
+use patchwork_core::event::{Event, Progress, Reporter, Stage};
 use patchwork_core::paths::Paths;
 
 mod account;
@@ -725,12 +725,33 @@ impl Reporter for Printer {
             Event::Fetching { name } => eprintln!("   fetching {name}"),
             Event::Downloading { .. } | Event::Downloaded { .. } => {}
             Event::Building { step } => eprintln!("   building {step}"),
+            Event::Progress(p) => print_stage_start(&p),
             Event::Applying(op) => print_op(&op),
             Event::Warning(warning) => eprintln!("warning: {warning}"),
             Event::MaybeNeeded { name, missing, .. } => {
                 eprintln!("note: {}", maybe_needed(&name, &missing))
             }
         }
+    }
+}
+
+/// Says how much a stage that downloads has to download, as it starts.
+fn print_stage_start(p: &Progress) {
+    if p.done > 0 || p.bytes > 0 {
+        return;
+    }
+    let what = match p.stage {
+        Stage::Downloading => "mod files",
+        Stage::GameFiles => "game files",
+        _ => return,
+    };
+    match p.total_bytes {
+        Some(bytes) => eprintln!(
+            "downloading {} {what} ({:.1} MB)",
+            p.total,
+            bytes as f64 / 1e6
+        ),
+        None => eprintln!("downloading {} {what}", p.total),
     }
 }
 

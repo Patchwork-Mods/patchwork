@@ -51,6 +51,7 @@ fn resolved(
     format: ArtifactFormat,
 ) -> ResolvedMod {
     ResolvedMod {
+        size: None,
         id,
         name,
         version: None,

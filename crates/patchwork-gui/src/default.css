@@ -4718,6 +4718,79 @@ body.dragging-mod .mod-card .card-more-room>.card-more {
   text-decoration: underline;
 }
 
+/* Job progress (see progress.js): the stage running and how far it's got,
+   after the status bar's message. Its parts are separated by dots. */
+#job-progress {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: baseline;
+  overflow: hidden;
+  border: none;
+  background: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+#job-progress > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#job-progress > .job-stage {
+  flex-shrink: 0;
+  font-weight: 600;
+}
+
+#job-progress > span:not(.job-stage, [hidden])::before {
+  content: "·";
+  margin: 0 0.5em;
+  color: var(--pw-muted);
+}
+
+#job-progress > :is(.job-speed, .job-left) {
+  color: var(--pw-muted);
+}
+
+#job-progress > .job-trouble {
+  color: var(--pw-danger);
+}
+
+#job-progress:hover > .job-stage {
+  text-decoration: underline;
+}
+
+/* The job's stages on the Activity page, each with its bar. */
+.job-stages {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.job-stage {
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.job-stage-mark {
+  width: 1em;
+  text-align: center;
+  color: var(--pw-muted);
+}
+
+.job-stage.done .job-stage-mark {
+  color: var(--pw-success);
+}
+
+.job-stage.current .job-stage-mark {
+  color: var(--pw-accent);
+}
+
+.job-stage.current .name {
+  font-weight: 600;
+}
+
 /* Activity (see activity.js), at the bar's right end so it stays put
    whatever the status says. News stands out until the page has been opened,
    more so when something went wrong. */

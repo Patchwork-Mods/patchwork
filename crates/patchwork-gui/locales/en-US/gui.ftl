@@ -1717,6 +1717,32 @@ downloads-overall =
         [one] { $finished } of 1 download done, { $done } of { $total }
        *[other] { $finished } of { $count } downloads done, { $done } of { $total }
     }
+# The job running (locking, deploying, setting a game up), in the status
+# bar and on the Activity page, a stage at a time. See progress.js.
+job-title = In progress
+job-stage-resolving = Resolving mods
+job-stage-downloading = Downloading mods
+job-stage-gameFiles = Downloading game files
+job-stage-setUp = Setting up the game
+job-stage-applying = Deploying files
+job-count = { $done } of { $total }
+job-steps = step { $done } of { $total }
+job-size-so-far = { $done } so far
+job-speed = { $speed }/s
+job-left-seconds = about { $seconds } s left
+job-left-minutes =
+    { $minutes ->
+        [one] about 1 minute left
+       *[other] about { $minutes } minutes left
+    }
+job-waiting =
+    { $count ->
+        [one] 1 to download from the browser
+       *[other] { $count } to download from the browser
+    }
+job-failed = { $count } failed
+job-done = Done
+job-progress-title = { $progress }. Click for details.
 downloads-overall-unsized =
     { $count ->
         [one] { $finished } of 1 download done, { $done } so far

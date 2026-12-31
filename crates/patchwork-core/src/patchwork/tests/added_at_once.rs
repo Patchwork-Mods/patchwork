@@ -25,6 +25,7 @@ impl Source for Slow {
         let path = self.0.join(format!("{id}.txt"));
         fs::write(&path, id).unwrap();
         Ok(crate::source::ResolvedMod {
+            size: None,
             id: id.to_owned(),
             name: id.to_owned(),
             version: Some("1.0".to_owned()),

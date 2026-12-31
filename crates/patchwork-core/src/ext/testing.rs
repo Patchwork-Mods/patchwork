@@ -548,6 +548,7 @@ impl Source for TestSource {
                 message: format!("the test game has no mod called `{id}`"),
             })?;
         Ok(ResolvedMod {
+            size: None,
             id: id.to_owned(),
             name: id.to_owned(),
             version: None,

@@ -390,6 +390,7 @@ fn to_resolved(config: &Config<'_>, map: &Map) -> Result<ResolvedMod> {
         ))
     })?;
     Ok(ResolvedMod {
+        size: None,
         id: map.id.clone(),
         name: map.name.clone(),
         version: None,

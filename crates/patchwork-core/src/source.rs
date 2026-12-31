@@ -475,6 +475,9 @@ pub struct ResolvedMod {
     /// more than one: Modrinth's `mod`, `resourcepack` or `shader`, say.
     /// Deployers can tell artifacts apart by it when their files can't.
     pub kind: Option<String>,
+    /// How big its file is, in bytes, if the source says, so a lock can
+    /// tell how much it has to download before it starts.
+    pub size: Option<u64>,
 }
 
 pub struct SourceContext<'a> {

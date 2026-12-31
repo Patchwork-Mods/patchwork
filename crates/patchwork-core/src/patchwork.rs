@@ -22,7 +22,7 @@ use crate::edits::game::{UserGameFile, game_field};
 use crate::edits::{FieldInfo, FieldValue};
 use crate::environment::GameEnv;
 use crate::error::{ArtifactChanged, IoContext};
-use crate::event::{Event, Reporter, Silent};
+use crate::event::{Event, Meter, Reporter, Silent, Stage};
 use crate::ext::{Extension, Hook, Registered};
 use crate::fix::{Fix, LeftOut};
 use crate::fsutil::{self, StateLock};
@@ -216,12 +216,155 @@ pub struct Updated {
 enum Locking {
     /// Locked, along with its key if it had to be resolved.
     Locked(Box<LockedMod>, Option<String>),
-    /// Waiting on the user to download it. Its dependencies (as
-    /// `source:id`) still get locked in the meantime.
-    Pending(Vec<PendingDownload>, Vec<String>),
-    /// Its file changed since it was locked. Its dependencies still get
-    /// locked, so every mod that changed is found at once.
-    Changed(Box<ArtifactChanged>, Vec<String>),
+    /// Resolved, or kept as it was, but its file isn't here yet:
+    /// [`Patchwork::fetch_locking`] downloads it. Locking downloads them
+    /// all once it knows every mod it needs, so it can tell how much
+    /// there is. Its dependencies are known, and walked, already.
+    Fetch(Box<ToFetch>),
+}
+
+/// What [`Patchwork::fetch_locking`] made of a mod once it tried to
+/// download its file.
+enum Fetched {
+    Locked(Box<LockedMod>),
+    /// Waiting on the user to download it.
+    Pending(Vec<PendingDownload>),
+    /// Its file changed since it was locked.
+    Changed(Box<ArtifactChanged>),
+}
+
+/// A mod [`Patchwork::lock_mod`] has worked out, waiting on its file.
+struct ToFetch {
+    /// As it'll be locked once its file's here. Its `hash` is only right
+    /// for one `kept`, and its `game_versions` are left to
+    /// [`Patchwork::finish_resolved`].
+    locked: LockedMod,
+    /// Its key, if it had to be resolved.
+    resolved: Option<String>,
+    /// Whether it's as the old lockfile has it, so a file that's different
+    /// is a change to it.
+    kept: bool,
+    /// Whether it's one of the profile's own mods.
+    in_profile: bool,
+    /// Where its file comes from. A local mod's is where it was added
+    /// from, which `locked` doesn't keep.
+    artifact: ArtifactLocation,
+    /// Which versions of the game its source says it's for.
+    game_versions: Option<GameVersions>,
+    /// How big its file is, if its source said.
+    size: Option<u64>,
+}
+
+/// Where a mod whose file [`Patchwork::resolve_mods`] has yet to download
+/// goes, in the order its mods come out.
+struct Place {
+    /// Its index in the mods locked.
+    at: usize,
+    /// Its key, as it's locked.
+    key: String,
+    /// Its key, as it was asked for.
+    asked: String,
+    /// Its name, if it's one of the profile's own.
+    name: Option<String>,
+    /// What brought it in, if it isn't.
+    by: Option<Brought>,
+}
+
+/// Passes on what downloading the files of a lock reports, counting what's
+/// downloaded into the stage's [`Meter`].
+struct Tally<'a> {
+    reporter: &'a dyn Reporter,
+    meter: &'a Meter<'a>,
+    /// How much of each download has been counted, by the name it's
+    /// reported under.
+    counted: Mutex<HashMap<String, u64>>,
+}
+
+impl<'a> Tally<'a> {
+    fn new(reporter: &'a dyn Reporter, meter: &'a Meter<'a>) -> Self {
+        Self {
+            reporter,
+            meter,
+            counted: Mutex::default(),
+        }
+    }
+
+    /// Counts the mod named `name`, whose file is `size` bytes if that's
+    /// known, as done, however it was `fetched`. One the store had all
+    /// along is counted as downloaded; one that won't be downloaded (the
+    /// user has to, or it failed) comes off the total.
+    fn finished(&self, name: &str, size: Option<u64>, fetched: &Result<Fetched>) {
+        let counted = self.counted.lock().unwrap().remove(name).unwrap_or(0);
+        let left = size.map_or(0, |size| size.saturating_sub(counted));
+        self.meter.update(false, |p| {
+            p.done += 1;
+            match fetched {
+                Ok(Fetched::Locked(..) | Fetched::Changed(..)) => p.bytes += left,
+                Ok(Fetched::Pending(..)) | Err(_) => {
+                    p.total_bytes = p.total_bytes.map(|total| total.saturating_sub(left));
+                    match fetched {
+                        Ok(_) => p.waiting += 1,
+                        Err(_) => p.failed += 1,
+                    }
+                }
+            }
+        });
+    }
+}
+
+impl Reporter for Tally<'_> {
+    fn report(&self, event: Event) {
+        if let Event::Downloading {
+            name, downloaded, ..
+        } = &event
+        {
+            let before = self
+                .counted
+                .lock()
+                .unwrap()
+                .insert(name.clone(), *downloaded)
+                .unwrap_or(0);
+            if *downloaded > before {
+                self.meter.add_bytes(downloaded - before);
+            }
+        }
+        self.reporter.report(event);
+    }
+}
+
+/// Adds the `dependencies` (as `source:id`) of the mod `parent` (asked for
+/// as `asked_key`, by the name `name` if it's one of `loaded`'s own, and
+/// brought in `by` another if not) to the next `level` of
+/// [`Patchwork::resolve_mods`]'s walk.
+fn walk_dependencies(
+    loaded: &Profile,
+    level: &mut Vec<(ModSpec, Option<String>, Option<Brought>)>,
+    name: &Option<String>,
+    by: Option<&Brought>,
+    parent: String,
+    asked_key: &str,
+    dependencies: Vec<String>,
+) {
+    let root = match (name, by) {
+        (Some(name), _) => name.clone(),
+        (None, Some(by)) => by.root.clone(),
+        (None, None) => parent.clone(),
+    };
+    for dep in dependencies {
+        if let Some((source, id)) = dep.split_once(':') {
+            let spec = ModSpec {
+                source: source.to_owned(),
+                id: id.to_owned(),
+                version: loaded.dependency_version(&dep).map(str::to_owned),
+            };
+            let by = Brought {
+                parent: parent.clone(),
+                parent_key: asked_key.to_owned(),
+                root: root.clone(),
+            };
+            level.push((spec, None, Some(by)));
+        }
+    }
 }
 
 /// Which mods brought a dependency into [`Patchwork::resolve_mods`]'s walk.
@@ -2754,6 +2897,7 @@ impl Patchwork {
                     &m.artifact,
                     m.format,
                     Some(loaded.id),
+                    &*self.reporter,
                 )
                 .await?;
             accepted.push(m.name.clone());
@@ -3466,7 +3610,6 @@ impl Patchwork {
         // dependency would be locked but never deployed or synced.
         let mut aliases: HashMap<String, String> = HashMap::new();
         let mut locked_keys = fixed.clone();
-        let mut mods = Vec::new();
         let mut pending = Vec::new();
         let mut held = Held::new();
         let mut changed = Vec::new();
@@ -3474,124 +3617,206 @@ impl Patchwork {
         // disabled mods that have, or need, something that doesn't fit
         let mut put_aside: HashSet<String> = HashSet::new();
 
-        while !level.is_empty() {
-            let todo: Vec<_> = level
-                .into_iter()
-                .filter(|(spec, ..)| seen.insert(mod_key(&spec.source, &spec.id)))
-                .collect();
-            let brought: Vec<(String, Option<String>, Option<Brought>)> = todo
-                .iter()
-                .map(|(spec, name, by)| (mod_key(&spec.source, &spec.id), name.clone(), by.clone()))
-                .collect();
-            let locked: Vec<Result<Locking>> = stream::iter(todo)
-                .map(|(spec, name, _)| {
-                    self.lock_mod(loaded, spec, name, previous, known, &replacements)
+        // mods resolved whose files are still to download, each with its
+        // place in `mods`
+        let mut fetches: Vec<(Place, ToFetch)> = Vec::new();
+        let mut mods: Vec<Option<LockedMod>> = Vec::new();
+        let resolving = Meter::start(&*self.reporter, Stage::Resolving, 0, None);
+
+        // Everything's resolved first, a level at a time, and only then is
+        // what's missing downloaded, all together, so how much there is to
+        // download is known before it starts. A mod held at its old version
+        // while the user downloads its new one can need what the new one
+        // doesn't, which takes another round.
+        loop {
+            while !level.is_empty() {
+                let todo: Vec<_> = level
+                    .into_iter()
+                    .filter(|(spec, ..)| seen.insert(mod_key(&spec.source, &spec.id)))
+                    .collect();
+                resolving.update(true, |p| p.total += todo.len());
+                let brought: Vec<(String, Option<String>, Option<Brought>)> = todo
+                    .iter()
+                    .map(|(spec, name, by)| {
+                        (mod_key(&spec.source, &spec.id), name.clone(), by.clone())
+                    })
+                    .collect();
+                let resolving = &resolving;
+                let locked: Vec<Result<Locking>> = stream::iter(todo)
+                    .map(|(spec, name, _)| async {
+                        let locking = self
+                            .lock_mod(loaded, spec, name, previous, known, &replacements)
+                            .await;
+                        resolving.done_one();
+                        locking
+                    })
+                    .buffered(LOCK_CONCURRENCY)
+                    .collect()
+                    .await;
+                level = Vec::new();
+                for (locking, (asked, name, by)) in locked.into_iter().zip(brought) {
+                    // what it goes without is looked up by this key
+                    let asked_key = asked.clone();
+                    let (parent, dependencies) = match locking {
+                        Ok(locking) => {
+                            let (key, resolved) = match &locking {
+                                Locking::Locked(locked, resolved) => {
+                                    (locked.key(), resolved.clone())
+                                }
+                                Locking::Fetch(to_fetch) => {
+                                    (to_fetch.locked.key(), to_fetch.resolved.clone())
+                                }
+                            };
+                            if key != asked {
+                                if resolved.is_some() {
+                                    resolved_keys.insert(key.clone());
+                                }
+                                aliases.insert(asked.clone(), key.clone());
+                                seen.insert(key.clone());
+                            }
+                            resolved_keys.extend(resolved);
+                            // asked for by both keys, it's only locked once
+                            if !locked_keys.insert(key) {
+                                continue;
+                            }
+                            match locking {
+                                Locking::Locked(locked, _) => {
+                                    let found = (locked.name.clone(), locked.dependencies.clone());
+                                    mods.push(Some(*locked));
+                                    found
+                                }
+                                Locking::Fetch(to_fetch) => {
+                                    let found = (
+                                        to_fetch.locked.name.clone(),
+                                        to_fetch.locked.dependencies.clone(),
+                                    );
+                                    let place = Place {
+                                        at: mods.len(),
+                                        key: to_fetch.locked.key(),
+                                        asked,
+                                        name: name.clone(),
+                                        by: by.clone(),
+                                    };
+                                    fetches.push((place, *to_fetch));
+                                    mods.push(None);
+                                    found
+                                }
+                            }
+                        }
+                        // Its dependencies can't be known, but the rest of
+                        // the walk goes on, so every mod like it is found
+                        // at once.
+                        Err(Error::NoFit { message, .. }) => {
+                            // A disabled mod with nothing that fits, or a
+                            // dependency it brought in, is left unlocked
+                            // until it's turned back on, like one that's
+                            // been put aside when the profile moved to
+                            // another version.
+                            let root = name.as_ref().or(by.as_ref().map(|b| &b.root));
+                            if let Some(root) = root
+                                && loaded.find(root).is_some_and(|m| !m.enabled)
+                            {
+                                put_aside.insert(root.clone());
+                                continue;
+                            }
+                            unfit.push(NoFit {
+                                in_profile: name.clone(),
+                                message,
+                                needed_by: by.as_ref().map(|b| b.parent.clone()),
+                                keys: by.as_ref().map(|b| (b.parent_key.clone(), asked_key)),
+                                root: by.map(|b| b.root),
+                            });
+                            continue;
+                        }
+                        Err(e) => return Err(e),
+                    };
+                    walk_dependencies(
+                        loaded,
+                        &mut level,
+                        &name,
+                        by.as_ref(),
+                        parent,
+                        &asked_key,
+                        dependencies,
+                    );
+                }
+            }
+            resolving.finish();
+            // nothing can be locked until those are seen to, so there's no
+            // downloading what might not be needed
+            if fetches.is_empty() || !unfit.is_empty() {
+                break;
+            }
+
+            let sizes: Option<u64> = fetches.iter().map(|f| f.1.size).sum();
+            let downloading =
+                Meter::start(&*self.reporter, Stage::Downloading, fetches.len(), sizes);
+            let tally = &Tally::new(&*self.reporter, &downloading);
+            let (places, round): (Vec<_>, Vec<_>) =
+                std::mem::take(&mut fetches).into_iter().unzip();
+            let fetched: Vec<Result<Fetched>> = stream::iter(round)
+                .map(|to_fetch| async move {
+                    let (name, size) = (to_fetch.locked.name.clone(), to_fetch.size);
+                    let fetched = self.fetch_locking(loaded, to_fetch, tally).await;
+                    tally.finished(&name, size, &fetched);
+                    fetched
                 })
                 .buffered(LOCK_CONCURRENCY)
                 .collect()
                 .await;
-            level = Vec::new();
-            for (locking, (asked, name, by)) in locked.into_iter().zip(brought) {
-                // what it goes without is looked up by this key
-                let asked_key = asked.clone();
-                let (parent, dependencies) = match locking {
-                    Ok(Locking::Locked(locked, resolved)) => {
-                        let key = locked.key();
-                        if key != asked {
-                            if resolved.is_some() {
-                                resolved_keys.insert(key.clone());
-                            }
-                            aliases.insert(asked, key.clone());
-                            seen.insert(key.clone());
-                        }
-                        resolved_keys.extend(resolved);
-                        // asked for by both keys, it's only locked once
-                        if !locked_keys.insert(key) {
-                            continue;
-                        }
-                        let dependencies = locked.dependencies.clone();
-                        let parent = locked.name.clone();
-                        mods.push(*locked);
-                        (parent, dependencies)
-                    }
-                    Ok(Locking::Pending(waiting, dependencies)) => {
+            downloading.finish();
+            for (fetched, place) in fetched.into_iter().zip(places) {
+                let Place {
+                    at,
+                    key: place_key,
+                    asked,
+                    name,
+                    by,
+                } = place;
+                match fetched? {
+                    Fetched::Locked(locked) => mods[at] = Some(*locked),
+                    Fetched::Changed(one) => changed.push(*one),
+                    Fetched::Pending(waiting) => {
                         // the version it was locked to, if it's here to
                         // keep using meanwhile
                         let old = known
                             .get(&asked)
                             .filter(|old| hold && self.store.contains(&old.hash, old.format));
-                        if let Some(old) = old {
-                            let mut old = old.clone();
-                            if let Some(name) = &name {
-                                old.name = name.clone();
-                            }
-                            if !locked_keys.insert(old.key()) {
-                                continue;
-                            }
-                            held.insert(old.key(), waiting);
-                            let dependencies = old.dependencies.clone();
-                            let parent = old.name.clone();
-                            mods.push(old);
-                            (parent, dependencies)
-                        } else {
-                            let parent =
-                                waiting.first().map(|p| p.name.clone()).unwrap_or_default();
+                        let Some(old) = old else {
                             pending.extend(waiting);
-                            (parent, dependencies)
+                            continue;
+                        };
+                        let mut old = old.clone();
+                        if let Some(name) = &name {
+                            old.name = name.clone();
                         }
-                    }
-                    Ok(Locking::Changed(one, dependencies)) => {
-                        let parent = one.name.clone();
-                        changed.push(*one);
-                        (parent, dependencies)
-                    }
-                    // Its dependencies can't be known, but the rest of the
-                    // walk goes on, so every mod like it is found at once.
-                    Err(Error::NoFit { message, .. }) => {
-                        // A disabled mod with nothing that fits, or a
-                        // dependency it brought in, is left unlocked until
-                        // it's turned back on, like one that's been put
-                        // aside when the profile moved to another version.
-                        let root = name.as_ref().or(by.as_ref().map(|b| &b.root));
-                        if let Some(root) = root
-                            && loaded.find(root).is_some_and(|m| !m.enabled)
-                        {
-                            put_aside.insert(root.clone());
+                        // in the place the new version would have had,
+                        // unless its key's locked already
+                        let key = old.key();
+                        if key != place_key && !locked_keys.insert(key.clone()) {
                             continue;
                         }
-                        unfit.push(NoFit {
-                            in_profile: name.clone(),
-                            message,
-                            needed_by: by.as_ref().map(|b| b.parent.clone()),
-                            keys: by.as_ref().map(|b| (b.parent_key.clone(), asked_key)),
-                            root: by.map(|b| b.root),
-                        });
-                        continue;
-                    }
-                    Err(e) => return Err(e),
-                };
-                let root = match (&name, &by) {
-                    (Some(name), _) => name.clone(),
-                    (None, Some(by)) => by.root.clone(),
-                    (None, None) => parent.clone(),
-                };
-                for dep in dependencies {
-                    if let Some((source, id)) = dep.split_once(':') {
-                        let spec = ModSpec {
-                            source: source.to_owned(),
-                            id: id.to_owned(),
-                            version: loaded.dependency_version(&dep).map(str::to_owned),
-                        };
-                        let by = Brought {
-                            parent: parent.clone(),
-                            parent_key: asked_key.clone(),
-                            root: root.clone(),
-                        };
-                        level.push((spec, None, Some(by)));
+                        held.insert(key, waiting);
+                        let parent = old.name.clone();
+                        let dependencies = old.dependencies.clone();
+                        mods[at] = Some(old);
+                        walk_dependencies(
+                            loaded,
+                            &mut level,
+                            &name,
+                            by.as_ref(),
+                            parent,
+                            &asked,
+                            dependencies,
+                        );
                     }
                 }
             }
+            if level.is_empty() {
+                break;
+            }
         }
+        let mut mods: Vec<LockedMod> = mods.into_iter().flatten().collect();
         // and those aren't locked at all, so they can't be deployed without
         // what they need once they're turned on
         mods.retain(|m| {
@@ -3688,27 +3913,15 @@ impl Patchwork {
             }
             old.set_added(loaded.with.get(&key));
             if !self.store.contains(&old.hash, old.format) {
-                let fetched = self
-                    .fetch(
-                        &loaded.game,
-                        &spec.source,
-                        &old.id,
-                        &old.name,
-                        &old.artifact,
-                        old.format,
-                        Some(loaded.id),
-                    )
-                    .await;
-                let hash = match fetched {
-                    Err(Error::NeedsDownload(waiting)) => {
-                        return Ok(Locking::Pending(waiting, old.dependencies));
-                    }
-                    fetched => fetched?,
-                };
-                if hash != old.hash {
-                    let changed = ArtifactChanged::new(&old, hash, in_profile);
-                    return Ok(Locking::Changed(Box::new(changed), old.dependencies));
-                }
+                return Ok(Locking::Fetch(Box::new(ToFetch {
+                    artifact: old.artifact.clone(),
+                    locked: old,
+                    resolved: None,
+                    kept: true,
+                    in_profile,
+                    game_versions: None,
+                    size: None,
+                })));
             }
             return Ok(Locking::Locked(Box::new(old), None));
         }
@@ -3747,62 +3960,12 @@ impl Patchwork {
                 .collect(),
             replacements,
         );
-        // a URL is taken to always serve the same file, which
-        // holds for versioned download links, and so is a source's
-        // own file id; paths can change under us, and are cheap to
-        // ingest again anyway
-        let fetched = match known.get(&key) {
-            Some(old)
-                if !matches!(old.artifact, ArtifactLocation::Path { .. })
-                    && old.artifact == resolved.artifact
-                    && old.format == resolved.format
-                    && self.store.contains(&old.hash, old.format) =>
-            {
-                Ok(old.hash)
-            }
-            _ => {
-                self.fetch(
-                    &loaded.game,
-                    &spec.source,
-                    &resolved.id,
-                    &name,
-                    &resolved.artifact,
-                    resolved.format,
-                    Some(loaded.id),
-                )
-                .await
-            }
-        };
-        let hash = match fetched {
-            Err(Error::NeedsDownload(waiting)) => {
-                // and what the profile adds to it, which are walked too
-                let added = loaded.with.get(&key).into_iter().flatten();
-                let mut dependencies = dependencies;
-                dependencies.extend(added.filter(|d| **d != key).cloned());
-                return Ok(Locking::Pending(waiting, dependencies));
-            }
-            fetched => fetched?,
-        };
-        let game_versions = match resolved.game_versions {
-            Some(versions) => {
-                let registry = self.registry();
-                let game = &registry.game(&loaded.game)?.value;
-                let specific = game.versions.files.is_empty() || {
-                    let files =
-                        self.store
-                            .files(&hash, resolved.format, &resolved.artifact.file_name())?;
-                    compat::is_version_specific(game, files.iter().map(|f| &f.rel))
-                };
-                specific.then_some(versions)
-            }
-            None => None,
-        };
         // where a local mod was added from only means something here
-        let artifact = match resolved.artifact {
+        let artifact = match &resolved.artifact {
             ArtifactLocation::Path { .. } if spec.source == LOCAL => ArtifactLocation::Local {
                 name: resolved.artifact.file_name(),
             },
-            artifact => artifact,
+            artifact => artifact.clone(),
         };
         let mut locked = LockedMod {
             name,
@@ -3810,7 +3973,8 @@ impl Patchwork {
             id: resolved.id,
             requested: spec.version,
             version: resolved.version,
-            hash,
+            // set once its file's here (see `finish_resolved`)
+            hash: ContentHash::of(&[]),
             format: resolved.format,
             artifact,
             dependencies,
@@ -3829,12 +3993,104 @@ impl Patchwork {
                 .filter(|d| !d.req.is_any())
                 .map(|d| (mod_key(&d.source, &d.id), d.req))
                 .collect(),
-            game_versions,
+            game_versions: None,
             env: resolved.env,
             kind: resolved.kind,
         };
         locked.set_added(loaded.with.get(&key));
-        Ok(Locking::Locked(Box::new(locked), Some(key)))
+        let to_fetch = ToFetch {
+            locked,
+            resolved: Some(key.clone()),
+            kept: false,
+            in_profile,
+            artifact: resolved.artifact,
+            game_versions: resolved.game_versions,
+            size: resolved.size,
+        };
+        // a URL is taken to always serve the same file, which
+        // holds for versioned download links, and so is a source's
+        // own file id; paths can change under us, and are cheap to
+        // ingest again anyway
+        match known.get(&key) {
+            Some(old)
+                if !matches!(old.artifact, ArtifactLocation::Path { .. })
+                    && old.artifact == to_fetch.artifact
+                    && old.format == to_fetch.locked.format
+                    && self.store.contains(&old.hash, old.format) =>
+            {
+                let locked = self.finish_resolved(loaded, to_fetch, old.hash)?;
+                Ok(Locking::Locked(Box::new(locked), Some(key)))
+            }
+            _ => Ok(Locking::Fetch(Box::new(to_fetch))),
+        }
+    }
+
+    /// Downloads the file of a mod [`Patchwork::lock_mod`] left to fetch,
+    /// reporting to `reporter`, and locks it.
+    async fn fetch_locking(
+        &self,
+        loaded: &Profile,
+        to_fetch: ToFetch,
+        reporter: &dyn Reporter,
+    ) -> Result<Fetched> {
+        let locked = &to_fetch.locked;
+        let fetched = self
+            .fetch(
+                &loaded.game,
+                &locked.source,
+                &locked.id,
+                &locked.name,
+                &to_fetch.artifact,
+                locked.format,
+                Some(loaded.id),
+                reporter,
+            )
+            .await;
+        let hash = match fetched {
+            Err(Error::NeedsDownload(waiting)) => return Ok(Fetched::Pending(waiting)),
+            fetched => fetched?,
+        };
+        if to_fetch.kept {
+            if hash != locked.hash {
+                let changed = ArtifactChanged::new(locked, hash, to_fetch.in_profile);
+                return Ok(Fetched::Changed(Box::new(changed)));
+            }
+            return Ok(Fetched::Locked(Box::new(to_fetch.locked)));
+        }
+        let locked = self.finish_resolved(loaded, to_fetch, hash)?;
+        Ok(Fetched::Locked(Box::new(locked)))
+    }
+
+    /// Locks a mod that was resolved again to `hash`, its file, which is
+    /// in the store.
+    fn finish_resolved(
+        &self,
+        loaded: &Profile,
+        to_fetch: ToFetch,
+        hash: ContentHash,
+    ) -> Result<LockedMod> {
+        let ToFetch {
+            mut locked,
+            artifact,
+            game_versions,
+            ..
+        } = to_fetch;
+        locked.hash = hash;
+        locked.game_versions = match game_versions {
+            Some(versions) => {
+                let registry = self.registry();
+                let game = &registry.game(&loaded.game)?.value;
+                let specific = game.versions.files.is_empty() || {
+                    let files = self
+                        .store
+                        .files(&hash, locked.format, &artifact.file_name())?;
+                    compat::is_version_specific(game, files.iter().map(|f| &f.rel))
+                };
+                specific.then_some(versions)
+            }
+            None => None,
+        };
+        Ok(locked)
     }
 
     /// Puts the artifact of mod `id` (named `name` in the profile) from
@@ -3851,6 +4107,7 @@ impl Patchwork {
         artifact: &ArtifactLocation,
         format: ArtifactFormat,
         profile: Option<uuid::Uuid>,
+        reporter: &dyn Reporter,
     ) -> Result<ContentHash> {
         let what = DownloadFor {
             name,
@@ -3874,7 +4131,7 @@ impl Patchwork {
                 if let Some(hash) = self.known_url(game, source, url, format) {
                     return Ok(hash);
                 }
-                let hash = self.fetch_url(url, &what, format).await?;
+                let hash = self.fetch_url(url, &what, format, reporter).await?;
                 // only a cache: the file's in the store either way
                 let _ = self.remember_url(game, source, url, hash);
                 Ok(hash)
@@ -3906,7 +4163,7 @@ impl Patchwork {
                             file: Some(&file),
                             ..what
                         };
-                        let hash = self.fetch_url(&url, &what, format).await?;
+                        let hash = self.fetch_url(&url, &what, format, reporter).await?;
                         self.remember_source_file(&file, hash)?;
                         Ok(hash)
                     }
@@ -3929,13 +4186,15 @@ impl Patchwork {
         }
     }
 
-    /// Downloads `url` into the store, reporting its progress as
-    /// `what`'s name, and records how it went (see [`crate::downloads`]).
+    /// Downloads `url` into the store, reporting its progress to
+    /// `reporter` as `what`'s name, and records how it went (see
+    /// [`crate::downloads`]).
     async fn fetch_url(
         &self,
         url: &str,
         what: &DownloadFor<'_>,
         format: ArtifactFormat,
+        reporter: &dyn Reporter,
     ) -> Result<ContentHash> {
         if format == ArtifactFormat::Dir {
             return Err(Error::invalid(tr!(
@@ -3946,27 +4205,26 @@ impl Patchwork {
         // said only here, where something really is downloaded: a file the
         // store has already, or one the user has to download from the
         // browser, isn't
-        self.reporter.report(Event::Fetching {
+        reporter.report(Event::Fetching {
             name: what.name.to_owned(),
         });
         // downloads run side by side while locking, so each gets a file of
         // its own: the file's partial download, or a temporary one
         let target = downloads::Target::new(&self.paths.downloads(), url, what)?;
         let started = Timestamp::now();
-        let (stats, downloaded) =
-            downloads::download(url, &target, what.name, &*self.reporter).await;
+        let (stats, downloaded) = downloads::download(url, &target, what.name, reporter).await;
         let stored = downloaded.and_then(|()| {
             let stored = self.store.ingest_path(target.path(), format);
             target.finish();
             stored
         });
         let record = downloads::record_of(url, what, started, &stats, stored.as_ref().err());
-        self.reporter.report(Event::Downloaded {
+        reporter.report(Event::Downloaded {
             name: what.name.to_owned(),
             error: record.error.clone(),
         });
         if let Err(e) = downloads::record(&self.paths.data, record) {
-            self.reporter.report(Event::Warning(tr!(
+            reporter.report(Event::Warning(tr!(
                 "download-record-failed",
                 error = e.to_string()
             )));
@@ -4117,7 +4375,7 @@ impl Patchwork {
             profile: None,
         };
         let hash = self
-            .fetch_url(&linked.url, &what, ArtifactFormat::File)
+            .fetch_url(&linked.url, &what, ArtifactFormat::File, &*self.reporter)
             .await?;
         self.remember_source_file(&linked.file, hash)
     }

@@ -578,6 +578,7 @@ fn changelog_entries(changelogs: NexusChangelogs) -> Vec<ChangelogEntry> {
 fn nexus_to_resolved_mod(game: &GameDef, mod_: &NexusMod, file: &NexusFile) -> ResolvedMod {
     let id = mod_.mod_id.to_string();
     ResolvedMod {
+        size: None,
         name: mod_.name.clone().unwrap_or_else(|| id.clone()),
         id,
         version: file.version.clone(),

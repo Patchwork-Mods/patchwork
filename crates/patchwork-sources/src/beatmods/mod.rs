@@ -590,6 +590,7 @@ fn to_resolved(
         })
         .collect::<Result<_>>()?;
     Ok(ResolvedMod {
+        size: None,
         id: project.name_id.clone(),
         name: project.name.clone(),
         version: Some(version.semver.clone()),

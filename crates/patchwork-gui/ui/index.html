@@ -540,8 +540,15 @@
 
 		<footer id="statusbar">
 			<!-- All the downloads running together, across the top of the status
-			     bar; see progress.js. Each mod's own bar is on its row or card. -->
+			     bar, or the stage of the job running; see progress.js. Each mod's
+			     own bar is on its row or card. -->
 			<div id="download-progress" data-l10n-id="status-downloads" role="progressbar" aria-label="Downloads" aria-valuemin="0" aria-valuemax="100" hidden></div>
+			<!-- The job running (locking, deploying, setting a game up): which
+			     stage it's at, how far that's got, how fast and how long is left,
+			     and anything that failed or needs the user (.job-trouble; the
+			     button gets .has-trouble). Opens Activity, which lists its
+			     stages (#job-stages). See progress.js. -->
+			<button id="job-progress" type="button" hidden><span class="job-stage"></span><span class="job-count" hidden></span><span class="job-size" hidden></span><span class="job-speed" hidden></span><span class="job-left" hidden></span><span class="job-trouble" hidden></span></button>
 			<span id="status" data-l10n-id="status-ready" class="muted">Ready</span>
 			<!-- Shown with what a change just did, to undo it; see undo.js. -->
 			<button id="undo" data-l10n-id="status-undo" hidden>Undo</button>
@@ -611,6 +618,13 @@
 						<ul id="downloads-list" class="downloads activity-problems-list"></ul>
 					</div>
 					<ul id="activity-problems" class="activity-problems-list"></ul>
+				</section>
+				<!-- The job running, a stage at a time (see progress.js). -->
+				<section id="job-section" class="stack activity-section" hidden>
+					<div class="row activity-section-header">
+						<h3 data-l10n-id="job-title">In progress</h3>
+					</div>
+					<ol id="job-stages" class="downloads job-stages"></ol>
 				</section>
 				<section id="downloads-active" class="stack activity-section" hidden>
 					<div class="row activity-section-header">

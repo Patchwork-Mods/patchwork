@@ -317,6 +317,7 @@ fn check(config: &Config<'_>, asset: &Asset, game: &str) -> Result<()> {
 
 fn to_resolved(config: &Config<'_>, asset: &Asset) -> Result<ResolvedMod> {
     Ok(ResolvedMod {
+        size: None,
         id: asset.id.to_string(),
         name: asset.name.clone(),
         version: None,

@@ -173,6 +173,7 @@ fn thunderstore_to_resolved_mod(mod_: PackageVersion) -> Option<ResolvedMod> {
 
     let id = format!("{}-{}", package.namespace?, package.name);
     Some(ResolvedMod {
+        size: None,
         name: package.full_name.unwrap_or_else(|| id.clone()),
         id,
         version: Some(version.version_number),

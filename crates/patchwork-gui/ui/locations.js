@@ -57,7 +57,13 @@ export const megabytes = (bytes) => SIZES[2].format.format(bytes / 1e6);
 
 /** `bytes` as a size in the language in use, like "1.5 MB". */
 export function size(bytes) {
-  const { scale, format } = SIZES.findLast((s) => bytes >= s.scale) ?? SIZES[0];
+  return sizeIn(bytes, bytes);
+}
+
+/** `bytes` as a size in the unit `like` would be shown in, so "1.1 GB of
+ *  2.3 GB" doesn't show its two sizes in different units. */
+export function sizeIn(bytes, like) {
+  const { scale, format } = SIZES.findLast((s) => like >= s.scale) ?? SIZES[0];
   return format.format(bytes / scale);
 }
 

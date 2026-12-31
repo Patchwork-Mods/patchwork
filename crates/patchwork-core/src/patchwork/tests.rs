@@ -199,6 +199,7 @@ impl Source for FixedUrl {
         _: Option<&str>,
     ) -> Result<crate::source::ResolvedMod> {
         Ok(crate::source::ResolvedMod {
+            size: None,
             id: id.to_owned(),
             name: id.to_owned(),
             version: Some("1.0".to_owned()),
@@ -329,6 +330,7 @@ impl Source for OwnFiles {
         _: Option<&str>,
     ) -> Result<crate::source::ResolvedMod> {
         Ok(crate::source::ResolvedMod {
+            size: None,
             id: id.to_owned(),
             // `a/x` and `a/y` are two files of mod `a`
             name: id.split('/').next().unwrap().to_owned(),
@@ -721,6 +723,7 @@ impl Source for Releases {
             None => self.newest.load(SeqCst),
         };
         Ok(crate::source::ResolvedMod {
+            size: None,
             id: id.to_owned(),
             name: id.to_owned(),
             version: Some(format!("1.{n}")),
@@ -924,6 +927,7 @@ impl Source for Versioned {
         let path = self.dir.join(format!("{id}-{version}.txt"));
         fs::write(&path, format!("{id} {version}")).unwrap();
         Ok(crate::source::ResolvedMod {
+            size: None,
             id: id.to_owned(),
             name: id.to_owned(),
             version: Some(version),
@@ -1998,6 +2002,7 @@ impl Source for LocalFiles {
             return Err(Error::invalid(format!("{id} isn't there")));
         }
         Ok(crate::source::ResolvedMod {
+            size: None,
             id: id.to_owned(),
             name: path.file_stem().unwrap().to_string_lossy().into_owned(),
             version: None,
@@ -2508,6 +2513,7 @@ impl Source for ForOldGame {
     ) -> Result<crate::source::ResolvedMod> {
         *self.saw.lock().unwrap() = ctx.env.and_then(|e| e.version.clone());
         Ok(crate::source::ResolvedMod {
+            size: None,
             id: id.to_owned(),
             name: id.to_owned(),
             version: Some("1.0".to_owned()),
@@ -3779,6 +3785,7 @@ impl Source for ByLoader {
         let env = ctx.env.expect("the profile picks its env");
         let loader = env.get("loader").unwrap();
         Ok(crate::source::ResolvedMod {
+            size: None,
             id: id.to_owned(),
             name: id.to_owned(),
             version: Some(format!("{}+{loader}", env.get("version").unwrap())),
@@ -5420,6 +5427,7 @@ impl Source for WithSoft {
             url: url.map(str::to_owned),
         };
         Ok(crate::source::ResolvedMod {
+            size: None,
             id: id.to_owned(),
             name: id.to_owned(),
             version: Some("1.0".to_owned()),
@@ -8022,6 +8030,7 @@ async fn what_the_game_provides_is_left_out() {
 
 mod added_at_once;
 mod keep;
+mod progress;
 mod relocate;
 mod search;
 mod starting;
@@ -8709,6 +8718,7 @@ impl Source for Identifies {
             _ => self.file.with_extension("other"),
         };
         Ok(crate::source::ResolvedMod {
+            size: None,
             id: id.to_owned(),
             name: format!("Known {id}"),
             version: version.map(str::to_owned),

@@ -16,7 +16,7 @@ use crate::capture::Baseline;
 use crate::config::ConfigDef;
 use crate::environment::GameEnv;
 use crate::error::IoContext;
-use crate::event::{Event, Reporter};
+use crate::event::{Event, Meter, Reporter, Stage};
 use crate::ext::ExtTables;
 use crate::game::{GameDef, LinkMethod};
 use crate::hash::ContentHash;
@@ -807,6 +807,7 @@ pub fn apply(
     state.profile_inputs = None;
     state.env = None;
 
+    let meter = Meter::start(reporter, Stage::Applying, plan.ops.len(), None);
     for op in &plan.ops {
         cancel.check()?;
         reporter.report(Event::Applying(op.clone()));
@@ -893,7 +894,9 @@ pub fn apply(
                 );
             }
         }
+        meter.done_one();
     }
+    meter.finish();
 
     remove_empty_dirs(roots, &mut state.created_dirs);
     state.inputs = plan.inputs;

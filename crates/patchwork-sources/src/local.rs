@@ -50,6 +50,7 @@ impl Source for LocalSource {
             false => jar::JarInfo::default(),
         };
         Ok(ResolvedMod {
+            size: None,
             id: path.to_string_lossy().into_owned(),
             name: info.name.unwrap_or(stem),
             version: info.version,

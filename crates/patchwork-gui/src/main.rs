@@ -46,7 +46,7 @@ use patchwork_core::deploy::{Check, DeployOp, DeployPlan, DeployTarget, Dest, Ro
 use patchwork_core::downloads::DownloadRecord;
 use patchwork_core::edits::{self, FieldInfo, FieldValue};
 use patchwork_core::environment::GameEnv;
-use patchwork_core::event::{Event, Reporter, Silent};
+use patchwork_core::event::{Event, Reporter, Silent, Stage};
 use patchwork_core::fix::SetsThen;
 use patchwork_core::follow::Follows;
 use patchwork_core::game::{DeployerSpec, GameDef, LinkMethod};
@@ -195,6 +195,21 @@ impl Reporter for Emit {
             },
             Event::Downloaded { name, error } => UiEvent::Downloaded { name, error },
             Event::Building { step } => UiEvent::Building { step },
+            Event::Progress(p) => UiEvent::Progress {
+                stage: match p.stage {
+                    Stage::Resolving => "resolving",
+                    Stage::Downloading => "downloading",
+                    Stage::GameFiles => "gameFiles",
+                    Stage::SetUp => "setUp",
+                    Stage::Applying => "applying",
+                },
+                done: p.done,
+                total: p.total,
+                bytes: p.bytes,
+                total_bytes: p.total_bytes,
+                waiting: p.waiting,
+                failed: p.failed,
+            },
             Event::Applying(op) => UiEvent::Applying(op.into()),
             Event::Warning(message) => UiEvent::Warning { message },
             Event::MaybeNeeded {
@@ -232,6 +247,17 @@ enum UiEvent {
     },
     Building {
         step: String,
+    },
+    /// How far a stage of a job has got; see progress.js.
+    #[serde(rename_all = "camelCase")]
+    Progress {
+        stage: &'static str,
+        done: usize,
+        total: usize,
+        bytes: u64,
+        total_bytes: Option<u64>,
+        waiting: usize,
+        failed: usize,
     },
     Applying(UiOp),
     Warning {

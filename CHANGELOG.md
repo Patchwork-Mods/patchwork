@@ -5,6 +5,7 @@ dialog shows, so the heading has to match the version being released.
 
 ## 0.4.2
 
+- Improved the progress bar and added progress display to activity tab
 - Fixed importing curseforge modpacks
 - Added ability to mark games as WIP
 - CurseForge mods that have to be downloaded in the browser are now picked up

@@ -1012,6 +1012,7 @@ impl Source for GameBanana {
             _ => ArtifactFormat::File,
         };
         Ok(ResolvedMod {
+            size: None,
             id: canonical,
             name: p.name.clone(),
             version: Some(versioning.version(file)),

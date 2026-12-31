@@ -10,7 +10,7 @@ use sha1::{Digest, Sha1};
 use super::sha1_of;
 use crate::deploy::Os;
 use crate::error::IoContext;
-use crate::event::{Event, Reporter};
+use crate::event::{Event, Meter, Reporter, Stage};
 use crate::launch::{self, java::detect};
 use crate::provision::{JavaStep, Setup, Step};
 use crate::relpath::RelPath;
@@ -51,7 +51,11 @@ async fn run_with(
         return Ok(());
     }
     let count = setup.steps.len();
+    let meter = Meter::start(reporter, Stage::SetUp, count, None);
     for (i, step) in setup.steps.iter().enumerate() {
+        if i > 0 {
+            meter.update(true, |p| p.done = i);
+        }
         match step {
             Step::Extract { from, entry, to } => extract(runtime, from, entry, to)?,
             Step::Java(java) => {
@@ -77,6 +81,7 @@ async fn run_with(
             }
         }
     }
+    meter.finish();
     if let Some(dir) = marker.parent() {
         fs::create_dir_all(dir).at(dir)?;
     }

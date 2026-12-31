@@ -643,6 +643,7 @@ fn to_resolved(game: &GameDef, config: &Config, mod_: &Mod, file: File) -> Resol
         false => ArtifactFormat::File,
     };
     ResolvedMod {
+        size: file.file_length,
         id: mod_.id.to_string(),
         name: mod_.slug.clone(),
         version: Some(version_of(&file)),

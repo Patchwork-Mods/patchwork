@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use futures_util::{StreamExt, TryStreamExt, stream};
 use serde::{Deserialize, Serialize};
@@ -15,7 +16,7 @@ use super::Patchwork;
 use crate::account::AccountGroup;
 use crate::environment::GameEnv;
 use crate::error::IoContext;
-use crate::event::Event;
+use crate::event::{Meter, Stage};
 use crate::ext::{Hook, hook_id};
 use crate::fix::Fix;
 use crate::fsutil;
@@ -632,28 +633,39 @@ impl Patchwork {
             .iter()
             .filter(|f| !is_present(&f.path.under(runtime), f.size))
             .collect();
-        if !missing.is_empty() {
-            let size: u64 = missing.iter().filter_map(|f| f.size).sum();
-            self.reporter.report(Event::Fetching {
-                name: format!(
-                    "{} files ({:.1} MB) for {}",
-                    missing.len(),
-                    size as f64 / 1e6,
-                    setup.id
-                ),
-            });
-        }
         let downloaded = missing.len();
+        let meter = (!missing.is_empty()).then(|| {
+            let size: Option<u64> = missing.iter().map(|f| f.size).sum();
+            Arc::new(Meter::shared(
+                self.reporter.clone(),
+                Stage::GameFiles,
+                missing.len(),
+                size,
+            ))
+        });
         // Futures that own what they need, so the one this is in can be
         // sent between threads (by Tauri, say).
         let bytes: Vec<u64> = stream::iter(missing.into_iter().cloned())
             .map(|file| {
                 let runtime = runtime.to_owned();
-                async move { fetch_file(&runtime, &file).await }
+                let meter = meter.clone();
+                async move {
+                    let fetched = fetch_file(&runtime, &file, meter.as_deref()).await;
+                    if let Some(meter) = &meter {
+                        meter.update(false, |p| {
+                            p.done += 1;
+                            p.failed += usize::from(fetched.is_err());
+                        });
+                    }
+                    fetched
+                }
             })
             .buffer_unordered(DOWNLOADS_AT_ONCE)
             .try_collect()
             .await?;
+        if let Some(meter) = &meter {
+            meter.finish();
+        }
         let mut unpacks: BTreeMap<&RelPath, Vec<(&RuntimeFile, &Unpack)>> = BTreeMap::new();
         for file in &setup.files {
             if let Some(unpack) = &file.unpack {
@@ -692,9 +704,10 @@ pub(super) fn make_executable(_: &Path) -> Result<()> {
 }
 
 /// Downloads `file` into `runtime`, checking it on the way, and returns
-/// its size. It's only put in place once it's checked out, so a download
-/// that's cut short isn't taken for the file next time.
-async fn fetch_file(runtime: &Path, file: &RuntimeFile) -> Result<u64> {
+/// its size, counting what's downloaded into `meter`. It's only put in
+/// place once it's checked out, so a download that's cut short isn't taken
+/// for the file next time.
+async fn fetch_file(runtime: &Path, file: &RuntimeFile, meter: Option<&Meter<'_>>) -> Result<u64> {
     let dest = file.path.under(runtime);
     let dir = dest.parent().unwrap_or(runtime);
     fs::create_dir_all(dir).at(dir)?;
@@ -703,7 +716,7 @@ async fn fetch_file(runtime: &Path, file: &RuntimeFile) -> Result<u64> {
         .tempfile_in(dir)
         .at(dir)?
         .into_temp_path();
-    download(&file.url, &tmp).await?;
+    download(&file.url, &tmp, meter).await?;
     let size = fs::metadata(&tmp).at(&tmp)?.len();
     if let Some(expected) = file.size
         && expected != size
@@ -732,7 +745,8 @@ async fn fetch_file(runtime: &Path, file: &RuntimeFile) -> Result<u64> {
     Ok(size)
 }
 
-pub(super) async fn download(url: &str, dest: &Path) -> Result<()> {
+/// Downloads `url` to `dest`, counting what's downloaded into `meter`.
+pub(super) async fn download(url: &str, dest: &Path, meter: Option<&Meter<'_>>) -> Result<()> {
     use std::io::Write;
     let reqwest_error = |result| Error::Reqwest {
         url: url.to_owned(),
@@ -745,6 +759,9 @@ pub(super) async fn download(url: &str, dest: &Path) -> Result<()> {
     let mut file = File::create(dest).at(dest)?;
     while let Some(chunk) = response.chunk().await.map_err(reqwest_error)? {
         file.write_all(&chunk).at(dest)?;
+        if let Some(meter) = meter {
+            meter.add_bytes(chunk.len() as u64);
+        }
     }
     Ok(())
 }

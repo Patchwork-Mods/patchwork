@@ -407,6 +407,7 @@ fn to_resolved(m: &Mod, file: &Modfile, dependencies: Vec<DependencyMod>) -> Res
         false => ArtifactFormat::File,
     };
     ResolvedMod {
+        size: None,
         id: m.name_id.clone(),
         name: m.name_id.clone(),
         version: Some(file_version(file)),

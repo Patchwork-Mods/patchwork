@@ -342,7 +342,7 @@ impl Patchwork {
             .tempfile()
             .at(&std::env::temp_dir())?
             .into_temp_path();
-        download(&plan.url, &tmp).await?;
+        download(&plan.url, &tmp, None).await?;
         let size = fs::metadata(&tmp).at(&tmp)?.len();
         if let Some(expected) = plan.size
             && expected != size

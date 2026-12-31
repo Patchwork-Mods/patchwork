@@ -61,6 +61,7 @@ impl Source for ByEnv {
             _ => Vec::new(),
         };
         Ok(crate::source::ResolvedMod {
+            size: None,
             id: id.to_owned(),
             name: id.to_owned(),
             version: Some(version),
@@ -607,6 +608,7 @@ impl Source for ForInstalled {
         let path = self.dir.join(format!("{id}-{version}.txt"));
         fs::write(&path, format!("{id} {version}")).unwrap();
         Ok(crate::source::ResolvedMod {
+            size: None,
             id: id.to_owned(),
             name: id.to_owned(),
             version: Some(version),

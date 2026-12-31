@@ -275,6 +275,7 @@ fn to_resolved(id: &ModId<'_>, pattern: &str, release: &Release, asset: &Asset) 
         false => ArtifactFormat::File,
     };
     ResolvedMod {
+        size: None,
         id: id.with(pattern),
         name: id.repo.to_owned(),
         version: Some(release.tag_name.clone()),

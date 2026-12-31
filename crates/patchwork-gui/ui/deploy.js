@@ -19,6 +19,7 @@ import { $, h, link } from "./dom.js";
 import { openProfile, renderDeploy, showProfile } from "./profile.js";
 import { renderEntries } from "./changelog.js";
 import { t } from "./i18n.js";
+import { jobShowing } from "./progress.js";
 
 // Deploying doesn't ask first: undeploying, or reverting to an earlier
 // deploy in History, takes it back. While one runs, the button that started
@@ -515,14 +516,22 @@ export function markUpdates() {
 
 // Progress from long-running commands (adding, locking, deploying).
 
+/** Says what a job's doing now, unless its progress is showing (see
+ *  progress.js), which says it better than a name at a time. */
+function step(text) {
+  if (!jobShowing()) return status(text);
+  const line = $("#status");
+  if (line.textContent && !line.classList.contains("error")) status("");
+}
+
 listen("patchwork://event", ({ payload: e }) => {
   // "Cancelling…" stays up until the deploy stops
   if (state.job?.cancelled && e.kind !== "warning") return;
   switch (e.kind) {
     case "resolving":
-      return status(t("event-resolving", { name: e.name }));
+      return step(t("event-resolving", { name: e.name }));
     case "fetching":
-      return status(t("event-downloading", { name: e.name }));
+      return step(t("event-downloading", { name: e.name }));
     case "downloaded":
       // Downloads also run in the background (syncing), with nothing to
       // say when they're done, so the message goes once it's out of date.
@@ -531,7 +540,7 @@ listen("patchwork://event", ({ payload: e }) => {
     case "building":
       return status(t("event-building", { step: e.step }));
     case "applying":
-      return status(t(e.op === "remove" ? "event-removing" : "event-deploying", { path: e.dst }));
+      return step(t(e.op === "remove" ? "event-removing" : "event-deploying", { path: e.dst }));
     case "warning":
       // kept as a warning, not an error: a deploy's are in its outcome too,
       // which takes their place in Activity (see activity.js)

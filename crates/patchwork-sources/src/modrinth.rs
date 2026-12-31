@@ -126,6 +126,8 @@ struct VersionFile {
     primary: bool,
     #[serde(default)]
     hashes: FileHashes,
+    #[serde(default)]
+    size: Option<u64>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -553,6 +555,7 @@ fn to_resolved(
         false => GameVersions::try_from(version.game_versions.clone()).ok(),
     };
     Ok(ResolvedMod {
+        size: file.size,
         id: project.id.clone(),
         name: project.slug.clone(),
         version: Some(version.version_number),
