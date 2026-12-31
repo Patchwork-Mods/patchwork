@@ -1,7 +1,8 @@
 //! Mods' versions as the UI shows them: just the mod's own version where
 //! the rest of what's written is the game version or mod loader the
 //! profile has anyway, so `mc1.21.1-0.15.4-fabric` reads `0.15.4` in a
-//! Fabric 1.21.1 profile (see [`patchwork_core::version::split`]).
+//! Fabric 1.21.1 profile (see [`patchwork_core::version::split`]), and
+//! `[Fabric 1.21.1] Sodium 0.6.0` reads `0.6.0` for the mod named Sodium.
 
 use std::collections::HashMap;
 
@@ -59,13 +60,10 @@ impl VersionLabels {
         Self { hints, picks }
     }
 
-    /// `short` and `notes` for [`UiVersion`].
-    fn label(&self, v: &VersionInfo) -> (Option<String>, Vec<String>) {
-        let hints = self
-            .hints
-            .clone()
-            .with_game_versions(v.game_versions.clone());
-        let parts = version::split(&v.number, &hints);
+    /// `short` and `notes` for [`UiVersion`], `hints` being
+    /// [`VersionLabels::hints`] with the mod's names.
+    fn label(&self, hints: &Hints, v: &VersionInfo) -> (Option<String>, Vec<String>) {
+        let parts = split(hints, v);
         let Some(short) = parts.short().filter(|_| parts.rest.is_empty()) else {
             return (None, Vec::new());
         };
@@ -92,15 +90,47 @@ impl VersionLabels {
     }
 }
 
-/// `versions` newest first, as dropdowns list them. Versions that would
-/// look the same shortened show in full.
-pub fn ui_versions(versions: &Versions, labels: &VersionLabels) -> Vec<UiVersion> {
+fn split(hints: &Hints, v: &VersionInfo) -> version::Parts {
+    let hints = hints.clone().with_game_versions(v.game_versions.clone());
+    version::split(&v.number, &hints)
+}
+
+/// Words that all of `versions` have that [`split`] can't place, like the
+/// mod's name written some way its `names` don't cover. With one version
+/// there's nothing to tell them by.
+fn shared_words(versions: &[VersionInfo], hints: &Hints) -> Vec<String> {
+    let [first, others @ ..] = versions else {
+        return Vec::new();
+    };
+    if others.is_empty() {
+        return Vec::new();
+    }
+    let rest = |v| {
+        split(hints, v)
+            .rest
+            .into_iter()
+            .map(|w| w.to_lowercase())
+            .collect::<Vec<_>>()
+    };
+    let others: Vec<_> = others.iter().map(rest).collect();
+    let mut shared = rest(first);
+    shared.retain(|w| others.iter().all(|o| o.contains(w)));
+    shared
+}
+
+/// `versions` newest first, as dropdowns list them, for the mod `names`
+/// name (its name, id, ...), which are left out of them. Versions that
+/// would look the same shortened show in full.
+pub fn ui_versions(versions: &Versions, labels: &VersionLabels, names: &[&str]) -> Vec<UiVersion> {
+    let hints = labels.hints.clone().with_names(names.iter().copied());
+    let shared = shared_words(&versions.all, &hints);
+    let hints = hints.with_names(shared.iter().map(String::as_str));
     let mut listed: Vec<UiVersion> = versions
         .all
         .iter()
         .rev()
         .map(|v| {
-            let (short, notes) = labels.label(v);
+            let (short, notes) = labels.label(&hints, v);
             UiVersion {
                 number: v.number.clone(),
                 channel: v.channel,
@@ -152,7 +182,7 @@ mod tests {
     fn shown(versions: &[&str], labels: &VersionLabels) -> Vec<(String, Vec<String>)> {
         let versions =
             Versions::from_newest_first(versions.iter().map(|v| VersionInfo::release(*v)), None);
-        ui_versions(&versions, labels)
+        ui_versions(&versions, labels, &[])
             .into_iter()
             .map(|v| (v.short.unwrap_or(v.number), v.notes))
             .collect()
@@ -199,5 +229,33 @@ mod tests {
                 ("0.6.0+1.21.1-fabric".to_owned(), vec![]),
             ]
         );
+    }
+
+    #[test]
+    fn leaves_out_the_mods_name() {
+        let neoforge = labels(
+            &[("version", "1.21.1"), ("loader", "neoforge")],
+            &["fabric", "neoforge"],
+        );
+        let versions = |names: &[&str]| {
+            let all = Versions::from_newest_first(
+                [
+                    "[NeoForge 1.21.1] Sodium 0.6.1",
+                    "[Fabric 1.21.1] Sodium 0.6.1",
+                ]
+                .map(VersionInfo::release),
+                None,
+            );
+            ui_versions(&all, &neoforge, names)
+                .into_iter()
+                .map(|v| v.short.unwrap_or(v.number))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(versions(&["Sodium"]), ["0.6.1", "0.6.1"]);
+        // without its name, it's what all of them have
+        assert_eq!(versions(&[]), ["0.6.1", "0.6.1"]);
+        // ...but one version alone can't say
+        let one = Versions::from_newest_first([VersionInfo::release("Sodium 0.6.1")], None);
+        assert_eq!(ui_versions(&one, &neoforge, &[])[0].short, None);
     }
 }

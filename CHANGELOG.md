@@ -11,6 +11,8 @@ dialog shows, so the heading has to match the version being released.
 - CurseForge mods that have to be downloaded in the browser are now picked up
   from your Downloads folder automatically
 
+- Improved Mod version detection for curseforge mods specifically
+
 ## 0.4.1
 
 - Improved background notifications quite a bit

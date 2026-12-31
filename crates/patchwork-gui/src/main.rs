@@ -1297,14 +1297,21 @@ fn profile_detail(pw: &Patchwork, id: String) -> CmdResult<ProfileDetail> {
             let versioned = info.replaced_by.is_none()
                 && !info.in_profile
                 && pw.lists_versions(&info.source).unwrap_or(false);
+            let summary = pw
+                .known_summary(&loaded.game, &info.source, &info.id)
+                .and_then(|k| k.summary);
+            let names = [Some(info.name.as_str()), Some(info.id.as_str())]
+                .into_iter()
+                .chain([summary.as_ref().map(|s| s.name.as_str())])
+                .flatten()
+                .collect::<Vec<_>>();
+            let versions = versioned
+                .then(|| pw.known_versions(&lookup, &info.source, &info.id))
+                .flatten()
+                .map(|k| ui_versions(&k.versions, &version_labels, &names));
             UiDependency {
-                summary: pw
-                    .known_summary(&loaded.game, &info.source, &info.id)
-                    .and_then(|k| k.summary),
-                versions: versioned
-                    .then(|| pw.known_versions(&lookup, &info.source, &info.id))
-                    .flatten()
-                    .map(|k| ui_versions(&k.versions, &version_labels)),
+                summary,
+                versions,
                 versioned,
                 info,
             }
@@ -1401,6 +1408,12 @@ fn profile_detail(pw: &Patchwork, id: String) -> CmdResult<ProfileDetail> {
                 .then(|| pw.known_versions(&lookup, &m.source, &m.id))
                 .flatten();
             let summary = shown_summary(&m, pw.mod_summary(&loaded.game, &m));
+            let names = [Some(m.name.as_str()), Some(m.id.as_str())]
+                .into_iter()
+                .chain([summary.as_ref().map(|s| s.name.as_str())])
+                .flatten()
+                .collect::<Vec<_>>();
+            let versions = known.map(|k| ui_versions(&k.versions, &version_labels, &names));
             let locked = lock.iter().flat_map(|l| &l.mods).find(|l| l.has_key(&key));
             let update = versioned
                 .then(|| pw.known_update(&lookup, m.channel.unwrap_or(channel), &m, lock.as_ref()))
@@ -1410,7 +1423,7 @@ fn profile_detail(pw: &Patchwork, id: String) -> CmdResult<ProfileDetail> {
                 followed: follows.mods.contains(&key),
                 not_downloaded: not_downloaded.contains(&key),
                 shown_id: pw.display_id(lock.as_ref(), &m),
-                versions: known.map(|k| ui_versions(&k.versions, &version_labels)),
+                versions,
                 effective_channel: m.channel.unwrap_or(channel),
                 summary,
                 versioned,
@@ -3329,9 +3342,20 @@ async fn mod_versions(
     let loaded = pw.load_profile(&profile_ref(&id)?).map_err(msg)?;
     let lookup = pw.lookup(&loaded).map_err(msg)?;
     let versions = pw.versions(&lookup, &source, &mod_id).await.map_err(msg)?;
+    let summary = pw
+        .known_summary(&loaded.game, &source, &mod_id)
+        .and_then(|k| k.summary);
+    let names: Vec<&str> = [
+        Some(mod_id.as_str()),
+        summary.as_ref().map(|s| s.name.as_str()),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     Ok(Some(ui_versions(
         &versions,
         &VersionLabels::new(pw, &lookup),
+        &names,
     )))
 }
 

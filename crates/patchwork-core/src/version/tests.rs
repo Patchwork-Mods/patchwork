@@ -74,6 +74,7 @@ fn hints(game_versions: &[&str], tags: &[&str]) -> Hints {
             .map(|v| crate::compat::GameVersions::try_from(vec![v.to_string()]).unwrap())
             .collect(),
         tags: tags.iter().map(|t| t.to_string()).collect(),
+        names: Vec::new(),
     }
 }
 
@@ -182,4 +183,97 @@ fn splits_without_hints_as_far_as_it_can() {
 fn short_is_the_version_and_pre_release() {
     let p = split("0.4.0-alpha0.3.0+1.21.1", &Hints::default());
     assert_eq!(p.short().as_deref(), Some("0.4.0-alpha0.3.0"));
+}
+
+#[test]
+fn leaves_out_names_brackets_and_file_extensions() {
+    let loaders = ["fabric", "quilt", "forge", "neoforge"];
+    let h = |names: &[&str]| {
+        hints(&["1.21.1", "1.21", "1.20.1"], &loaders).with_names(names.iter().copied())
+    };
+    let cases: [(&str, &[&str], Parts); 14] = [
+        (
+            "[NeoForge 1.21.1] Sodium 0.6.0",
+            &["Sodium"],
+            parts("0.6.0", None, &["1.21.1"], &["NeoForge"], &[]),
+        ),
+        (
+            "jei-1.21.1-neoforge-19.21.0.247.jar",
+            &["Just Enough Items (JEI)"],
+            parts("19.21.0.247", None, &["1.21.1"], &["neoforge"], &[]),
+        ),
+        (
+            "Create 0.5.1f for mc1.20.1",
+            &["Create"],
+            parts("0.5.1f", None, &["1.20.1"], &[], &[]),
+        ),
+        (
+            "create-1.20.1-0.5.1.f.jar",
+            &["Create"],
+            parts("0.5.1.f", None, &["1.20.1"], &[], &[]),
+        ),
+        (
+            "Mouse Tweaks 2.26.1 (NeoForge 1.21)",
+            &["Mouse Tweaks"],
+            parts("2.26.1", None, &["1.21"], &["NeoForge"], &[]),
+        ),
+        (
+            "[1.21.1] Fabric API 0.115.0+1.21.1",
+            &["Fabric API"],
+            parts("0.115.0", None, &["1.21.1"], &[], &[]),
+        ),
+        (
+            "[NeoForge 1.21.1] v13.0.8",
+            &["Architectury API"],
+            parts("13.0.8", None, &["1.21.1"], &["NeoForge"], &[]),
+        ),
+        (
+            "Xaero's Minimap 24.5.0 for Fabric 1.21",
+            &["Xaero's Minimap"],
+            parts("24.5.0", None, &["1.21"], &["Fabric"], &[]),
+        ),
+        (
+            "Xaeros_Minimap_24.5.0_Fabric_1.21.jar",
+            &["Xaero's Minimap", "xaeros-minimap"],
+            parts("24.5.0", None, &["1.21"], &["Fabric"], &[]),
+        ),
+        (
+            "Terralith_1.21_v2.5.4.jar",
+            &["Terralith"],
+            parts("2.5.4", None, &["1.21"], &[], &[]),
+        ),
+        (
+            "ferritecore-7.0.2-neoforge.jar",
+            &["FerriteCore"],
+            parts("7.0.2", None, &[], &["neoforge"], &[]),
+        ),
+        (
+            "emi-1.1.18+1.21.1+neoforge.jar",
+            &["EMI"],
+            parts("1.1.18", None, &["1.21.1"], &["neoforge"], &[]),
+        ),
+        (
+            "Iris 1.8.1 for Minecraft 1.21.1",
+            &["Iris Shaders", "Minecraft"],
+            parts("1.8.1", None, &["1.21.1"], &[], &[]),
+        ),
+        (
+            "Mekanism-1.21.1-10.7.7.64.jar",
+            &["Mekanism"],
+            parts("10.7.7.64", None, &["1.21.1"], &[], &[]),
+        ),
+    ];
+    for (text, names, want) in cases {
+        assert_eq!(split(text, &h(names)), want, "{text}");
+    }
+}
+
+#[test]
+fn names_dont_take_numbers_or_wildcards() {
+    // a mod called `2048` still has its version found
+    let h = Hints::default().with_names(["2048"]);
+    let p = split("2048 1.4.0", &h);
+    assert_eq!(p.short().as_deref(), Some("1.4.0"));
+    assert_eq!(p.rest, ["2048"]);
+    assert_eq!(split("1.20.x-3.1.0", &h).game, ["1.20.x"]);
 }

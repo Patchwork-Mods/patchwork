@@ -130,6 +130,16 @@ impl Details {
                 pw.versions(&job.lookup, &job.source, &job.id)
                     .await
                     .map(|versions| {
+                        let summary = pw
+                            .known_summary(&job.game, &job.source, &job.id)
+                            .and_then(|k| k.summary);
+                        let names: Vec<&str> = [
+                            Some(job.id.as_str()),
+                            summary.as_ref().map(|s| s.name.as_str()),
+                        ]
+                        .into_iter()
+                        .flatten()
+                        .collect();
                         let _ = handle.emit(
                             "patchwork://details",
                             DetailsEvent::Versions {
@@ -138,6 +148,7 @@ impl Details {
                                 versions: crate::ui_versions(
                                     &versions,
                                     &crate::VersionLabels::new(pw, &job.lookup),
+                                    &names,
                                 ),
                                 update: known_update(pw, job),
                             },
