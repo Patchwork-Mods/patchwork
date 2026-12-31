@@ -5,6 +5,8 @@ dialog shows, so the heading has to match the version being released.
 
 ## 0.4.2
 
+- Patchwork now has a website! It can be found at [patchwork.com](patchwork.com).
+
 - Improved the progress bar and added progress display to activity tab
 - Fixed importing curseforge modpacks
 - Added ability to mark games as WIP
