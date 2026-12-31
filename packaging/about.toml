@@ -26,3 +26,56 @@ accepted = [
 ]
 ignore-build-dependencies = false
 ignore-dev-dependencies = true
+
+# The glacier crates (atampy25), used by the Hitman (smf) extension, are
+# LGPL-3.0 but name no license in their manifests: the same clarifications as
+# in deny.toml. glacier-commons keeps COPYING (the GPL text LGPL builds on)
+# beside COPYING.LESSER, which cargo-about would otherwise read as
+# GPL-3.0-or-later; glacier-bin1's crates have their license only at the top of
+# the repository, so cargo-about reads it from there (`git`). hitman-commons
+# (glacier-commons at a commit from before the license was added) has no
+# license file for a clarification to point at, so cargo-about leaves it out
+# with a warning; about.hbs names it as LGPL-3.0 instead. The LGPL and GPL
+# texts ship beside the notices (licenses.sh).
+[glacier-commons.clarify]
+license = "LGPL-3.0-only"
+[[glacier-commons.clarify.files]]
+path = "COPYING.LESSER"
+license = "LGPL-3.0-only"
+checksum = "a5681bf9b05db14d86776930017c647ad9e6e56ff6bbcfdf21e5848288dfaf1b"
+
+[glacier-bin1.clarify]
+license = "LGPL-3.0-only"
+[[glacier-bin1.clarify.git]]
+path = "COPYING.LESSER"
+license = "LGPL-3.0-only"
+checksum = "a5681bf9b05db14d86776930017c647ad9e6e56ff6bbcfdf21e5848288dfaf1b"
+
+[glacier-bin1-codegen.clarify]
+license = "LGPL-3.0-only"
+[[glacier-bin1-codegen.clarify.git]]
+path = "COPYING.LESSER"
+license = "LGPL-3.0-only"
+checksum = "a5681bf9b05db14d86776930017c647ad9e6e56ff6bbcfdf21e5848288dfaf1b"
+
+[glacier-bin1-core.clarify]
+license = "LGPL-3.0-only"
+[[glacier-bin1-core.clarify.git]]
+path = "COPYING.LESSER"
+license = "LGPL-3.0-only"
+checksum = "a5681bf9b05db14d86776930017c647ad9e6e56ff6bbcfdf21e5848288dfaf1b"
+
+[glacier-bin1-derive.clarify]
+license = "LGPL-3.0-only"
+[[glacier-bin1-derive.clarify.git]]
+path = "COPYING.LESSER"
+license = "LGPL-3.0-only"
+checksum = "a5681bf9b05db14d86776930017c647ad9e6e56ff6bbcfdf21e5848288dfaf1b"
+
+[glacier-bin1-h3.clarify]
+license = "LGPL-3.0-only"
+[[glacier-bin1-h3.clarify.git]]
+path = "COPYING.LESSER"
+license = "LGPL-3.0-only"
+checksum = "a5681bf9b05db14d86776930017c647ad9e6e56ff6bbcfdf21e5848288dfaf1b"
+
