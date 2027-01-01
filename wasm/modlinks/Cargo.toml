@@ -1,10 +1,18 @@
 [package]
 name = "modlinks"
-version.workspace = true
+version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "The ModLinks source (Hollow Knight's mod catalogs) for patchwork, as a WebAssembly extension"
+
+# Its registry listing (packaging/extension-release.sh writes it from this,
+# the version above and the built component). Releasing it is Actions ->
+# Extension -> Run workflow, with "modlinks".
+[package.metadata.patchwork]
+name = "ModLinks"
+description = "Hollow Knight's mod catalog (ModLinks) as a place to get mods from"
+games = ["hollow-knight"]
 
 [lib]
 crate-type = ["cdylib"]

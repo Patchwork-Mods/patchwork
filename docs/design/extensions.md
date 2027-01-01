@@ -1291,8 +1291,20 @@ Plan:
      `description`, `version`, an https `url`, the file's BLAKE3 `hash`,
      the `hosts` it fetches from, the `games` it's for); see
      `registry/README.md`. They don't count towards what a deploy depends
-     on. The registry lists none yet: nothing builds and publishes the
-     components in `wasm/` anywhere.
+     on.
+   - Publishing (2026-12-31): `wasm/`'s extensions are released one at a
+     time on GitHub, by the `Extension` workflow (`extension.yml`), as
+     `ext-<id>-v<version>` releases holding `<id>.wasm` and its listing.
+     Each crate has its own version and a `[package.metadata.patchwork]`
+     table (name, description, games);
+     `packaging/extension-release.sh` builds the component and writes the
+     listing with `patchwork extension listing`, which reads the id and
+     hosts from the component and hashes it, so they can't drift from
+     what's published. The workflow then opens a pull request adding the
+     listing to `registry/extensions/`, so users see it with the next app
+     release. Extension releases are never marked latest, since the app's
+     updater reads `releases/latest`. The registry lists none yet: the
+     ones in `wasm/` all duplicate built-in extensions.
    - Core keeps installed ones (`patchwork_core::ext::install`):
      `<data>/extensions/<id>.wasm` and `installed.toml`, with where each
      came from (the registry, a link, a file), its hash, whether it's on,
@@ -1337,9 +1349,8 @@ Plan:
      slower (Hyperspace and Multiverse: 0.56 s against 0.51 s; the
      built-in one takes 0.35 s).
    - Not done: the GUI, a frontend's running session picking up an
-     install without reopening, and publishing components (a CI job
-     building `wasm/` and attaching them to releases, say, and registry
-     entries for them).
+     install without reopening, and listings reaching users between app
+     releases (they come with the built-in registry).
 
 ## Using another extension's work
 

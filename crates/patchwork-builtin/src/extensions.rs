@@ -93,7 +93,11 @@ fn check(
         Origin::Url(url) => url.clone(),
         Origin::File(path) => path.display().to_string(),
     };
-    let (id, hosts) = inspect(&bytes, Path::new(&label), &paths.compiled_extensions())?;
+    let (id, hosts) = inspect(
+        &bytes,
+        Path::new(&label),
+        Some(&paths.compiled_extensions()),
+    )?;
     install::check_id(&id)?;
     if let Some(listing) = listing {
         if listing.id != id {
@@ -154,15 +158,28 @@ pub fn hosts_to_allow(paths: &Paths, id: &str) -> Result<Vec<String>> {
         path: path.clone(),
         source,
     })?;
-    let (_, hosts) = inspect(&bytes, &path, &paths.compiled_extensions())?;
+    let (_, hosts) = inspect(&bytes, &path, Some(&paths.compiled_extensions()))?;
     Ok(install::new_hosts(&hosts, &record.hosts))
 }
 
+/// What a component file says about itself, for writing its registry
+/// listing: its id and the hosts it fetches from. Nothing is kept.
+pub fn describe(path: &Path) -> Result<(String, Vec<String>)> {
+    if !supported() {
+        return Err(Error::invalid(tr!("extensions-unsupported")));
+    }
+    let bytes = std::fs::read(path).map_err(|source| Error::Io {
+        path: path.to_owned(),
+        source,
+    })?;
+    inspect(&bytes, path, None)
+}
+
 /// The component's id and the hosts it fetches from. Compiling it keeps
-/// what's compiled in `compiled`, ready for when it's loaded.
+/// what's compiled in `compiled`, if given, ready for when it's loaded.
 #[cfg(feature = "wasm")]
-fn inspect(bytes: &[u8], label: &Path, compiled: &Path) -> Result<(String, Vec<String>)> {
-    let ext = patchwork_wasm::WasmExtension::from_bytes(bytes, label, Some(compiled))?;
+fn inspect(bytes: &[u8], label: &Path, compiled: Option<&Path>) -> Result<(String, Vec<String>)> {
+    let ext = patchwork_wasm::WasmExtension::from_bytes(bytes, label, compiled)?;
     Ok((
         patchwork_core::ext::Extension::id(&ext).to_owned(),
         ext.hosts().to_vec(),
@@ -170,7 +187,7 @@ fn inspect(bytes: &[u8], label: &Path, compiled: &Path) -> Result<(String, Vec<S
 }
 
 #[cfg(not(feature = "wasm"))]
-fn inspect(_: &[u8], _: &Path, _: &Path) -> Result<(String, Vec<String>)> {
+fn inspect(_: &[u8], _: &Path, _: Option<&Path>) -> Result<(String, Vec<String>)> {
     Err(Error::invalid(tr!("extensions-unsupported")))
 }
 

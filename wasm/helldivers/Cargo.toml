@@ -1,10 +1,18 @@
 [package]
 name = "helldivers"
-version.workspace = true
+version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "HELLDIVERS 2 support for patchwork, as a WebAssembly extension"
+
+# Its registry listing (packaging/extension-release.sh writes it from this,
+# the version above and the built component). Releasing it is Actions ->
+# Extension -> Run workflow, with "helldivers".
+[package.metadata.patchwork]
+name = "HELLDIVERS 2"
+description = "Renumbers HELLDIVERS 2 mods' patch files so they all load"
+games = ["helldivers-2"]
 
 [lib]
 crate-type = ["cdylib"]

@@ -293,6 +293,12 @@ when an update fetches from a host they haven't allowed. `version` is only
 shown; a new `hash` is what makes an update. One with a built-in
 extension's id takes its place once installed.
 
+Don't write these by hand for `wasm/`'s extensions: the `Extension`
+workflow releases one and opens a pull request with its listing (see
+`packaging/extension-release.sh`). For an extension of your own,
+`patchwork extension listing <file.wasm> --url ... --version ... --name ...`
+prints one, with the id, hosts and hash read from the file.
+
 ## Other data
 
 Any other directory here is loaded as raw TOML, for sources and deployers

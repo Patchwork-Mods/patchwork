@@ -1,0 +1,105 @@
+# Releases one of wasm/'s extensions: Actions -> Extension -> Run workflow,
+# with the crate's name. Bump its version in wasm/<crate>/Cargo.toml first;
+# the tag is ext-<id>-v<version>, and a version that's been released already
+# is refused.
+#
+# It builds the component (packaging/extension-release.sh), makes a GitHub
+# release with it and its registry listing, and opens a pull request adding
+# the listing to registry/extensions/, which users get with the next app
+# release. A dry run (the default) only builds, and keeps both files as the
+# run's artifact.
+#
+# Extension releases are never "latest": the app's updater and its update
+# link read releases/latest, which has to stay the app's.
+name: Extension
+
+on:
+  workflow_dispatch:
+    inputs:
+      extension:
+        description: The crate in wasm/ to release (celeste, ftl, helldivers, modlinks)
+        required: true
+        type: string
+      dry-run:
+        description: Only build it
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: extension-${{ inputs.extension }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  release:
+    name: release ${{ inputs.extension }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip2
+      - uses: swatinem/rust-cache@v2
+        with:
+          key: extension
+          workspaces: |
+            .
+            wasm
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Build
+        id: build
+        env:
+          EXTENSION: ${{ inputs.extension }}
+        run: |
+          tag=$(packaging/extension-release.sh "$EXTENSION" "$GITHUB_REPOSITORY" "$RUNNER_TEMP/out")
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/out/$EXTENSION.toml"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.build.outputs.tag }}
+          path: ${{ runner.temp }}/out/
+      - name: Release
+        if: ${{ !inputs.dry-run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXTENSION: ${{ inputs.extension }}
+          TAG: ${{ steps.build.outputs.tag }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "$TAG is released already; bump the version in wasm/$EXTENSION/Cargo.toml" >&2
+            exit 1
+          fi
+          name=$(sed -n 's/^name = "\(.*\)"$/\1/p' "$RUNNER_TEMP/out/$EXTENSION.toml")
+          version=${TAG##*-v}
+          {
+            echo "The $name extension, $version, compiled to WebAssembly."
+            echo
+            echo "Install it with \`patchwork extension install $EXTENSION\` once the"
+            echo "registry lists it, or now with"
+            echo "\`patchwork extension install https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$EXTENSION.wasm\`."
+          } > "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" --target "$GITHUB_SHA" --latest=false \
+            --title "$name extension $version" --notes-file "$RUNNER_TEMP/notes.md" \
+            "$RUNNER_TEMP/out/$EXTENSION.wasm" "$RUNNER_TEMP/out/$EXTENSION.toml"
+      - name: Pull request for the listing
+        if: ${{ !inputs.dry-run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXTENSION: ${{ inputs.extension }}
+          TAG: ${{ steps.build.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "listing/$TAG"
+          git add "registry/extensions/$EXTENSION.toml"
+          git commit -m "list $TAG in the registry"
+          git push origin "listing/$TAG"
+          gh pr create --base main --head "listing/$TAG" --title "List $TAG" \
+            --body "Lists the extension released as $TAG, so \`patchwork extension install $EXTENSION\` finds it."

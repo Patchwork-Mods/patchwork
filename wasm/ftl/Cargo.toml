@@ -1,10 +1,18 @@
 [package]
 name = "ftl"
-version.workspace = true
+version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "FTL: Faster Than Light support for patchwork (patches mods into ftl.dat), as a WebAssembly extension"
+
+# Its registry listing (packaging/extension-release.sh writes it from this,
+# the version above and the built component). Releasing it is Actions ->
+# Extension -> Run workflow, with "ftl".
+[package.metadata.patchwork]
+name = "FTL: Faster Than Light"
+description = "Patches FTL mods into ftl.dat, Slipstream-style"
+games = ["ftl"]
 
 [lib]
 crate-type = ["cdylib"]

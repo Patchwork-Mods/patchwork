@@ -9,6 +9,7 @@ use clap::Subcommand;
 use patchwork_builtin::extensions::{self, Prepared, Wanted};
 use patchwork_core::Patchwork;
 use patchwork_core::ext::install::{self, Installed, Listing, Origin};
+use patchwork_core::hash::ContentHash;
 
 #[derive(Subcommand)]
 pub(crate) enum ExtensionCommand {
@@ -49,6 +50,27 @@ pub(crate) enum ExtensionCommand {
         #[arg(long, short)]
         yes: bool,
     },
+    /// For extension authors: print the registry listing
+    /// (`extensions/<id>.toml`) for a `.wasm` file that will be
+    /// downloadable from `url`. Its id, hosts and hash come from the file.
+    Listing {
+        file: PathBuf,
+        /// Where the file will be downloaded from (https).
+        #[arg(long)]
+        url: String,
+        #[arg(long)]
+        version: String,
+        /// Its name, for people.
+        #[arg(long)]
+        name: String,
+        #[arg(long, default_value = "")]
+        description: String,
+        /// A game it's for, by id; give it again for each one.
+        #[arg(long = "game")]
+        games: Vec<String>,
+        #[arg(long)]
+        homepage: Option<String>,
+    },
 }
 
 pub(crate) async fn run(pw: &Patchwork, command: Option<ExtensionCommand>) -> Result<()> {
@@ -87,6 +109,34 @@ pub(crate) async fn run(pw: &Patchwork, command: Option<ExtensionCommand>) -> Re
             }
             install::allow_hosts(paths, &id, &hosts)?;
             println!("{id} can fetch from {}", hosts.join(", "));
+            Ok(())
+        }
+        ExtensionCommand::Listing {
+            file,
+            url,
+            version,
+            name,
+            description,
+            games,
+            homepage,
+        } => {
+            if !url.starts_with("https://") {
+                bail!("the link has to be https");
+            }
+            let (id, hosts) = extensions::describe(&file)?;
+            install::check_id(&id)?;
+            let listing = Listing {
+                id,
+                name,
+                description,
+                version,
+                url,
+                hash: ContentHash::of_file(&file)?,
+                hosts,
+                games,
+                homepage,
+            };
+            print!("{}", toml::to_string(&listing)?);
             Ok(())
         }
     }
