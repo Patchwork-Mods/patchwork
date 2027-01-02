@@ -1,7 +1,7 @@
 # Mods only while playing
 
-Status (2027-01-02): steps 1 (core) and 2 (GUI) committed, the GUI not
-seen running; step 3 (CLI) built, not committed.
+Status (2027-01-02): steps 1 (core), 2 (GUI) and 3 (CLI) committed, the
+GUI not seen running; step 4 (daemon) built, not committed.
 
 From TODO.md: "ability for "play" to only temporarily apply mods, and not
 affect default behaviour launching from other programs (launching from steam
@@ -87,7 +87,11 @@ things call it, and whichever gets there first does it:
    setting's on, then takes the mods back out (`--no-wait` leaves that to
    the others; Ctrl+C says so).
 3. **The daemon**: an `after-play` task, on by default, runs `after_plays`
-   every minute.
+   every minute while a game's deployed for a play (`played_targets` tells
+   from the files, so it doesn't open patchwork otherwise). It keeps
+   patchwork open while a game's being played or still starting, and lets
+   go of it otherwise (a game whose running can't be told). What it took
+   out is only in the daemon's log: it's what the setting asked for.
 4. **Start-up**: the GUI and `patchwork launch`/`deploy`/`status` run
    `after_plays` first, which catches a crash, a reboot or a closed GUI
    with no daemon.
@@ -140,6 +144,10 @@ never came up.
    leaves a Deploy by hand in (it used to turn it into a play, against
    the decision above). Test: `mods_can_be_in_only_while_playing` in the
    CLI's e2e tests.
-4. Daemon `after-play` task.
+4. Daemon (built): the `after-play` task (`patchwork-daemon/src/play.rs`),
+   on by default, and core's `played_targets(paths)` for telling without
+   opening patchwork. Errors are logged once per game until they change.
+   While the app or `patchwork launch` is following a play, the daemon's
+   paused anyway; it's for when neither is.
 5. Try it: a hardlink game through Steam (RoR2 or Skyrim), FTL (built),
    and closing the GUI while the game runs.

@@ -6219,7 +6219,7 @@ pub use keep::{AvailableUpdate, FoundUpdates, UpdateFailure};
 pub use lists::ListInfo;
 pub use needed::NeededAdded;
 pub use options::{ModOptionsInfo, ModOptionsView, ModOptionsWarnings};
-pub use play::{AfterPlay, PLAY_GRACE};
+pub use play::{AfterPlay, PLAY_GRACE, played_targets};
 pub use provision::{EnvMove, NewProfileAxis, NewProfileValues, Provisioned};
 pub use relocate::{DataMove, Movable, MoveProgress};
 pub use running::{GameStatus, GameStopped, LaunchedAt};

@@ -475,6 +475,10 @@ open-to-choose = { $why }. Open Patchwork to choose what to do.
 
 task-autodeploy = Keeping profiles up to date in the background
 task-autodeploy-notify = Tell me when mods are updated
+task-after-play = Taking mods back out of games after playing, for games set to have mods only while played from Patchwork
+# $game is the game's name
+after-play-undeployed = Took the mods back out of { $game }, since it's closed
+after-play-failed = Couldn't take the mods back out of { $game } after playing: { $error }
 task-updates = Automatic mod update checks
 task-updates-notify = Notify me about mods I follow
 task-sync = Automatic profile sync with other computers

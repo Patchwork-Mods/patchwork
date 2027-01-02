@@ -16,6 +16,7 @@ use super::Patchwork;
 use crate::Result;
 use crate::deploy::{DeployPlan, DeployState, DeployTarget, PlayDeploy};
 use crate::fsutil;
+use crate::paths::Paths;
 
 /// How long a deploy for a play is kept while the game hasn't shown up:
 /// Steam can take minutes to start a game (updating it, or pre-caching
@@ -123,37 +124,38 @@ impl Patchwork {
     /// only for a play, with how each went.
     pub fn after_plays(&self) -> Result<Vec<(DeployTarget, Result<AfterPlay>)>> {
         let mut done = Vec::new();
-        for target in self.played_targets()? {
+        for target in played_targets(&self.paths) {
             let result = self.after_play(&target);
             done.push((target, result));
         }
         Ok(done)
     }
+}
 
-    /// The games with something deployed only for a play.
-    fn played_targets(&self) -> Result<Vec<DeployTarget>> {
-        let dir = self.paths.deployments();
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            return Ok(Vec::new());
+/// The games with something deployed only for a play, going by the files
+/// alone, so without opening patchwork: the daemon asks it to tell whether
+/// there's anything for [`Patchwork::after_plays`] to do.
+pub fn played_targets(paths: &Paths) -> Vec<DeployTarget> {
+    let Ok(entries) = std::fs::read_dir(paths.deployments()) else {
+        return Vec::new();
+    };
+    let mut targets = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Some(key) = path.file_stem().and_then(|s| s.to_str()) else {
+            continue;
         };
-        let mut targets = Vec::new();
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let Some(key) = path.file_stem().and_then(|s| s.to_str()) else {
-                continue;
-            };
-            // instances' keys have a `+`, and are never played only
-            if path.extension().is_none_or(|e| e != "json") || key.contains('+') {
-                continue;
-            }
-            let Ok(Some(state)) = fsutil::read_json::<DeployState>(&path) else {
-                continue;
-            };
-            if state.play.is_some() && state.game == key {
-                targets.push(DeployTarget::Game(key.to_owned()));
-            }
+        // instances' keys have a `+`, and are never played only
+        if path.extension().is_none_or(|e| e != "json") || key.contains('+') {
+            continue;
         }
-        targets.sort_by_key(DeployTarget::key);
-        Ok(targets)
+        let Ok(Some(state)) = fsutil::read_json::<DeployState>(&path) else {
+            continue;
+        };
+        if state.play.is_some() && state.game == key {
+            targets.push(DeployTarget::Game(key.to_owned()));
+        }
     }
+    targets.sort_by_key(DeployTarget::key);
+    targets
 }

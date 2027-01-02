@@ -39,6 +39,7 @@ use tokio::sync::{Notify, watch};
 
 pub mod autodeploy;
 pub mod notify;
+pub mod play;
 pub mod service;
 pub mod settings;
 pub mod sync;
@@ -85,6 +86,7 @@ pub fn tasks() -> Vec<Box<dyn Task>> {
         Box::new(sync::Sync),
         Box::new(Periodic(updates::Updates)),
         Box::new(autodeploy::Autodeploy),
+        Box::new(play::AfterPlays::default()),
     ]
 }
 
