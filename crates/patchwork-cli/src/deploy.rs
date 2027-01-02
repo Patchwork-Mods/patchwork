@@ -81,6 +81,7 @@ pub(crate) fn status(pw: &Patchwork, explicit: &Option<String>) -> Result<()> {
     }
     println!("running: {}", describe_running(&pw.game_status(&target)?));
     let state = pw.deploy_state(&target)?;
+    let plays_only = pw.plays_only(&target)?;
     match &state.profile {
         Some(deployed) if !state.files.is_empty() => {
             // Recorded by id; fall back to that if the profile's gone.
@@ -88,8 +89,14 @@ pub(crate) fn status(pw: &Patchwork, explicit: &Option<String>) -> Result<()> {
                 Ok(r) => pw.load_profile(&r)?.label(),
                 Err(_) => deployed.clone(),
             };
-            println!("deployed: {deployed} ({} files)", state.files.len())
+            let how = match (&state.play, plays_only) {
+                (Some(_), _) => ", only for this play: they come out once the game's exited",
+                (None, true) => ", kept in: they were deployed by hand, so they stay after playing",
+                (None, false) => "",
+            };
+            println!("deployed: {deployed} ({} files{how})", state.files.len())
         }
+        _ if plays_only => println!("deployed: nothing (the mods go in for `patchwork launch`)"),
         _ => println!("deployed: nothing"),
     }
     for issue in pw.issues(&profile)? {

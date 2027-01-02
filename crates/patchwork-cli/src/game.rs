@@ -103,11 +103,13 @@ pub(crate) enum GameCommand {
         ("exe", "The program it starts, in the game's folder or from here"),
         ("runner", "What to run it with (see `patchwork game runners`)"),
         ("dll_overrides", "Wine DLL overrides of your own, as `WINEDLLOVERRIDES` takes them"),
+        ("play_only", "true to have mods in only while it's played from patchwork (`patchwork launch`)"),
         ("runner.<runner>.<setting>", "One of a runner's settings (see `patchwork game runners`)"),
         ("...", "And the deployer's, as `patchwork game settings` lists them"),
     ]), help::examples(&[
         ("Run a game in a Wine prefix of your own", "patchwork game set skyrim-se prefix ~/Games/prefixes/skyrim"),
         ("Override DLLs for a game run in Wine", "patchwork game set skyrim-se dll_overrides \"dxgi=n,b;mscoree=\""),
+        ("Start the game from Steam without mods", "patchwork game set skyrim-se play_only true"),
     ])))]
     Set {
         /// The game's id, from `patchwork game list`.
@@ -325,6 +327,9 @@ pub(crate) async fn run(pw: &Patchwork, command: GameCommand) -> Result<()> {
             if let Some(o) = install.as_ref().and_then(|i| i.dll_overrides.as_ref()) {
                 println!("dll_overrides = {}", toml::Value::from(o.as_str()));
             }
+            if install.as_ref().is_some_and(|i| i.play_only) {
+                println!("play_only = true");
+            }
             if let Some(choices) = pw.runner_choices(&id)? {
                 print_picked_runner(&choices);
                 for runner in &choices.runners {
@@ -404,6 +409,15 @@ pub(crate) async fn run(pw: &Patchwork, command: GameCommand) -> Result<()> {
                 install.runner = Some(value);
             } else if key == "dll_overrides" {
                 install.dll_overrides = Some(value);
+            } else if key == "play_only" {
+                install.play_only = parse_bool(&value)?;
+                let registry = pw.registry();
+                let def = &registry.game(&id)?.value;
+                if install.play_only && def.instances.as_ref().is_some_and(|i| i.default) {
+                    bail!(
+                        "{id}'s profiles have folders of their own, which only patchwork starts, so their mods are only there while it's played from patchwork already"
+                    );
+                }
             } else if let Some(rest) = key.strip_prefix("runner.") {
                 let (runner, setting) = runner_setting_key(rest)?;
                 let choices = pw
@@ -442,6 +456,7 @@ pub(crate) async fn run(pw: &Patchwork, command: GameCommand) -> Result<()> {
                         "runner",
                         "runner.<runner>.<setting>",
                         "dll_overrides",
+                        "play_only",
                     ]
                     .into_iter()
                     .chain(settings.iter().map(|s| s.spec.key))
@@ -479,6 +494,10 @@ pub(crate) async fn run(pw: &Patchwork, command: GameCommand) -> Result<()> {
             } else if key == "dll_overrides" {
                 if install.dll_overrides.take().is_none() {
                     bail!("dll_overrides isn't set for {id}");
+                }
+            } else if key == "play_only" {
+                if !std::mem::take(&mut install.play_only) {
+                    bail!("play_only isn't set for {id}");
                 }
             } else if let Some(rest) = key.strip_prefix("runner.") {
                 let (runner, setting) = runner_setting_key(rest)?;
@@ -526,5 +545,14 @@ fn print_picked_runner(choices: &launch::RunnerChoices) {
             name(id)
         ),
         (None, None) => println!("runner = (automatic, but nothing can run it right now)"),
+    }
+}
+
+/// A yes-or-no setting's value.
+fn parse_bool(value: &str) -> Result<bool> {
+    match value.to_ascii_lowercase().as_str() {
+        "true" | "yes" | "on" | "1" => Ok(true),
+        "false" | "no" | "off" | "0" => Ok(false),
+        _ => bail!("`{value}` isn't true or false"),
     }
 }

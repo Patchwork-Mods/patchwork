@@ -140,11 +140,11 @@ async fn a_deploy_by_hand_stays() {
     assert_eq!(p.pw.end_play(&p.target).unwrap(), AfterPlay::Nothing);
     assert_eq!(p.data(), "vanilla patched");
 
-    // until the game's played from patchwork
+    // even once the game's played from patchwork
     p.pw.play_started(&p.target).unwrap();
-    assert!(p.play().is_some_and(|play| !play.seen));
-    assert_eq!(p.pw.end_play(&p.target).unwrap(), AfterPlay::Undeployed);
-    assert_eq!(p.data(), "vanilla");
+    assert_eq!(p.play(), None);
+    assert_eq!(p.pw.end_play(&p.target).unwrap(), AfterPlay::Nothing);
+    assert_eq!(p.data(), "vanilla patched");
 }
 
 #[tokio::test]

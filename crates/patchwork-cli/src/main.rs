@@ -890,6 +890,14 @@ async fn run(cli: Cli) -> Result<()> {
     for problem in &pw.registry().problems {
         eprintln!("warning: skipped registry entry: {problem}");
     }
+    // games left with mods in after a play that's over, before anything
+    // looks at or changes what's deployed
+    if matches!(
+        command,
+        Command::Launch(_) | Command::Deploy { .. } | Command::Status
+    ) {
+        launch::after_plays(&pw);
+    }
 
     match command {
         Command::Game(command) => game::run(&pw, command).await?,

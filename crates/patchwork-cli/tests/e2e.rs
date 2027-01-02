@@ -247,6 +247,74 @@ to = "Content/Paks/~mods/{file}"
 }
 
 #[test]
+fn mods_can_be_in_only_while_playing() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let env = Env::new();
+    let games = env.path("home/config/games");
+    fs::create_dir_all(&games).unwrap();
+    fs::write(
+        games.join("my-game.toml"),
+        r#"
+schema = 1
+id = "my-game"
+name = "My Game"
+
+[deployer]
+kind = "rules"
+
+[[deployer.rules]]
+files = "*.pak"
+to = "mods/{file}"
+"#,
+    )
+    .unwrap();
+    let game = env.path("game");
+    fs::create_dir_all(&game).unwrap();
+    // runs for longer than launching watches it start
+    fs::write(game.join("run.sh"), "#!/bin/sh\nsleep 4\n").unwrap();
+    fs::set_permissions(game.join("run.sh"), fs::Permissions::from_mode(0o755)).unwrap();
+    let pak = env.path("cool.pak");
+    fs::write(&pak, "pak").unwrap();
+    env.run(&["game", "set-path", "my-game", game.to_str().unwrap()]);
+    env.run(&["game", "set", "my-game", "exe", "run.sh"]);
+    env.run(&["game", "set", "my-game", "play_only", "true"]);
+    env.run(&["profile", "new", "my-game/default"]);
+    env.run(&["add", pak.to_str().unwrap()]);
+    assert!(
+        env.run(&["launch", "--dry-run"])
+            .contains("would deploy my-game/default first, for this play only")
+    );
+
+    // in while it's played, and out once it's exited
+    let out = env.run(&["launch"]);
+    assert!(out.contains("took the mods back out"), "{out}");
+    assert!(!game.join("mods").exists());
+
+    // a play not waited for comes out the next time patchwork looks
+    let out = env.run(&["launch", "--no-wait"]);
+    assert!(out.contains("the mods come back out once"), "{out}");
+    assert!(env.run(&["status"]).contains("only for this play"), "{out}");
+    assert_eq!(read(game.join("mods/cool.pak")), "pak");
+    std::thread::sleep(std::time::Duration::from_secs(5));
+    let out = env.run(&["status"]);
+    assert!(out.contains("took the mods back out of my-game"), "{out}");
+    assert!(!game.join("mods").exists());
+
+    // a Deploy by hand stays in, Play or not
+    env.run(&["deploy"]);
+    assert!(env.run(&["status"]).contains("kept in"));
+    let out = env.run(&["launch"]);
+    assert!(!out.contains("waiting"), "{out}");
+    std::thread::sleep(std::time::Duration::from_secs(5));
+    assert!(env.run(&["status"]).contains("kept in"));
+    assert_eq!(read(game.join("mods/cool.pak")), "pak");
+
+    env.run(&["game", "unset", "my-game", "play_only"]);
+    assert!(!env.run(&["status"]).contains("kept in"));
+}
+
+#[test]
 fn games_are_found_in_steam() {
     let env = Env::new();
     let steamapps = env.path("Steam/steamapps");

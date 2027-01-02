@@ -1,7 +1,7 @@
 # Mods only while playing
 
-Status (2027-01-02): step 1 (core) committed; step 2 (GUI) built, not
-committed, not seen running.
+Status (2027-01-02): steps 1 (core) and 2 (GUI) committed, the GUI not
+seen running; step 3 (CLI) built, not committed.
 
 From TODO.md: "ability for "play" to only temporarily apply mods, and not
 affect default behaviour launching from other programs (launching from steam
@@ -130,7 +130,16 @@ never came up.
    Open: a "Mods only while playing" checkbox in Play's menu (suggested,
    not agreed); keep-up-to-date passes skip a profile
    that isn't deployed, so between plays it isn't kept up to date.
-3. CLI: `launch` waits (`--no-wait`), a way to set it (`game set`), sweep.
+3. CLI (built): `game set <game> play_only true` (refused for games
+   whose profiles have folders of their own; `game unset` turns it off);
+   `launch` deploys for the play (unless a Deploy by hand kept the mods
+   in), waits for the game to exit and takes them out, `end_play`s a
+   launch that failed; `--no-wait` and Ctrl+C leave it to the others;
+   `launch`, `deploy` and `status` sweep first; `status` says "only for
+   this play" / "kept in". `play_started` only restarts a play, so Play
+   leaves a Deploy by hand in (it used to turn it into a play, against
+   the decision above). Test: `mods_can_be_in_only_while_playing` in the
+   CLI's e2e tests.
 4. Daemon `after-play` task.
 5. Try it: a hardlink game through Steam (RoR2 or Skyrim), FTL (built),
    and closing the GUI while the game runs.
