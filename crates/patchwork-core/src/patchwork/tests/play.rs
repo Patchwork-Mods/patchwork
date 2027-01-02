@@ -139,6 +139,12 @@ async fn a_deploy_by_hand_stays() {
     assert!(p.pw.after_plays().unwrap().is_empty());
     assert_eq!(p.pw.end_play(&p.target).unwrap(), AfterPlay::Nothing);
     assert_eq!(p.data(), "vanilla patched");
+
+    // until the game's played from patchwork
+    p.pw.play_started(&p.target).unwrap();
+    assert!(p.play().is_some_and(|play| !play.seen));
+    assert_eq!(p.pw.end_play(&p.target).unwrap(), AfterPlay::Undeployed);
+    assert_eq!(p.data(), "vanilla");
 }
 
 #[tokio::test]
@@ -156,6 +162,7 @@ async fn games_not_set_to_play_only_deploy_for_good() {
     let p = played(false);
     assert!(!p.pw.plays_only(&p.target).unwrap());
     p.deploy_for_play().await;
+    p.pw.play_started(&p.target).unwrap();
     assert_eq!(p.play(), None);
     assert_eq!(p.pw.end_play(&p.target).unwrap(), AfterPlay::Nothing);
     assert_eq!(p.data(), "vanilla patched");

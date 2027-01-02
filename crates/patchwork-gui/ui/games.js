@@ -1196,6 +1196,10 @@ function renderLaunching(settings, install) {
     ),
   );
   runner.value = install.runner ?? "";
+  $("#game-settings-play-only").hidden = !settings.canPlayOnly;
+  const playOnly = settingsForm.elements.playOnly;
+  playOnly.defaultChecked = !!install.play_only;
+  playOnly.checked = playOnly.defaultChecked;
   $("#game-settings-dll-overrides").hidden = !settings.usesWine;
   const dlls = settingsForm.elements.dllOverrides;
   dlls.defaultValue = install.dll_overrides ?? "";
@@ -1402,6 +1406,9 @@ function readGeneral() {
     dll_overrides: runnerChoices
       ? settingsForm.elements.dllOverrides.value.trim() || null
       : (shownInstall.dll_overrides ?? null),
+    play_only: !$("#game-settings-play-only").hidden
+      ? settingsForm.elements.playOnly.checked
+      : !!shownInstall.play_only,
   };
 }
 

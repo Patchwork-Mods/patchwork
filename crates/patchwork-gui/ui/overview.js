@@ -114,6 +114,10 @@ function readiness(d) {
   if (deployed || d.deployStatus === "stale") {
     return ["stale", t("overview-stale", warnings), t("overview-stale-title")];
   }
+  // mods only while playing: Play puts them in
+  if (d.playOnly && d.deployStatus === "notDeployed") {
+    return ["ready", t("overview-ready", warnings), t("overview-play-only-title")];
+  }
   return ["", t("overview-not-deployed", warnings), t("overview-not-deployed-title")];
 }
 

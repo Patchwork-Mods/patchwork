@@ -1045,6 +1045,13 @@
 									<small id="game-settings-runner-note" class="muted"></small>
 								</label>
 								<div id="game-settings-runner-fields" class="stack"></div>
+								<!-- Mods only while playing from Patchwork: Play deploys, and
+								     the mods come back out once the game's exited. See play.rs. -->
+								<div id="game-settings-play-only" class="field" hidden>
+									<label class="row checkbox-after"><span data-l10n-id="game-settings-play-only">Mods only while playing from Patchwork</span>
+										<input type="checkbox" name="playOnly" data-label="autosave-label-play-only"></label>
+									<small class="muted" data-l10n-id="game-settings-play-only-note">Play puts the profile's mods in and takes them back out once the game's closed, so starting it from Steam or anywhere else starts it without mods. Deploy still puts them in for good. Games whose deploy takes a while take that long each time you press Play.</small>
+								</div>
 								<div id="game-settings-dll-overrides" class="field" data-advanced-only hidden>
 									<label for="game-settings-dll-overrides-input" data-l10n-id="game-settings-dll-overrides">Wine DLL overrides</label>
 									<input id="game-settings-dll-overrides-input" name="dllOverrides" autocomplete="off" spellcheck="false" placeholder="dxgi=n,b;mscoree=" data-label="autosave-label-dll-overrides">

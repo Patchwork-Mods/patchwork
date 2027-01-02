@@ -25,13 +25,19 @@
 // starts the game the way Play would, with no mods. The profile isn't
 // marked played and the game's changes aren't read back into it; Play
 // deploys it again next time.
+//
+// For a game set to have mods only while it's played from patchwork (game
+// settings' Launching), Play's deploy is only for that play: main.rs
+// follows the game (see play.rs) and takes the mods back out once it's
+// closed, sending `patchwork://play-undeployed`. Deploy still deploys for
+// good.
 
 import { activity, Cancelled, errorText, gameInfo, invoke, invokeResolving, listen, run, state, status } from "./state.js";
 import { $, h } from "./dom.js";
 import { cancelJob, deployFirst, undeployFirst } from "./deploy.js";
 import { signIn } from "./accounts.js";
 import { reopens } from "./nav.js";
-import { openProfile } from "./profile.js";
+import { keptIn, openProfile } from "./profile.js";
 import { openSettingsPage } from "./settingspage.js";
 import { t } from "./i18n.js";
 
@@ -201,11 +207,17 @@ export function renderPlay(p) {
     : running
       ? t("play-stop-title")
       : pick
-      ? t("play-title", {
-          option: pick.name,
-          account: playingAs(p)?.name ?? "none",
-          deploy: p.deployStatus === "deployed" ? "no" : "yes",
-        })
+      ? [
+          t("play-title", {
+            option: pick.name,
+            account: playingAs(p)?.name ?? "none",
+            deploy: p.deployStatus === "deployed" ? "no" : "yes",
+          }),
+          // what happens once it's closed, for a game with mods only while playing
+          p.playOnly && t(keptIn(p) ? "play-title-after-kept" : "play-title-after-out"),
+        ]
+          .filter(Boolean)
+          .join("\n")
       : t("play-none-usable");
   $("#play-menu").inert = !!state.job;
   $("#play-options").replaceChildren(...[
@@ -278,14 +290,15 @@ export function renderPlay(p) {
  * Starts the profile's game the way `option` (an id) says, deploying it
  * first if it isn't deployed as it is now. Cancelling that deploy doesn't
  * start the game. With `vanilla`, it undeploys the game's folder first
- * instead, and starts it without mods.
+ * instead, and starts it without mods. Mods Deploy kept in (see keptIn)
+ * stay kept in, deployed again or not.
  */
 async function play(option, { vanilla = false } = {}) {
   $("#play-menu").open = false;
   const p = state.profile;
   if (vanilla) {
     if (!(await undeployFirst(p.id))) return;
-  } else if (p.deployStatus !== "deployed" && !(await deployFirst(p.id))) return;
+  } else if (p.deployStatus !== "deployed" && !(await deployFirst(p.id, { forPlay: !keptIn(p) }))) return;
   starting = true;
   renderPlay(state.profile);
   try {
@@ -367,6 +380,20 @@ listen("patchwork://game-exited", ({ payload: e }) => {
       : t("play-exited-minutes", { game: e.name, minutes: Math.round(e.seconds / 60), status: e.status });
   status(message, true, { record: false });
   activity.event({ kind: "game", game: e.game, message, failed: true, action: { type: "gameLog", game: e.game } });
+});
+
+// Mods only while playing: the game's closed and its mods came back out
+// (or couldn't), so the profile's shown as it is now.
+listen("patchwork://play-undeployed", ({ payload: e }) => {
+  const game = gameInfo(e.game)?.name ?? e.game;
+  if (e.error) {
+    const message = t("play-undeploy-failed", { game, error: e.error });
+    status(message, true, { record: false });
+    activity.event({ kind: "game", game: e.game, message, failed: true });
+  } else {
+    status(t("play-undeployed", { game }));
+  }
+  if (state.profile?.game === e.game && !state.job) openProfile(state.profile.id).catch(() => {});
 });
 
 // An event's Game log button (see activity.js): the log of the last start,

@@ -58,11 +58,20 @@ impl Patchwork {
         Ok(())
     }
 
-    /// Notes that the game's just been started for what's deployed to
-    /// `target`, if that's only for a play: an earlier play may have been
-    /// seen and ended, and this one's given [`PLAY_GRACE`] to show up.
+    /// Notes that the game's just been started from patchwork for what's
+    /// deployed to `target`: an earlier play may have been seen and ended,
+    /// and this one's given [`PLAY_GRACE`] to show up. If `target`'s
+    /// deploys are only for a play (see [`Patchwork::plays_only`]), what's
+    /// deployed is made one even if it was deployed by hand, so playing
+    /// from patchwork always leaves the game as it was once it's exited; a
+    /// deploy by hand only lasts until then.
     pub fn play_started(&self, target: &DeployTarget) -> Result<()> {
-        self.update_play(target, |play| *play = PlayDeploy::now())
+        let mut state: DeployState = self.deploy_state(target)?;
+        if state.profile.is_none() || !self.plays_only(target)? {
+            return Ok(());
+        }
+        state.play = Some(PlayDeploy::now());
+        fsutil::write_json(&self.deploy_state_file(target), &state)
     }
 
     /// Notes that the game's been seen running, so what's deployed for a

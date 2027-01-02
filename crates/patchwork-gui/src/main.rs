@@ -22,6 +22,7 @@ mod links;
 mod locations;
 mod network;
 mod opening;
+mod play;
 mod prefs;
 mod selfupdate;
 mod setup;
@@ -503,6 +504,13 @@ struct ProfileDetail {
     /// for a profile deployed to the game's own folder, which undeploying
     /// empties.
     can_play_vanilla: bool,
+    /// Whether the game's set to have mods only while it's played from
+    /// patchwork, for the profile's folder: Play deploys it, and takes it
+    /// back out once the game's exited.
+    play_only: bool,
+    /// Whether what's deployed now is only for a play, and comes out once
+    /// the game's exited.
+    for_play: bool,
     /// What it picks about the game it runs, where it's deployed to, and
     /// so on, for the profile settings dialog.
     setup: setup::ProfileSetup,
@@ -1135,6 +1143,9 @@ struct ProfileCard {
     deploy_status: DeployStatus,
     /// Whether it's changed since it was last deployed.
     has_changes: bool,
+    /// Whether its game's set to have mods only while it's played from
+    /// patchwork, so not being deployed is as it should be.
+    play_only: bool,
     /// How many of its issues are errors, and how many warnings.
     errors: usize,
     warnings: usize,
@@ -1198,6 +1209,9 @@ async fn profile_cards(app: State<'_, App>, game: String) -> CmdResult<Vec<Profi
                 enabled: enabled.len(),
                 deploy_status: pw.deploy_status(&r).map_err(msg)?,
                 has_changes: pw.has_changes(&r).map_err(msg)?,
+                play_only: pw
+                    .plays_only(&pw.deploy_target(&p).map_err(msg)?)
+                    .map_err(msg)?,
                 errors: count(patchwork_core::issue::Severity::Error),
                 warnings: count(patchwork_core::issue::Severity::Warning),
             })
@@ -1339,6 +1353,8 @@ fn profile_detail(pw: &Patchwork, id: String) -> CmdResult<ProfileDetail> {
         .map_err(msg)?
         .unwrap_or_default();
     let can_play_vanilla = !launch_options.is_empty() && !pw.uses_instance(&loaded).map_err(msg)?;
+    let play_only = pw.plays_only(&target).map_err(msg)?;
+    let for_play = deployed_files.is_some() && state.play.is_some();
     let accounts = pw.profile_accounts(&loaded).map_err(msg)?;
     let setup = setup::profile_setup(pw, &loaded)?;
     let label = loaded.label();
@@ -1485,6 +1501,8 @@ fn profile_detail(pw: &Patchwork, id: String) -> CmdResult<ProfileDetail> {
         has_changes,
         steam_branch,
         can_play_vanilla,
+        play_only,
+        for_play,
         launch_options,
         accounts,
         setup,
@@ -1853,6 +1871,10 @@ struct GameSettings {
     /// What can run the game. `None` if patchwork starts it itself, or until
     /// it's been set up.
     runners: Option<launch::RunnerChoices>,
+    /// Whether it can be set to have mods only while it's played from
+    /// patchwork: not for games whose profiles have folders of their own,
+    /// which nothing else starts.
+    can_play_only: bool,
 }
 
 #[derive(Serialize)]
@@ -1937,6 +1959,7 @@ fn game_settings(app: State<'_, App>, game: String) -> CmdResult<GameSettings> {
             .map_err(msg)?
             .unwrap_or_default(),
         runners: app.pw.runner_choices(&game).map_err(msg)?,
+        can_play_only: !def.instances.as_ref().is_some_and(|i| i.default),
         install,
     })
 }
@@ -3503,12 +3526,15 @@ async fn search_categories(
 
 /// Locks and deploys profile `id` in one go, without asking first. With
 /// `verify`, every deployed file is read to check it hasn't changed, like `patchwork deploy --verify`. `cancel_job` stops it.
+/// With `for_play`, Play is deploying it, so for a game set to have mods
+/// only while it's played from patchwork, it's only for this play.
 #[tauri::command]
 async fn deploy(
     handle: AppHandle,
     app: State<'_, App>,
     id: String,
     verify: Option<bool>,
+    for_play: Option<bool>,
 ) -> CmdResult<Deployed> {
     let _work = app.work.start()?;
     let job = Job::start(&app).await;
@@ -3528,11 +3554,15 @@ async fn deploy(
     }
     let plan = app.pw.plan_deploy_checked(&r, check, &job.0).await;
     release_memory();
-    let plan = match plan {
+    let mut plan = match plan {
         Ok(plan) => plan,
         Err(patchwork_core::Error::Cancelled) => return Ok(Deployed::Cancelled { partway: false }),
         Err(e) => return Err(lock_msg(&handle, &r)(e)),
     };
+    // taken back out once the game's exited, if it's set to be
+    if for_play == Some(true) {
+        app.pw.for_play(&mut plan).map_err(msg)?;
+    }
     apply_cancellable(handle, plan, job.0.clone()).await
 }
 
@@ -3718,9 +3748,10 @@ async fn launch_game(
             return Err(tr!("vanilla-deployed").into());
         }
     }
+    let target = app.pw.deploy_target(&loaded).map_err(msg)?;
     // not set up again under it, nor started twice
     {
-        let target = app.pw.deploy_target(&loaded).map_err(msg)?;
+        let target = target.clone();
         let check = handle.clone();
         tauri::async_runtime::spawn_blocking(move || {
             check.state::<App>().pw.not_already_running(&target)
@@ -3749,11 +3780,22 @@ async fn launch_game(
         .find(|o| o.id == launch.option)
         .map_or(launch.option.clone(), |o| o.name);
     let log = app.pw.paths().launch_log(&game);
+    // what's deployed only for this play comes out once the game's exited,
+    // which, unless Steam was handed it, is when what's started exits
+    if !vanilla {
+        let _ = app.pw.play_started(&target);
+    }
+    let gone = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let handed_over = matches!(launch.via, Via::Steam { .. });
     // it watches the game start for a few seconds, and says if it stops
     // after that
     let exited = {
         let (game, name, profile) = (game.clone(), name.clone(), r.clone());
+        let (handle, gone) = (handle.clone(), gone.clone());
         move |status: std::process::ExitStatus, ran: std::time::Duration| {
+            if !handed_over {
+                gone.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
             // what it changed in config files, so synced settings it
             // changed show as out of sync straight away
             if !vanilla && let Err(e) = handle.state::<App>().pw.read_back_for(&profile) {
@@ -3786,14 +3828,26 @@ async fn launch_game(
     })
     .await
     .map_err(msg)?;
-    let started = started.map_err(msg)?;
+    let started = match started {
+        Ok(started) => started,
+        Err(e) => {
+            if !vanilla {
+                let (handle, target) = (handle.clone(), target.clone());
+                let _ =
+                    tauri::async_runtime::spawn_blocking(move || play::failed(&handle, &target))
+                        .await;
+            }
+            return Err(msg(e));
+        }
+    };
     // only for telling it's running, and the profile overview, so not worth
     // failing over
-    if let Ok(target) = app.pw.deploy_target(&loaded) {
-        let _ = app.pw.record_launch(&target, &launch, &started);
-    }
+    let _ = app.pw.record_launch(&target, &launch, &started);
     if !vanilla {
         let _ = app.pw.mark_played(&r);
+        if play::deployed_for_play(&app, &target) {
+            play::follow(handle.clone(), target, gone);
+        }
     }
     let (via, runner) = match &launch.via {
         Via::Steam { .. } => ("steam", ""),
@@ -4606,6 +4660,8 @@ fn run_app() {
                 });
             }
             sync::start_if_synced(app.handle());
+            // games left with mods in after a play that's over
+            play::sweep(app.handle().clone());
             let state = app.state::<App>();
             let paths = state.pw.paths();
             let dirs = theme_dirs(paths).into_iter().map(|(_, d)| d).collect();

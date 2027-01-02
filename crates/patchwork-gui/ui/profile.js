@@ -323,11 +323,23 @@ export function renderDeploy(p) {
   deploy.textContent = busy ? (state.job.cancelled ? t("job-cancelling") : t("cancel")) : t("profile-deploy");
   // a quiet hint, since deploying downloads them first anyway
   const missing = p?.mods.filter((m) => m.notDownloaded).length ?? 0;
-  deploy.title = busy ? t("job-cancel-title") : missing ? t("profile-deploy-not-downloaded", { count: missing }) : "";
+  deploy.title = busy
+    ? t("job-cancel-title")
+    : [
+        missing && t("profile-deploy-not-downloaded", { count: missing }),
+        p?.playOnly && p.launchOptions?.length && t("profile-deploy-play-only-title"),
+      ]
+        .filter(Boolean)
+        .join("\n");
   deploy.disabled = busy ? state.job.cancelled : !p?.install || !!state.job;
+  // with mods only while playing, Play is what deploys it
   deploy.classList.toggle(
     "primary",
-    !state.job && !!p?.install && p.deployStatus !== "deployed" && p.deployStatus !== "unchecked",
+    !state.job &&
+      !!p?.install &&
+      p.deployStatus !== "deployed" &&
+      p.deployStatus !== "unchecked" &&
+      !(p.playOnly && p.deployStatus === "notDeployed"),
   );
   $("#deploy-menu").hidden = !p;
   $("#deploy-menu").inert = !!state.job;
@@ -406,6 +418,12 @@ export function renderProfile({ keepMods = false } = {}) {
 }
 
 /**
+ * Whether profile `p`'s game has mods only while it's played from patchwork,
+ * but Deploy put `p`'s in for good, so they stay after the game's closed.
+ */
+export const keptIn = (p) => !!p?.playOnly && !!p.launchOptions?.length && p.deployedFiles != null && !p.forPlay;
+
+/**
  * Where profile `p` stands against what's deployed, as `{ state, text,
  * title }` for the end of its details, or null while there's nowhere to
  * deploy it (the game's folder isn't known yet).
@@ -425,8 +443,10 @@ function deployText(p) {
         ? stale
         : { state: "deployed", text: t("profile-state-checking"), title: t("profile-state-checking-title") };
     case "deployed":
-      return p.hasChanges
-        ? stale
+      if (p.hasChanges) return stale;
+      if (keptIn(p)) return { state: "deployed", text: t("profile-state-kept"), title: t("profile-state-kept-title") };
+      return p.forPlay
+        ? { state: "deployed", text: t("profile-state-for-play"), title: t("profile-state-for-play-title") }
         : { state: "deployed", text: t("profile-state-deployed"), title: t("profile-state-deployed-title") };
     case "stale":
       return stale;
@@ -439,6 +459,10 @@ function deployText(p) {
       };
     }
     default:
+      // as it should be, between plays
+      if (p.playOnly && p.launchOptions?.length) {
+        return { state: "", text: t("profile-state-play-only"), title: t("profile-state-play-only-title") };
+      }
       return { state: "", text: t("profile-state-not-deployed"), title: t("profile-state-not-deployed-title", { play }) };
   }
 }

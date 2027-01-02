@@ -1,6 +1,7 @@
 # Mods only while playing
 
-Status (2027-01-02): step 1 (core) built, not committed.
+Status (2027-01-02): step 1 (core) committed; step 2 (GUI) built, not
+committed, not seen running.
 
 From TODO.md: "ability for "play" to only temporarily apply mods, and not
 affect default behaviour launching from other programs (launching from steam
@@ -23,7 +24,13 @@ With it on:
   profile that was last deployed for a play.
 - **Deploy** still exists and still deploys for good (say, to run the game
   from Steam modded once, or a tool); a deploy by hand turns the "take it
-  back out" off for that deploy.
+  back out" off for that deploy, until it's undeployed: Play doesn't take
+  those mods out (decided 2027-01-02; making Play always end vanilla would
+  quietly undo a deliberate Deploy, say for xEdit). The window says so
+  instead: Deploy's tooltip ("Keep mods in the game, even after you close
+  it"), the status "Mods kept in", and Play's tooltip saying whether the
+  mods come out or stay once the game's closed. Play's deploy before
+  playing, for a profile kept in, keeps it kept in.
 - Games that run from a profile's own instance (Minecraft) don't get the
   setting: nothing else starts an instance, so it's already the case.
 
@@ -112,8 +119,17 @@ never came up.
    play_started, after_play, end_play, after_plays}` keeping build and
    baseline; `game_status` notes `seen`. Tests in
    `patchwork/tests/play.rs`.
-2. GUI: the game setting; Play deploys for a play when it's on, follows the
-   game and takes the mods out; start-up sweep; status wording.
+2. GUI (built): the game setting (Launching, hidden for games whose
+   profiles have their own folders); `deploy`'s `for_play`, which Play's
+   deploy sets; `launch_game` calls `play_started`, follows the game
+   (`patchwork-gui/src/play.rs`, `end_play` once a directly started game's
+   process exits) and `end_play`s a launch that failed; start-up sweep
+   (which also follows games still running); "Mods go in when you press
+   Play" / "Deployed for this play" wording, Deploy not highlighted and
+   cards Ready between plays; "Mods kept in" wording for a Deploy by hand.
+   Open: a "Mods only while playing" checkbox in Play's menu (suggested,
+   not agreed); keep-up-to-date passes skip a profile
+   that isn't deployed, so between plays it isn't kept up to date.
 3. CLI: `launch` waits (`--no-wait`), a way to set it (`game set`), sweep.
 4. Daemon `after-play` task.
 5. Try it: a hardlink game through Steam (RoR2 or Skyrim), FTL (built),

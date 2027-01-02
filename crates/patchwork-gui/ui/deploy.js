@@ -36,13 +36,15 @@ export function closeDeployMenus() {
  * done. With `verify`, every deployed file is read to check nothing's
  * changed it since, rather than just that it's there and the right size.
  * Resolves to whether it deployed; it says how it went in the status bar
- * either way.
+ * either way. With `forPlay`, Play's deploying it: for a game with mods
+ * only while it's played from patchwork, they come back out once it's
+ * closed (see play.rs).
  */
-export async function deployProfile(id, { verify = false, button = "#deploy", message } = {}) {
+export async function deployProfile(id, { verify = false, button = "#deploy", message, forPlay = false } = {}) {
   status(message ?? t(verify ? "deploy-checking" : "deploy-planning"));
   let outcome;
   try {
-    outcome = await job(button, () => run("deploy", { id, verify }), id);
+    outcome = await job(button, () => run("deploy", { id, verify, forPlay }), id);
   } catch (e) {
     if (!(e instanceof WaitingForDownloads)) throw e;
     // Activity's open for them, and it carries on once they're here; they
@@ -85,9 +87,12 @@ windowFixes.redeploy = async (fix, id) => {
   return { afterwards: () => deployProfile(fix.profile.id) };
 };
 
-/** Deploys profile `id` before playing, with Play showing Cancel meanwhile. */
-export const deployFirst = (id) =>
-  deployProfile(id, { button: "#play", message: t("deploy-before-play") });
+/**
+ * Deploys profile `id` before playing, with Play showing Cancel meanwhile,
+ * only for the play unless `forPlay` is false (see deployProfile).
+ */
+export const deployFirst = (id, { forPlay = true } = {}) =>
+  deployProfile(id, { button: "#play", message: t("deploy-before-play"), forPlay });
 
 /**
  * Undeploys everything from the game folder profile `id` deploys to, before

@@ -287,6 +287,7 @@ overview-not-deployed =
        *[other] Not deployed · { $warnings } warnings
     }
 overview-not-deployed-title = Play deploys it first
+overview-play-only-title = Play puts its mods in, and takes them back out once the game's closed
 overview-open = Open { $profile }
 overview-updates =
     { $count ->
@@ -396,6 +397,9 @@ play-title =
            *[other] Play { $option } as { $account }
         }
     }
+# Under play-title, for a game set to have mods only while it's played from Patchwork.
+play-title-after-out = The mods come out once you close the game
+play-title-after-kept = The mods stay in after you close the game, since Deploy kept them in; Undeploy takes them out
 play-none-usable = None of the game's launch options can be used
 # Beside a launch option.
 play-option-unavailable = unavailable
@@ -482,6 +486,14 @@ profile-state-other-title =
         [yes] ; Play deploys it first
        *[no] {""}
     }
+profile-state-play-only = Mods go in when you press Play
+profile-state-play-only-title = This game has mods only while it's played from Patchwork: Play puts this profile's mods in, and takes them back out once the game's closed
+profile-state-for-play = Deployed for this play
+profile-state-for-play-title = The mods come back out once the game's closed. Deploy keeps them in.
+# Deployed with Deploy, for a game that has mods only while it's played from Patchwork.
+profile-state-kept = Mods kept in
+profile-state-kept-title = Deploy put this profile's mods in for good, so they stay in after the game closes, even after playing from Patchwork, until you undeploy
+profile-deploy-play-only-title = Keep mods in the game, even after you close it
 profile-state-not-deployed = Not deployed
 profile-state-not-deployed-title =
     Nothing of this profile's is in the game yet{ $play ->
@@ -1848,6 +1860,8 @@ game-settings-launching = Launching
 game-settings-launch = Start
 game-settings-launch-note = What Play starts. Its menu can start the others.
 game-settings-runner = Run with
+game-settings-play-only = Mods only while playing from Patchwork
+game-settings-play-only-note = Play puts the profile's mods in and takes them back out once the game's closed, so starting it from Steam or anywhere else starts it without mods. Deploy still puts them in for good. Games whose deploy takes a while take that long each time you press Play.
 # The program the game's usual way of starting runs, like HITMAN3.exe.
 game-settings-exe = Executable
 game-settings-exe-note = The game's program, which Play runs. Left empty, it's the one Patchwork found.
@@ -2717,6 +2731,9 @@ capture-done =
 deploy-checking = Checking deployed files…
 deploy-planning = Working out what to deploy…
 deploy-before-play = Deploying before playing…
+# Mods only while playing from Patchwork: the game's closed, so its mods came back out.
+play-undeployed = { $game } closed, so its mods were taken back out
+play-undeploy-failed = Couldn't take { $game }'s mods back out after playing: { $error }
 deploy-stopped = Deploy stopped partway; deploy again to finish it, or undeploy to take it back out
 deploy-cancelled = Deploy cancelled; nothing in the game was changed
 # $changes files changed, leaving $files in the game.
@@ -3266,6 +3283,7 @@ autosave-label-instance = folder it deploys to
 autosave-label-link = way files are put in the game folder
 autosave-label-launch = way Play starts the game
 autosave-label-runner = runner
+autosave-label-play-only = mods only while playing from Patchwork
 autosave-label-exe = executable
 autosave-label-dll-overrides = Wine DLL overrides
 
