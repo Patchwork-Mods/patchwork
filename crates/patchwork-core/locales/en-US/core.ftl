@@ -332,6 +332,9 @@ error-needs-download = { $count ->
 }
 error-self-update = updating patchwork: { $error }
 error-cancelled = cancelled
+# a request that failed for want of an internet connection; $host is the
+# server it was for, like api.nexusmods.com
+error-offline = couldn't reach { $host }: no internet connection
 # $expected and $got are the start of the files' hashes
 error-changed = `{ $name }` changed since it was locked (expected { $expected }, got { $got })
 error-changed-many = { $names } changed since they were locked

@@ -19,6 +19,7 @@ mod i18n;
 mod keep;
 mod links;
 mod locations;
+mod network;
 mod opening;
 mod prefs;
 mod selfupdate;
@@ -4562,6 +4563,7 @@ fn run_app() {
                 download_watch: Default::default(),
             });
             watch_system_dark(app.handle().clone());
+            network::start(app.handle().clone());
             // dev/screenshots/shoot.py: the pictures are of the page alone,
             // without the system's title bar
             if std::env::var("PATCHWORK_BENCH").is_ok_and(|b| b.starts_with("shots"))
@@ -4648,6 +4650,8 @@ fn run_app() {
             snapshots::snapshot_drop,
             native_color_picker,
             system_dark,
+            network::network_online,
+            network::network_check,
             overview,
             profile,
             create_game,

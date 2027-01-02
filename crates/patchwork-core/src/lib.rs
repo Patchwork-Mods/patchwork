@@ -46,6 +46,7 @@ pub mod locate;
 pub mod lock;
 pub mod matching;
 pub mod migration_note;
+pub mod net;
 pub mod options;
 pub mod order;
 pub mod packaging;
@@ -105,6 +106,8 @@ pub fn http() -> &'static reqwest::Client {
                 env!("CARGO_PKG_VERSION"),
                 " (https://github.com/patchwork-mods/patchwork)"
             ))
+            // to notice the internet going
+            .dns_resolver(std::sync::Arc::new(net::Resolver))
             .build()
             .expect("the HTTP client's settings are valid")
     });

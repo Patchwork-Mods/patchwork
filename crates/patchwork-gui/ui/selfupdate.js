@@ -180,6 +180,12 @@ stop.addEventListener("click", () => {
 // Quietly, so being offline at startup doesn't greet people with an error.
 // Not at all for a copy a package manager looks after, unless its package
 // asks: its package usually arrives later than the release.
+let automatic = false;
 invoke("update_check_automatic")
-  .then((automatic) => automatic && check())
+  .then((a) => (automatic = a) && check())
   .catch(() => {});
+
+// Offline at startup, it's checked once the internet's back (see network.js).
+document.addEventListener("patchwork-network", ({ detail }) => {
+  if (detail.online && automatic && !found) check().catch(() => {});
+});

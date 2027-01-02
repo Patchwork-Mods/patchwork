@@ -101,6 +101,10 @@ impl Job for Updates {
 
     fn run<'a>(&'a self, pw: &'a Patchwork, cx: &'a Cx) -> BoxFuture<'a, Result<bool>> {
         Box::pin(async move {
+            // offline, it'd only fail for every mod; it's tried again next time
+            if !patchwork_core::net::check().await {
+                return Ok(false);
+            }
             let before = found(cx.paths());
             let found = check(pw).await?;
             let new: Vec<_> = found

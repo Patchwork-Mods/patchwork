@@ -29,6 +29,7 @@ import "./downloads.js";
 import "./activity.js";
 import "./progress.js";
 import "./selfupdate.js";
+import "./network.js";
 import "./cli.js";
 import "./refreshkey.js";
 import "./settings.js";

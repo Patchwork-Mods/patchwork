@@ -18,6 +18,8 @@ dialog shows, so the heading has to match the version being released.
 
 - Improved Mod version detection for curseforge mods specifically
 - Added WIP Satisfactory support, with mods from ficsit.app
+- Added an offline mode while there's no internet
+- Sync now finds computers on the same network without the internet
 
 ## 0.4.1
 

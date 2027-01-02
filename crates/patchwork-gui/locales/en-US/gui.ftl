@@ -1539,6 +1539,18 @@ profile-duplicated = Copied { $profile } to { $name }
 profile-copy-name = { $profile } (copy)
 profile-copy-name-n = { $profile } (copy { $n })
 
+## Offline mode: the no-connection mark in the headers (network.js)
+
+network-offline = Offline
+network-offline-mark =
+    .title = No internet connection. Mods can't be downloaded or checked for updates until it's back; deploying what's downloaded, playing and syncing with computers on your network still work. Click to check again.
+# In the status bar, when the internet goes
+network-lost = Offline: no internet connection
+# In the status bar, when it comes back
+network-back = Back online
+# In the status bar, after the mark's clicked and it's still gone
+network-still-offline = Still offline
+
 ## Status bar
 
 status-downloads =

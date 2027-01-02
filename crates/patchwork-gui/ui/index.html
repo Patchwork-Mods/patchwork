@@ -35,6 +35,12 @@
 						<span class="update-mark" aria-hidden="true">!</span>
 						<span data-l10n-id="games-self-update">Update available</span>
 					</button>
+					<!-- Shown while offline (:root[data-offline]); clicking checks again.
+					     See network.js. -->
+					<button class="offline-mark" type="button" data-l10n-id="network-offline-mark" title="No internet connection">
+						<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 8.5a15 15 0 0 1 20 0"/><path d="M5.5 12a10 10 0 0 1 13 0"/><path d="M9 15.5a5 5 0 0 1 6 0"/><circle cx="12" cy="19" r="1"/><path d="M3 3l18 18"/></svg>
+						<span data-l10n-id="network-offline">Offline</span>
+					</button>
 					<!-- Settings, on Patchwork's own (see settingspage.js), as the
 					     game's and profile's gears open it on theirs. Last, in the
 					     corner, where settings usually are. -->
@@ -169,6 +175,12 @@
 					</div>
 					<!-- How the profiles are ordered; see overview.js. -->
 					<button id="overview-sort" type="button" aria-haspopup="menu"></button>
+					<!-- Shown while offline (:root[data-offline]); clicking checks again.
+					     See network.js. -->
+					<button class="offline-mark" type="button" data-l10n-id="network-offline-mark" title="No internet connection">
+						<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 8.5a15 15 0 0 1 20 0"/><path d="M5.5 12a10 10 0 0 1 13 0"/><path d="M9 15.5a5 5 0 0 1 6 0"/><circle cx="12" cy="19" r="1"/><path d="M3 3l18 18"/></svg>
+						<span data-l10n-id="network-offline">Offline</span>
+					</button>
 					<button id="overview-settings" data-l10n-id="game-settings-button" title="Settings (Ctrl+,)" aria-label="Settings">
 					<svg viewBox="0 0 24 24" aria-hidden="true">
 						<circle cx="12" cy="12" r="3"/>
@@ -184,6 +196,12 @@
 						<h2 id="profile-title" data-l10n-id="profile-none">No profile yet</h2>
 						<!-- The Steam beta branch the game is on, if any; see profile.js. -->
 						<span id="steam-branch" class="badge" hidden></span>
+						<!-- Shown while offline (:root[data-offline]); clicking checks again.
+						     See network.js. -->
+						<button class="offline-mark" type="button" data-l10n-id="network-offline-mark" title="No internet connection">
+							<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 8.5a15 15 0 0 1 20 0"/><path d="M5.5 12a10 10 0 0 1 13 0"/><path d="M9 15.5a5 5 0 0 1 6 0"/><circle cx="12" cy="19" r="1"/><path d="M3 3l18 18"/></svg>
+							<span data-l10n-id="network-offline">Offline</span>
+						</button>
 					</div>
 					<p id="profile-meta" class="muted"></p>
 				</div>

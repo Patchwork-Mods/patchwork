@@ -16,6 +16,7 @@ iroh.workspace = true
 iroh-blobs.workspace = true
 iroh-docs.workspace = true
 iroh-gossip.workspace = true
+iroh-mdns-address-lookup.workspace = true
 iroh-tickets.workspace = true
 jiff.workspace = true
 serde.workspace = true

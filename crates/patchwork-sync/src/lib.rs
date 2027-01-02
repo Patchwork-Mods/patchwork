@@ -72,6 +72,7 @@ use iroh_docs::engine::LiveEvent;
 use iroh_docs::protocol::Docs;
 use iroh_docs::store::Query;
 use iroh_docs::{AuthorId, CapabilityKind, DocTicket, NamespaceId};
+use iroh_mdns_address_lookup::MdnsAddressLookup;
 use jiff::Timestamp;
 use patchwork_core::profile::ProfileRef;
 use patchwork_core::sync::{Entries, FILE, MOD, MOVED, PEER, REMOVED};
@@ -99,6 +100,10 @@ pub use sending::{Person, To, send, waiting};
 
 /// How long a one-off sync waits to hear from other machines.
 pub const SYNC_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// The mDNS service machines announce themselves under on the local
+/// network, so only patchwork's find each other.
+const MDNS_SERVICE: &str = "patchwork";
 
 /// How long a one-off sync stays around after handing out local mods'
 /// files, so machines online at the time can fetch them.
@@ -357,25 +362,41 @@ impl Node {
     /// Starts the node, with the key this machine always uses, made the
     /// first time. Other machines are found through iroh's relays and
     /// address lookup, and reached the ways [`connect`] allows.
+    ///
+    /// Machines on the same network also find each other over mDNS, so they
+    /// still sync while the internet's down (unless only relays are
+    /// allowed, as they'd learn each other's addresses).
     pub async fn spawn(dir: &Path) -> Result<Self> {
-        Self::spawn_with(dir, presets::N0).await
+        Self::spawn_inner(dir, presets::N0, true).await
     }
 
     /// [`Node::spawn`], with the endpoint set up by `preset`. With
     /// [`presets::Minimal`], other machines can only be reached at the
     /// addresses in a ticket, which is how the tests run offline.
     pub async fn spawn_with(dir: &Path, preset: impl Preset) -> Result<Self> {
+        Self::spawn_inner(dir, preset, false).await
+    }
+
+    /// [`Node::spawn_with`], and with `lan`, looking for other machines on
+    /// the same network over mDNS.
+    async fn spawn_inner(dir: &Path, preset: impl Preset, lan: bool) -> Result<Self> {
         fs::create_dir_all(dir).with_context(|| dir.display().to_string())?;
         let key = secret_key(&dir.join("secret.key"))?;
         let tracker = links::Tracker::default();
         let mut builder = Endpoint::builder(preset)
             .secret_key(key)
             .hooks(tracker.clone());
-        builder = match connect(dir)? {
+        let connect = connect(dir)?;
+        builder = match connect {
             Connect::Any => builder,
             Connect::Direct => builder.clear_relay_transports(),
             Connect::Relay => builder.clear_ip_transports(),
         };
+        if lan && connect != Connect::Relay {
+            // only patchwork's machines, rather than every iroh app's
+            builder =
+                builder.address_lookup(MdnsAddressLookup::builder().service_name(MDNS_SERVICE));
+        }
         let endpoint = builder
             .bind()
             .await

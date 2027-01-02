@@ -217,7 +217,13 @@ fn known_update(pw: &Patchwork, job: &Job) -> Option<String> {
 /// every version list, stale or not, as F5 asks), and stops any earlier
 /// refresh from starting more fetches. Fetches already in flight carry on,
 /// and aren't started again.
+///
+/// Offline, it does nothing: the window asks again when the internet's
+/// back (see network.js).
 pub fn refresh(handle: &AppHandle, profile: &ProfileRef, force: bool) -> CmdResult<()> {
+    if !patchwork_core::net::online() {
+        return Ok(());
+    }
     let app = handle.state::<App>();
     let pw = &app.pw;
     let loaded = pw.load_profile(profile).map_err(msg)?;
@@ -328,7 +334,7 @@ pub fn refresh(handle: &AppHandle, profile: &ProfileRef, force: bool) -> CmdResu
 }
 
 /// Works through `jobs` with up to [`WORKERS`] fetches at once, then says
-/// in the window if any failed.
+/// in the window if any failed (unless it's for being offline).
 fn start(handle: &AppHandle, generation: u64, kind: Kind, jobs: VecDeque<Job>) {
     if jobs.is_empty() {
         return;
@@ -353,6 +359,11 @@ fn start(handle: &AppHandle, generation: u64, kind: Kind, jobs: VecDeque<Job>) {
             let _ = worker.await;
         }
         let failures = std::mem::take(&mut *failures.lock().unwrap());
+        // the internet went while fetching: the header says so, and it's
+        // all fetched again once it's back
+        if !failures.is_empty() && !patchwork_core::net::check().await {
+            return;
+        }
         for kind in [Kind::Versions, Kind::Summary] {
             let failures: Vec<String> = failures
                 .iter()

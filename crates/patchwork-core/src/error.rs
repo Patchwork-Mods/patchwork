@@ -36,7 +36,7 @@ pub enum Error {
         found: u32,
         supported: u32,
     },
-    #[error("{url}: {}", reqwest_cause(result))]
+    #[error("{}", reqwest_message(url, result))]
     Reqwest {
         url: String,
         #[source]
@@ -223,6 +223,20 @@ impl ArtifactChanged {
 /// What went wrong with a request, with its causes: reqwest's own message
 /// ("error sending request") leaves out why, like the connection being
 /// reset or the name not resolving. The URL's left out, being shown already.
+/// What [`Error::Reqwest`] says: the URL and what went wrong, or, when
+/// it's being offline that did, just which host couldn't be reached, rather
+/// than a long DNS error for every mod.
+fn reqwest_message(url: &str, e: &reqwest::Error) -> String {
+    if crate::net::is_offline_error(e) {
+        let host = reqwest::Url::parse(url)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_owned))
+            .unwrap_or_else(|| url.to_owned());
+        return tr!("error-offline", host = host);
+    }
+    format!("{url}: {}", reqwest_cause(e))
+}
+
 fn reqwest_cause(e: &reqwest::Error) -> String {
     let mut message = e.to_string();
     if let Some(url) = e.url() {
