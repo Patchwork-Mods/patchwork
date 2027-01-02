@@ -7162,6 +7162,81 @@ dialog.settings.page .settings-saved {
 }
 
 /* What the sync daemon's done lately, newest first. */
+/* Settings → Extensions (extensions.js): one bordered list per group,
+   each extension a row with its name and details on the left and its
+   buttons and on/off switch on the right, wrapping under at narrow
+   widths. */
+.extension-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--pw-border);
+  border-radius: var(--pw-radius);
+  background: var(--pw-surface);
+}
+
+.extension {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 10px 14px;
+}
+
+.extension + .extension {
+  border-top: 1px solid var(--pw-border);
+}
+
+.extension-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.extension-text small {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.extension[data-off] .extension-name {
+  opacity: 0.6;
+}
+
+.extension-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.extensions-restart {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--pw-accent);
+  border-radius: var(--pw-radius);
+  background: var(--pw-surface);
+}
+
+.extensions-restart[hidden] {
+  display: none;
+}
+
+#extensions-from {
+  flex: 1;
+  min-width: 0;
+}
+
+.extension-hosts {
+  margin: 0;
+  padding-left: 20px;
+}
+
 .daemon-activity {
   margin: 0;
   padding: 8px 12px;

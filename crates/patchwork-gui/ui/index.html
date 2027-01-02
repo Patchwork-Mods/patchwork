@@ -878,6 +878,37 @@
 									<small id="daemon-log" class="muted"></small>
 								</div>
 							</fieldset>
+							<!-- Extensions installed rather than built in (WebAssembly
+							     components): from the registry, a link or a file; see
+							     extensions.js. Changes load when Patchwork restarts. -->
+							<fieldset id="extensions" class="stack" data-panel="extensions" data-autosave="off">
+								<legend data-l10n-id="settings-extensions">Extensions</legend>
+								<p class="muted hint" data-l10n-id="settings-extensions-intro">Add support for more games, or fixes for ones Patchwork has, without waiting for a new version of Patchwork.</p>
+								<p id="extensions-unsupported" class="error" data-l10n-id="settings-extensions-unsupported" hidden>This build of Patchwork can't run extensions.</p>
+								<div id="extensions-restart" class="extensions-restart" role="status" hidden>
+									<span data-l10n-id="settings-extensions-restart-note">Restart Patchwork to load your changes to extensions.</span>
+									<button type="button" id="extensions-restart-button" class="primary" data-l10n-id="settings-extensions-restart">Restart now</button>
+								</div>
+								<div id="extensions-installed-section" class="field" hidden>
+									<div class="section-rule" data-l10n-id="settings-extensions-installed">Installed</div>
+									<ul id="extensions-installed" class="extension-list"></ul>
+								</div>
+								<div id="extensions-available-section" class="field" hidden>
+									<div class="section-rule" data-l10n-id="settings-extensions-available">Available</div>
+									<ul id="extensions-available" class="extension-list"></ul>
+								</div>
+								<p id="extensions-none" class="muted" data-l10n-id="settings-extensions-none" hidden>No extensions are installed, and none are listed yet.</p>
+								<div class="field">
+									<label for="extensions-from" data-l10n-id="settings-extensions-from">Install from a link or file</label>
+									<div class="row">
+										<input id="extensions-from" type="text" autocomplete="off" spellcheck="false" placeholder="https://…/extension.wasm" data-l10n-id="settings-extensions-from-input">
+										<button type="button" id="extensions-from-install" data-l10n-id="settings-extensions-install">Install</button>
+										<button type="button" id="extensions-from-file" data-l10n-id="settings-extensions-choose">Choose file…</button>
+									</div>
+									<small class="muted" data-l10n-id="settings-extensions-from-note">Only install extensions from people you trust. An extension can only reach the sites you allow it to.</small>
+								</div>
+								<p id="extensions-problems" class="error" hidden></p>
+							</fieldset>
 							<!-- Where patchwork keeps its own files, and moving its data
 							     folder or mods' files somewhere else; see locations.js. -->
 							<fieldset id="app-folders" class="stack" data-panel="folders">
@@ -1499,6 +1530,21 @@
 				<div class="row end">
 					<button value="cancel" data-l10n-id="cancel">Cancel</button>
 					<button value="remove" class="danger" data-l10n-id="remove-remove">Remove</button>
+				</div>
+			</form>
+		</dialog>
+
+		<!-- Before installing an extension, or letting one fetch from more
+		     sites: the sites it wants to reach; see extensions.js. -->
+		<dialog id="extension-hosts-dialog">
+			<form method="dialog" class="stack">
+				<h2></h2>
+				<p id="extension-hosts-summary"></p>
+				<ul id="extension-hosts-list" class="extension-hosts"></ul>
+				<p id="extension-hosts-note" class="muted" hidden></p>
+				<div class="row end">
+					<button value="cancel" data-l10n-id="cancel">Cancel</button>
+					<button value="yes" class="primary" id="extension-hosts-yes"></button>
 				</div>
 			</form>
 		</dialog>

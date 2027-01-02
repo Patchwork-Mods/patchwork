@@ -52,6 +52,12 @@ pub fn supported() -> bool {
     cfg!(feature = "wasm")
 }
 
+/// Whether `id` is the id of an extension built into patchwork, which an
+/// installed one of that id takes the place of.
+pub fn is_builtin(id: &str) -> bool {
+    crate::builtin_ids().contains(&id)
+}
+
 /// Gets `wanted` and looks inside it. Nothing is kept until [`finish`].
 pub async fn prepare(paths: &Paths, wanted: Wanted) -> Result<Prepared> {
     if !supported() {
@@ -124,7 +130,7 @@ fn check(
     Ok(Prepared {
         new_hosts: install::new_hosts(&hosts, allowed),
         update: installed.get(&id).is_some(),
-        replaces_builtin: crate::builtin_ids().contains(&id.as_str()),
+        replaces_builtin: is_builtin(&id),
         id,
         version,
         from,

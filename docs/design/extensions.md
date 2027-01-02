@@ -1142,7 +1142,8 @@ Each step leaves `main` working and shippable.
 9. Remove the version-2 compatibility code once enough releases have
    passed.
 10. **WebAssembly extensions**; see the section of that name below. Steps
-    1 to 3 of its plan are built (2026-12-31); 4 (distribution) is next.
+    1 to 4 of its plan are built (2026-12-31; 4's GUI 2027-01-01); next is
+    a game that only exists as a WebAssembly extension.
 
 ## WebAssembly extensions
 
@@ -1348,9 +1349,18 @@ Plan:
      finish, tests both. The checks made the FTL port's build about 8%
      slower (Hyperspace and Multiverse: 0.56 s against 0.51 s; the
      built-in one takes 0.35 s).
-   - Not done: the GUI, a frontend's running session picking up an
-     install without reopening, and listings reaching users between app
-     releases (they come with the built-in registry).
+   - The GUI (2027-01-01): Settings → Extensions (`extensions.rs`,
+     `extensions.js`) lists installed and listed extensions, installs
+     from the registry, a link or a file, updates, turns off, removes,
+     and allows more sites, asking about a component's new sites in a
+     dialog between `prepare` and `finish`. It keeps `installed.toml` as
+     it was when it opened, so it can tell what's waiting on a restart,
+     and offers one (refused while a deploy or download runs).
+   - Not done: a running session picking up an install without a
+     restart (the hook maps in `Patchwork` are fixed once it opens; the
+     GUI holds one `Patchwork` for its whole life), and listings
+     reaching users between app releases (they come with the built-in
+     registry).
 
 ## Using another extension's work
 

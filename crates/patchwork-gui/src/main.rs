@@ -15,6 +15,7 @@ mod cli;
 mod daemon;
 mod details;
 mod download_watch;
+mod extensions;
 mod i18n;
 mod keep;
 mod links;
@@ -175,6 +176,8 @@ struct App {
     signing_in: accounts::SigningIn,
     /// Watches the browser's downloads folder for what's waiting on it.
     download_watch: download_watch::DownloadWatch,
+    /// Installed extensions: what was loaded, and one being installed.
+    extensions: extensions::Extensions,
 }
 
 /// Forwards core progress to the window as `patchwork://event`.
@@ -4549,6 +4552,7 @@ fn run_app() {
             // until the app's closed
             let paused = daemon::pause_for_app(&paths);
             let pw = open(paths, Emit(app.handle().clone()))?;
+            let extensions = extensions::Extensions::new(pw.paths());
             app.manage(App {
                 pw,
                 plan: Mutex::new(None),
@@ -4561,6 +4565,7 @@ fn run_app() {
                 undo: Default::default(),
                 signing_in: Default::default(),
                 download_watch: Default::default(),
+                extensions,
             });
             watch_system_dark(app.handle().clone());
             network::start(app.handle().clone());
@@ -4687,6 +4692,14 @@ fn run_app() {
             locations::clean_store,
             locations::move_data,
             locations::restart_app,
+            extensions::extensions_list,
+            extensions::extension_prepare,
+            extensions::extension_install,
+            extensions::extension_cancel,
+            extensions::extension_remove,
+            extensions::extension_set_enabled,
+            extensions::extension_allow,
+            extensions::extensions_restart,
             detect_games,
             game_settings,
             game_env,

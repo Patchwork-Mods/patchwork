@@ -1942,6 +1942,7 @@ settings-tab-accounts = Accounts
 # Holds what the user goes by, linking their computers, and how this one connects.
 settings-tab-computers = Sync
 settings-tab-daemon = Background
+settings-tab-extensions = Extensions
 settings-tab-folders = Folders
 settings-links = Links from the browser
 settings-links-intro = So Nexus Mods' <b>Mod Manager Download</b> buttons send their downloads to Patchwork, it has to be the program your system opens <code>nxm://</code> links with.
@@ -2012,6 +2013,59 @@ settings-checking = Checking…
 # $label is settings-source-setting-label.
 settings-source-removed = Removed the { $label }
 settings-source-no-keychain = There's no system keychain to keep the { $label } in, so it's saved in settings.toml.
+settings-extensions = Extensions
+settings-extensions-intro = Add support for more games, or fixes for ones Patchwork has, without waiting for a new version of Patchwork.
+settings-extensions-unsupported = This build of Patchwork can't run extensions.
+settings-extensions-restart-note = Restart Patchwork to load your changes to extensions.
+settings-extensions-restart = Restart now
+# Heading over the extensions that are installed.
+settings-extensions-installed = Installed
+# Heading over the extensions the registry offers that aren't installed.
+settings-extensions-available = Available
+settings-extensions-none = No extensions are installed, and none are listed yet.
+settings-extensions-from = Install from a link or file
+settings-extensions-from-input =
+    .placeholder = https://…/extension.wasm
+settings-extensions-install = Install
+settings-extensions-choose = Choose file…
+settings-extensions-from-note = Only install extensions from people you trust. An extension can only reach the sites you allow it to.
+# $games is a list of game names.
+extension-games = For { $games }
+# $hosts is a list of sites, like "gamebanana.com and github.com".
+extension-hosts = Reaches { $hosts }
+extension-no-hosts = Doesn't go online
+extension-replaces-builtin = Takes the place of the one built into Patchwork.
+extension-homepage = Website
+extension-state-off = Off
+extension-state-restart = Loads when Patchwork restarts
+extension-state-wants-hosts = Not loaded: it now wants to reach { $hosts } too
+extension-state-not-loaded = Couldn't be loaded; see the warnings from when Patchwork opened
+extension-from-registry = From Patchwork's list
+extension-from-link = From { $from }
+extension-from-file = From { $from }
+# Read out for an extension's on/off switch.
+extension-enabled = { $name } on
+# $version is the newer version's number.
+extension-update = Update to { $version }
+extension-allow = Allow
+extension-allow-title = Let { $name } reach more sites?
+extension-ask-title = Install { $name }?
+extension-ask-update-title = Update { $name }?
+extension-ask-hosts = { $name } goes online to reach { $count ->
+    [one] this site:
+   *[other] these sites:
+}
+extension-ask-more-hosts = { $name } now wants to reach { $count ->
+    [one] this site
+   *[other] these sites
+} too:
+extension-ask-no-hosts = { $name } doesn't go online.
+extension-ask-yes = Allow and install
+extension-ask-yes-update = Allow and update
+extension-installed = Installed { $name }. Restart Patchwork to load it.
+extension-updated = Updated { $name }. Restart Patchwork to load it.
+extension-file-title = Install an extension
+extension-file-filter = Extensions
 settings-daemon = Background
 settings-daemon-intro = Keeps syncing and checking for updates after Patchwork closes.
 settings-daemon-enabled = Work in the background
@@ -3289,6 +3343,8 @@ move-wait-for-deploy = wait for the deploy to finish first
 move-conflicts = { $to } already has { $names }, which the folder being moved has too
 update-underway = patchwork is updating
 update-busy = patchwork is busy (deploying or downloading); update once that's finished
+extension-nothing-prepared = `{ $id }` wasn't ready to install; try installing it again
+extensions-restart-busy = patchwork is busy (deploying or downloading); restart once that's finished
 update-not-installed = this copy of patchwork wasn't installed from one of its installers; update it the way you installed it
 sync-moved = the profile moved to a new document; another computer syncing it hands that over when you're both online, unless you were removed or only follow it, in which case you need a new ticket
 sync-failed = sync failed: { $error }

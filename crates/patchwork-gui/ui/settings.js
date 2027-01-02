@@ -13,6 +13,7 @@ import { invoke, run, status, windowFixes } from "./state.js";
 import { $, h, link, pickFolder } from "./dom.js";
 import { renderComputers } from "./sync.js";
 import { renderDaemon } from "./daemon.js";
+import { renderExtensions } from "./extensions.js";
 import { renderFolders } from "./locations.js";
 import { renderLinks } from "./links.js";
 import { renderAppearance } from "./theme.js";
@@ -377,6 +378,7 @@ function load() {
     sourcesShown,
     renderComputers(),
     renderDaemon(),
+    renderExtensions(),
     renderFolders(),
     renderLinks(),
     renderLanguage(),
@@ -394,6 +396,7 @@ defineScope("app", {
     ["accounts", "settings-tab-accounts"],
     ["computers", "settings-tab-computers"],
     ["daemon", "settings-tab-daemon"],
+    ["extensions", "settings-tab-extensions"],
     ["folders", "settings-tab-folders"],
     ["appearance", "settings-tab-appearance"],
     ["layout", "settings-tab-layout"],
@@ -404,7 +407,7 @@ defineScope("app", {
 });
 
 /** Opens Settings on Patchwork's own, on `tab` if given ("accounts",
- * "computers", "daemon", "folders", "appearance", "layout", "behaviour"
+ * "computers", "daemon", "extensions", "folders", "appearance", "layout", "behaviour"
  * or "advanced"), otherwise where it
  * was last left. */
 export function openSettings(tab) {

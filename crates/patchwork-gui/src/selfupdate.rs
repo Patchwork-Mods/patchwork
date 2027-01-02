@@ -77,6 +77,13 @@ impl Work {
         Ok(UpdateGuard(self))
     }
 
+    /// Whether anything's running that restarting the app would cut off,
+    /// an update included.
+    pub fn busy(&self) -> bool {
+        let state = self.0.lock().unwrap();
+        state.running > 0 || state.updating
+    }
+
     fn set_download(&self, download: Option<AbortHandle>) {
         self.0.lock().unwrap().download = download;
     }
