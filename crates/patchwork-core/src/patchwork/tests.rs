@@ -8030,6 +8030,7 @@ async fn what_the_game_provides_is_left_out() {
 
 mod added_at_once;
 mod keep;
+mod play;
 mod progress;
 mod relocate;
 mod search;

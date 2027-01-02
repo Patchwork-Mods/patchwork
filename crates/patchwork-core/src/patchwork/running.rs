@@ -111,6 +111,14 @@ impl Patchwork {
                 at: l.at,
                 option: l.option,
             });
+        // what's deployed only for a play comes out once it isn't
+        if !found.game.is_empty()
+            && let Err(e) = self.play_seen(target)
+        {
+            self.reporter.report(crate::event::Event::Warning(format!(
+                "couldn't note that the game's running: {e}"
+            )));
+        }
         Ok(GameStatus {
             running: Some(!found.game.is_empty()),
             processes: found.game,

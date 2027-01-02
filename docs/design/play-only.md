@@ -1,0 +1,120 @@
+# Mods only while playing
+
+Status (2027-01-02): step 1 (core) built, not committed.
+
+From TODO.md: "ability for "play" to only temporarily apply mods, and not
+affect default behaviour launching from other programs (launching from steam
+= vanilla, but "play" button in patchwork = modded)".
+
+## What the user sees
+
+A per-game setting, **Mods only while playing from patchwork** (off by
+default), in game settings next to the launch settings. It's kept with the
+game's install on this machine (`GameInstall::play_only`), since it's about
+the game's folder, which every profile of the game shares.
+
+With it on:
+
+- **Play** deploys the profile as usual, starts the game, and once the game
+  has exited, undeploys it. Starting the game from Steam (or anything else)
+  at any other time starts it vanilla.
+- The profile's status doesn't say "Not deployed" after that: it says the
+  mods go in when you press Play. "Changed since deployed" isn't shown for a
+  profile that was last deployed for a play.
+- **Deploy** still exists and still deploys for good (say, to run the game
+  from Steam modded once, or a tool); a deploy by hand turns the "take it
+  back out" off for that deploy.
+- Games that run from a profile's own instance (Minecraft) don't get the
+  setting: nothing else starts an instance, so it's already the case.
+
+## How it works
+
+### Marking a deploy as for one play
+
+`DeployState` gets `play: Option<PlayDeploy>`, saved with what's deployed so
+the two can't disagree:
+
+```rust
+pub struct PlayDeploy {
+    /// When the game was started for it; None until it has been.
+    pub launched: Option<Timestamp>,
+    /// Whether the game has been seen running since.
+    pub seen: bool,
+}
+```
+
+`DeployPlan::for_play` says a deploy is for a play (`Patchwork::for_play`
+sets it when the game's set to play only); `apply` sets `play` from it, so a
+deploy by hand clears it. A background auto-deploy (keeping the profile up
+to date) keeps it.
+
+### Taking it back out
+
+`Patchwork::after_play(target) -> AfterPlay` is the one place that does it,
+and it's safe to call any time, from anywhere, any number of times:
+
+- nothing to do unless `state.play` is set;
+- nothing while the game's running, or while that can't be told;
+- nothing if the game hasn't been seen running since it was launched and
+  it was launched less than `PLAY_GRACE` (15 min) ago: Steam can take
+  minutes to hand over (updates, shader pre-caching), and the game isn't
+  running yet then;
+- otherwise undeploy, as `plan_undeploy` does (config read back first), but
+  keeping the last build (`prune_generated` keeps `state.inputs`' build) and
+  the capture baseline, so the next Play doesn't rebuild (FTL, DRG, Hitman)
+  or mistake what tools wrote for the game's own files.
+
+`Patchwork::after_plays()` runs it for every target with `play` set.
+
+### Who calls it
+
+Nothing can be relied on to be running when the game exits, so several
+things call it, and whichever gets there first does it:
+
+1. **The GUI**, right after a launch (`play_started` first, which restarts
+   the grace period): a thread calls `after_play` every few seconds until
+   it's done (a Steam launch hands over and exits, so the launched process
+   ending says nothing), then emits `patchwork://play-undeployed` so the
+   status updates. If the launch fails, `end_play` straight away.
+2. **The CLI**: `patchwork launch` waits for the game to exit when the
+   setting's on, then takes the mods back out (`--no-wait` leaves that to
+   the others; Ctrl+C says so).
+3. **The daemon**: an `after-play` task, on by default, runs `after_plays`
+   every minute.
+4. **Start-up**: the GUI and `patchwork launch`/`deploy`/`status` run
+   `after_plays` first, which catches a crash, a reboot or a closed GUI
+   with no daemon.
+
+`seen` is set by whoever sees the game running (the GUI's thread, the
+daemon, `game_status`), so the grace period only applies to a game that
+never came up.
+
+## Edge cases
+
+- **Started from Steam while deployed for a play**: it's modded then. Fine:
+  that's the window Play opened.
+- **Another profile's Play while deployed for one**: the usual switch
+  (deploying profile B over A), still marked for a play.
+- **Game update while deployed**: handled like today (drift, Stale).
+- **Files the game wrote into the mods' folders during play** (BepInEx
+  configs, logs): left as strays, as undeploying does now; config read-back
+  keeps synced settings. Worth a look in step 5.
+- **Bethesda**: `plugins.txt` in AppData is a deployed root, so undeploying
+  restores the original. LOOT/tool output captured as usual.
+- **Slow deployers**: Hitman's deploy is minutes even with the build kept
+  (placing 20 GB of chunk files). The setting's help says so; a game whose
+  deploy is slow could say so in its definition later.
+
+## Order of work
+
+1. Core (built): `GameInstall::play_only`, `DeployState::play`,
+   `DeployPlan::for_play`/`after_play`, `Patchwork::{plays_only, for_play,
+   play_started, after_play, end_play, after_plays}` keeping build and
+   baseline; `game_status` notes `seen`. Tests in
+   `patchwork/tests/play.rs`.
+2. GUI: the game setting; Play deploys for a play when it's on, follows the
+   game and takes the mods out; start-up sweep; status wording.
+3. CLI: `launch` waits (`--no-wait`), a way to set it (`game set`), sweep.
+4. Daemon `after-play` task.
+5. Try it: a hardlink game through Steam (RoR2 or Skyrim), FTL (built),
+   and closing the GUI while the game runs.

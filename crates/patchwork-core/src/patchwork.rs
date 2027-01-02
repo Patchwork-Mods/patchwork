@@ -14,8 +14,8 @@ use crate::compat::{self, GameVersions};
 use crate::conflicts::{self, Conflicts};
 use crate::deploy::{
     self, BuildContext, Check, DeployContext, DeployOp, DeployPlan, DeployState, DeployTarget,
-    Deployer, DesiredState, Folders, GameFiles, InstalledMod, Os, Resolved, ResolvedRoots, RootId,
-    RootSetup, Roots, Src,
+    Deployer, DesiredState, Folders, GameFiles, InstalledMod, Os, PlayDeploy, Resolved,
+    ResolvedRoots, RootId, RootSetup, Roots, Src,
 };
 use crate::downloads::{self, DownloadFor, DownloadRecord};
 use crate::edits::game::{UserGameFile, game_field};
@@ -102,6 +102,12 @@ pub struct GameInstall {
     /// [`launch::dll`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dll_overrides: Option<String>,
+    /// Mods only while the game's played from patchwork: Play deploys the
+    /// profile and takes it back out once the game's exited (see
+    /// [`Patchwork::after_play`]), so starting the game any other way
+    /// starts it vanilla.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub play_only: bool,
 }
 
 impl GameInstall {
@@ -117,6 +123,7 @@ impl GameInstall {
             runner: None,
             runners: BTreeMap::new(),
             dll_overrides: None,
+            play_only: false,
         }
     }
 
@@ -1031,6 +1038,7 @@ impl Patchwork {
             runner,
             runners,
             dll_overrides,
+            play_only,
         } = install;
         let path = existing_dir(&path)?;
         let saved = self.game_install(game)?;
@@ -1148,6 +1156,7 @@ impl Patchwork {
             runner,
             runners,
             dll_overrides,
+            play_only,
         };
         // Instances use the install's link method and other roots too.
         let was = saved.as_ref().and_then(|i| i.link);
@@ -5484,10 +5493,16 @@ impl Patchwork {
         let mut state = self.deploy_state(target)?;
         // What was in the game's folder before, if it's still the same
         // folder; see `crate::capture`. Undeploying forgets it.
-        let previous = state
-            .baseline
+        // Kept over the undeploy after a play too, as the next play's.
+        let previous = state.baseline.take().filter(|_| {
+            (plan.profile.is_some() || plan.after_play) && state.root == plan.roots.game_path()
+        });
+        // What the undeploy after a play keeps, for the next play to reuse.
+        let kept_build = state.inputs.filter(|_| plan.after_play);
+        let play = state
+            .play
             .take()
-            .filter(|_| plan.profile.is_some() && state.root == plan.roots.game_path());
+            .filter(|_| state.profile == plan.profile || plan.after_play);
         if state.files.is_empty() {
             state = DeployState::empty(target.game(), &plan.roots);
         }
@@ -5524,9 +5539,21 @@ impl Patchwork {
                 ))),
             }
         }
+        state.play = if plan.for_play {
+            Some(PlayDeploy::now())
+        } else if plan.automatic && !plan.after_play {
+            // kept up to date in the background, which doesn't make it a
+            // deploy by hand
+            play
+        } else if plan.after_play && result.is_err() {
+            // tried again next time
+            play
+        } else {
+            None
+        };
         // Saved even on failure, so whatever did get deployed can be undone.
         fsutil::write_json(&self.deploy_state_file(target), &state)?;
-        self.prune_generated(target, &state, plan.inputs);
+        self.prune_generated(target, &state, plan.inputs.or(kept_build));
         result?;
         if let Some(profile) = plan.profile.as_deref() {
             let profile = profile.parse()?;
@@ -6165,6 +6192,7 @@ mod migration;
 mod needed;
 mod options;
 mod personal;
+mod play;
 mod profiles;
 mod provision;
 mod relocate;
@@ -6191,6 +6219,7 @@ pub use keep::{AvailableUpdate, FoundUpdates, UpdateFailure};
 pub use lists::ListInfo;
 pub use needed::NeededAdded;
 pub use options::{ModOptionsInfo, ModOptionsView, ModOptionsWarnings};
+pub use play::{AfterPlay, PLAY_GRACE};
 pub use provision::{EnvMove, NewProfileAxis, NewProfileValues, Provisioned};
 pub use relocate::{DataMove, Movable, MoveProgress};
 pub use running::{GameStatus, GameStopped, LaunchedAt};

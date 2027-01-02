@@ -527,6 +527,34 @@ pub struct DeployState {
     /// `None` for games without any, and until a profile is deployed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub baseline: Option<Baseline>,
+    /// Set when what's deployed is only for a play: the game's set to have
+    /// mods only while it's played from patchwork, so they're taken back
+    /// out once it's exited (see [`crate::Patchwork::after_play`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub play: Option<PlayDeploy>,
+}
+
+/// A deploy that's only for a play; see [`DeployState::play`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlayDeploy {
+    /// When it was deployed, or the game last started for it, whichever's
+    /// later. The game can take a while to show up after that (Steam might
+    /// update it first), so it isn't undeployed straight away if the game
+    /// isn't running yet.
+    pub since: jiff::Timestamp,
+    /// Whether the game's been seen running since `since`: once it has,
+    /// it's undeployed as soon as the game isn't.
+    #[serde(default)]
+    pub seen: bool,
+}
+
+impl PlayDeploy {
+    pub fn now() -> Self {
+        Self {
+            since: jiff::Timestamp::now(),
+            seen: false,
+        }
+    }
 }
 
 impl DeployState {
@@ -543,6 +571,7 @@ impl DeployState {
             profile_inputs: None,
             env: None,
             baseline: None,
+            play: None,
         };
         state.set_roots(roots);
         state
@@ -640,6 +669,13 @@ pub struct DeployPlan {
     /// [`crate::keep`]), rather than by the user. The profile's history
     /// says so.
     pub automatic: bool,
+    /// Whether it's deployed only for a play, to be undeployed once the
+    /// game's exited (see [`DeployState::play`]).
+    pub for_play: bool,
+    /// Whether it's the undeploy after a play, which keeps what the last
+    /// deploy built and what was in the game's folder before, for the next
+    /// play.
+    pub after_play: bool,
 }
 
 impl DeployPlan {
@@ -729,6 +765,8 @@ pub fn plan(
         profile_inputs: None,
         env: None,
         automatic: false,
+        for_play: false,
+        after_play: false,
     })
 }
 
